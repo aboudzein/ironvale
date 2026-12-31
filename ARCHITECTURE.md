@@ -47,7 +47,7 @@
 
 Every hostile owns its route, heading, current action, target, time remaining and number of shots used. Shared rules define its role. On each fixed tick the behavior system resolves decisions before navigation moves vehicles. Scouts keep advancing. Tanks scan every 0.2 seconds, claim an available defense and recheck it when firing. Siege vehicles deploy within range of HQ, aim and fire twice. Units hold their place through deployment, aim, fire and recovery. They resume their route after spending their ammunition.
 
-The renderer turns the turret separately from the hull and reads the same action clock for warning cues. Saving captures the current decision and the route. Loading validates the action against the unit’s role and restores the remaining time. Older snapshots with no decision data resume on the march.
+The [enemy readout](native/client/world/threat_readout.gd) only describes units in direct sight. The renderer turns the turret separately from the hull and reads the same action clock for warning cues. Saving captures the current decision and the route. Loading validates the action against the unit’s role and restores the remaining time. Older snapshots with no decision data resume on the march.
 
 Building, selling and loading refresh the radar and shield indexes. Terrain sight, radar detection and build permission are separate. A jam suppresses a weapon or station for two seconds. The first covering shield with charge absorbs a jam or spends one charge per point of HQ damage. Batteries and shield generators share their normal upgrade and standing-order rules with the other defenses.
 

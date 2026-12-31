@@ -30,7 +30,8 @@ jobs:
         run: |
           mkdir site
           cp dist/ironvale.html site/index.html
-          cp .github/workshop.mp4 .github/command.mp4 examples/maps/foundry-plains.json site/
+          cp .github/workshop.mp4 .github/command.mp4 .github/harvest.mp4 .github/defense.mp4 site/
+          cp examples/maps/foundry-plains.json site/
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: site
