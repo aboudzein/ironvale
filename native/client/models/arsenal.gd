@@ -1,10 +1,12 @@
 extends RefCounted
-## A model owns one static assembly and, where needed, one rotating assembly.
+## Each model combines a fixed body with individually moving mechanisms.
 ## Generated meshes can be shared by all units with the same paint and loadout.
 
 const Forge = preload("res://client/models/forge.gd")
 const Industry = preload("res://client/models/industry.gd")
 const Defense = preload("res://client/models/defense.gd")
+const Works = preload("res://client/models/works.gd")
+const Quarters = preload("res://client/models/quarters.gd")
 const Vehicle = preload("res://client/models/vehicles.gd")
 const YAW := -0.47
 const UP := Vector3.UP
@@ -27,7 +29,7 @@ static func vehicle(kind: String, friendly: bool = false) -> Node3D:
 		var chassis := Vehicle.new(team)
 		chassis.chassis(kind, friendly)
 		var turret := Vehicle.new(team)
-		turret.turret(kind)
+		turret.turret(kind, friendly)
 		var mount := Vector3(-0.02, 0.361 if kind == "scout" else 0.327, 0)
 		_cache[key] = [_part("Body", chassis), _part("Turret", turret, mount)]
 	return _spawn(kind, _cache[key])
@@ -38,6 +40,24 @@ static func _part(label: String, assembly: Forge, pos := ZERO, yaw := 0.0) -> Di
 
 
 static func _structure(kind: String, level: int, team: Color) -> Array:
+	if kind == "district":
+		var quarters := Quarters.new(team, level)
+		quarters.district()
+		return [_part("Body", quarters, ZERO, YAW)]
+	if kind == "factory":
+		var shell := Works.new(team, level)
+		shell.factory()
+		var shutter := Works.new(team, level)
+		shutter.shutter()
+		var carrier := Works.new(team, level)
+		carrier.carrier()
+		var parts := [_part("Body", shell, ZERO, YAW), _part("Shutter", shutter, ZERO, YAW),
+			_part("Carrier", carrier, ZERO, YAW)]
+		if level >= 2:
+			var hoist := Works.new(team, level)
+			hoist.hoist()
+			parts.append(_part("Hoist", hoist, ZERO, YAW))
+		return parts
 	if kind in ["hq", "power", "refinery"]:
 		var shell := Industry.new(team, level)
 		var detail := Industry.new(team, level)
@@ -81,14 +101,26 @@ static func _spawn(kind: String, parts: Array) -> Node3D:
 		var instance := MeshInstance3D.new()
 		instance.name = part.name
 		instance.mesh = part.mesh
+		instance.visible = part.name != "Carrier"
 		instance.position = part.pos
 		instance.rotation.y = part.yaw
 		model.add_child(instance)
 	return model
 
 
-static func animate(model: Node3D, sim_time: float) -> void:
+static func animate(model: Node3D, sim_time: float, active: bool = false) -> void:
 	if model.get_child_count() == 1:
+		return
+	var gate := model.get_node_or_null("Shutter") as Node3D
+	if gate:
+		var carrier := model.get_node("Carrier") as Node3D
+		var hoist := model.get_node_or_null("Hoist") as Node3D
+		var travel := sin(sim_time * 2.14) if active else 0.0
+		gate.visible = not active
+		carrier.visible = active
+		carrier.position = carrier.basis.z * (0.441 + travel * 0.225)
+		if hoist:
+			hoist.position = hoist.basis.z * (-0.099 + travel * 0.305)
 		return
 	var fan := model.get_node_or_null("FanLeft") as Node3D
 	if fan:
