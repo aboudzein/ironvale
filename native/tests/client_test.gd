@@ -98,6 +98,17 @@ func _run() -> void:
 	_check(app.world.shroud.texture != null and hud.fog_texture == app.world.shroud.texture, "World and radar do not share sight data")
 	_check(app.controls.edge_motion(Vector2(1,300),app.camera.field_rect(),hud.size) == Vector2.LEFT, "Left edge did not scroll")
 	_check(app.controls.edge_motion(hud.map_rect.get_center(),app.camera.field_rect(),hud.size) == Vector2.ZERO, "Radar should block edge motion")
+	_check(Terrain.current.id == "highland-reach" and Terrain.WORLD == Vector2(11520, 7680), "App launched on the small battlefield")
+	_check(app.camera.zoom < 0.8 and app.game.intel.visible(Terrain.START[0] + Vector2(1100,0)), "Opening view has no room to expand")
+	_check(not app.game.intel.known(Terrain.current.starts[0]), "Large map revealed a remote base")
+	# The placement and camera fixtures below exercise the original village.
+	_key(KEY_N)
+	await _drawn()
+	_click_action("map_prev")
+	await _drawn()
+	_click_action("outpost")
+	await _drawn()
+	_check(Terrain.current.id == "twin-lakes", "Original outpost unavailable")
 	await _city(hud)
 	_key(KEY_Q)
 	for i in 12:

@@ -30,7 +30,7 @@ static var _buckets: Array = []
 
 
 static func _static_init() -> void:
-	# Direct headless missions and tests have the same default as the client.
+	# Fallback for headless simulations and pre-map cities. The app chooses its opening map.
 	use_map(decode(DEFAULT.data))
 
 
@@ -127,6 +127,11 @@ static func _prepare() -> void:
 		for y in range(lo.y, hi.y + 1):
 			for x in range(lo.x, hi.x + 1):
 				_buckets[y * _columns + x].append(shape)
+
+
+## Scale the starting view and survey radius gradually on larger maps.
+static func regional_scale() -> float:
+	return clampf(minf(WORLD.x / 3840.0, WORLD.y / 2560.0), 1.0, 3.0)
 
 
 static func inside(pos: Vector2) -> bool:

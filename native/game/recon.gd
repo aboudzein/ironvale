@@ -42,7 +42,7 @@ func rebuild(buildings: Array, outposts: Array, tank: Vector2, units: Array = []
 	for b: Dictionary in buildings:
 		var reach := maxf(450, b.stats.range + 110)
 		if b.kind == "hq":
-			reach = 685 + b.level * 35
+			reach = 685 + b.level * 35 + 295.0 * (Terrain.regional_scale() - 1.0)
 		_reveal(_stations, b.pos, reach)
 	for i in outposts:
 		_reveal(_stations, Terrain.CAMPS[i], POST_RADIUS)

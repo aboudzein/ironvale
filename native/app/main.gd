@@ -12,6 +12,7 @@ const Orders = preload("res://client/input/orders.gd")
 const Controls = preload("res://client/input/controls.gd")
 const Hud = preload("res://client/ui/hud.gd")
 
+@export var opening_map: String
 var cities := CityStore.new()
 var extensions := Extensions.new()
 var maps := Maps.new()
@@ -34,6 +35,9 @@ func _ready() -> void:
 	add_child(hud)
 	hud.sound_available = get_tree().has_group("ironvale_audio")
 	extensions.discover()
+	maps.discover()
+	var opening := maps.find(opening_map)
+	Terrain.use_map(opening if not opening.is_empty() else Maps.default_map())
 	_start()
 
 

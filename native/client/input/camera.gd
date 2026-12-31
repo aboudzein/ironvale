@@ -8,7 +8,7 @@ const UNITS := 100.0
 var size := Vector2(1600, 900)
 var headquarters: Vector2 = Terrain.START[0]
 var center: Vector2 = Terrain.START[0]
-var zoom := DEFAULT_ZOOM
+var zoom := home_zoom()
 var yaw := 0.0
 var _target_yaw := 0.0
 var _velocity := Vector2.ZERO
@@ -120,8 +120,12 @@ func release_inspection() -> void:
 		_target_zoom = zoom
 
 
+static func home_zoom() -> float:
+	return DEFAULT_ZOOM - 0.11 * (Terrain.regional_scale() - 1.0)
+
+
 func home() -> void:
-	_target_zoom = maxf(DEFAULT_ZOOM, scale_min())
+	_target_zoom = maxf(home_zoom(), scale_min())
 	_target_yaw = 0.0
 	focus(headquarters)
 

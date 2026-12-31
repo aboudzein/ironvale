@@ -4,3 +4,4 @@
 
 [node name="Ironvale" type="Node"]
 script = ExtResource("1_main")
+opening_map = "highland-reach"
