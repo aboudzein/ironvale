@@ -64,7 +64,7 @@ The [architecture suite](native/tests/architecture_test.gd) checks literal resou
 
 - [Spacing](native/game/spatial/spacing.gd) inserts each leader at its final position, including stopped shooters. Cell size covers the greatest spacing plus a full stride. Followers check the adjacent cells and still apply the exact projected ground distance. Short columns use a direct scan.
 - [Targeting](native/game/spatial/targets.gd) builds a grid on demand. The friendly army sees the column before it moves. Towers and arriving shells get a new view after movement and reinforcement. Earlier shots can kill targets, so the index holds column positions and reads current health. Exact range, column order, spotters and weapon priorities decide hits. Small columns and broad queries use direct scans.
-- [Recon](native/game/recon.gd) counts observers per cell. Moving a source updates the difference between its old and new footprints. The last observer leaving restores memory. A cell crossing also applies pending fractional movement from the rest of the army. A change of sight radius or roster triggers a refresh.
+- [Recon](native/game/recon.gd) counts observers per cell. Moving a source updates the difference between its old and new footprints. The last observer leaving restores memory. Large rebuilds record where each visible row segment starts and ends, then sum those changes once across the grid. A cell crossing also applies pending fractional movement from the rest of the army. A change of sight radius or roster triggers a refresh.
 
 Only authoritative state belongs in a save. Rebuild these indexes at their owning phase or when loading the map and sources. Keep future unit behaviors independent of camera position and visual detail.
 
@@ -131,6 +131,8 @@ See [the extension guide](native/EXTENSIONS.md) for a complete pack and module. 
 ## Measuring scale
 
 Run the [headless benchmark](scripts/benchmark-native.gd) using the [contributor instructions](CONTRIBUTING.md#measure-simulation-cost). It separates a normal wave from synthetic formations of up to 1,000 units per side. Dense cells can still require pairwise comparisons. Moving every observer together costs much more than moving a single scout. Renderer load, order latency, path planning and memory need separate measurements on the target device before raising playable army sizes.
+
+The [large city test](native/tests/large_city_test.gd) stages 159 buildings and 1,000 friendly vehicles on Highland Reach, then gives eight vehicles a move order while a factory works during wave 12. It saves through the desktop store and compares the resumed game with uninterrupted play for twenty intervals. Setup bypasses construction time. This checks simulation and save compatibility only.
 
 ## Earlier prototype
 
