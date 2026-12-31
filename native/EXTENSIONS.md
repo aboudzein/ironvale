@@ -98,11 +98,11 @@ The optional `on_event` callback receives the event name and a copy of the paylo
 | Hook | Data |
 | --- | --- |
 | `on_event("start", payload)` | A fresh mission with its opening wave number. Reset mission-specific state here. |
-| `on_event("combat", payload)` | A chronological `events` array. Preparation also emits events such as `build`, `upgrade`, `sell` and `pickup`. Combat emits `wave`, `shot`, `strike`, `destroy`, `breach`, `clear`, `victory` and `defeat`. |
+| `on_event("combat", payload)` | A chronological `events` array. Preparation also emits events such as `build`, `upgrade`, `sell`, `pickup` and `capture` (lookout `site` index and `pos`). Combat emits `wave`, `shot`, `strike`, `destroy`, `breach`, `clear`, `victory` and `defeat`. |
 | `on_event("cue", payload)` | An interface cue named `select` or `error`. |
 | `on_event("mute", payload)` | A `muted` boolean. The [sound module](modules/sound/module.gd) joins the `ironvale_audio` group to expose the mute control. |
 
-To add off-screen shortcuts, join the `ironvale_markers` group in `_ready()` and provide `map_markers(state: Dictionary) -> Array`. Each redraw provides `hq` and `tank` world positions and a `hostiles` array of positions. Return dictionaries containing a world `pos`, a short `label` or the `armor` icon, and an optional Godot `Color` in `color`. Ironvale handles clipping, overlap, clicks and camera motion. See the [threat module](modules/threats/module.gd).
+To add off-screen shortcuts, join the `ironvale_markers` group in `_ready()` and provide `map_markers(state: Dictionary) -> Array`. Each redraw provides `hq` and `tank` world positions and a `hostiles` array of visible enemy positions. Return dictionaries containing a world `pos`, a short `label` or the `armor` icon, and an optional Godot `Color` in `color`. Ironvale handles clipping, overlap, clicks and camera motion. See the [threat module](modules/threats/module.gd).
 
 ## Verify your changes
 

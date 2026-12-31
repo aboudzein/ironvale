@@ -11,21 +11,30 @@
 | Load trusted modules, fan out events and release nodes | [kernel/modules.gd](native/kernel/modules.gd) |
 | Define starting forces, blueprints, income and upgrades | [game/catalog.gd](native/game/catalog.gd) |
 | Author the map, supplies, ore and incoming formations | [game/terrain.gd](native/game/terrain.gd) and [game/waves.gd](native/game/waves.gd) |
+| Validate HQ sites and track line of sight | [game/deployment.gd](native/game/deployment.gd) and [game/recon.gd](native/game/recon.gd) |
 | Resolve orders, the economy and victory | [game/mission.gd](native/game/mission.gd) |
 | Plan routes and resolve weapon fire | [game/navigation.gd](native/game/navigation.gd) and [game/combat.gd](native/game/combat.gd) |
 | Map input to camera movements and mission orders | [client/input](native/client/input/) |
-| Draw terrain, vehicles, placement previews and effects | [client/world](native/client/world/) |
-| Display the command deck, minimap and modal screens | [client/ui](native/client/ui/) |
+| Generate the terrain mesh, water and instanced scenery | [client/terrain](native/client/terrain/) |
+| Build and cache meshes for vehicles, structures and turrets | [client/models](native/client/models/) |
+| Present the world, sunlight, shroud, targeting and effects | [client/world](native/client/world/) |
+| Display the right sidebar, radar, survey and modal screens | [client/ui](native/client/ui/) |
 | Add a bundled weapon, sound effect or off-screen marker | [Longbow](native/extensions/longbow/), [sound](native/modules/sound/) and [threats](native/modules/threats/) |
 | Verify rules, packs and interaction | [tests](native/tests/) |
 
 ## One skirmish
 
 1. The application discovers trusted source modules and data packs. The kernel validates each pack, checks for duplicate IDs and applies the player's saved preferences. Every mission receives its own catalog. A rescan can change the next skirmish without altering an active one.
-2. The player can issue orders and scout during preparation. Construction checks terrain, footprints, funds and power. The mission computes routes for every entrance and active hostile before accepting a building. Vehicles use straight paths where possible and Godot's AStarGrid2D to find detours.
+2. The player can keep the outpost or use the survey screen to select a new site. Deployment validates the HQ, escort and all enemy routes before replacing the current game. Construction checks explored terrain, footprints, funds and power. The mission computes routes for every entrance and active hostile before accepting a building. Vehicles use straight paths where possible and Godot's AStarGrid2D to find detours.
 3. The mission runs fixed 1/60-second ticks. It owns health, damage, positions, purchases, deployment and outcomes. Camera movement uses elapsed time even at triple combat speed. Modal screens pause the simulation.
 4. Each frame the application drains the event queue once. Visuals and audio consume the same batch of events. Each trusted listener receives a separate copy. Gameplay changes belong in the game rules or the validated content catalog.
 5. Restarting replaces the mission, camera, orders and battlefield. Source modules receive a fresh `start` event. Exiting frees those modules and their child nodes.
+
+## Battlefield coordinates and visibility
+
+Mission orders, navigation and pack ranges use the original 3840 × 2560 map coordinates. [The camera](native/client/input/camera.gd) converts the ground plane to metres in 3D, with one metre per 100 horizontal map units and a vertical map scale of 0.72. The camera projects selection rings, roof hit areas and markers and converts pointer positions back to ground coordinates. The radar always faces north and projects the four corners of the playable viewport to show the current heading.
+
+Recon keeps explored territory for the whole skirmish. It rebuilds fixed sight from buildings and captured posts when those change, then adds mobile sight when Vanguard crosses a cell boundary. Construction uses explored ground. Enemy models, radar contacts and marker providers use live sight. The world and radar share one visibility texture.
 
 ## Extension boundary
 

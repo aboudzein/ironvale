@@ -1,8 +1,10 @@
 # Art and sound
 
-The terrain, structures and convoy are original game assets generated with OpenAI's built-in image generation tool for this project. They are included under the project license to the extent rights apply. The sprite sheets retain transparent backgrounds. The game selects individual frames in code. The source prompts below are useful for creating alternative art, but will not reproduce the same pixels.
+The native game builds its original 3D [structures and vehicles](../native/client/models/), [terrain and scenery](../native/client/terrain/) and [supply crates](../native/client/world/cargo.gd) in Godot. The sidebar renders portraits from these same models. The ground shader and radar use the Twin Lakes painting.
 
-Both clients share the [Twin Lakes source art](../native/assets/). The interface uses Barlow and Barlow Condensed by the Barlow Project Authors under the [SIL Open Font License 1.1](Barlow-OFL.txt). The desktop fonts come from the Google Fonts [Barlow](https://github.com/google/fonts/tree/main/ofl/barlow) and [Barlow Condensed](https://github.com/google/fonts/tree/main/ofl/barlowcondensed) directories. The browser client uses Fontsource. Sound effects are synthesized in the game. No external media requests are made at runtime.
+The terrain painting and browser sprite sheets are original game assets generated with OpenAI's built-in image generation tool for this project. They are included under the project license to the extent rights apply. The sprite sheets retain transparent backgrounds. The game selects individual frames in code. The source prompts below are useful for creating alternative art, but will not reproduce the same pixels.
+
+Both clients share the [Twin Lakes asset directory](../native/assets/). The interface uses Barlow and Barlow Condensed by the Barlow Project Authors under the [SIL Open Font License 1.1](Barlow-OFL.txt). The desktop fonts come from the Google Fonts [Barlow](https://github.com/google/fonts/tree/main/ofl/barlow) and [Barlow Condensed](https://github.com/google/fonts/tree/main/ofl/barlowcondensed) directories. The browser client uses Fontsource. Sound effects are synthesized in the game. No external media requests are made at runtime.
 
 ## river-pass.webp (original prototype, archived)
 
@@ -30,7 +32,7 @@ A large uninterrupted playable grassland makes up the middle 70% of the map. The
 
 ## scenery.webp
 
-These six transparent sprites populate the valley. The coordinates of forests, rocks, ore and abandoned camps also drive navigation and construction checks. The Vanguard uses the tank frames from the convoy sheet with blue paint applied at load time.
+These six transparent sprites populate the browser valley. The coordinates of forests, rocks, ore and abandoned camps also drive navigation and construction checks. The browser Vanguard uses the tank frames from the convoy sheet with blue paint applied at load time.
 
 Use case: stylized-concept. An isometric environment sprite sheet of SIX small scenery assets, delivered on a TRANSPARENT BACKGROUND for an original AAA military real-time strategy game. Wide landscape 3:2 aspect, EXACTLY THREE columns TWO rows of scenery props, each in its own equal square of the canvas, generous transparent gutters and no overlap. Orthographic fixed high angle camera looking down at about 45 degrees elevation. Realistic and richly colored pre-rendered 3D model kits in warm direct sunlight from the upper left with deep cool ambient occlusion. Each asset is seen in full. Fine realistic natural texture. No text, no labels, no UI.
 TOP LEFT cell: one tall full lush alpine Scots pine tree with green needles and brown trunk. TOP MIDDLE cell: a little clump of three differently sized mountain pine trees growing very close together with a small gray stone at their bases. TOP RIGHT cell: a short rugged outcropping of chunky granite boulders with moss and tufts of grass on them.
