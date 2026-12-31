@@ -1,7 +1,7 @@
-import valleyUrl from '../../assets/frontier.webp'
-import sceneryUrl from '../../assets/scenery.webp'
-import structuresUrl from '../../assets/buildings.webp'
-import columnUrl from '../../assets/convoy.webp'
+import valleyUrl from '../../native/assets/frontier.webp'
+import sceneryUrl from '../../native/assets/scenery.webp'
+import structuresUrl from '../../native/assets/buildings.webp'
+import columnUrl from '../../native/assets/convoy.webp'
 import { landscape, factionAtlas, type Art } from './render/index.ts'
 
 async function load(url: string) {

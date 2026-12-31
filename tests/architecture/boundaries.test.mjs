@@ -34,6 +34,7 @@ function dependencies(parser, file, source) {
 }
 
 function owner(file) {
+  if (file.startsWith('native/assets/')) return 'assets'
   const [root, layer, name] = file.split('/')
   if (root !== 'src') return root
   return layer === 'plugins' ? 'plugins/' + name : layer

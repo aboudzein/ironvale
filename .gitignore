@@ -5,3 +5,8 @@ dist/
 .env
 .env.*
 coverage/
+
+# Godot generates local imports and export credentials here.
+native/.godot/
+native/.export/
+native/export_credentials.cfg

@@ -2,7 +2,7 @@
 
 The terrain, structures and convoy are original game assets generated with OpenAI's built-in image generation tool for this project. They are included under the project license to the extent rights apply. The sprite sheets retain transparent backgrounds. The game selects individual frames in code. The source prompts below are useful for creating alternative art, but will not reproduce the same pixels.
 
-The interface uses Barlow and Barlow Condensed by the Barlow Project Authors, distributed via Fontsource under the [SIL Open Font License 1.1](Barlow-OFL.txt). Sound effects are synthesized in the game. No external media requests are made at runtime.
+Both clients share the [Twin Lakes source art](../native/assets/). The interface uses Barlow and Barlow Condensed by the Barlow Project Authors under the [SIL Open Font License 1.1](Barlow-OFL.txt). The desktop fonts come from the Google Fonts [Barlow](https://github.com/google/fonts/tree/main/ofl/barlow) and [Barlow Condensed](https://github.com/google/fonts/tree/main/ofl/barlowcondensed) directories. The browser client uses Fontsource. Sound effects are synthesized in the game. No external media requests are made at runtime.
 
 ## river-pass.webp (original prototype, archived)
 
