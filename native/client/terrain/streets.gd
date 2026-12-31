@@ -27,7 +27,10 @@ void fragment() {
 	float forward = UV.y;
 	float aa = clamp(fwidth(side) * 0.56, 0.001, 0.035);
 	float pixel = clamp(fwidth(forward) * 0.55, 0.001, 0.035);
-	float grains = aggregate(floor(UV * 57.0)) - 0.5;
+	// At inspection distance a coarse grid looks like paving blocks.
+	float grains = aggregate(floor(UV * 317.0)) - 0.5;
+	grains *= 1.0 - smoothstep(0.002, 0.012, pixel);
+	grains += (aggregate(floor(UV * 62.0)) - 0.5) * 0.35;
 	float tread = 1.0 - smoothstep(0.014, 0.061, abs(side - 0.136));
 	float joint = abs(fract(forward / 0.64 + 0.5) - 0.5) * 0.64;
 	float cut = 1.0 - smoothstep(0.004 - pixel, 0.004 + pixel, joint);
@@ -46,11 +49,27 @@ void fragment() {
 }
 """
 
+# Root positions are in metres on the ground plane. An object identity
+# keeps coincident decorations independent when a lot is sold.
+class Root:
+	var cluster: MultiMeshInstance3D
+	var slot: int
+	var point: Vector2
+	var reach: float
+
+
 static var _pavement: ShaderMaterial
 var _surface := MeshInstance3D.new()
 var _links := {}
 var _cover := {}
+var _sources := {}
 var _trimmed := {}
+var _provisional := {}
+var _pointer := Vector2.INF
+var _radius := 0.0
+var _spread := 0.0
+# The dummy renderer keeps no instance buffers to clone or restore.
+var _render := DisplayServer.get_name() != "headless"
 
 
 func _init() -> void:
@@ -64,47 +83,97 @@ func _init() -> void:
 	add_child(_surface)
 
 
-## Index the tufts once. Only the handful under a new road or lot change.
-## Never edit the shared batches used to start the next skirmish.
+## Index cover once. A batch stays shared until its first affected plant.
 func index_cover(clusters: Array) -> void:
-	# The dummy renderer doesn't retain MultiMesh instance buffers.
-	if DisplayServer.get_name() == "headless":
-		return
+	# A reused street layer can switch surveys or start the same map over.
+	for cluster in _sources:
+		if is_instance_valid(cluster):
+			cluster.multimesh = _sources[cluster]
+	_surface.mesh = null
+	_cover.clear()
+	_sources.clear()
+	_trimmed.clear()
+	_provisional.clear()
+	_links.clear()
+	_pointer = Vector2.INF
+	_radius = 0.0
+	_spread = 0.0
 	for cluster: MultiMeshInstance3D in clusters:
-		var plants: MultiMesh = cluster.multimesh.duplicate()
-		cluster.multimesh = plants
-		for i in plants.instance_count:
-			var pose := plants.get_instance_transform(i)
-			var p := Vector2(pose.origin.x, pose.origin.z)
-			var cell := Vector2i(p.floor())
+		var source := cluster.multimesh
+		var roots: PackedVector3Array = source.get_meta("roots")
+		_sources[cluster] = source
+		for i in roots.size():
+			var root := Root.new()
+			root.cluster = cluster
+			root.slot = i
+			root.point = Vector2(roots[i].x, roots[i].y)
+			root.reach = roots[i].z
+			_spread = maxf(_spread, root.reach)
+			var cell := Vector2i(root.point.floor())
 			if not _cover.has(cell):
 				_cover[cell] = []
-			_cover[cell].append([plants, i, pose, p])
+			_cover[cell].append(root)
 
 
-func _clear_segment(a: Vector3, b: Vector3, radius: float) -> void:
+func _restore(hidden: Dictionary) -> void:
+	if not _render:
+		hidden.clear()
+		return
+	for plant: Root in hidden:
+		var source: MultiMesh = _sources[plant.cluster]
+		plant.cluster.multimesh.set_instance_transform(plant.slot, source.get_instance_transform(plant.slot))
+	hidden.clear()
+
+
+func _clear_segment(a: Vector3, b: Vector3, radius: float, temporary := false) -> void:
 	var start := Vector2(a.x, a.z)
 	var stop := Vector2(b.x, b.z)
-	var rect := Rect2(start, Vector2.ZERO).expand(stop).grow(radius)
+	var rect := Rect2(start, Vector2.ZERO).expand(stop).grow(radius + _spread)
+	var hidden := _provisional if temporary else _trimmed
 	for y in range(floori(rect.position.y), ceili(rect.end.y)):
 		for x in range(floori(rect.position.x), ceili(rect.end.x)):
-			for item: Array in _cover.get(Vector2i(x,y), []):
-				var p: Vector2 = item[3]
+			for plant: Root in _cover.get(Vector2i(x, y), []):
+				if _trimmed.has(plant):
+					continue
+				var p := plant.point
 				var near := start if start == stop else Geometry2D.get_closest_point_to_segment(p, start, stop)
-				if p.distance_squared_to(near) < radius * radius:
-					var buried: Transform3D = item[2]
-					buried.origin.y -= 1.0
-					item[0].set_instance_transform(item[1], buried)
-					_trimmed[p] = item
+				var reach := radius + plant.reach
+				if p.distance_squared_to(near) >= reach * reach:
+					continue
+				hidden[plant] = true
+				if not _render:
+					continue
+				var cluster := plant.cluster
+				if cluster.multimesh == _sources[cluster]:
+					cluster.multimesh = cluster.multimesh.duplicate()
+				# Keep hidden trees inside their original tile's horizontal bounds.
+				var buried := Transform3D(Basis.from_scale(Vector3.ONE * 0.001), Vector3(p.x, -1.8, p.y))
+				cluster.multimesh.set_instance_transform(plant.slot, buried)
 
 
-func rebuild(buildings: Array) -> void:
-	for item: Array in _trimmed.values():
-		item[0].set_instance_transform(item[1], item[2])
-	_trimmed.clear()
+## Move the provisional clearing without disturbing existing roads or lots.
+## Call with no arguments when the building ghost disappears.
+func preview(pos := Vector2.INF, radius := 0.0) -> void:
+	if _pointer == pos and _radius == radius:
+		return
+	_restore(_provisional)
+	_pointer = pos
+	_radius = radius
+	if radius > 0.0 and pos.is_finite():
+		var lot := Camera.ground(pos)
+		_clear_segment(lot, lot, radius / Camera.UNITS, true)
+
+
+func rebuild(buildings: Array, roads := true) -> void:
+	preview()
+	_restore(_trimmed)
 	for building in buildings:
 		var lot := Camera.ground(building.pos)
 		_clear_segment(lot, lot, building.radius / Camera.UNITS)
+	if not roads:
+		_surface.mesh = null
+		_links.clear()
+		return
 	# Shortest links first, with at most one path between any pair of lots.
 	# Remote clusters stay separate until development fills the gap.
 	var sites := buildings.filter(func(b): return b.sprite in SITES)

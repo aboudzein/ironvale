@@ -1,5 +1,5 @@
 extends Node3D
-## Twin Lakes in metres. Share all static geometry between skirmishes.
+## Cache one survey at a time. Existing scenes keep their own mesh references.
 const Detail = preload("res://client/terrain/detail.gd")
 const Land = preload("res://game/terrain.gd")
 const Relief = preload("res://client/terrain/relief.gd")
@@ -14,20 +14,30 @@ const MACRO = preload("res://client/terrain/textures/macro.webp")
 const RIPPLE = preload("res://client/terrain/textures/ripple.webp")
 const SPRAYS = preload("res://client/terrain/textures/foliage.webp")
 const LITTLE := ["Grass", "Sward", "Sedge", "Shale"]
+# Horizontal reach from a root to the outer leaves, measured before scaling.
+const SPREAD := {"Pine": 0.29, "Shrub": 0.44, "Deadfall": 0.52,
+	"Grass": 0.06, "Sward": 0.06, "Sedge": 0.09, "Shale": 0.52}
 
+static var _revision := -1
 static var _ground: ArrayMesh
 static var _water: PlaneMesh
 static var _batches := {}
 static var _flags: Array[ArrayMesh] = []
+static var _lookouts: Array[Transform3D] = []
 var ground_cover: Array[MultiMeshInstance3D] = []
 var _posts: Array[MeshInstance3D] = []
 var _rng := RandomNumberGenerator.new()
 var _placements := {}
+var _grove_ground: Relief
 
 
 func _ready() -> void:
-	if not _ground:
+	if not _ground or _revision != Land.revision:
+		_batches.clear()
+		_flags.clear()
+		_lookouts.clear()
 		_generate()
+		_revision = Land.revision
 	var land := MeshInstance3D.new()
 	land.name = "Land"
 	land.mesh = _ground
@@ -36,22 +46,25 @@ func _ready() -> void:
 	sea.name = "Water"
 	sea.mesh = _water
 	sea.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	sea.position = Vector3(Relief.REGION.x * 0.5, -0.085, Relief.REGION.y * 0.5)
+	var center := Land.WORLD * Land.GROUND / 200.0
+	sea.position = Vector3(center.x, -0.085, center.y)
 	add_child(sea)
 	for type in _batches:
 		for batch in _batches[type]:
 			var cluster := MultiMeshInstance3D.new()
 			cluster.name = type
 			cluster.multimesh = batch
-			if type.rstrip("0123456789") in LITTLE:
+			var kind: String = type.rstrip("0123456789")
+			if kind in LITTLE:
 				cluster.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			if SPREAD.has(kind):
 				ground_cover.append(cluster)
 			add_child(cluster)
 	for i in Land.CAMPS.size():
 		var marker := MeshInstance3D.new()
 		marker.name = "Lookout%d" % i
 		marker.mesh = _flags[0]
-		marker.transform = _batches.Station[0].get_instance_transform(i)
+		marker.transform = _lookouts[i]
 		add_child(marker)
 		_posts.append(marker)
 
@@ -66,24 +79,27 @@ func _generate() -> void:
 	var relief := Relief.new()
 	_ground = relief.mesh()
 	_ground.surface_set_material(0, _paint(EARTH))
+	_grove_ground = relief
 	_woods()
+	_grove_ground = null
 	_minerals()
 	_perimeter(relief)
 	_grass(relief)
 	for point in Land.CAMPS:
 		_add("Station", point * Land.GROUND / 100.0, Vector3.ONE, Color.WHITE, 0.0, _rng.randf_range(-0.66, -0.23))
+		_lookouts.append(_placements.Station.back()[0])
 	for trees in ["Pine0", "Pine1", "Pine2", "Pine3"]:
 		for item in _placements.get(trees, []):
 			var tree: Transform3D = item[0]
 			relief.shade(Vector2(tree.origin.x, tree.origin.z), tree.origin.y + tree.basis.y.length() * 0.85)
 	var water := _paint(LAKE)
 	water.set_shader_parameter("depth_map", relief.bathymetry())
-	water.set_shader_parameter("cells", Vector2(Relief.INNER))
-	water.set_shader_parameter("padding", float(Relief.PAD))
-	water.set_shader_parameter("region", Relief.REGION)
+	water.set_shader_parameter("cells", Vector2(relief.inner))
+	water.set_shader_parameter("padding", float(relief.pad))
+	water.set_shader_parameter("region", relief.region)
 	water.set_shader_parameter("ripples", RIPPLE)
 	_water = PlaneMesh.new()
-	_water.size = Vector2(148.0, 148.0)
+	_water.size = Vector2.ONE * maxf(148.0, relief.region.length() * 4.0)
 	_water.material = water
 	var stone := _paint(GRANITE)
 	var vein := _paint(GRANITE)
@@ -108,7 +124,10 @@ func _generate() -> void:
 		meshes["Boulder%d" % i] = Scenery.new(944 + i).rock(stone, 2)
 	for i in 2:
 		meshes["Shale%d" % i] = Scenery.new(622 + i).rock(stone, 1)
+	# Keep the number of batches in check at continental scale.
+	var tile_size := clampf(relief.region.length() * 0.106, 5.5, 10.5)
 	for type in _placements:
+		var spread: float = SPREAD.get(type.rstrip("0123456789"), 0.0)
 		# Godot culls MultiMeshes as a unit. Regional groups avoid drawing the
 		# whole forest in the closer tactical view.
 		var tiles := {}
@@ -116,7 +135,7 @@ func _generate() -> void:
 			var p: Vector3 = item[0].origin
 			var tile := Vector2i.ZERO
 			if type != "Station":
-				tile = Vector2i((p.x + 3.0) / 5.6, (p.z + 3.0) / 5.3)
+				tile = Vector2i((Vector2(p.x, p.z) / tile_size + Vector2.ONE * 0.5).floor())
 			if not tiles.has(tile):
 				tiles[tile] = []
 			tiles[tile].append(item)
@@ -127,9 +146,17 @@ func _generate() -> void:
 			batch.use_colors = true
 			batch.mesh = meshes[type]
 			batch.instance_count = group.size()
+			# Store compact CPU-side footprints to avoid reading back every
+			# instance from the renderer when a new mission starts.
+			var roots := PackedVector3Array()
 			for i in group.size():
-				batch.set_instance_transform(i, group[i][0])
+				var pose: Transform3D = group[i][0]
+				batch.set_instance_transform(i, pose)
 				batch.set_instance_color(i, group[i][1])
+				if spread > 0.0:
+					roots.append(Vector3(pose.origin.x, pose.origin.z, spread * pose.basis.x.length()))
+			if not roots.is_empty():
+				batch.set_meta("roots", roots)
 			_batches[type].append(batch)
 	_placements.clear()
 	for state in [false, true]:
@@ -137,6 +164,8 @@ func _generate() -> void:
 
 
 func _add(type: String, point: Vector2, size: Vector3, tint := Color.WHITE, y := 0.0, angle := INF) -> void:
+	if _grove_ground and absf(_grove_ground.elevation(point)) > 0.035:
+		return
 	var yaw := _rng.randf() * TAU if is_inf(angle) else angle
 	var axes := Basis(Vector3.UP, yaw) * Basis.from_scale(size)
 	var transform3d := Transform3D(axes, Vector3(point.x, y, point.y))
@@ -183,14 +212,16 @@ func _woods() -> void:
 	for zone in Land.GROVES:
 		var center := Vector2(zone.x, zone.y) * Land.GROUND / 100.0
 		var radius: float = zone.z / 100.0
-		var count := maxi(9, roundi(radius * radius * 17))
+		# These woods can be driven through. Leave sight lines between the
+		# taller crowns, with lower saplings and brush at the edge.
+		var count := clampi(roundi(radius * radius * 10.5), 2, 38)
 		var phase := _rng.randf() * TAU
 		for i in count:
 			var r := sqrt((i + 0.3) / count) * radius * 0.90
 			var point := center + Vector2.from_angle(phase + i * 2.4 + _rng.randf_range(-0.2, 0.2)) * r
-			var h := _rng.randf_range(0.80, 1.52) * (1.12 - 0.42 * r / radius)
+			var h := _rng.randf_range(0.68, 1.22) * (1.05 - 0.43 * r / radius)
 			_tree(point, h)
-		for i in ceili(radius * 7):
+		for i in ceili(radius * 4):
 			var edge := center + Vector2.from_angle(_rng.randf() * TAU) * radius * _rng.randf_range(0.78, 1.0)
 			_tree(edge, _rng.randf_range(0.24, 0.56))
 		for i in ceili(radius * 6):
@@ -203,7 +234,7 @@ func _woods() -> void:
 			var edge := center + Vector2.from_angle(TAU * i / 13.0 + _rng.randf()) * radius * _rng.randf_range(0.74, 1.04)
 			var w := _rng.randf_range(0.06, 0.25)
 			_stone("Shale", 2, edge, Vector3(w, w * 0.7, w))
-		for i in ceili(radius * 26):
+		for i in ceili(radius * 17):
 			var edge := center + Vector2.from_angle(_rng.randf() * TAU) * radius * _rng.randf_range(0.8, 1.16)
 			_add("Sward" if i % 3 == 0 else "Grass", edge, Vector3.ONE * _rng.randf_range(0.9, 1.7))
 
@@ -249,21 +280,34 @@ func _slope(relief: Relief, at: Vector2) -> float:
 
 
 func _perimeter(relief: Relief) -> void:
+	# Allocate samples by physical area, capping total work on custom maps.
+	var samples := PackedFloat32Array()
+	var total := 0.0
 	for i in Land.EDGES.size():
+		var edge: Vector4 = Land.EDGES[i]
+		var r := Vector2(edge.z, edge.w) * Land.GROUND / 100.0
+		var count := (r.x + r.y) * 12.0 if i in Land.LAKES else (r.x + r.y) * 3.4 + r.x * r.y * 4.6
+		samples.append(count)
+		total += count
+	var density := minf(1.0, 5600.0 / maxf(total, 1.0))
+	for i in Land.EDGES.size():
+		var count := ceili(samples[i] * density)
 		var e: Vector4 = Land.EDGES[i]
 		var at := Vector2(e.x, e.y) * Land.GROUND / 100.0
 		var radius := Vector2(e.z, e.w) * Land.GROUND / 100.0
-		if i in Relief.LAKES:
-			_shoreline(relief, at, radius)
+		if i in Land.LAKES:
+			_shoreline(relief, at, radius, count)
 			continue
-		for j in ceili((radius.x + radius.y) * 3.4 + radius.x * radius.y * 4.6):
+		for j in count:
 			var point := at + Vector2.from_angle(_rng.randf() * TAU) * radius * sqrt(_rng.randf_range(0.03, 0.95))
 			_highland(relief, point)
-	for j in 620:
-		var margin := 2.6
-		var p := Vector2(_rng.randf_range(-margin, Relief.REGION.x + margin), _rng.randf_range(-margin, Relief.REGION.y + margin))
-		if not Rect2(Vector2.ZERO, Relief.REGION).has_point(p):
-			_highland(relief, p)
+	# Sample the offshore strip directly, even on very wide islands.
+	var perimeter := relief.region.x + relief.region.y
+	for j in ceili(perimeter * 2.6):
+		var along := _rng.randf() * perimeter
+		var offset := _rng.randf_range(0.02, 2.6)
+		var p := Vector2(along, -offset) if along < relief.region.x else Vector2(-offset, along - relief.region.x)
+		_highland(relief, p if j % 2 else relief.region - p)
 
 
 func _highland(relief: Relief, point: Vector2) -> void:
@@ -285,8 +329,8 @@ func _highland(relief: Relief, point: Vector2) -> void:
 			_stone("Shale", 2, chip, Vector3(s, s * 0.8, s), relief.elevation(chip))
 
 
-func _shoreline(relief: Relief, at: Vector2, radius: Vector2) -> void:
-	for j in ceili((radius.x + radius.y) * 12.0):
+func _shoreline(relief: Relief, at: Vector2, radius: Vector2, count: int) -> void:
+	for j in count:
 		var angle := _rng.randf() * TAU
 		var point := at + Vector2.from_angle(angle) * (radius + Vector2.ONE * _rng.randf_range(-0.46, 0.10))
 		var y := relief.elevation(point)
@@ -306,8 +350,9 @@ func _shoreline(relief: Relief, at: Vector2, radius: Vector2) -> void:
 
 
 func _grass(relief: Relief) -> void:
-	for i in (850 if Detail.light else 1700):
-		var at := Vector2(_rng.randf(), _rng.randf()) * Relief.REGION
+	var patches := mini(3600, roundi(relief.region.x * relief.region.y * 1.25))
+	for i in (patches >> 1 if Detail.light else patches):
+		var at := Vector2(_rng.randf(), _rng.randf()) * relief.region
 		if absf(relief.elevation(at)) > 0.01 or relief.worn(at) > 0.35:
 			continue
 		for j in _rng.randi_range(2, 6):
