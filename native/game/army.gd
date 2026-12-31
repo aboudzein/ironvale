@@ -2,6 +2,7 @@ extends RefCounted
 ## Friendly vehicles use the same ground metric and detours as Vanguard.
 ## They defend the HQ against the enemy column in combat, and move in either phase.
 const Terrain = preload("res://game/terrain.gd")
+const Targets = preload("res://game/spatial/targets.gd")
 const Routes = preload("res://game/navigation.gd")
 const IDLE := Vector2(-1, -1)
 const SPACING := 100.0
@@ -193,6 +194,7 @@ static func _advance_refit(unit: Dictionary, dt: float, events: Array) -> void:
 
 
 func step(dt: float, combat: bool, enemies: Array, events: Array) -> void:
+	var targets := Targets.new(enemies) if combat else null
 	for unit in units:
 		unit.cooldown = maxf(0.0, unit.cooldown - dt)
 		if unit.refitting:
@@ -205,18 +207,16 @@ func step(dt: float, combat: bool, enemies: Array, events: Array) -> void:
 				unit.destination = IDLE
 		if not combat or unit.cooldown > 1e-10:
 			continue
-		# Mission supplies targets in order of distance remaining to HQ.
-		for enemy: Dictionary in enemies:
-			if enemy.hp > 0 and Terrain.distance(unit.pos, enemy.pos) <= unit.range:
-				_fire(unit, enemy, enemies, events)
-				break
+		var enemy := targets.first(unit.pos, unit.range)
+		if not enemy.is_empty():
+			_fire(unit, enemy, targets, events)
 
 
-static func _fire(unit: Dictionary, target: Dictionary, enemies: Array, events: Array) -> void:
+static func _fire(unit: Dictionary, target: Dictionary, targets: Targets, events: Array) -> void:
 	unit.cooldown = unit.interval
 	target.hp -= unit.damage
 	if unit.splash > 0:
-		for other: Dictionary in enemies:
+		for other: Dictionary in targets.candidates(target.pos, unit.splash):
 			if not is_same(target, other) and Terrain.distance(target.pos, other.pos) <= unit.splash:
 				other.hp -= roundi(unit.damage * 0.5)
 	events.append({"type": "shot", "kind": "tank", "site": unit.id, "from": unit.pos, "to": target.pos})

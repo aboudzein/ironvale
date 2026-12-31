@@ -1,6 +1,7 @@
 extends RefCounted
 
 const Terrain = preload("res://game/terrain.gd")
+const Targets = preload("res://game/spatial/targets.gd")
 const MISSILE_FLIGHT := 0.32
 const MORTAR_FLIGHT := 0.83
 const SALVO_DELAY := 0.11
@@ -17,6 +18,8 @@ func reset() -> void:
 
 
 func step(dt: float, tank: Dictionary, buildings: Array, enemies: Array, events: Array, detected := Callable()) -> void:
+	# Enemies have moved and reinforcements may have joined since Army.step.
+	var targets := Targets.new(enemies)
 	# Impacts precede targeting. A rocket survives the sale of its launcher.
 	for i in range(_missiles.size() - 1, -1, -1):
 		var m := _missiles[i]
@@ -27,14 +30,14 @@ func step(dt: float, tank: Dictionary, buildings: Array, enemies: Array, events:
 		match m.get("kind", "missile"):
 			"barrage": splash = 82.0
 			"mortar": splash = 168.0
-		for unit: Dictionary in enemies:
+		for unit: Dictionary in targets.candidates(m.pos, splash):
 			if Terrain.distance(unit.pos, m.pos) <= splash:
 				unit.hp -= m.damage if unit.id == m.target else roundi(m.damage * 0.7)
 		_missiles.remove_at(i)
 
 	_tank_reload -= dt
 	if _tank_reload <= 0:
-		var target := _first(enemies, tank.pos, TANK_RANGE)
+		var target := targets.first(tank.pos, TANK_RANGE, -1.0)
 		if not target.is_empty():
 			target.hp -= 30 + (buildings[0].level - 1) * 15
 			_tank_reload = 0.8
@@ -55,7 +58,7 @@ func step(dt: float, tank: Dictionary, buildings: Array, enemies: Array, events:
 		tower.cooldown = maxf(0.0, tower.cooldown - dt)
 		if tower.cooldown > 1e-10:
 			continue
-		var target := _choose(enemies, tower, detected)
+		var target := _choose(targets, tower, detected)
 		if target.is_empty():
 			continue
 		tower.cooldown = spec.interval
@@ -73,7 +76,7 @@ func step(dt: float, tank: Dictionary, buildings: Array, enemies: Array, events:
 			if tower.sprite == "tesla":
 				target.slow = 0.85
 				for fraction in [0.7, 0.5]:
-					var chain := _first(enemies, target.pos, 150.0, target.distance)
+					var chain := targets.first(target.pos, 150.0, target.distance)
 					if chain.is_empty():
 						break
 					_shot(events, site, tower, target.pos, chain.pos)
@@ -83,12 +86,12 @@ func step(dt: float, tank: Dictionary, buildings: Array, enemies: Array, events:
 
 
 # Use the same column order to break ties. Indirect fire needs a spotter.
-static func _choose(enemies: Array, tower: Dictionary, detected: Callable) -> Dictionary:
+static func _choose(targets: Targets, tower: Dictionary, detected: Callable) -> Dictionary:
 	if tower.sprite not in ["mortar", "gatling", "barrage"]:
-		return _first(enemies, tower.pos, tower.stats.range)
+		return targets.first(tower.pos, tower.stats.range, -1.0)
 	var best := {}
 	var rank := -1
-	for unit: Dictionary in enemies:
+	for unit: Dictionary in targets.candidates(tower.pos, tower.stats.range):
 		if unit.hp <= 0:
 			continue
 		var distance := Terrain.distance(unit.pos, tower.pos)
@@ -109,14 +112,6 @@ static func _choose(enemies: Array, tower: Dictionary, detected: Callable) -> Di
 			if score == 2:
 				break
 	return best
-
-
-# Movement supplies enemies in order of distance remaining to headquarters.
-static func _first(enemies: Array, origin: Vector2, reach: float, after := -1.0) -> Dictionary:
-	for unit: Dictionary in enemies:
-		if unit.hp > 0 and unit.distance > after and Terrain.distance(origin, unit.pos) <= reach:
-			return unit
-	return {}
 
 
 static func _shot(events: Array, site: int, building: Dictionary, origin: Vector2, end: Vector2, flight := 0.0) -> void:
