@@ -126,6 +126,8 @@ func _campaign() -> void:
 		_check(g.train(5,kind) == "", "Vehicle Works could not fill the order")
 	g.update(12)
 	var ids := g.army.units.map(func(unit): return unit.id)
+	for unit in g.army.units:
+		_check(Terrain.distance(unit.pos, Terrain.SUPPLIES[0]) >= 78.0, "A factory parked a vehicle on an unclaimed supply crate")
 	_check(ids.size() == 4 and g.command(ids, Vector2(1920,1100)) == "", "Mixed group never assembled")
 	g.update(20)
 	var saved := City.capture(g)

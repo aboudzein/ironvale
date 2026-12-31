@@ -22,12 +22,12 @@ const IDLE := Vector2(-1, -1)
 var catalog: Dictionary
 var no_rush := false
 var industry := Industry.new()
-var army := Army.new()
 var deployment_error := ""
 var buildings: Array = []
 var enemies: Array = []
 var events: Array = []
 var claimed: Array = []
+var army := Army.new(claimed)
 var outposts: Array[int] = []
 var intel := Recon.new()
 var tank := {"pos": Terrain.TANK_START, "angle": 2.5, "moving": false}

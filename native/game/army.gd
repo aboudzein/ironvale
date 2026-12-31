@@ -12,6 +12,18 @@ const TYPES := {
 }
 
 var units: Array[Dictionary] = []
+var _claimed: Array
+
+
+func _init(claimed: Array = []) -> void:
+	_claimed = claimed
+
+
+func _covers_supply(pos: Vector2) -> bool:
+	for i in Terrain.SUPPLIES.size():
+		if i not in _claimed and Terrain.distance(pos, Terrain.SUPPLIES[i]) < 78.0:
+			return true
+	return false
 
 
 # Vanguard owns -1. The column targets HQ, so player vehicles keep their
@@ -59,7 +71,7 @@ func spawn(kind: String, site: Vector2, buildings: Array, tank: Vector2, events:
 		var pos := site + Vector2.from_angle(heading) * 161.0 / Terrain.GROUND
 		if Terrain.distance(pos, tank) < 92 or not _clear(pos, buildings):
 			continue
-		if obstructs(pos, 52.0):
+		if obstructs(pos, 52.0) or _covers_supply(pos):
 			continue
 		var reserved := false
 		for unit in units:
