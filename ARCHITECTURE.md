@@ -1,6 +1,6 @@
 # Ironvale architecture
 
-[Godot 4.8](native/project.godot) owns rendering, audio playback, window management, input events, asset import and native exports. The game implements the Twin Lakes rules in GDScript. The desktop project is self-contained under `native/`. A small kernel loads optional features without any imports from the mission.
+[Godot 4.8](native/project.godot) owns rendering, audio playback, window management, input events, asset import and native exports. The game implements the skirmish rules in GDScript. The desktop project is self-contained under `native/`. A small kernel loads optional features without any imports from the mission.
 
 ## Where to work
 
@@ -10,7 +10,9 @@
 | Scan packs, persist selections and validate manifests | [kernel/extensions.gd](native/kernel/extensions.gd) and [kernel/manifest.gd](native/kernel/manifest.gd) |
 | Load trusted modules, fan out events and release nodes | [kernel/modules.gd](native/kernel/modules.gd) |
 | Define starting forces, blueprints, income and upgrades | [game/catalog.gd](native/game/catalog.gd) |
-| Author the map, supplies, ore and incoming formations | [game/terrain.gd](native/game/terrain.gd) and [game/waves.gd](native/game/waves.gd) |
+| Create terrain, starting positions, supplies and ore fields | [Map format](MAPS.md), [bundled maps](native/maps/) and [catalog](native/kernel/maps.gd) |
+| Check a footprint or change incoming formations | [game/terrain.gd](native/game/terrain.gd) and [game/waves.gd](native/game/waves.gd) |
+| Change vehicle marks, running gear or factory tooling | [models](native/client/models/) and [workshop](native/client/world/workshop.gd) |
 | Validate HQ sites and track line of sight | [game/deployment.gd](native/game/deployment.gd) and [game/recon.gd](native/game/recon.gd) |
 | Resolve orders, the economy and victory | [game/mission.gd](native/game/mission.gd) |
 | Run No Rush income, crew, stockpiles and vehicle production | [game/industry.gd](native/game/industry.gd) |
@@ -43,11 +45,19 @@ A manual No Rush save is available during preparation. The game stores progress,
 
 ## Battlefield coordinates and visibility
 
-Mission orders, navigation and pack ranges use the original 3840 × 2560 map coordinates. [The camera](native/client/input/camera.gd) converts the ground plane to metres in 3D, with one metre per 100 horizontal map units and a vertical map scale of 0.72. The camera projects selection rings, roof hit areas and markers and converts pointer positions back to ground coordinates. The radar always faces north and projects the four corners of the playable viewport to show the current heading.
+[Map files](MAPS.md) describe a battlefield in game units. The catalog validates and normalizes each definition before the app binds one map to the simulation. It records the map ID and digest in each save. The New Skirmish screen pauses the active mission and uses a separate terrain scene while previewing another map. Cancel restores the previous binding. A failed restore leaves the running mission intact.
+
+Map size determines the route grid, fog texture, camera limits and radar projection. A terrain change invalidates the cached navigation masks, scenery and radar artwork. The desktop app currently supports one live battlefield at a time. Concurrent matches in a server process will need per-match terrain state.
+
+Mission orders, navigation and pack ranges use the same scale across maps. [The camera](native/client/input/camera.gd) converts the ground plane to metres in 3D, with one metre per 100 horizontal map units and a vertical map scale of 0.72. The camera projects selection rings, roof hit areas and markers and converts pointer positions back to ground coordinates. The radar always faces north and projects the four corners of the playable viewport to show the current heading.
 
 Recon keeps explored territory for the whole skirmish. It rebuilds fixed sight from buildings and captured posts when those change, then adds mobile sight when Vanguard or another friendly vehicle crosses a cell boundary. Construction uses explored ground. Enemy models, radar contacts and marker providers use live sight. The world and radar share one visibility texture.
 
-The [valley renderer](native/client/terrain/valley.gd) builds static meshes once and groups plants and rocks by region. Godot can skip entire groups outside the view. Only blocked terrain rises above the playable plane. The lake shader samples a depth and canopy map for shallows and reflections. [Detail settings](native/client/terrain/detail.gd) change decorative geometry, antialiasing and shadows at launch. They never change resources, routes or saves. Each city gets its own ground cover so roads can clear grass and selling lots can restore it without changing another skirmish.
+The [valley renderer](native/client/terrain/valley.gd) builds static meshes once and groups plants and rocks by region. Godot can skip entire groups outside the view. Only blocked terrain rises above the playable plane. The lake shader samples a depth and canopy map for shallows and reflections. [Detail settings](native/client/terrain/detail.gd) change decorative geometry, antialiasing and shadows at launch. They never change resources, routes or saves. Both modes clear vegetation in the proposed footprint. Cancelling, moving a preview or selling a lot restores the underlying cover. Streets can clear additional ground in No Rush.
+
+Box selection projects candidates into screen space. The input layer checks visible mesh bounds near the edge of the rectangle at release. Vanguard can join trained vehicles. A box containing only structures exposes a combined upgrade cost. Views receive group membership separately from mission data.
+
+The factory view reads queue progress from industry. The service rig reads refit progress from the army, so resuming a city rebuilds a partly upgraded vehicle. Building construction and rollout use short presentation timers. They do not delay placement, stat changes or orders.
 
 ## Extension boundary
 

@@ -1,6 +1,6 @@
 # Ironvale
 
-[Play on desktop](#play-on-desktop) · [Build a city](#build-a-city) · [Controls](#controls) · [Roadmap](ROADMAP.md) · [Make an extension](native/EXTENSIONS.md) · [Architecture](ARCHITECTURE.md) · [Contribute](CONTRIBUTING.md)
+[Play on desktop](#play-on-desktop) · [Build a city](#build-a-city) · [Controls](#controls) · [Maps](MAPS.md) · [Roadmap](ROADMAP.md) · [Make an extension](native/EXTENSIONS.md) · [Architecture](ARCHITECTURE.md) · [Contribute](CONTRIBUTING.md)
 
 ![A working factory, housing towers and a newly trained column in Twin Lakes](.github/twin-lakes.png)
 
@@ -13,10 +13,22 @@ Ironvale is an open-source 3D strategy and tower defense game built in Godot. Ex
 1. **Start production.** In the City tab, choose Vehicle Works (400 credits) and click clear ground. Leave room around the doors. Click Scout to start the line. Every factory runs its own queue of up to five vehicles.
 2. **Grow the city.** Housing brings tax income and crew. Power plants expand the grid. Refineries supply credits and alloy. Build near gold ore for an extra 55 credits and 2 alloy every ten seconds. Service roads appear automatically between nearby economic buildings. They do not restrict movement.
 3. **Upgrade.** Select a building and hover over Upgrade to see the next tier. A level-two factory unlocks tanks, and level three unlocks siege vehicles. Upgrades speed up queued work. Orders reserve credits, alloy and crew immediately. Undo Last refunds the newest order.
-4. **Command your army.** Press **G** and right-click a flank. Scouts reveal ground, tanks hold approaches and siege guns hit groups. Vehicles fire automatically. Vanguard can collect supply crates worth 100 credits and capture five permanent lookouts.
+4. **Command your army.** Press **G** and right-click a flank. Scouts reveal ground, tanks hold approaches and siege guns hit groups. Vehicles fire automatically. Vanguard can collect supply crates worth 100 credits and capture permanent lookouts.
 5. **Save between waves.** Choose **P → Save City** during preparation. This is one manual slot on this device. On a later launch, choose **P → Load City**. Production, the army, explored territory and upgrades resume. An unsaved game is lost when you quit.
 
-Press **N** to [survey the valley](.github/deployment.png). Choose a clear HQ site and **Deploy HQ** to start with Vanguard and 1,800 credits, or use **Start with Outpost**. All eight enemy approaches adapt to your base. **Classic** keeps the original wave payouts, starting defenses and single scout. Both modes support removable weapon packs.
+### Watch a tank roll off the line
+
+[Watch the 18-second gameplay clip](https://aboudzein.github.io/ironvale/workshop.mp4) or try it in your own city. Select a Vehicle Works, then press **I** to look inside. Upgrade it with **U** and queue a tank. The roof opens, the arms weld the hull and the crane lowers the turret. You can watch the [assembly line](.github/assembly.png) while the rest of the city keeps working. Press **I** again to return.
+
+Select a trained vehicle and press **U** to refit it in place. A service rig replaces its armor in stages. Mark II takes four seconds and Mark III takes six. The vehicle stays still and cannot fire during the work. Each mark adds 30% of base damage and 10% of base range. Building upgrades take effect on purchase while construction plays out.
+
+### Choose or import a map
+
+Press **N** to [survey the battlefield](.github/deployment.png). Use the arrows to choose Twin Lakes or Highland Reach. The larger region has nine times the playable area and four numbered starts. Use **Import Map** to load a new [Ironvale JSON map](MAPS.md). This version is single-player. Keep the original map file installed to resume its cities.
+
+For more room to build, download [Foundry Plains](https://aboudzein.github.io/ironvale/foundry-plains.json) and load it with **N → Import Map**. Its three starting sites share a broad plain. The outpost refinery begins within range of ore.
+
+Choose a clear HQ site and **Deploy HQ** to start with Vanguard and 1,800 credits, or use **Start with Outpost**. All eight enemy approaches adapt to your base. **Classic** keeps the original wave payouts, starting defenses and single scout. Both modes support removable weapon packs.
 
 ## Play on desktop
 
@@ -47,11 +59,13 @@ To reduce scenery and shadow detail, launch with `-- --detail=low`. For example,
 | Rotate | Press `Q` or `R` to turn the view by 45°. Radar stays north-up. |
 | Jump to a flank | Click the minimap or a threat marker. Press `0` or `Home` to return to HQ and reset the view. |
 | Scout | Press `T` and click open ground, a lookout or a supply crate. You can also right-click terrain or the minimap. Vanguard fires automatically. |
-| Build | Click a card or use its number key. Click explored, clear ground. Hold `Shift` to repeat. Use `[` and `]` for other pages. |
+| Build | Click a card or use its number key. Place on explored land. Trees and brush clear automatically. Water, rock, resources, occupied ground and access to HQ still matter. Hold `Shift` to repeat. Use `[` and `]` for other pages. |
 | City economy | `C` opens or closes the ledger. |
 | Production | `B` selects the next factory or places your first. Use `1`–`3` while a factory is selected to queue vehicles. |
-| Command units | Click a vehicle, drag a selection box, Shift-click to change the group, or press `G` for all trained vehicles. Right-click terrain or radar to move. |
-| Upgrade or sell | Select a building. HQ upgrades increase power, income and tank damage. |
+| Select a group | Left-drag a box. Vehicles, including Vanguard, take priority. Box buildings alone to select several. Shift-drag adds to the group, Shift-click toggles a member. |
+| Command vehicles | Press `G` for all trained vehicles. Right-click terrain or radar to move your selection. |
+| Inspect | Select one vehicle or building, then press `I` to move close. Press `I` again or `Esc` to return. |
+| Upgrade or sell | `U` upgrades the selected buildings together or refits one trained vehicle. Improve Vanguard by upgrading HQ. Sell buildings individually. |
 | Start a wave | Press `Space` during preparation. |
 | Call an airstrike | Press `Space` in combat, then click the target. You get one strike per wave. |
 | Cycle game speed · mute · pause | `F` · `M` · `P` |
@@ -66,7 +80,7 @@ Player packs provide weapons and field tips using validated JSON. Trusted GDScri
 
 ## Development
 
-Run `scripts/test-native.sh` for economy, army, save, model, simulation, extension, controls and core-only checks. The [architecture guide](ARCHITECTURE.md) maps features to folders. See [Contributing](CONTRIBUTING.md) for the workflow.
+Run `scripts/test-native.sh` for economy, army, save, model, simulation, map, terrain, extension, selection, controls and core-only checks. The [architecture guide](ARCHITECTURE.md) maps features to folders. See [Contributing](CONTRIBUTING.md) for the workflow.
 
 The [earlier browser prototype](https://aboudzein.github.io/ironvale/) remains playable. It has separate browser saves and its own TypeScript runtime. With Node.js 22.18 or newer, use `npm ci` and `npm start` to run that version.
 

@@ -2,9 +2,12 @@
 
 The first goal is a city worth defending. A player can spend an evening building industry, save the city, then return to command the army it produced. The order below is proposed. Each milestone has a playable test.
 
-## Current development · No Rush
+## Current development · Industry and large maps
 
-- [x] Choose an HQ site, explore Twin Lakes, capture lookouts and build on scouted land.
+- [x] Choose an HQ site, explore Twin Lakes or Highland Reach, capture lookouts and build through soft vegetation.
+- [x] Load [local maps](MAPS.md) from JSON and match saved cities to their original terrain.
+- [x] Watch [vehicle assembly](.github/assembly.png), inspect models and pay for field refits.
+- [x] Box-select Vanguard with trained vehicles or upgrade several buildings in a single order.
 - [x] Keep the camera, radar and tactical controls aligned as the 3D view rotates.
 - [x] Let housing, power and ore refineries support parallel vehicle factories. Keep Classic Defense available.
 - [x] Make every tier visible. Train three vehicle classes, select a group and issue orders.
