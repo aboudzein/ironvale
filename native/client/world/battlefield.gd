@@ -226,14 +226,16 @@ func _vehicle(id: int, kind: String, unit: Dictionary, dt: float, works = null) 
 		model.position = destination
 		Details.ground(model, 0.48 if kind == "siege" else 0.40, "vehicle")
 		_attach(id, model, level)
-		if works is Vector2 and not unit.moving and Terrain.distance(works, unit.pos) < 200.0:
+		if works is Vector2 and Terrain.distance(works, unit.pos) < 255.0:
 			_models[id].gate = Camera.ground(works)
 			_models[id].released = _time
+			# An arrival may already have an automatic order on this frame.
+			_models[id].departure = unit.destination
 	var actor: Dictionary = _models[id]
 	var body: Node3D = actor.node
 	var previous := body.position
-	if actor.has("gate") and not unit.moving and not refitting:
-		Workshop.rollout(actor, destination, _time)
+	if actor.has("gate") and not refitting and (not unit.moving or unit.destination == actor.departure):
+		Workshop.rollout(actor, destination, _time, heading if unit.moving else INF)
 	else:
 		if actor.has("gate"):
 			actor.erase("gate")

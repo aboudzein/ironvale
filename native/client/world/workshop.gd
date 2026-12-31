@@ -70,7 +70,7 @@ static func field_service(actor: Dictionary, unit: Dictionary, clock: float) -> 
 
 ## The simulation reserves a free spot at completion. Turn out of the bay
 ## along the apron before parking there, yielding immediately to player orders.
-static func rollout(actor: Dictionary, destination: Vector3, time: float) -> void:
+static func rollout(actor: Dictionary, destination: Vector3, time: float, course := INF) -> void:
 	var model: Node3D = actor.node
 	var u := clampf((time - actor.released) / ROLLOUT_SECONDS, 0.0, 1.0)
 	var cradle := Vector3(-0.149,0,0.52).rotated(Vector3.UP, Arsenal.YAW)
@@ -84,5 +84,7 @@ static func rollout(actor: Dictionary, destination: Vector3, time: float) -> voi
 	model.position = actor.gate + direction * radius
 	model.position.y += 0.181 * (1.0 - smoothstep(0.20,0.52,u))
 	model.rotation.y = lerp_angle(Arsenal.YAW - PI * 0.5, heading, arc)
+	if is_finite(course):
+		model.rotation.y = lerp_angle(model.rotation.y, course, smoothstep(0.55, 1.0, u))
 	if u >= 1.0:
 		actor.erase("gate")

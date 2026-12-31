@@ -71,6 +71,15 @@ static func draw(h, rect: Rect2) -> void:
 		if game.intel.known(Terrain.CAMPS[i]):
 			var p: Vector2 = rect.position + Terrain.CAMPS[i] * scale
 			_flag(h, p, UNIT if game.outposts.has(i) else h.GOLD)
+	if game.no_rush:
+		var dispatch = game.directives.dispatch
+		for site in dispatch.plans:
+			var p: Vector2 = rect.position + site.pos * scale
+			h.draw_rect(Rect2(p - Vector2(3,3), Vector2(6,6)), h.CYAN, false, 1.3)
+		if dispatch.rally != dispatch.IDLE:
+			var p: Vector2 = rect.position + dispatch.rally * scale
+			h.draw_arc(p, 6, 0, TAU, 16, h.GOLD, 1.5, true)
+			h.draw_circle(p, 1.8, h.GOLD)
 	for index in game.buildings.size():
 		var building: Dictionary = game.buildings[index]
 		var p: Vector2 = rect.position + building.pos * scale

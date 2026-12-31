@@ -11,6 +11,7 @@ var camera
 var model_for_pick: Callable
 var view := {
 	"selected": -1, "tank_selected": false, "placing": "", "targeting": false,
+	"planning": false, "rallying": false, "site_issue": "",
 	"pointer": Vector2(-1,-1), "valid": false, "hover": -1,
 	"army": [], "sites": [], "marquee": Rect2()
 }
@@ -25,12 +26,37 @@ func cancel() -> void:
 	view.tank_selected = false
 	view.placing = ""
 	view.targeting = false
+	view.planning = false
+	view.rallying = false
+	view.site_issue = ""
+	view.valid = false
 	view.army.clear()
 	view.sites.clear()
 	view.marquee = Rect2()
 
 func busy() -> bool:
-	return not view.sites.is_empty() or not view.army.is_empty() or view.tank_selected or view.placing != "" or view.targeting
+	return not view.sites.is_empty() or not view.army.is_empty() or view.tank_selected or aiming()
+
+
+func aiming() -> bool:
+	return view.placing != "" or view.targeting or view.planning or view.rallying
+
+
+func plan_mode() -> void:
+	if not game.no_rush:
+		return
+	var enter: bool = not view.planning
+	var kind: String = view.placing
+	cancel()
+	if enter:
+		view.planning = true
+		view.placing = kind
+
+
+func rally_mode() -> void:
+	if game.no_rush:
+		cancel()
+		view.rallying = true
 
 func _distance(pos: Vector2, point: Vector2, radius: float, height: float) -> float:
 	# Project a vertical capsule for picking from any angle, including roof clicks.
@@ -77,14 +103,28 @@ func track(pos: Vector2) -> void:
 	view.pointer = pos
 	view.hover = -1
 	view.valid = false
+	view.site_issue = ""
 	if pos.x < 0 or pos.y < 0:
 		return
-	if view.placing != "":
+	if view.rallying:
+		view.site_issue = game.directives.dispatch.rally_problem(game, pos)
+		view.valid = view.site_issue.is_empty()
+	elif view.planning:
+		if view.placing != "":
+			view.site_issue = game.directives.dispatch.problem(game, view.placing, pos)
+			view.valid = view.site_issue.is_empty()
+	elif view.placing != "":
 		view.valid = game.can_build(view.placing, pos).is_empty()
 	elif not view.targeting and not view.marquee.has_area():
 		view.hover = hit(pos)
 
 func choose(kind: String) -> void:
+	if view.planning:
+		# Unarm a card without leaving the plan, so a marked site can be removed.
+		view.placing = "" if view.placing == kind else kind
+		return
+	if view.rallying:
+		cancel()
 	if view.placing == kind:
 		cancel()
 		return
@@ -197,8 +237,23 @@ func _select_mobile(id: int, append: bool) -> void:
 
 func click(pos: Vector2, repeat: bool) -> void:
 	var error := ""
-	var id := 0 if view.targeting or not view.placing.is_empty() else _ally(pos)
-	if view.targeting:
+	var id := 0 if aiming() else _ally(pos)
+	if view.rallying:
+		# The out-of-bounds idle sentinel is reserved for the console's Clear action.
+		error = game.directives.dispatch.set_rally(game, pos) if Terrain.inside(pos) else "Outside the map"
+		if error.is_empty():
+			cancel()
+			message.emit("Rally point set for new vehicles", false)
+	elif view.planning:
+		if view.placing == "":
+			error = game.directives.cancel_plan(game, pos)
+			if error.is_empty():
+				message.emit("Blueprint removed", false)
+		else:
+			error = game.directives.plan(game, view.placing, pos)
+			if error.is_empty() and not game.directives.enabled:
+				message.emit("Site marked    •    Press O to enable automated spending", false)
+	elif view.targeting:
 		error = game.strike(pos)
 		if error == "":
 			cancel()
@@ -391,6 +446,9 @@ func select_army() -> void:
 
 func factory() -> void:
 	if not game.no_rush:
+		return
+	if view.planning:
+		choose("factory")
 		return
 	var start: int = view.selected
 	for step in game.buildings.size():

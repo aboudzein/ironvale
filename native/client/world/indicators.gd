@@ -36,12 +36,16 @@ func _draw() -> void:
 		return
 	_effects.ground(self, _time)
 	_orders()
+	if _game.no_rush and not _camera.inspecting:
+		_dispatch()
 	_selection()
 	_markers()
 	_effects.draw(self, _time)
 	if _view.marquee.has_area():
 		draw_rect(_view.marquee, Color(CYAN, 0.12))
 		draw_rect(_view.marquee, CYAN, false, 1.75)
+	if _view.planning or _view.rallying:
+		_mode_hint()
 
 
 func _zone(pos: Vector2, radius: float, tint: Color, fill := true) -> void:
@@ -66,6 +70,89 @@ func _orders() -> void:
 		start = end
 	Ink.ellipse(self, start, 15.0 + 9.0 * sin(_time * 4.0), Terrain.ASPECT, CYAN, 2.0)
 	draw_circle(start, 4, CYAN, true, -1, true)
+
+
+func _dispatch() -> void:
+	var dispatch = _game.directives.dispatch
+	for i in dispatch.plans.size():
+		var site: Dictionary = dispatch.plans[i]
+		var spec: Dictionary = _game.catalog[site.kind]
+		var at := _camera.to_screen(site.pos)
+		var radius: float = spec.radius * _camera.zoom
+		if _camera.field_rect().grow(radius + 15).has_point(at) and _game.intel.known(site.pos):
+			var remove: bool = _view.planning and _view.placing.is_empty() and Terrain.distance(_view.pointer, site.pos) <= spec.radius
+			_blueprint(at, radius, i + 1, spec.name, remove)
+	var rally: Vector2 = dispatch.rally
+	if _game.intel.known(rally):
+		_flag(_camera.to_screen(rally), GOLD)
+	if _view.rallying and Terrain.inside(_view.pointer):
+		var aim := _camera.to_screen(_view.pointer)
+		var color := CLEAR if _view.valid else BLOCKED
+		_flag(aim, color)
+		for side in [Vector2.LEFT, Vector2.RIGHT]:
+			draw_line(aim + side*10, aim + side*24, color, 2, true)
+
+
+func _blueprint(at: Vector2, radius: float, number: int, title: String, remove: bool) -> void:
+	var color := BLOCKED if remove else CYAN
+	Ink.ellipse(self, at, radius, Terrain.ASPECT, Color(color, 0.14))
+	Ink.ellipse(self, at, radius, Terrain.ASPECT, DARK, 3)
+	draw_set_transform(at, 0, Vector2(1, Terrain.ASPECT))
+	for i in 12:
+		var start := TAU * i / 12.0
+		draw_arc(Vector2.ZERO, radius, start, start + TAU / 16.0, 8, color, 2, true)
+	draw_set_transform_matrix(Transform2D.IDENTITY)
+	# At wide zoom the numbered location remains legible without overlapping
+	# neighboring names. Close up, keep the label within the footprint.
+	if radius < 12:
+		draw_circle(at, 4, color, true, -1, true)
+		return
+	var label := "REMOVE" if remove else title.to_upper()
+	var size := FONT.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
+	if size + 43 <= radius * 1.95:
+		var plate := Rect2((at - Vector2((size+40)*0.5,12)).round(), Vector2(size+40,24))
+		draw_rect(plate, DARK)
+		draw_string(FONT, plate.position + Vector2(32,18), label, HORIZONTAL_ALIGNMENT_LEFT, size+3, 16, color)
+		at = plate.position + Vector2(13,12)
+	draw_circle(at, 12, DARK, true, -1, true)
+	draw_arc(at, 10, 0, TAU, 24, color, 1.3, true)
+	draw_string(FONT, at + Vector2(-10,5), str(number), HORIZONTAL_ALIGNMENT_CENTER, 20, 14, color)
+
+
+func _flag(at: Vector2, color: Color) -> void:
+	Ink.ellipse(self, at, 16, Terrain.ASPECT, DARK)
+	Ink.ellipse(self, at, 16, Terrain.ASPECT, color, 2)
+	var tip := at - Vector2(0, 39)
+	draw_line(at, tip, DARK, 5, true)
+	draw_line(at, tip, color, 2, true)
+	var flag := PackedVector2Array([tip, tip+Vector2(26,7), tip+Vector2(0,16)])
+	draw_colored_polygon(flag, color)
+	flag.append(tip)
+	draw_polyline(flag, DARK, 1.5, true)
+
+
+func _mode_hint() -> void:
+	var mode := "RALLY" if _view.rallying else "PLAN"
+	var tint := GOLD if _view.rallying else CYAN
+	var hint := "Click a destination for new vehicles"
+	if _view.planning:
+		hint = "Pick a building card or click a marked site to remove it"
+		if _view.placing != "":
+			hint = "%s    /    Click to mark sites    •    Select the card again to stop placing" % _game.catalog[_view.placing].name
+	if not _view.site_issue.is_empty():
+		hint = _view.site_issue
+		tint = BLOCKED
+	var width := minf(FONT.get_string_size(hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x, 620)
+	var field := _camera.field_rect()
+	var start := Vector2(field.get_center().x - (width + 144) * 0.5, field.end.y - 57).round()
+	var panel := Rect2(start, Vector2(width + 144, 36))
+	draw_rect(panel, DARK)
+	draw_rect(Rect2(start, Vector2(4,36)), tint)
+	draw_string(FONT, start + Vector2(13,24), mode, HORIZONTAL_ALIGNMENT_LEFT, 55, 18, tint)
+	draw_string(FONT, start + Vector2(72,24), hint, HORIZONTAL_ALIGNMENT_LEFT, width + 2, 18, Color.WHITE)
+	var key := Rect2(panel.end - Vector2(49,29), Vector2(38,22))
+	draw_rect(key, Color.WHITE, false, 1)
+	draw_string(FONT, key.position + Vector2(0,16), "ESC", HORIZONTAL_ALIGNMENT_CENTER, 38, 15, Color.WHITE)
 
 
 func _ores() -> void:

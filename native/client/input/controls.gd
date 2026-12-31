@@ -1,6 +1,7 @@
 extends RefCounted
 ## Pointer capture keeps drags separate from building placement and HUD clicks.
 const DRAG_DISTANCE := 5.0
+const MENU_KEYS := {KEY_P: "pause", KEY_E: "extensions", KEY_C: "economy", KEY_O: "directives"}
 var _button := 0
 var _pressed := ""
 var _origin := Vector2.ZERO
@@ -113,8 +114,9 @@ func _click(event: InputEventMouseButton, app) -> void:
 						app.orders.view.marquee = Rect2()
 						reset()
 						return
-					if app.orders.view.placing != "" or app.orders.view.targeting:
+					if app.orders.aiming():
 						app.orders.cancel()
+						reset()
 					elif key == "minimap":
 						app.orders.move(app.map_point(at))
 					elif key == "":
@@ -129,7 +131,7 @@ func _click(event: InputEventMouseButton, app) -> void:
 				_append = event.shift_pressed
 				_selecting = (active and key == "" and button == MOUSE_BUTTON_LEFT
 					and app.camera.field_rect().has_point(at) and not event.alt_pressed
-					and app.orders.view.placing.is_empty() and not app.orders.view.targeting)
+					and not app.orders.aiming())
 				if active and key == "minimap":
 					app.camera.focus(app.map_point(at))
 	elif button == _button:
@@ -163,11 +165,12 @@ func _key(event: InputEventKey, app) -> void:
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if full else DisplayServer.WINDOW_MODE_FULLSCREEN)
 		return
 	if app.hud.menu != "":
-		if key == KEY_ESCAPE or (key == KEY_P and app.hud.menu == "pause") or (key == KEY_E and app.hud.menu == "extensions") or (key == KEY_C and app.hud.menu == "economy"):
+		if key == KEY_ESCAPE or MENU_KEYS.get(key, "") == app.hud.menu:
 			app.action("back")
 		return
 	match key:
 		KEY_ESCAPE:
+			reset()
 			if app.camera.inspecting:
 				app.action("inspect")
 			else:
@@ -194,6 +197,10 @@ func _key(event: InputEventKey, app) -> void:
 		KEY_C:
 			if app.game.no_rush:
 				app.action("economy")
+		KEY_O, KEY_L:
+			if app.game.no_rush:
+				reset()
+				app.action("directives" if key == KEY_O else "auto/plan")
 		KEY_Q: app.camera.orbit(-1)
 		KEY_R: app.camera.orbit(1)
 		KEY_BRACKETLEFT: app.action("prev")
