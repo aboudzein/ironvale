@@ -6,6 +6,7 @@ var _pressed := ""
 var _origin := Vector2.ZERO
 var _dragging := false
 var _selecting := false
+var _append := false
 var _velocity := Vector2.ZERO
 var _last_motion := 0
 
@@ -14,6 +15,7 @@ func reset() -> void:
 	_button = 0
 	_dragging = false
 	_selecting = false
+	_append = false
 	_pressed = ""
 	_velocity = Vector2.ZERO
 
@@ -39,6 +41,8 @@ func edge_motion(pointer: Vector2, field: Rect2, screen: Vector2) -> Vector2:
 
 
 func direction(pointer: Vector2, camera) -> Vector2:
+	if _selecting:
+		return Vector2.ZERO
 	var keys := Vector2(
 		int(Input.is_physical_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT)) -
 		int(Input.is_physical_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT)),
@@ -59,9 +63,9 @@ func handle(event: InputEvent, app) -> void:
 			_motion(event, app)
 		elif event is InputEventMouseButton:
 			_click(event, app)
-	elif event is InputEventMagnifyGesture and app.hud.menu == "" and app.camera.field_rect().has_point(event.position):
+	elif event is InputEventMagnifyGesture and not _selecting and app.hud.menu == "" and app.camera.field_rect().has_point(event.position):
 		app.camera.zoom_by(event.factor, event.position)
-	elif event is InputEventPanGesture and app.hud.menu == "" and app.camera.field_rect().has_point(event.position):
+	elif event is InputEventPanGesture and not _selecting and app.hud.menu == "" and app.camera.field_rect().has_point(event.position):
 		app.camera.drag(-event.delta * 24)
 
 
@@ -74,13 +78,22 @@ func _motion(event: InputEventMouseMotion, app) -> void:
 		if not _dragging and _origin.distance_to(event.position) < DRAG_DISTANCE:
 			return
 		if _selecting:
-			_dragging = true
-			app.orders.view.marquee = Rect2(_origin, event.position - _origin).abs().intersection(app.camera.field_rect())
+			_marquee(event.position, app)
 			return
 		app.camera.drag(event.relative if _dragging else event.position - _origin)
 		_dragging = true
 		_velocity = event.velocity
 		_last_motion = Time.get_ticks_msec()
+
+
+func _marquee(at: Vector2, app) -> void:
+	if not _dragging:
+		# Stop any residual glide once the pointer is anchoring a selection.
+		app.camera.drag(Vector2.ZERO)
+		_dragging = true
+	var rect := Rect2(_origin, at - _origin).abs()
+	rect.size = rect.size.max(Vector2.ONE)
+	app.orders.view.marquee = rect.intersection(app.camera.field_rect())
 
 
 func _click(event: InputEventMouseButton, app) -> void:
@@ -91,11 +104,15 @@ func _click(event: InputEventMouseButton, app) -> void:
 	if event.pressed:
 		match button:
 			MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN:
-				if active and key == "":
+				if active and key == "" and not _selecting:
 					var step := 1.15 if button == MOUSE_BUTTON_WHEEL_UP else 1.0 / 1.15
 					app.camera.zoom_by(pow(step, event.factor if event.factor else 1.0), at)
 			MOUSE_BUTTON_RIGHT:
 				if active:
+					if _selecting:
+						app.orders.view.marquee = Rect2()
+						reset()
+						return
 					if app.orders.view.placing != "" or app.orders.view.targeting:
 						app.orders.cancel()
 					elif key == "minimap":
@@ -103,24 +120,32 @@ func _click(event: InputEventMouseButton, app) -> void:
 					elif key == "":
 						app.orders.move(app.camera.to_world(at))
 			MOUSE_BUTTON_LEFT, MOUSE_BUTTON_MIDDLE:
+				if _button:
+					return
 				reset()
 				_button = button
 				_pressed = key
 				_origin = at
-				_selecting = (active and key == "" and button == MOUSE_BUTTON_LEFT and app.game.no_rush
-					and not app.game.army.units.is_empty() and not event.alt_pressed
+				_append = event.shift_pressed
+				_selecting = (active and key == "" and button == MOUSE_BUTTON_LEFT
+					and app.camera.field_rect().has_point(at) and not event.alt_pressed
 					and app.orders.view.placing.is_empty() and not app.orders.view.targeting)
 				if active and key == "minimap":
 					app.camera.focus(app.map_point(at))
 	elif button == _button:
-		if _dragging:
-			if _selecting:
-				app.orders.select_area(event.shift_pressed)
-			elif Time.get_ticks_msec() - _last_motion < 65:
+		if _selecting and active and (_dragging or _origin.distance_to(at) >= DRAG_DISTANCE):
+			# Some window systems deliver a coalesced motion or only the release.
+			_marquee(at, app)
+			app.orders.select_area(_append or event.shift_pressed)
+		elif active and _pressed == "" and not _dragging and _origin.distance_to(at) >= DRAG_DISTANCE:
+			# A coalesced pan cannot double as a build, strike or field click.
+			app.camera.drag(at - _origin)
+		elif _dragging:
+			if Time.get_ticks_msec() - _last_motion < 65:
 				app.camera.release(_velocity)
 		elif button == MOUSE_BUTTON_LEFT and key == _pressed:
 			if key == "" and active:
-				app.orders.click(app.camera.to_world(at), event.shift_pressed)
+				app.orders.click(app.camera.to_world(at), _append or event.shift_pressed)
 			elif key != "minimap":
 				app.action(key)
 		reset()
@@ -128,6 +153,11 @@ func _click(event: InputEventMouseButton, app) -> void:
 
 func _key(event: InputEventKey, app) -> void:
 	var key := event.keycode
+	if _selecting and _dragging:
+		if key == KEY_ESCAPE:
+			app.orders.view.marquee = Rect2()
+			reset()
+		return
 	if key == KEY_F11:
 		var full := DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if full else DisplayServer.WINDOW_MODE_FULLSCREEN)
@@ -137,7 +167,11 @@ func _key(event: InputEventKey, app) -> void:
 			app.action("back")
 		return
 	match key:
-		KEY_ESCAPE: app.action("cancel" if app.orders.busy() else "pause")
+		KEY_ESCAPE:
+			if app.camera.inspecting:
+				app.action("inspect")
+			else:
+				app.action("cancel" if app.orders.busy() else "pause")
 		KEY_SPACE: app.action("primary")
 		KEY_P: app.action("pause")
 		KEY_N: app.action("survey")
@@ -149,6 +183,12 @@ func _key(event: InputEventKey, app) -> void:
 		KEY_PLUS, KEY_EQUAL, KEY_KP_ADD: app.action("in")
 		KEY_MINUS, KEY_KP_SUBTRACT: app.action("out")
 		KEY_T: app.action("tank")
+		KEY_I: app.action("inspect")
+		KEY_U:
+			if app.orders.view.selected >= 0 or not app.orders.view.sites.is_empty():
+				app.action("upgrade")
+			elif app.game.no_rush:
+				app.action("refit")
 		KEY_G: app.action("army")
 		KEY_B: app.action("works")
 		KEY_C:

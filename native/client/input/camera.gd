@@ -3,6 +3,7 @@ extends RefCounted
 const Terrain = preload("res://game/terrain.gd")
 const SIDEBAR := 316.0
 const DEFAULT_ZOOM := 0.97
+const MAX_ZOOM := 8.0
 const UNITS := 100.0
 var size := Vector2(1600, 900)
 var headquarters: Vector2 = Terrain.START[0]
@@ -14,6 +15,11 @@ var _velocity := Vector2.ZERO
 var _target_zoom := zoom
 var _pivot := Vector2.ZERO
 var _aim := Vector2(-1, -1)
+var inspecting := false
+var _return_center := Vector2.ZERO
+var _return_zoom := DEFAULT_ZOOM
+var _return_yaw := 0.0
+var _inspect_lift := 0.0
 
 
 func field_rect() -> Rect2:
@@ -49,13 +55,16 @@ func to_screen(point: Vector2, height := 0.0) -> Vector2:
 
 func apply_to(lens: Camera3D) -> void:
 	lens.size = size.y / (UNITS * zoom)
-	var depth := clampf(lens.size * 0.5 + 5, 12, 39)
-	lens.near = 48.0 - depth
-	lens.far = 48.0 + depth
+	# Cover the full ground plane at survey scale, even on large or tall maps.
+	var slope := sqrt(1.0 - Terrain.ASPECT * Terrain.ASPECT) / Terrain.ASPECT
+	var depth := maxf(12.0, lens.size * 0.5 * slope + 5.0)
+	var distance := maxf(48.0, depth + 5.0)
+	lens.near = distance - depth
+	lens.far = distance + depth
 	# The sidebar occludes the right of the physical viewport. Center on playable pixels.
 	var focus_at := ground(to_world(size / 2.0))
 	var axes := Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, -asin(Terrain.ASPECT))
-	lens.transform = Transform3D(axes, focus_at + axes.z * 48.0)
+	lens.transform = Transform3D(axes, focus_at + axes.z * distance)
 
 
 func _bounded(point: Vector2) -> Vector2:
@@ -71,9 +80,44 @@ func _bounded(point: Vector2) -> Vector2:
 
 
 func focus(point: Vector2) -> void:
+	inspecting = false
 	_velocity = Vector2.ZERO
 	_aim = point.clamp(Vector2.ZERO, Terrain.WORLD)
 	_pivot = anchor()
+
+
+func _view_scale() -> float:
+	# Preserve the framing across wide and tall logical viewports.
+	return minf(size.y / 900.0, field_rect().size.x / 1284.0)
+
+
+func inspect(point: Vector2, magnification: float, height: float) -> void:
+	if inspecting:
+		_target_zoom = _return_zoom
+		_target_yaw = _return_yaw
+		focus(_return_center)
+		return
+	_return_center = center
+	_return_zoom = zoom
+	_return_yaw = yaw
+	focus(point)
+	inspecting = true
+	_target_zoom = magnification * _view_scale()
+	_inspect_lift = height * UNITS * sqrt(1.0 - Terrain.ASPECT * Terrain.ASPECT)
+
+
+func follow_inspection(point: Vector2) -> void:
+	# Follow the displacement directly so a fast scout cannot outrun the zoom.
+	if inspecting:
+		center = _bounded(center + (point - _aim))
+		_aim = point
+
+
+func release_inspection() -> void:
+	if inspecting:
+		inspecting = false
+		_aim = Vector2(-1, -1)
+		_target_zoom = zoom
 
 
 func home() -> void:
@@ -89,13 +133,15 @@ func orbit(step: int) -> void:
 
 
 func zoom_by(factor: float, at: Vector2) -> void:
+	release_inspection()
 	_aim = Vector2(-1, -1)
 	_pivot = at
 	_velocity = Vector2.ZERO
-	_target_zoom = clampf(_target_zoom * factor, scale_min(), maxf(2.65, scale_min()))
+	_target_zoom = clampf(_target_zoom * factor, scale_min(), maxf(MAX_ZOOM * _view_scale(), scale_min()))
 
 
 func drag(delta: Vector2) -> void:
+	release_inspection()
 	_aim = Vector2(-1, -1)
 	_target_zoom = zoom
 	_velocity = Vector2.ZERO
@@ -116,13 +162,19 @@ func advance(dt: float, viewport: Vector2, direction: Vector2) -> void:
 		yaw = _target_yaw
 	center += before - to_world(_pivot)
 	if direction != Vector2.ZERO:
+		release_inspection()
 		_aim = Vector2(-1, -1)
 	if _aim.x >= 0:
-		var goal := _bounded(_aim)
+		var point := _aim
+		if inspecting:
+			# Aim partway up the selected model even when the player rotates.
+			point += _delta(Vector2(0, -_inspect_lift * zoom))
+		var goal := _bounded(point)
 		center = center.lerp(goal, 1.0 - exp(-14.0 * dt))
 		if center.distance_to(goal) < 0.1 and absf(_target_zoom - zoom) < 0.0001:
 			center = goal
-			_aim = Vector2(-1, -1)
+			if not inspecting:
+				_aim = Vector2(-1, -1)
 	else:
 		var rate := 10.0 if direction == Vector2.ZERO else 15.0
 		var blend := 1.0 - exp(-rate * dt)

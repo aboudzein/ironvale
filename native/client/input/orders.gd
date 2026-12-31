@@ -1,14 +1,18 @@
 extends RefCounted
 ## Translates a player's selection into mission orders. Never spends resources directly.
 const Terrain = preload("res://game/terrain.gd")
+const Routes = preload("res://game/navigation.gd")
+const Army = preload("res://game/army.gd")
 const HEIGHT := {"hq": 1.42, "cannon": 0.65, "tesla": 1.28, "missile": 0.83, "power": 1.22, "refinery": 1.13, "district": 0.74, "factory": 0.95}
+const VEHICLE_ZOOM := {"scout": 7.8, "tank": 6.1, "siege": 5.2}
 signal message(text: String, bad: bool)
 var game
 var camera
+var model_for_pick: Callable
 var view := {
 	"selected": -1, "tank_selected": false, "placing": "", "targeting": false,
 	"pointer": Vector2(-1,-1), "valid": false, "hover": -1,
-	"army": [], "marquee": Rect2()
+	"army": [], "sites": [], "marquee": Rect2()
 }
 
 func _init(mission, viewport) -> void:
@@ -16,15 +20,17 @@ func _init(mission, viewport) -> void:
 	camera = viewport
 
 func cancel() -> void:
+	camera.release_inspection()
 	view.selected = -1
 	view.tank_selected = false
 	view.placing = ""
 	view.targeting = false
 	view.army.clear()
+	view.sites.clear()
 	view.marquee = Rect2()
 
 func busy() -> bool:
-	return view.selected >= 0 or not view.army.is_empty() or view.tank_selected or view.placing != "" or view.targeting
+	return not view.sites.is_empty() or not view.army.is_empty() or view.tank_selected or view.placing != "" or view.targeting
 
 func _distance(pos: Vector2, point: Vector2, radius: float, height: float) -> float:
 	# Project a vertical capsule for picking from any angle, including roof clicks.
@@ -36,17 +42,24 @@ func _distance(pos: Vector2, point: Vector2, radius: float, height: float) -> fl
 	return offset.length_squared()
 
 
-func hit(pos: Vector2) -> int:
-	var best := 1.0
+func _height(b: Dictionary) -> float:
+	if b.sprite == "district":
+		return [0.66, 1.03, 1.65][b.level - 1]
+	if b.sprite == "factory":
+		return [0.95, 1.22, 1.49][b.level - 1]
+	return HEIGHT[b.sprite]
+
+
+func hit(pos: Vector2, pick_roof := false) -> int:
+	var best := INF if pick_roof else 1.0
 	var index := -1
+	var pointer: Vector2 = camera.to_screen(pos)
 	for i in game.buildings.size():
 		var b: Dictionary = game.buildings[i]
-		var height: float = HEIGHT[b.sprite]
-		if b.sprite == "district":
-			height = [0.66, 1.03, 1.65][b.level - 1]
-		elif b.sprite == "factory":
-			height = [0.95, 1.22, 1.49][b.level - 1]
+		var height := _height(b)
 		var score := _distance(pos, b.pos, b.radius * 0.95, height * 0.75)
+		if pick_roof and score >= 1.0 and not _overlaps(Rect2(pointer - Vector2.ONE, Vector2(2,2)), b.pos, b.pos, b.radius, height):
+			continue
 		if score < best:
 			best = score
 			index = i
@@ -54,6 +67,13 @@ func hit(pos: Vector2) -> int:
 
 
 func track(pos: Vector2) -> void:
+	if camera.inspecting:
+		if view.tank_selected:
+			camera.follow_inspection(game.tank.pos)
+		elif view.army.size() == 1:
+			camera.follow_inspection(game.army.get_unit(view.army[0]).pos)
+		elif view.selected < 0:
+			camera.release_inspection()
 	view.pointer = pos
 	view.hover = -1
 	view.valid = false
@@ -61,7 +81,7 @@ func track(pos: Vector2) -> void:
 		return
 	if view.placing != "":
 		view.valid = game.can_build(view.placing, pos).is_empty()
-	elif not view.targeting:
+	elif not view.targeting and not view.marquee.has_area():
 		view.hover = hit(pos)
 
 func choose(kind: String) -> void:
@@ -82,6 +102,29 @@ func tank() -> void:
 	view.tank_selected = true
 	camera.focus(game.tank.pos)
 
+
+func inspect() -> void:
+	if view.selected >= 0 and view.selected < game.buildings.size():
+		var b: Dictionary = game.buildings[view.selected]
+		camera.inspect(b.pos, 2.85 if b.sprite == "hq" else 3.05, 0.43)
+	elif view.tank_selected and view.army.is_empty():
+		camera.inspect(game.tank.pos, VEHICLE_ZOOM.tank, 0.26)
+	elif view.army.size() == 1 and not view.tank_selected:
+		var unit: Dictionary = game.army.get_unit(view.army[0])
+		camera.inspect(unit.pos, VEHICLE_ZOOM[unit.kind], 0.26)
+	else:
+		message.emit("Select one vehicle or building to inspect", false)
+
+
+func refit() -> void:
+	if view.army.size() != 1 or view.tank_selected:
+		message.emit("Upgrade HQ to improve Vanguard" if view.tank_selected and view.army.is_empty() else "Select one trained vehicle to upgrade", false)
+		return
+	var error: String = game.refit(view.army[0])
+	if not error.is_empty():
+		message.emit(error, true)
+
+
 func _supply(pos: Vector2) -> int:
 	for i in Terrain.SUPPLIES.size():
 		if not game.claimed.has(i) and game.intel.known(Terrain.SUPPLIES[i]) and _distance(pos, Terrain.SUPPLIES[i], 47, 0.65) < 1.0:
@@ -99,6 +142,8 @@ func _lookout(pos: Vector2) -> int:
 func move(pos: Vector2) -> void:
 	if not view.army.is_empty():
 		var result: String = game.command(view.army, pos)
+		if result.is_empty() and view.tank_selected:
+			result = _move_vanguard_with_group(pos)
 		if not result.is_empty():
 			message.emit(result, true)
 		return
@@ -110,9 +155,49 @@ func move(pos: Vector2) -> void:
 	if error != "":
 		message.emit(error, true)
 
+
+func _move_vanguard_with_group(target: Vector2) -> String:
+	# Army reserves Vanguard's current position first. Fit it into a free
+	# neighboring slot only after the trained formation accepted its orders.
+	var occupied: Array[Vector2] = []
+	for unit: Dictionary in game.army.units:
+		occupied.append(unit.destination if unit.moving else unit.pos)
+	var planner := Routes.new(game.buildings, Routes.TANK_RADIUS)
+	for ring in ceili(sqrt(float(occupied.size()))) + 4:
+		var count := maxi(1, ring * 6)
+		for j in count:
+			var offset := Vector2.from_angle(j * TAU / count) * ring * Army.SPACING
+			var slot := target + offset / Terrain.GROUND
+			if not Terrain.inside(slot) or occupied.any(func(p: Vector2) -> bool: return Terrain.distance(p,slot) < 92):
+				continue
+			if not planner.route(game.tank.pos, slot).is_empty():
+				return game.order(slot)
+	return "Formation moving. No open route for Vanguard."
+
+
+func _select_sites(sites: Array) -> void:
+	cancel()
+	view.sites.assign(sites)
+	view.selected = sites.front() if sites.size() == 1 else -1
+
+
+func _select_mobile(id: int, append: bool) -> void:
+	var was_vanguard: bool = view.tank_selected and view.army.is_empty()
+	if not append or not view.sites.is_empty():
+		cancel()
+	else:
+		camera.release_inspection()
+	if id == -1:
+		view.tank_selected = not view.tank_selected if append else not was_vanguard
+	elif view.army.has(id):
+		view.army.erase(id)
+	else:
+		view.army.append(id)
+
+
 func click(pos: Vector2, repeat: bool) -> void:
 	var error := ""
-	var id := _ally(pos)
+	var id := 0 if view.targeting or not view.placing.is_empty() else _ally(pos)
 	if view.targeting:
 		error = game.strike(pos)
 		if error == "":
@@ -124,31 +209,27 @@ func click(pos: Vector2, repeat: bool) -> void:
 			if kind == "refinery" and game.ore_bonus(pos) > 0:
 				message.emit("Ore connected    +55 credits and 2 alloy per cycle" if game.no_rush else "Ore connected   +%d credits per wave" % game.ore_bonus(pos), false)
 			if not repeat or game.credits < game.catalog[kind].cost:
-				cancel()
 				if game.no_rush:
-					view.selected = game.buildings.size() - 1
+					_select_sites([game.buildings.size() - 1])
+				else:
+					cancel()
 	elif id != 0:
-		if not repeat:
-			cancel()
-		if view.army.has(id):
-			view.army.erase(id)
-		else:
-			view.selected = -1
-			view.tank_selected = false
-			view.army.append(id)
-	elif _distance(pos, game.tank.pos, 47, 0.44) < 1.0:
-		var was_selected: bool = view.tank_selected
-		cancel()
-		view.tank_selected = not was_selected
+		_select_mobile(id, repeat)
 	else:
-		var site := hit(pos)
+		var site := hit(pos, true)
+		if repeat:
+			if site >= 0:
+				var sites: Array = view.sites.duplicate()
+				if sites.has(site):
+					sites.erase(site)
+				else:
+					sites.append(site)
+				_select_sites(sites)
+			return
 		if site < 0 and (not view.army.is_empty() or view.tank_selected or _supply(pos) >= 0 or _lookout(pos) >= 0):
 			move(pos)
 			return
-		var previous: int = view.selected
-		cancel()
-		if previous != site:
-			view.selected = site
+		_select_sites([site] if site >= 0 and view.selected != site else [])
 	if error != "":
 		message.emit(error, true)
 
@@ -162,6 +243,10 @@ func primary() -> void:
 		view.targeting = armed
 
 func alter(selling: bool) -> void:
+	if view.sites.size() > 1:
+		if not selling:
+			_upgrade_group()
+		return
 	var i: int = view.selected
 	if i < 0 or i >= game.buildings.size():
 		return
@@ -172,20 +257,125 @@ func alter(selling: bool) -> void:
 		cancel()
 
 
+## One quote for the whole selection. Never buy a partial batch when credits
+## or net grid capacity are short. Producers must go online before consumers.
+func upgrade_plan() -> Dictionary:
+	var producers := []
+	var consumers := []
+	var credits := 0
+	var power := 0
+	for site: int in view.sites:
+		var b: Dictionary = game.buildings[site]
+		if b.level >= 3:
+			continue
+		var change: int = game.stats(b.kind, b.level + 1).power - b.stats.power
+		if change < 0:
+			producers.append(site)
+		else:
+			consumers.append(site)
+		credits += game.upgrade_cost(site)
+		power += change
+	var sites := producers + consumers
+	var issue := ""
+	if sites.is_empty():
+		issue = "All buildings at maximum level"
+	elif game.credits < credits:
+		issue = "Need %d more credits for the group" % (credits - game.credits)
+	elif game.used() + power > game.capacity():
+		issue = "Need %d more power for the group" % (game.used() + power - game.capacity())
+	return {"sites": sites, "credits": credits, "power": power, "issue": issue}
+
+
+func _upgrade_group() -> void:
+	var plan := upgrade_plan()
+	if not plan.issue.is_empty():
+		message.emit(plan.issue, true)
+		return
+	for site: int in plan.sites:
+		var error: String = game.upgrade(site)
+		if not error.is_empty():
+			message.emit(error, true)
+			return
+	var noun := "building" if plan.sites.size() == 1 else "buildings"
+	message.emit("Upgraded %d %s for %d credits" % [plan.sites.size(), noun, plan.credits], false)
+
+
 func _ally(pos: Vector2) -> int:
+	var cursor: Vector2 = camera.to_screen(pos)
+	var rect := Rect2(cursor - Vector2.ONE, Vector2(2,2))
 	for unit in game.army.units:
-		if _distance(pos, unit.pos, 45, 0.45) < 1.0:
+		if _overlaps(rect, unit.id, unit.pos, 45, 0.45):
 			return unit.id
+	if _overlaps(rect, -1, game.tank.pos, 47, 0.44):
+		return -1
 	return 0
 
 
+## Only resolve the visible mesh parts on a click or release near a silhouette.
+## Hover and units well inside a large selection need no mesh queries.
+func _overlaps(rect: Rect2, key: Variant, pos: Vector2, radius: float, height: float) -> bool:
+	var base: Vector2 = camera.to_screen(pos)
+	if rect.has_point(base) or rect.has_point(camera.to_screen(pos, height * 0.5)):
+		return true
+	var reach: float = maxf(radius * 2.0 + height * camera.UNITS, 260.0) * camera.zoom
+	if not rect.grow(reach).has_point(base):
+		return false
+	var model: Node3D = model_for_pick.call(key) if model_for_pick.is_valid() else null
+	if not model:
+		# A fresh order can arrive before the first rendered frame.
+		var roof: Vector2 = camera.to_screen(pos, height)
+		var closest := Vector2(base.x, clampf(rect.get_center().y, roof.y, base.y))
+		var delta := (closest - closest.clamp(rect.position,rect.end)) * Terrain.GROUND
+		return delta.length() <= radius * camera.zoom
+	var corners := PackedVector2Array([rect.position, Vector2(rect.end.x,rect.position.y),
+		rect.end, Vector2(rect.position.x,rect.end.y)])
+	for part in model.get_children():
+		if not part is MeshInstance3D or not part.visible or part.name == "Contact":
+			continue
+		var bounds: AABB = part.get_aabb()
+		var transform: Transform3D = model.transform * part.transform
+		var projected := PackedVector2Array()
+		for i in 8:
+			var point := transform * bounds.get_endpoint(i)
+			var ground: Vector2 = Vector2(point.x, point.z * Terrain.ASPECT) * camera.UNITS
+			projected.append(camera.to_screen(ground, point.y))
+		var hull := Geometry2D.convex_hull(projected)
+		if not Geometry2D.intersect_polygons(hull, corners).is_empty():
+			return true
+	return false
+
+
 func select_area(append: bool) -> void:
-	var rect: Rect2 = view.marquee
-	var prior: Array = view.army.duplicate() if append else []
-	cancel()
+	var rect: Rect2 = view.marquee.abs().intersection(camera.field_rect())
+	view.marquee = Rect2()
+	if not rect.has_area():
+		return
+	var tank := _overlaps(rect, -1, game.tank.pos, 47, 0.44)
+	var ids := {}
 	for unit in game.army.units:
-		if rect.has_point(camera.to_screen(unit.pos, 0.25)) or prior.has(unit.id):
-			view.army.append(unit.id)
+		if _overlaps(rect, unit.id, unit.pos, 45, 0.45):
+			ids[unit.id] = true
+	# Vehicles take precedence over buildings when a box touches both.
+	if tank or not ids.is_empty():
+		if not append or not view.sites.is_empty():
+			cancel()
+		else:
+			camera.release_inspection()
+		view.tank_selected = view.tank_selected or tank
+		for id in view.army:
+			ids.erase(id)
+		view.army.append_array(ids.keys())
+		return
+	var sites := {}
+	if append:
+		for site in view.sites:
+			sites[site] = true
+	for i in game.buildings.size():
+		var b: Dictionary = game.buildings[i]
+		if not sites.has(i) and _overlaps(rect, b.pos, b.pos, b.radius, _height(b)):
+			sites[i] = true
+	if not append or not sites.is_empty():
+		_select_sites(sites.keys())
 
 
 func select_army() -> void:
@@ -206,8 +396,7 @@ func factory() -> void:
 	for step in game.buildings.size():
 		var i := posmod(start + step + 1, game.buildings.size())
 		if game.buildings[i].kind == "factory":
-			cancel()
-			view.selected = i
+			_select_sites([i])
 			camera.focus(game.buildings[i].pos)
 			return
 	choose("factory")
