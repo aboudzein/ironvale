@@ -1,4 +1,4 @@
-import { ASPECT, MAX_HP, ROAD, SITES, STRIKE_RADIUS, WAVES, WORLD } from './types.ts'
+import { ASPECT, MAX_HP, MISSILE_FLIGHT, ROAD, SITES, STRIKE_RADIUS, WAVES, WORLD } from './types.ts'
 import type { Building, BuildKind, Enemy, GameEvent, Kind, Mission, Phase, Point, Stats, Vehicle } from './types.ts'
 
 // Formations are in marching order. Short groups make the timing of each
@@ -295,7 +295,7 @@ export class Game implements Mission {
       b.cooldown = spec.interval
       const targets = [point(first)]
       if (b.kind === 'missile') {
-        this.missiles.push({ at: point(first), damage: spec.damage, target: first.id, flight: 0.32 })
+        this.missiles.push({ at: point(first), damage: spec.damage, target: first.id, flight: MISSILE_FLIGHT })
       } else first.hp -= spec.damage
       if (b.kind === 'tesla') {
         first.slow = 0.85

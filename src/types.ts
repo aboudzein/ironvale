@@ -8,6 +8,7 @@ export const WAVES = 12
 export const MAX_HP = 20
 export const ASPECT = 0.72 // range disk vertical scale, also applies to splash and airstrikes
 export const STRIKE_RADIUS = 160
+export const MISSILE_FLIGHT = 0.32
 export const WORLD = { width: 1672, height: 941 }
 export const ROAD: Point[] = [
   [-70, 356], [10, 362], [165, 371], [311, 381], [374, 392], [410, 405],

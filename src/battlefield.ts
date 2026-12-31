@@ -386,6 +386,7 @@ export class Battlefield {
     c.save()
     c.drawImage(this.art.valley, 0, 0)
     atmosphere(c, time)
+    this.effects.ground(c, time)
     if (game.phase === 'prep') routeArrows(c, time)
 
     const focus = selected === -1 ? hover : selected

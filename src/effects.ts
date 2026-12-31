@@ -1,4 +1,4 @@
-import { ASPECT, SITES, STRIKE_RADIUS, type GameEvent, type Point } from './types.ts'
+import { ASPECT, MISSILE_FLIGHT, SITES, STRIKE_RADIUS, type GameEvent, type Point } from './types.ts'
 import { WIDTH } from './sprites.ts'
 
 // All distances are map pixels and all times are seconds. Using the rendering
@@ -111,14 +111,19 @@ function burst(c: Ctx, pos: Point, age: number, seed: number, size: number) {
   const { x, y } = pos
   // A bright flash, an expanding ring of dust, then drifting smoke.
   const flash = (1 - Math.min(1, age * 3)) ** 2
-  bloom(c, x, y, size * 2.5, size * 1.7, '#ff6b0b', flash)
-  for (let i = 0; i < 7; i++) {
-    const dx = Math.sin(i * 2.4) * size, dy = Math.cos(i * 2.4) * size * 0.64
+  bloom(c, x, y, size * 2.5, size * 1.7, '#ff6b0b', flash * 0.76)
+  for (let i = 0; i < 12; i++) {
+    const angle = i * 2.4 + seed
+    const dx = Math.sin(angle) * size, dy = Math.cos(angle) * size * 0.64
     const px = x + dx * Math.sqrt(age) + size * age * 0.4
     const py = y + dy * Math.sqrt(age) - size * age * (1.3 + noise(seed + i))
-    const r = size * (0.28 + age * 0.6)
-    bloom(c, px, py, r, r, '#3c3532', (1 - age) ** 2 * 0.96)
-    bloom(c, px, py, r * 1.2, r * 1.2, '#ff6811', Math.max(0, 1 - age * 2.0) ** 1.6)
+    const r = size * (0.16 + age * 0.7 + noise(seed + 56 + i) * 0.19)
+    bloom(c, px, py, r * 1.2, r, i % 3 ? '#413532' : '#211e1b', (1 - age) ** 1.5)
+    if (age < 0.42) {
+      const heat = (1 - age / 0.42) ** 1.8
+      bloom(c, px, py, r * 1.2, r, '#ff6611', heat)
+      bloom(c, px, py + r * 0.2, r * 0.68, r * 0.54, '#ffdb67', heat * 1.8)
+    }
   }
   bloom(c, x, y - size * age, size, size, '#fffbd7', flash * 2.4)
   if (age > 0.66) return
@@ -231,15 +236,33 @@ function construction(c: Ctx, e: Extract<GameEvent, {site: number; type: 'sell' 
 
 export class Effects {
   private active: Effect[] = []
+  private scorch: { at: Point; born: number; size: number }[] = []
   private sequence = 0
   update(events: GameEvent[], time: number) {
     for (const e of events) {
       if (!('at' in e || 'site' in e)) continue
-      const life = e.type === 'shot' ? (e.kind === 'cannon' ? 0.13 : e.kind === 'tesla' ? 0.23 : 0.64)
+      if (e.type === 'destroy' || e.type === 'strike') {
+        this.scorch.push({ at: e.at, born: time, size: e.type === 'strike' ? 110 : 38 })
+      }
+      const life = e.type === 'shot' ? (e.kind === 'cannon' ? 0.13 : e.kind === 'tesla' ? 0.23 : 2 * MISSILE_FLIGHT)
         : e.type === 'strike' ? 1.1 : e.type === 'destroy' || e.type === 'breach' ? 0.86 : 0.58
       this.active.push({ event: e, born: time, life, seed: ++this.sequence })
     }
     this.active = this.active.filter(fx => time - fx.born < fx.life)
+    this.scorch = this.scorch.filter(fx => time - fx.born < 7)
+  }
+
+  ground(c: Ctx, time: number) {
+    for (const { at, born, size } of this.scorch) {
+      const fade = 1 - (time - born) / 7
+      bloom(c, at.x, at.y, size, size * 0.62, '#34241c', fade * 0.76)
+      for (let i = 0; i < 8; i++) {
+        const x = at.x + size * 0.49 * Math.cos(i * 2.4)
+        const y = at.y + size * 0.27 * Math.sin(i * 2.4)
+        const r = size * (0.13 + 0.17 * noise(i + at.x))
+        bloom(c, x, y, r, r * 0.75, '#281b14', fade * 0.55)
+      }
+    }
   }
 
   draw(c: Ctx, time: number) {
