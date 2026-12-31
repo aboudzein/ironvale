@@ -1,17 +1,24 @@
 extends RefCounted
 ## Modal pages share the same hit regions as the battlefield toolbar.
+const GameMenu = preload("res://client/ui/game_menu.gd")
 const Standing = preload("res://client/ui/standing_panel.gd")
 const Ledger = preload("res://client/ui/ledger.gd")
 const PAGE_SIZE := 3
 const SELECT_HINT := "Left-drag a box to select vehicles or buildings. Vehicles take priority. Shift-drag adds to the group. Shift-click toggles one member."
 const CONFIRMATIONS := {
 	"restart": ["RESTART MISSION?", "Your current base will be lost. Enabled extensions will apply to the new skirmish.", "new", "RESTART"],
-	"overwrite": ["REPLACE SAVED CITY?", "Saving this city will replace the city in your only save slot. You cannot undo this.", "overwrite_ok", "REPLACE SAVE"],
-	"restore": ["LOAD SAVED CITY?", "Return to your saved No Rush city. You will lose unsaved progress in the current skirmish.", "restore_ok", "LOAD CITY"],
+	"overwrite": ["REPLACE SLOT %d?", "The current game will replace the existing save in this slot. Your other games will be kept.", "overwrite_ok", "REPLACE SAVE"],
+	"restore": ["LOAD SLOT %d?", "Loading this game will discard unsaved progress in the current mission.", "restore_ok", "LOAD GAME"],
+	"leave": ["RETURN TO MAIN MENU?", "Unsaved progress will be lost. Choose Cancel to go back and save your game first.", "leave_ok", "MAIN MENU"],
+	"exit": ["QUIT IRONVALE?", "Unsaved progress will be lost. Choose Cancel to go back and save your game first.", "exit_ok", "QUIT"],
+
 }
 
 
 static func draw(h) -> void:
+	if h.menu == "title":
+		GameMenu.title(h)
+		return
 	var screen := Rect2(Vector2.ZERO, h.size)
 	h.draw_rect(screen, Color("030a11ad"))
 	h.area(screen, "block")
@@ -24,8 +31,9 @@ static func draw(h) -> void:
 				_city_manual(h)
 			else:
 				_classic_manual(h)
-		"pause": _pause(h)
-		"restart", "overwrite", "restore": _confirm(h, CONFIRMATIONS[h.menu])
+		"pause": GameMenu.pause(h)
+		"save", "load": GameMenu.slots(h)
+		"restart", "overwrite", "restore", "leave", "exit": _confirm(h, CONFIRMATIONS[h.menu])
 		"won", "lost": _results(h)
 
 
@@ -37,35 +45,10 @@ static func _panel(h, size: Vector2) -> Vector2:
 	return p
 
 
-static func _pause(h) -> void:
-	var p := _panel(h, Vector2(590, 586))
-	h.label("GAME PAUSED", p.x+32, p.y+86, 44)
-	h.button("back", Rect2(p+Vector2(32,128), Vector2(526,56)), "RESUME", true, 24)
-	var can_save: bool = h.game.no_rush and h.game.phase == "prep"
-	var note := "Ready to load" if h.has_save else "Empty"
-	if not h.game.no_rush:
-		note = "Saving is available in No Rush"
-	elif h.game.phase != "prep":
-		note = "Save between waves"
-	h.box(Rect2(p+Vector2(32,202), Vector2(526,112)), h.INK, h.EDGE, 5)
-	h.label("1 MANUAL SLOT", p.x+46, p.y+226, 17, h.CYAN)
-	h.label(note, p.x+171, p.y+226, 17, h.MUTED, 371, HORIZONTAL_ALIGNMENT_RIGHT, h.BODY)
-	h.button("save", Rect2(p+Vector2(46,251), Vector2(244,48)), "SAVE CITY", false, 20, not can_save)
-	h.button("load", Rect2(p+Vector2(300,251), Vector2(244,48)), "LOAD CITY", false, 20, not h.has_save)
-	var half := Vector2(257,48)
-	h.button("help", Rect2(p+Vector2(32,335), half if h.game.no_rush else Vector2(526,48)), "FIELD MANUAL")
-	if h.game.no_rush:
-		h.button("economy", Rect2(p+Vector2(301,335), half), "CITY LEDGER")
-	h.button("extensions", Rect2(p+Vector2(32,395), half), "EXTENSIONS")
-	h.button("survey", Rect2(p+Vector2(301,395), half), "NEW SKIRMISH")
-	h.button("restart", Rect2(p+Vector2(32,455), half), "RESTART MISSION")
-	h.button("quit", Rect2(p+Vector2(301,455), half), "QUIT TO DESKTOP")
-	h.label("Godot Engine   •   godotengine.org/license", p.x+32, p.y+546, 16, h.MUTED, -1, HORIZONTAL_ALIGNMENT_LEFT, h.BODY)
-
-
 static func _confirm(h, request: Array) -> void:
 	var p := _panel(h, Vector2(566, 309))
-	h.label(request[0], p.x+32, p.y+88, 43)
+	var question: String = request[0] % (h.chosen_slot + 1) if h.menu in ["overwrite", "restore"] else request[0]
+	h.label(question, p.x+32, p.y+88, h.fitted(question, 502, 43))
 	h.paragraph(request[1], p.x+32, p.y+128, 502, 3)
 	h.button("back", Rect2(p+Vector2(32,219), Vector2(219,57)), "CANCEL")
 	h.button(request[2], Rect2(p+Vector2(264,219), Vector2(270,57)), request[3], true, 23)
@@ -76,7 +59,7 @@ static func _results(h) -> void:
 	var won: bool = h.menu == "won"
 	h.label("VALLEY SECURED" if won else "BASE OVERRUN", p.x+32, p.y+90, 45, h.GREEN if won else h.RED)
 	h.label("%d vehicles destroyed    •    %d / 20 HP remaining" % [h.game.kills,h.game.hp], p.x+32, p.y+151, 21, h.WHITE, -1, HORIZONTAL_ALIGNMENT_LEFT, h.BODY)
-	h.button("extensions", Rect2(p+Vector2(32,217), Vector2(219,58)), "EXTENSIONS")
+	h.button("leave_ok", Rect2(p+Vector2(32,217), Vector2(219,58)), "MAIN MENU")
 	h.button("new", Rect2(p+Vector2(264,217), Vector2(270,58)), "PLAY AGAIN", true, 23)
 
 
@@ -87,14 +70,14 @@ static func _city_manual(h) -> void:
 	h.label("Build until you’re ready", p.x+32, p.y+82, 40)
 	h.paragraph(SELECT_HINT, p.x+32, p.y+108, 876, 2, h.WHITE, 18)
 	var topics := [
-		["CITY INCOME", "Earn credits and alloy every 10 seconds. C opens the ledger. F changes speed even between waves."],
+		["CITY INCOME", "Earn credits and alloy every 10 seconds and on each ore delivery. C opens the ledger. F changes speed."],
 		["CAMERA", "WASD, middle-drag or Alt-drag to pan. Scroll to zoom. Q/R rotate. I inspects a selection or returns. Home resets."],
-		["PLANNING", "L marks future sites. Choose a card, then click explored land. Housing adds crew. Refineries earn more near ore."],
+		["PLANNING", "L marks future sites. Housing adds crew. Each refinery sends a harvester. Click the truck and press I to follow."],
 		["SCOUTING", "Press T for Vanguard. Right-click to explore. Collect supply crates and capture gold flags for permanent vision."],
 		["VEHICLE WORKS", "B cycles through factories. Train scouts at level 1. Press U to upgrade buildings. Level 2 adds tanks, level 3 siege."],
 		["ARMY ORDERS", "Right-click to move the group. G selects all trained vehicles. U refits one vehicle or upgrades a building group."],
 		["DEFENSE", "Press Space to start each wave. During combat, press Space and click a target for one airstrike per wave."],
-		["STANDING ORDERS", "O sets budgets, rally points, army and upgrade targets. Save between waves with P. N opens New Skirmish."],
+		["STANDING ORDERS", "O sets budgets, rally points, army and upgrade targets. P opens Save Game. N opens New Game."],
 	]
 	for i in topics.size():
 		var a := p + Vector2(32 + (i%2)*450, 170 + floori(i/2.0)*121)

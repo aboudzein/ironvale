@@ -34,11 +34,20 @@ func _ready() -> void:
 		push_warning(error)
 	add_child(hud)
 	hud.sound_available = get_tree().has_group("ironvale_audio")
+	_main_menu()
+
+
+func _main_menu() -> void:
 	extensions.discover()
 	maps.discover()
 	var opening := maps.find(opening_map)
 	Terrain.use_map(opening if not opening.is_empty() else Maps.default_map())
 	_start()
+	hud.at_title = true
+	hud.menu = "title"
+	_refresh_slots()
+	# This outpost is an animated backdrop. New Game always starts fresh.
+	game.update(3.35)
 
 
 func _start(site := Mission.IDLE, no_rush := true) -> void:
@@ -67,7 +76,8 @@ func _activate(next: Mission) -> void:
 	orders.model_for_pick = world.model_for_pick
 	hud.size = camera.size
 	hud.setup(game, orders, camera, extensions)
-	hud.has_save = cities.exists()
+	hud.at_title = false
+	hud.save_error = ""
 	controls.reset()
 	_pages.clear()
 	modules.dispatch("start", {"wave": game.wave})
@@ -112,6 +122,15 @@ func _process(dt: float) -> void:
 	if hud.menu == "survey":
 		hud.survey.update(size, hud.pointer)
 		world.survey(hud.survey)
+		hud.queue_redraw()
+		return
+	if hud.at_title:
+		var demo_dt := minf(dt, 0.1) if hud.menu == "title" else 0.0
+		camera.frame_title(size, Terrain.START[4])
+		game.update(demo_dt)
+		game.events.clear()
+		world.present(orders.view, [], demo_dt)
+		world.backdrop()
 		hud.queue_redraw()
 		return
 	var active := hud.menu.is_empty()
@@ -160,6 +179,8 @@ func _open(page: String) -> void:
 	orders.view.marquee = Rect2()
 	_pages.append(hud.menu)
 	hud.menu = page
+	if page in ["save", "load"]:
+		_refresh_slots()
 	if page == "survey":
 		maps.discover()
 		_preview_map(_live_map)
@@ -241,22 +262,26 @@ func action(key: String) -> void:
 			if not _pages.is_empty():
 				hud.menu = _pages.pop_back()
 		"new": _start(Mission.IDLE, game.no_rush)
-		"save":
-			if cities.exists():
-				_open("overwrite")
+		"save", "load": _open(key)
+		"continue":
+			_open("load")
+			var latest := -1
+			for item: Dictionary in hud.slots:
+				if item.valid and item.saved_usec > latest:
+					hud.chosen_slot = item.slot
+					latest = item.saved_usec
+			if latest >= 0:
+				_load_game()
+		"overwrite_ok": _save_game()
+		"restore_ok": _load_game()
+		"title": _open("leave")
+		"leave_ok": _main_menu()
+		"quit":
+			if hud.at_title:
+				get_tree().quit()
 			else:
-				_save_city()
-		"overwrite_ok": _save_city()
-		"load": _open("restore")
-		"restore_ok":
-			var restored: Mission = cities.resume(extensions.structures(), maps)
-			if restored:
-				_activate(restored)
-				_notify("City restored    •    Wave %02d" % game.wave)
-			else:
-				_resume_play()
-				_notify(cities.message, true)
-		"quit": get_tree().quit()
+				_open("exit")
+		"exit_ok": get_tree().quit()
 		"speed": hud.speed = hud.speed % 3 + 1
 		"mute":
 			hud.muted = not hud.muted
@@ -286,7 +311,9 @@ func action(key: String) -> void:
 		"pack_prev": hud.pack_page -= 1
 		"pack_next": hud.pack_page += 1
 		_:
-			if key.begins_with("auto/") and hud.menu == "directives" and game.no_rush:
+			if key.begins_with("slot/") and hud.menu in ["save", "load"]:
+				_choose_slot(key.trim_prefix("slot/").to_int())
+			elif key.begins_with("auto/") and hud.menu == "directives" and game.no_rush:
 				var issue := game.directives.change(key)
 				if not issue.is_empty():
 					_notify(issue, true)
@@ -309,8 +336,48 @@ func _resume_play() -> void:
 	hud.menu = ""
 
 
-func _save_city() -> void:
-	var saved := cities.save(game)
-	hud.has_save = cities.exists()
-	_resume_play()
-	_notify("City saved    •    Wave %02d" % game.wave if saved else "Could not save city", not saved)
+func _refresh_slots() -> void:
+	hud.slots = cities.list_slots()
+	hud.has_save = hud.slots.any(func(item): return item.valid)
+	hud.save_error = ""
+
+
+func _choose_slot(index: int) -> void:
+	if index < 0 or index >= hud.slots.size():
+		return
+	hud.chosen_slot = index
+	var item := hud.slots[index]
+	if hud.menu == "save":
+		if item.occupied or cities.exists(index):
+			_open("overwrite")
+		else:
+			_save_game()
+	elif item.valid:
+		if hud.at_title:
+			_load_game()
+		else:
+			_open("restore")
+
+
+func _save_game() -> void:
+	if cities.save(game, hud.chosen_slot):
+		_resume_play()
+		_notify("Game saved    •    Slot %d    •    Wave %02d" % [hud.chosen_slot + 1, game.wave])
+	else:
+		_slot_error()
+
+
+func _load_game() -> void:
+	var restored := cities.resume(extensions.structures(), maps, hud.chosen_slot)
+	if restored:
+		_activate(restored)
+		_notify("Game loaded    •    Slot %d    •    Wave %02d" % [hud.chosen_slot + 1, game.wave])
+	else:
+		_slot_error()
+
+
+func _slot_error() -> void:
+	if hud.menu in ["restore", "overwrite"]:
+		hud.menu = _pages.pop_back()
+	_refresh_slots()
+	hud.save_error = cities.message

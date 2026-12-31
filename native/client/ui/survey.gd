@@ -86,7 +86,7 @@ func draw(h) -> void:
 		var col: Color = h.GREEN if problem == "" else h.RED
 		Ink.ellipse(h, camera.to_screen(preview), 124 * camera.zoom, Terrain.ASPECT, col, 2)
 	var x := field.end.x + 16
-	h.label("NEW SKIRMISH", x, 86, 29)
+	h.label("NEW GAME", x, 86, 29)
 	h.label("%d / %d" % [index + 1, count] if index >= 0 else "LIVE", x + 198, 87, 18, h.MUTED, 84, HORIZONTAL_ALIGNMENT_RIGHT)
 	h.button("map_prev", Rect2(x, 117, 38, 43), "<", false, 23, count < 2)
 	h.button("map_next", Rect2(x+246, 117, 38, 43), ">", false, 23, count < 2)
@@ -110,9 +110,9 @@ func draw(h) -> void:
 	var y: float = h.size.y - 268
 	var status := message
 	if status.is_empty():
-		status = "HQ site selected." if ready() else "Choose a site to continue."
+		status = "HQ site selected." if ready() else "Pick a site or start with an outpost."
 	h.paragraph(status, x, y, 276, 2, h.GREEN if ready() else (h.MUTED if message == "" else h.RED), 18)
-	h.paragraph("Starting a new game replaces the current skirmish.", x, y+43, 282, 2, h.MUTED, 16)
+	h.paragraph("The outpost includes a working refinery." if h.at_title else "Starting a new game replaces unsaved progress.", x, y+43, 282, 2, h.MUTED, 16)
 	h.button("deploy", Rect2(x,y+95,284,52), "DEPLOY HQ", true, 23, not ready())
-	h.button("outpost", Rect2(x,y+157,284,44), "START WITH OUTPOST", false, 19)
+	h.button("outpost", Rect2(x,y+157,284,44), "START WITH OUTPOST", not ready(), 19)
 	h.button("back", Rect2(x,y+211,284,40), "CANCEL", false, 19)

@@ -11,7 +11,7 @@ const WIDTH := preload("res://client/input/camera.gd").SIDEBAR
 const INSIDE := 286
 const PER_PAGE := 6
 const HINTS := {
-	"economy": "City ledger with income, crew, power and an optional next step    C",
+	"economy": "City ledger with income, ore deliveries, crew and power    C",
 	"army": "Select all trained vehicles    G",
 	"city": "Build housing, power, refineries and factories",
 	"defense": "Defensive towers and installed weapons",
@@ -25,6 +25,10 @@ const HINTS := {
 	"next": "Next page    ]", "cancel": "Cancel selection    Esc"
 }
 var has_save := false
+var slots: Array[Dictionary] = []
+var save_error := ""
+var chosen_slot := 0
+var at_title := false
 var game
 var orders
 var camera
@@ -130,6 +134,9 @@ func _draw() -> void:
 	if not game:
 		return
 	regions.clear()
+	if at_title and menu != "survey":
+		Screens.draw(self)
+		return
 	var x := size.x - WIDTH
 	_console(x)
 	x += 16
@@ -368,7 +375,7 @@ func _selection(x: float, y: float) -> void:
 		var title: String = "AIRSTRIKE" if striking else game.catalog[view.placing].name.to_upper()
 		var hint := "Click the ground to strike" if striking else "Place on explored ground"
 		if view.placing == "refinery":
-			hint = "Ore adds 55 credits and 2 alloy" if game.no_rush else "Ore grants +55 credits per wave"
+			hint = "Shorter trips earn more" if game.no_rush else "Ore grants +55 credits per wave"
 		if view.placing == "factory":
 			hint = "Leave room for vehicles to exit"
 		plate(r, Color("4a4537"), Color("2a2822"), GOLD)
@@ -397,7 +404,8 @@ func _selection(x: float, y: float) -> void:
 
 
 func inspect_button(r: Rect2) -> void:
-	button("inspect", r, "BACK  [I]" if camera.inspecting else "INSPECT  [I]", false, 15 if r.size.x < 94 else 17)
+	var caption := "FOLLOW  [I]" if view.harvester else "INSPECT  [I]"
+	button("inspect", r, "BACK  [I]" if camera.inspecting else caption, false, 15 if r.size.x < 94 else 17)
 
 
 func _structure_group(r: Rect2) -> void:
@@ -513,6 +521,8 @@ func _tooltip() -> void:
 		return
 	if key == "inspect":
 		var note := "Return to your previous view." if camera.inspecting else "Zoom in on this selection. Press I again to return."
+		if view.harvester and not camera.inspecting:
+			note = "Follow this harvester to the ore and back. Press I again to return."
 		card_tip(x, "INSPECT    /    I", "Q / R   ROTATE      •      HOME   RESET", note + " Pan or zoom at any time to take control.")
 		return
 	if key == "upgrade" and view.sites.size() > 1:
@@ -544,7 +554,8 @@ func _tooltip() -> void:
 			stats += "     /     +%d CREDITS PER %s" % [spec.income, "10s" if game.no_rush else "WAVE"]
 		note = spec.description
 		if game.no_rush and spec.sprite == "refinery":
-			note = "Produce 3 alloy per cycle. Build near ore for 55 more credits and 2 extra alloy."
+			var load_value: Dictionary = game.hauling.reward(1)
+			note = "Produce 3 alloy per cycle. Your harvester adds %d credits and %d alloy each time it unloads." % [load_value.credits, load_value.alloy]
 	elif key == "tank":
 		title = "VANGUARD"
 		stats = "LEVEL %d     /     %d OF %d LOOKOUTS" % [game.buildings[0].level, game.outposts.size(), Terrain.CAMPS.size()]
@@ -557,9 +568,11 @@ func _tooltip() -> void:
 		title = "%s    /    LV %d" % [game.catalog[b.kind].name.to_upper(), b.level]
 		stats = "%d DAMAGE     /     %d RANGE     /     %d POWER" % [b.stats.damage, b.stats.range, b.stats.power]
 		if b.stats.damage == 0:
-			var income: int = b.stats.income + (game.ore_bonus(b.pos) if b.kind == "refinery" else 0)
+			var income: int = b.stats.income + (game.ore_bonus(b.pos) if not game.no_rush and b.sprite == "refinery" else 0)
 			stats = "%+d GRID CAPACITY     /     +%d CREDITS PER %s" % [-b.stats.power, income, "10s" if game.no_rush else "WAVE"]
 		note = "Recover %d credits and free the site." % game.refund(site) if key == "sell" else game.catalog[b.kind].description
+		if key == "sell" and game.no_rush and b.sprite == "refinery":
+			note = "Recover %d credits. This removes the refinery, its harvester and any undelivered ore." % game.refund(site)
 	else:
 		return
 	card_tip(x, title, stats, note)

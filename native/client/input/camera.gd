@@ -79,6 +79,14 @@ func _bounded(point: Vector2) -> Vector2:
 	return point.clamp(low, Terrain.WORLD - low)
 
 
+## The title screen has no sidebar. Frame the first ore run to the right
+## of the menu in logical pixels, independently of the monitor aspect ratio.
+func frame_title(viewport: Vector2, refinery: Vector2) -> void:
+	size = viewport
+	zoom = 2.65 * minf(viewport.x / 1600.0, viewport.y / 900.0)
+	center = refinery + Vector2(85, -8) - _delta(Vector2(viewport.x * 0.69, viewport.y * 0.5) - anchor())
+
+
 func focus(point: Vector2) -> void:
 	inspecting = false
 	_velocity = Vector2.ZERO
