@@ -1,7 +1,7 @@
 extends RefCounted
 ## Support stations share the same placement, power and upgrade rules as guns.
 ## Radar tracks hostile contacts without turning their ground into building land.
-const Weapons = preload("res://kernel/weapon_schema.gd")
+const Weapons = preload("res://contracts/weapon_schema.gd")
 const Terrain = preload("res://game/terrain.gd")
 const JAM_TIME := 2.0
 const STRUCTURES := {

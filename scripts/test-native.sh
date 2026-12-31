@@ -17,13 +17,22 @@ run() {
 
 run native --import
 run native --script res://tests/maps_test.gd -- "$PWD"/examples/maps/*.json
-for suite in simulation extensions army industry models city save_slots wave_save behavior defenses haul_routes hauling terrain selection dispatch automation planning_input client; do
+for suite in architecture simulation extensions army industry models city save_slots wave_save behavior defenses haul_routes hauling terrain selection dispatch automation planning_input client; do
   run native --script "res://tests/${suite}_test.gd"
 done
+
+# Run the campaign without the application, loader, display or optional code.
+echo "Checking the standalone simulation"
+mkdir -p "$scratch/rules/tests"
+printf 'config_version=5\n' > "$scratch/rules/project.godot"
+cp -R native/{contracts,game,maps} "$scratch/rules/"
+cp native/tests/simulation_test.gd "$scratch/rules/tests/"
+run "$scratch/rules" --import
+run "$scratch/rules" --script res://tests/simulation_test.gd
 
 # Import from scratch with both optional directories physically absent.
 echo "Checking a fresh copy without source modules or content packs"
 mkdir "$scratch/core"
-cp -R native/{app,assets,client,game,kernel,maps,tests,project.godot} "$scratch/core/"
+cp -R native/{app,assets,client,contracts,game,kernel,maps,tests,project.godot} "$scratch/core/"
 run "$scratch/core" --import
 run "$scratch/core" --script res://tests/client_test.gd

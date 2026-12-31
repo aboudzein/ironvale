@@ -5,7 +5,7 @@ extends RefCounted
 const Terrain = preload("res://game/terrain.gd")
 const NONE := Vector2(-1, -1)
 const SCAN := 0.20
-const Weapons = preload("res://kernel/weapon_schema.gd")
+const Weapons = preload("res://contracts/weapon_schema.gd")
 const ROLES := {
 	"scout": {"objective": "breach", "rounds": 0},
 	"tank": {"objective": "suppress", "rounds": 1, "reach": 275.0,

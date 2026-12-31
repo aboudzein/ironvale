@@ -5,7 +5,7 @@ const API := 1
 const MAX_BYTES := 65536
 const PACK_FIELDS := ["api", "id", "version", "name", "description", "structures", "tips"]
 const WEAPON_FIELDS := ["id", "name", "description", "sprite", "cost", "power", "damage", "range", "interval", "color"]
-const Weapons = preload("res://kernel/weapon_schema.gd")
+const Weapons = preload("res://contracts/weapon_schema.gd")
 const BOUNDS := {"cost": [1, 9999], "power": [1, 100], "damage": [1, 1000], "range": [50, 900]}
 
 
