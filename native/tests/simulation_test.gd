@@ -50,7 +50,7 @@ func _preparation_and_strikes() -> void:
 	var g := Mission.new()
 	_check(g.enemies.size() == 3 and g.remaining == 9, "First convoy staged")
 	_check(g.fronts() == [Terrain.FRONTS[0]], "First front starts in the west")
-	_check(g.catalog.size() == 6 and g.buildings.size() == 5, "Core has no extension dependency")
+	_check(g.catalog.size() == 11 and g.buildings.size() == 5, "Core has no extension dependency")
 	_check(g.buildings[0].kind == "hq" and g.buildings[0].pos == Terrain.START[0], "HQ at correct position")
 	_check(g.strike(Vector2.ZERO) != "", "No strike during preparation")
 	g.update(300.0)

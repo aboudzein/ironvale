@@ -40,7 +40,7 @@ func visible(pos: Vector2) -> bool:
 func rebuild(buildings: Array, outposts: Array, tank: Vector2, units: Array = []) -> void:
 	_stations = _remembered.duplicate()
 	for b: Dictionary in buildings:
-		var reach := maxf(450, b.stats.range + 110)
+		var reach := 450.0 if b.sprite in ["radar", "mortar", "shield"] else maxf(450, b.stats.range + 110)
 		if b.kind == "hq":
 			reach = 685 + b.level * 35 + 295.0 * (Terrain.regional_scale() - 1.0)
 		_reveal(_stations, b.pos, reach)

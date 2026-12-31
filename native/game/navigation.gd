@@ -177,13 +177,15 @@ static func advance(unit: Dictionary, path: Array, travel: float) -> void:
 
 
 static func march(enemies: Array, dt: float) -> void:
-	# Attacker nearest to a breach has right of way at merges. Its progress
-	# never depends on another unit, so even a one-vehicle pass can drain.
+	# Nearest to the breach has right of way. A shooter keeps its place
+	# in the column until its finite attack finishes, even in a narrow pass.
 	enemies.sort_custom(_closer)
 	for i in enemies.size():
 		var unit: Dictionary = enemies[i]
 		var stride: float = unit.speed * dt * (0.6 if unit.slow > 0 else 1.0)
 		unit.slow = maxf(0.0, unit.slow - dt)
+		if unit.get("action", "advance") != "advance":
+			continue
 		for j in i:
 			var front: Dictionary = enemies[j]
 			var spacing: float = (front.spacing + unit.spacing) * 0.5

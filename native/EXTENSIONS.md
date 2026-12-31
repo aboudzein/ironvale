@@ -63,12 +63,12 @@ Include at least one weapon or tip. All labels and tips are nonempty single line
 | --- | --- |
 | `id` | Same rules as the pack ID. Must be unique inside the pack. |
 | `name`, `description` | Card name up to 20 characters and description up to 160 |
-| `sprite` | `cannon` fires at one unit, `missile` deals delayed splash damage, and `tesla` chains and slows. The choice sets art, footprint and behavior. |
+| `sprite` | `cannon` fires at one unit, `missile` deals delayed splash damage, and `tesla` chains and slows. `barrage` fires three rockets per salvo with a preference for siege, `gatling` favors scouts and does double damage to them, and `mortar` fires indirect shells at spotted targets. The choice sets art, footprint and behavior. |
 | `color` | Six hexadecimal RGB digits without a leading hash. Use `ffffff` for the original colors. |
 | `cost` | 1–9,999 credits |
 | `power` | 1–100 power consumed |
 | `damage` | 1–1,000 base damage |
-| `range` | 50–900 world units |
+| `range` | 50–900 world units (221–900 for `mortar`) |
 | `interval` | 0.1–10 seconds between shots |
 
 All weapon fields are required. The interval accepts decimals. Other numeric weapon fields are whole numbers. Income is zero for these weapons. The standard upgrade and resale rules apply.
@@ -100,7 +100,7 @@ The optional `on_event` callback receives the event name and a copy of the paylo
 | Hook | Data |
 | --- | --- |
 | `on_event("start", payload)` | A fresh mission with its opening wave number. Reset mission-specific state here. |
-| `on_event("combat", payload)` | A chronological `events` array. Preparation also emits events such as `build`, `upgrade`, `sell`, `pickup` and `capture` (lookout `site` index and `pos`). No Rush also emits `income` (credits in `amount` plus `alloy`), `blocked` (factory position and vehicle type) and `trained` (vehicle ID, kind, position and factory position in `site`). Combat emits `wave`, `shot`, `strike`, `destroy`, `breach`, `clear`, `victory` and `defeat`. |
+| `on_event("combat", payload)` | A chronological `events` array. Preparation also emits events such as `build`, `upgrade`, `sell`, `pickup` and `capture` (lookout `site` index and `pos`). No Rush also emits `delivery` (dock position, refinery `home`, credits in `amount` and `alloy`), `income` (credits in `amount` plus `alloy`), `blocked` (factory position and vehicle type) and `trained` (vehicle ID, kind, position and factory position in `site`). Combat emits `incoming` (attacker ID, origin, target position and damage, with zero indicating suppression), `shield` (source, protected position and charges spent), `jammed` (disabled site position), `wave`, `shot`, `strike`, `destroy`, `breach`, `clear`, `victory` and `defeat`. |
 | `on_event("cue", payload)` | An interface cue named `select` or `error`. |
 | `on_event("mute", payload)` | A `muted` boolean. The [sound module](modules/sound/module.gd) joins the `ironvale_audio` group to expose the mute control. |
 

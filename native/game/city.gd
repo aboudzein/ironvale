@@ -17,6 +17,7 @@ static func capture(g: Mission) -> Dictionary:
 		layout.append([b.kind, b.pos, b.level])
 	return {
 		"map_id": Terrain.current.id, "map_digest": Terrain.current.digest,
+		"defenses": g.defenses.snapshot(g.buildings),
 		"battle": WaveSave.capture(g), "tank_path": g.tank_route(),
 		"no_rush": g.no_rush, "phase": g.phase, "hauling": g.hauling.snapshot(),
 		"version": VERSION, "layout": layout, "wave": g.wave, "hp": g.hp,
@@ -131,5 +132,7 @@ static func restore(data: Dictionary, extras: Dictionary) -> Mission:
 		if not WaveSave.restore(g, data.battle) or g.phase != data.get("phase"):
 			return null
 	elif not g.no_rush or data.get("phase", "prep") != "prep":
+		return null
+	if not g.defenses.restore(data.get("defenses", {}), g.buildings, g.phase):
 		return null
 	return g

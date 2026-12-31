@@ -1,5 +1,6 @@
 extends SceneTree
 
+const Mission := preload("res://game/mission.gd")
 const Extensions := preload("res://kernel/extensions.gd")
 const Modules := preload("res://kernel/modules.gd")
 const Manifest := preload("res://kernel/manifest.gd")
@@ -38,6 +39,14 @@ func _valid_data() -> Dictionary:
 func _check_schema() -> void:
 	var data := _valid_data()
 	_check(not Manifest.parse(JSON.stringify(data)).has("error"), "Valid pack failed validation")
+	for sprite in ["barrage", "gatling", "mortar"]:
+		var pack := _valid_data()
+		pack.structures[0].sprite = sprite
+		var loaded := Manifest.parse(JSON.stringify(pack))
+		_check(not loaded.has("error"), "Could not select " + sprite)
+		var mission := Mission.new(loaded.structures)
+		_check(mission.catalog["meteor.heavy"].sprite == sprite, "Wrong behavior for " + sprite)
+		_check(mission.stats("meteor.heavy", 1).minimum == (220 if sprite == "mortar" else 0), "Wrong dead zone")
 	for patch in [
 		{"id": "../escape"}, {"id": "has.dot"}, {"id": "ESCAPE"}, {"id": 123},
 		{"api": 2}, {"api": true}, {"version": "today"}, {"name": "broken\nheading"},
@@ -48,6 +57,7 @@ func _check_schema() -> void:
 		bad.merge(patch, true)
 		_check(Manifest.parse(JSON.stringify(bad)).has("error"), "Accepted bad pack " + str(patch))
 	for patch in [
+		{"sprite": "shield"}, {"sprite": "radar"}, {"sprite": "mortar", "range": 220},
 		{"sprite": "../file.webp"}, {"sprite": "unknown"}, {"id": "123"}, {"range": -1},
 		{"interval": 0}, {"cost": 1.2}, {"power": "2"}, {"damage": 20000}, {"cost": 0},
 		{"color": "#ffeeee"}, {"color": "zzzzzz"}, {"radius": 0}, {"name": ""},

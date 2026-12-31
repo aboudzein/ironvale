@@ -6,6 +6,8 @@ const Terrain = preload("res://game/terrain.gd")
 const Catalog = preload("res://game/catalog.gd")
 const Routes = preload("res://game/navigation.gd")
 const Waves = preload("res://game/waves.gd")
+const Defenses = preload("res://game/defenses.gd")
+const Behavior = preload("res://game/behavior.gd")
 const Combat = preload("res://game/combat.gd")
 
 const Directives = preload("res://game/directives.gd")
@@ -23,6 +25,7 @@ const IDLE := Vector2(-1, -1)
 
 var catalog: Dictionary
 var no_rush := false
+var defenses := Defenses.new()
 var hauling := Hauling.new()
 var industry := Industry.new()
 var directives := Directives.new()
@@ -193,6 +196,9 @@ func build(kind: String, pos: Vector2) -> String:
 	if not _reroute(candidate):
 		return "Keep a route to headquarters open"
 	buildings = candidate
+	if phase == "combat":
+		buildings.back().charge = 0
+	defenses.index(buildings)
 	if no_rush:
 		directives.dispatch.built(self, buildings.back())
 	credits -= catalog[kind].cost
@@ -228,6 +234,8 @@ func upgrade(site: int) -> String:
 	b.spent += cost
 	b.level += 1
 	b.stats = stats(b.kind, b.level)
+	if phase == "prep":
+		b.charge = b.stats.shield
 	intel.rebuild(buildings, outposts, tank.pos, army.units)
 	if no_rush:
 		hauling.refresh(buildings, intel)
@@ -258,6 +266,7 @@ func sell(site: int) -> String:
 	var b: Dictionary = buildings[site]
 	credits += refund(site)
 	buildings.remove_at(site)
+	defenses.index(buildings)
 	_reroute(buildings)
 	intel.rebuild(buildings, outposts, tank.pos, army.units)
 	if no_rush:
@@ -432,8 +441,11 @@ func _stage() -> void:
 	if not no_rush:
 		_bank = 0.0
 	_combat.reset()
+	defenses.index(buildings)
 	for b: Dictionary in buildings:
 		b.cooldown = 0.0
+		b.jammed = 0.0
+		b.charge = b.stats.shield
 	if not no_rush:
 		_stage_convoy()
 
@@ -458,6 +470,7 @@ func _deploy(progress: float) -> void:
 		"slow": 0.0,
 	})
 	Routes.advance(unit, path, progress)
+	Behavior.spawn(unit)
 	enemies.append(unit)
 	_next_id += 1
 	_deployed += 1
@@ -508,11 +521,12 @@ func update(dt: float) -> void:
 				intel.scout(tank.pos, army.units)
 			hauling.step(self, TICK)
 		if phase == "combat":
+			Behavior.step(self, TICK)
 			Routes.march(enemies, TICK)
 			_spawn_delay -= TICK
 			if _deployed < total and _spawn_delay <= 0:
 				_reinforce()
-			_combat.step(TICK, tank, buildings, enemies, events)
+			_combat.step(TICK, tank, buildings, enemies, events, detected)
 			_resolve()
 		elif not tank.moving and not no_rush:
 			_bank = 0.0
@@ -527,6 +541,31 @@ func _reinforce() -> void:
 	_spawn_delay = 0.48
 
 
+func detected(pos: Vector2) -> bool:
+	return intel.visible(pos) or defenses.detected(pos)
+
+
+func incoming(unit: Dictionary, target: Vector2, damage: int) -> void:
+	events.append({"type": "incoming", "from": unit.pos, "pos": target,
+		"kind": unit.kind, "id": unit.id, "amount": damage})
+	if damage > 0:
+		_damage_hq(damage)
+	elif defenses.absorb(target, 1, events) > 0:
+		for b: Dictionary in buildings:
+			if b.pos == target:
+				b.jammed = Defenses.JAM_TIME
+				events.append({"type": "jammed", "pos": target})
+				break
+
+
+func _damage_hq(damage: int) -> void:
+	var pos: Vector2 = buildings[0].pos
+	var through := defenses.absorb(pos, damage, events)
+	if through > 0:
+		hp = maxi(0, hp - through)
+		events.append({"type": "breach", "pos": pos, "amount": through})
+
+
 func _resolve() -> void:
 	var hq: Dictionary = buildings[0]
 	for i in range(enemies.size() - 1, -1, -1):
@@ -536,8 +575,7 @@ func _resolve() -> void:
 			credits += unit.bounty
 			events.append({"type": "destroy", "pos": unit.pos, "amount": unit.bounty})
 		elif Terrain.distance(unit.pos, hq.pos) <= hq.radius:
-			hp = maxi(0, hp - unit.damage)
-			events.append({"type": "breach", "pos": unit.pos, "amount": unit.damage})
+			_damage_hq(unit.damage)
 		else:
 			continue
 		remaining -= 1

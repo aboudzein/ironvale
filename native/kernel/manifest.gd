@@ -5,7 +5,7 @@ const API := 1
 const MAX_BYTES := 65536
 const PACK_FIELDS := ["api", "id", "version", "name", "description", "structures", "tips"]
 const WEAPON_FIELDS := ["id", "name", "description", "sprite", "cost", "power", "damage", "range", "interval", "color"]
-const WEAPONS := ["cannon", "missile", "tesla"]
+const Weapons = preload("res://kernel/weapon_schema.gd")
 const BOUNDS := {"cost": [1, 9999], "power": [1, 100], "damage": [1, 1000], "range": [50, 900]}
 
 
@@ -58,12 +58,14 @@ static func _weapon_error(data: Dictionary) -> String:
 		return "invalid weapon id"
 	if not _label(data.get("name"), 20) or not _label(data.get("description"), 160):
 		return "invalid weapon name or description"
-	if typeof(data.get("sprite")) != TYPE_STRING or not WEAPONS.has(data.sprite):
-		return "sprite must be cannon, missile or tesla"
+	if typeof(data.get("sprite")) != TYPE_STRING or not Weapons.SPRITES.has(data.sprite):
+		return "sprite must be one of " + ", ".join(Weapons.SPRITES)
 	for key in BOUNDS:
 		var bounds: Array = BOUNDS[key]
 		if not _number(data.get(key), bounds[0], bounds[1]):
 			return "%s must be a whole number from %d to %d" % [key, bounds[0], bounds[1]]
+	if data.sprite == "mortar" and data.range <= Weapons.MORTAR_MINIMUM:
+		return "mortar range must exceed %d" % Weapons.MORTAR_MINIMUM
 	if not _number(data.get("interval"), 0.1, 10.0, false):
 		return "interval must be 0.1 to 10 seconds"
 	if typeof(data.get("color")) != TYPE_STRING or data.color.length() != 6 or not Color.html_is_valid(data.color):

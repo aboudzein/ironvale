@@ -1,6 +1,7 @@
 extends RefCounted
 ## Structure blueprints. New ids may use any existing sprite and weapon behavior.
 
+const Defenses = preload("res://game/defenses.gd")
 const Industry = preload("res://game/industry.gd")
 const STARTING := ["hq", "cannon", "tesla", "power", "refinery"]
 const CORE := {
@@ -39,6 +40,7 @@ const CORE := {
 
 static func create(extras: Dictionary, no_rush := false) -> Dictionary:
 	var catalog := CORE.duplicate(true)
+	catalog.merge(Defenses.STRUCTURES.duplicate(true))
 	if no_rush:
 		catalog.merge(Industry.STRUCTURES.duplicate(true))
 		catalog.refinery.description = "Refine alloy and dispatch a harvester. Shorter ore runs pay more often."
@@ -47,9 +49,10 @@ static func create(extras: Dictionary, no_rush := false) -> Dictionary:
 			continue
 		var spec: Dictionary = extras[id]
 		var sprite: String = spec.get("sprite", "")
-		if not CORE.has(sprite) or sprite == "hq":
+		var base: Dictionary = CORE.get(sprite, Defenses.STRUCTURES.get(sprite, {}))
+		if base.is_empty() or sprite in ["hq", "radar", "shield"]:
 			continue
-		var derived: Dictionary = CORE[sprite].duplicate(true)
+		var derived := base.duplicate(true)
 		derived.merge(spec, true)
 		catalog[id] = derived
 	return catalog
@@ -59,7 +62,7 @@ static func stats(spec: Dictionary, level: int) -> Dictionary:
 	var steps := clampi(level - 1, 0, 2)
 	var result := {
 		"damage": spec.damage, "range": spec.range, "interval": spec.interval,
-		"power": spec.power, "income": spec.income,
+		"power": spec.power, "income": spec.income, "minimum": spec.get("minimum", 0), "shield": 0,
 	}
 	if Industry.STRUCTURES.has(spec.sprite):
 		return Industry.tune(result, spec, level)
@@ -72,6 +75,13 @@ static func stats(spec: Dictionary, level: int) -> Dictionary:
 			result.income += 20 * steps
 		"power":
 			result.power -= 45 * steps
+		"radar":
+			result.range += 350 * steps
+			result.power += 5 * steps
+		"shield":
+			result.range += 40 * steps
+			result.power += 5 * steps
+			result.shield = 2 + steps
 		_:
 			result.power += 5 * steps
 			if spec.sprite == "refinery":
@@ -80,7 +90,8 @@ static func stats(spec: Dictionary, level: int) -> Dictionary:
 
 
 static func structure(spec: Dictionary, id: String, pos: Vector2) -> Dictionary:
+	var initial := stats(spec, 1)
 	return {
 		"kind": id, "pos": pos, "level": 1, "spent": spec.cost, "sprite": spec.sprite,
-		"radius": spec.radius, "cooldown": 0.0, "stats": stats(spec, 1),
+		"radius": spec.radius, "cooldown": 0.0, "jammed": 0.0, "charge": initial.shield, "stats": initial,
 	}

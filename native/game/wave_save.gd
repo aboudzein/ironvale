@@ -4,6 +4,7 @@ extends RefCounted
 const Terrain = preload("res://game/terrain.gd")
 const Routes = preload("res://game/navigation.gd")
 const Waves = preload("res://game/waves.gd")
+const Behavior = preload("res://game/behavior.gd")
 const Combat = preload("res://game/combat.gd")
 
 
@@ -15,6 +16,7 @@ static func capture(g) -> Dictionary:
 		enemies.append({
 			"id": e.id, "hp": e.hp, "pos": e.pos, "angle": e.angle, "slow": e.slow,
 			"path": e.path.duplicate(), "distance": e.distance,
+			"order": Behavior.capture(e),
 		})
 	var cooldowns := []
 	for b: Dictionary in g.buildings:
@@ -61,6 +63,11 @@ static func _enemy(row: Variant, wave: Dictionary, first: int, count: int, hq: D
 		"id": row.id, "pos": row.pos, "angle": row.angle, "hp": row.hp, "max_hp": health,
 		"slow": row.slow, "distance": row.distance, "path": path,
 	})
+	if row.has("order"):
+		if not Behavior.restore(unit, row.order, hq.pos):
+			return {}
+	else:
+		Behavior.spawn(unit)
 	return unit
 
 
@@ -71,19 +78,28 @@ static func _rockets(g, data: Dictionary, first: int, missiles: Array[Dictionary
 	# against all installed launcher tiers and IDs against the deployed column.
 	var damage := {}
 	for kind in g.catalog:
-		if g.catalog[kind].sprite == "missile":
+		var sprite: String = g.catalog[kind].sprite
+		if sprite in ["missile", "barrage", "mortar"]:
+			if not damage.has(sprite):
+				damage[sprite] = []
 			for level in range(1, 4):
-				damage[g.stats(kind, level).damage] = true
+				damage[sprite].append(g.stats(kind, level).damage)
 	for m in data.missiles:
 		if not m is Dictionary or not m.get("pos") is Vector2 or not Terrain.inside(m.pos):
 			return false
 		if not m.get("target") is int or m.target < first or m.target >= data.next_id:
 			return false
-		if not m.get("damage") is int or not damage.has(m.damage):
+		var kind: Variant = m.get("kind", "missile")
+		if not kind is String or not damage.has(kind) or not m.get("damage") is int or m.damage not in damage[kind]:
 			return false
-		if not _between(m.get("flight"), 0.0, Combat.MISSILE_FLIGHT) or m.flight == 0.0:
+		var duration := Combat.MISSILE_FLIGHT
+		if kind == "mortar":
+			duration = Combat.MORTAR_FLIGHT
+		if kind == "barrage":
+			duration += 2.0 * Combat.SALVO_DELAY
+		if not _between(m.get("flight"), 0.0, duration) or m.flight == 0.0:
 			return false
-		missiles.append({"pos": m.pos, "target": m.target, "damage": m.damage, "flight": m.flight})
+		missiles.append({"kind": kind, "pos": m.pos, "target": m.target, "damage": m.damage, "flight": m.flight})
 	return true
 
 
@@ -130,6 +146,8 @@ static func restore(g, data: Variant) -> bool:
 	for row in data.enemies:
 		var unit := _enemy(row, wave, first, data.deployed, g.buildings[0], planner)
 		if unit.is_empty() or seen.has(unit.id) or (prep and (unit.hp != unit.max_hp or unit.slow > 0)):
+			return false
+		if prep and (unit.action != "advance" or unit.shots != 0 or unit.action_left != 0.0):
 			return false
 		seen[unit.id] = true
 		enemies.append(unit)
