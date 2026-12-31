@@ -2,6 +2,21 @@
 
 [Godot 4.8](native/project.godot) owns rendering, audio playback, window management, input events, asset import and native exports. The game implements the skirmish rules in GDScript. The desktop project is self-contained under `native/`. A small kernel loads optional features without any imports from the mission.
 
+## Dependency direction
+
+The [application](native/app/main.gd) connects the layers. The simulation can run a campaign with only Godot, the shared contracts and map data. The kernel can discover maps and validate packs before any battlefield exists.
+
+| Layer | Responsibilities and permitted dependencies |
+| --- | --- |
+| [contracts](native/contracts/) | Stateless map decoding, validation, ground geometry and weapon identifiers. Only contracts and map data. |
+| [kernel](native/kernel/) | Discover content, validate manifests, manage trusted modules and read preferences. Uses contracts and map data. |
+| [game](native/game/) | Own the mission, decisions, fixed ticks, economy, combat and save state. Uses contracts and map data. |
+| [client](native/client/) | Interpret input and present the game. May use game, contracts and assets. |
+| [app](native/app/) | Wire the game, client and kernel together. Own local save files and startup. |
+| [modules](native/modules/) | Each trusted module may use its own files and shared contracts. The kernel delivers events and requests markers at runtime. |
+
+The [architecture suite](native/tests/architecture_test.gd) checks literal resource references in native scripts, scenes, resources and shaders. It rejects cycles, forbidden dependencies and project-global script classes. Prefer an explicit preload. Dynamic discovery is covered by extension tests and a clean build with optional directories removed. These checks guide contributors. A trusted module can still execute arbitrary code.
+
 ## Where to work
 
 | Responsibility | Entry point |
@@ -42,6 +57,16 @@
 3. The mission runs fixed 1/60-second ticks. It owns health, damage, positions, purchases, deployment and outcomes. Camera movement uses elapsed time even at triple combat speed. Modal screens pause the simulation.
 4. Each frame the application drains the event queue once. Visuals and audio consume the same batch of events. Each trusted listener receives a separate copy. Gameplay changes belong in the game rules or the validated content catalog.
 5. Restarting replaces the mission, camera, orders and battlefield. Source modules receive a fresh `start` event. Exiting frees those modules and their child nodes.
+
+## Tick order and local queries
+
+[Mission.update](native/game/mission.gd) advances the command vehicle first. In No Rush, industry, standing orders, friendly movement and fire, sight and hauling follow. During a wave the hostile decision system runs next, then enemy movement and reinforcements. Projectile impacts, Vanguard and defensive weapons fire before the mission resolves kills and breaches.
+
+- [Spacing](native/game/spatial/spacing.gd) inserts each leader at its final position, including stopped shooters. Cell size covers the greatest spacing plus a full stride. Followers check the adjacent cells and still apply the exact projected ground distance. Short columns use a direct scan.
+- [Targeting](native/game/spatial/targets.gd) builds a grid on demand. The friendly army sees the column before it moves. Towers and arriving shells get a new view after movement and reinforcement. Earlier shots can kill targets, so the index holds column positions and reads current health. Exact range, column order, spotters and weapon priorities decide hits. Small columns and broad queries use direct scans.
+- [Recon](native/game/recon.gd) counts observers per cell. Moving a source updates the difference between its old and new footprints. The last observer leaving restores memory. A cell crossing also applies pending fractional movement from the rest of the army. A change of sight radius or roster triggers a refresh.
+
+Only authoritative state belongs in a save. Rebuild these indexes at their owning phase or when loading the map and sources. Keep future unit behaviors independent of camera position and visual detail.
 
 ## Vehicle decisions
 
@@ -85,7 +110,7 @@ Map size determines the route grid, fog texture, camera limits and radar project
 
 Mission orders, navigation and pack ranges use the same scale across maps. [The camera](native/client/input/camera.gd) converts the ground plane to metres in 3D, with one metre per 100 horizontal map units and a vertical map scale of 0.72. The camera projects selection rings, roof hit areas and markers and converts pointer positions back to ground coordinates. The radar always faces north and projects the four corners of the playable viewport to show the current heading.
 
-Recon keeps explored territory for the whole skirmish. It rebuilds fixed sight from buildings and captured posts when those change, then adds mobile sight when Vanguard or another friendly vehicle crosses a cell boundary. Construction uses explored ground. Enemy models, radar contacts and marker providers use live sight. The world and radar share one visibility texture.
+Construction uses explored ground. Direct sight reveals enemy models. Radar can add contacts without surveying terrain. The world and radar share one [visibility texture](native/client/world/shroud.gd). On consecutive revisions the client patches only changed alpha values before uploading the image. It resynchronizes from the full grid after a station rebuild or skipped revisions, including fast-forward. An empty patch needs no upload.
 
 The [valley renderer](native/client/terrain/valley.gd) builds static meshes once and groups plants and rocks by region. Godot can skip entire groups outside the view. Only blocked terrain rises above the playable plane. The lake shader samples a depth and canopy map for shallows and reflections. [Detail settings](native/client/terrain/detail.gd) change decorative geometry, antialiasing and shadows at launch. They never change resources, routes or saves. Both modes clear vegetation in the proposed footprint. Cancelling, moving a preview or selling a lot restores the underlying cover. Streets can clear additional ground in No Rush.
 
@@ -99,9 +124,13 @@ Apply the deletion test. If Twin Lakes can still accept orders and finish a batt
 
 - **Player content** lives in `user://extensions/<id>/extension.json`. The native game reads data through a versioned schema. Scripts, arbitrary assets and unknown fields are rejected. Bundled packs follow the same schema under `res://extensions/`.
 - **Trusted source modules** live in `res://modules/<id>/module.gd`. They can run code with the application's permissions. Keep dependencies local to the module and use the documented events or marker interface. A source module ships in a new build.
-- **Core rules** depend on Godot primitives and the game folder alone. They can run headlessly. They do not read files, create windows, check extension IDs or depend on a concrete renderer.
+- **Core rules** use Godot primitives, shared contracts and map data. They can run headlessly. The app supplies the catalog and handles local file access.
 
 See [the extension guide](native/EXTENSIONS.md) for a complete pack and module. Run [the native test script](scripts/test-native.sh) to verify both the full project and a fresh copy with both optional directories absent.
+
+## Measuring scale
+
+Run the [headless benchmark](scripts/benchmark-native.gd) using the [contributor instructions](CONTRIBUTING.md#measure-simulation-cost). It separates a normal wave from synthetic formations of up to 1,000 units per side. Dense cells can still require pairwise comparisons. Moving every observer together costs much more than moving a single scout. Renderer load, order latency, path planning and memory need separate measurements on the target device before raising playable army sizes.
 
 ## Earlier prototype
 

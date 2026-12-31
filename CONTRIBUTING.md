@@ -15,11 +15,23 @@ scripts/test-native.sh
 godot --path native
 ```
 
-The script imports the project, runs the simulation, industry, army, save, model, registry and client tests, then imports a clean copy without packs or source modules. Set `GODOT` to an alternate editor executable if needed. For packaging changes, run `scripts/build-macos.sh` on Apple silicon or `scripts/build-native.sh` on Linux and test the extracted game.
+The script checks dependency direction, runs the gameplay and client suites, runs a campaign with only rules, contracts and maps present, then imports a clean desktop copy without packs or source modules. Set `GODOT` to an alternate editor executable if needed. For packaging changes, run `scripts/build-macos.sh` on Apple silicon or `scripts/build-native.sh` on Linux and test the extracted game.
 
 Try an extension with a new skirmish, disable it, then start another. Check that changes never rewrite a battle in progress. For a balance change, describe the trade-off and give a reproducible build order or automated test. For a layout change, check a windowed game and fullscreen. Try a custom HQ, rotate the camera and check selection, construction, radar and fog alignment.
 
 For the earlier browser prototype or shared artwork, also run `npm ci`, `npm run check`, `npm test`, `npm run build` and `npm run build:core`. Open the standalone files in `dist/` offline and play the affected scenario.
+
+## Measure simulation cost
+
+Use the same editor, machine and power settings across revisions. Run the test script first to import native resources.
+
+```sh
+godot --headless --path native --script "$PWD/scripts/benchmark-native.gd"
+```
+
+The first line of results covers up to 3,600 ticks of wave 12 on Highland Reach with no extra orders. The CSV rows give median microseconds for 15 timed samples after two warmups. At each size, the march moves one mixed hostile column. The sight tests update one scout or every friendly vehicle by one cell. The two combat tests run an equal number of friendly and hostile vehicles on distant fronts or in close combat with weapons ready. Setup and resetting the close fight happen outside the timers.
+
+Treat each column as a separate workload. These timings exclude rendering, input and route planning. Use the correctness suites to compare results. Machine-specific timing thresholds do not gate a change.
 
 ## Sharing work
 

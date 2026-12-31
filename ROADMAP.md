@@ -26,6 +26,15 @@ The player commands a city that keeps working while they scout, plan and fight. 
 
 **Acceptance run.** Start at the original outpost. Build a Vehicle Works, queue a scout, add housing and connect a refinery to ore. Upgrade the factory while it works. Save with a tank in production and reload. Order the group across the valley, defend the first wave and check that the next wave waits for your command.
 
+## Architecture work in progress
+
+- [x] Put shared map and weapon contracts below the loader and simulation. Check dependency direction and run a standalone campaign in CI.
+- [x] Use local queries for large columns and targeting. Track overlapping sight incrementally. Test these rules against reference scans.
+- [x] Provide a [repeatable benchmark](CONTRIBUTING.md#measure-simulation-cost) for sparse and contested fronts.
+- [ ] Profile congested formation orders, moving armies, memory use and rendered frames on Apple silicon. Measure simulation and presentation separately.
+- [ ] Isolate terrain per match and evaluate compact entity storage with stable IDs. Check replay and save compatibility at each migration.
+- [ ] Budget visible models and effects by distance. Verify that camera movement leaves battle outcomes unchanged.
+
 ## Proposed next milestones
 
 | Priority | What the player gains | Test before moving on |
