@@ -1,5 +1,5 @@
 extends RefCounted
-## Twin Lakes. All positions refer to the painted 3840 × 2560 world.
+## Twin Lakes. Keep the original 3840 × 2560 map coordinates for simulation and radar.
 ## A ground circle projects to an ellipse in this coordinate system.
 
 const WORLD := Vector2(3840, 2560)

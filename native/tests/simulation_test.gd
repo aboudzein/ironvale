@@ -33,6 +33,8 @@ func _initialize() -> void:
 	_preparation_and_strikes()
 	_power_and_sales()
 	_terrain_and_orders()
+	_reconnaissance()
+	_deployment()
 	_construction_reroutes()
 	_no_sealed_base()
 	_extensions()
@@ -239,3 +241,52 @@ func _campaign(batch: float) -> Array:
 	_check(entrances.size() == Terrain.FRONTS.size(), "All attack directions used")
 	_check(g.phase == "won" and g.hp > 0 and g.remaining == 0, "Core-only strategy wins the mission")
 	return trace
+
+
+func _reconnaissance() -> void:
+	var g := Mission.new()
+	var remote := Vector2(2160,625)
+	_check(g.intel.visible(Terrain.START[0]), "HQ should be visible")
+	_check(not g.intel.known(remote) and not g.intel.known(Vector2(-1,0)), "Outer terrain starts uncharted")
+	_check(g.build("cannon", remote).contains("Scout") and g.credits == 850, "Blind construction cost money")
+	_check(g.order(remote) == "", "Scouts can enter an unknown sector")
+	g.update(30)
+	_check(g.intel.visible(remote), "The scout did not reveal its destination")
+	g.order(Terrain.TANK_START)
+	g.update(30)
+	_check(g.intel.known(remote) and not g.intel.visible(remote), "Explored sites should be remembered outside live sight")
+	_check(g.build("cannon", remote).is_empty() and g.intel.visible(remote), "Forward construction must restore vision")
+	g.sell(g.buildings.size()-1)
+	_check(not g.intel.visible(remote) and g.intel.known(remote), "Selling removed exploration history or left live vision")
+	g = Mission.new()
+	for i in Terrain.CAMPS.size():
+		var point: Vector2 = Terrain.CAMPS[i]
+		_check(g.order(point).is_empty(), "Order directly onto a lookout")
+		g.update(30)
+		_check(i in g.outposts and Terrain.distance(g.tank.pos, point) <= Mission.CAPTURE_RANGE, "Lookout did not change hands")
+	g.order(Terrain.CAMPS[0])
+	g.update(30)
+	g.order(Terrain.TANK_START)
+	g.update(30)
+	_check(g.outposts.size() == Terrain.CAMPS.size(), "Outposts should only register once")
+	_check(g.events.filter(func(e): return e.type == "capture").size() == 5, "Duplicate capture notifications")
+	_check(g.intel.visible(Terrain.CAMPS[2]), "Remote lookout lost sight after the tank left")
+	_check(not Mission.new().intel.known(Terrain.CAMPS[2]), "A new skirmish inherited exploration")
+
+
+func _deployment() -> void:
+	for bad in [Terrain.FRONTS[0], Terrain.ORE[0], Terrain.SUPPLIES[0], Vector2(-40,500)]:
+		_check(not Mission.new({}, bad).deployment_error.is_empty(), "Invalid HQ site accepted")
+	for point in [Vector2(2200,1250), Vector2(1720,1100), Vector2(2400,700)]:
+		var g := Mission.new({}, point)
+		_check(g.deployment_error.is_empty() and g.buildings.size() == 1, "Custom outpost did not initialize")
+		if not g.deployment_error.is_empty():
+			continue
+		_check(g.buildings[0].pos == point and g.credits == 1800 and g.used() == 0, "Incorrect deployment finances or location")
+		_check(g.intel.visible(point) and g.intel.visible(g.tank.pos), "New base and escort start hidden")
+		_check(not Terrain.blocked(g.tank.pos, Routes.TANK_RADIUS), "Escort overlaps terrain")
+		for unit in g.enemies:
+			_check(unit.path.back() == point, "Attack formation kept the original destination")
+		g.start_wave()
+		g.update(120)
+		_check(g.phase == "prep" and g.wave == 2, "New HQ broke combat progress")

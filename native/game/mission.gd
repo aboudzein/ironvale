@@ -8,6 +8,9 @@ const Routes = preload("res://game/navigation.gd")
 const Waves = preload("res://game/waves.gd")
 const Combat = preload("res://game/combat.gd")
 
+const Deployment = preload("res://game/deployment.gd")
+const Recon = preload("res://game/recon.gd")
+const CAPTURE_RANGE := 157.0
 const TICK := 1.0 / 60.0
 const MAX_HP := 20
 const WAVE_COUNT := 12
@@ -15,10 +18,13 @@ const TANK_SPEED := 230.0
 const IDLE := Vector2(-1, -1)
 
 var catalog: Dictionary
+var deployment_error := ""
 var buildings: Array = []
 var enemies: Array = []
 var events: Array = []
 var claimed: Array = []
+var outposts: Array[int] = []
+var intel := Recon.new()
 var tank := {"pos": Terrain.TANK_START, "angle": 2.5, "moving": false}
 var destination := IDLE
 var credits := 850
@@ -39,14 +45,23 @@ var _spawn_delay := 0.0
 var _bank := 0.0
 
 
-func _init(extras: Dictionary = {}) -> void:
+func _init(extras: Dictionary = {}, site := IDLE) -> void:
 	catalog = Catalog.create(extras)
-	for i in Catalog.STARTING.size():
-		var id: String = Catalog.STARTING[i]
-		buildings.append(Catalog.structure(catalog[id], id, Terrain.START[i]))
+	if site == IDLE:
+		for i in Catalog.STARTING.size():
+			var id: String = Catalog.STARTING[i]
+			buildings.append(Catalog.structure(catalog[id], id, Terrain.START[i]))
+	else:
+		deployment_error = Deployment.problem(site)
+		if not deployment_error.is_empty():
+			return
+		buildings.append(Catalog.structure(catalog.hq, "hq", site))
+		tank.pos = Deployment.escort(site)
+		credits = Deployment.funds()
 	if not _reroute(buildings):
-		push_error("Initial layout has no route to headquarters")
+		deployment_error = "Choose a site reachable from every approach."
 		return
+	intel.rebuild(buildings, outposts, tank.pos)
 	_stage()
 
 
@@ -116,6 +131,8 @@ func can_build(kind: String, pos: Vector2) -> String:
 		return "Mission complete"
 	if not catalog.has(kind) or kind == "hq":
 		return "Invalid structure"
+	if not intel.known(pos):
+		return "Scout this area with Vanguard first"
 	var spec: Dictionary = catalog[kind]
 	var radius: float = spec.radius
 	if Terrain.blocked(pos, radius):
@@ -151,6 +168,7 @@ func build(kind: String, pos: Vector2) -> String:
 		return "Keep a route to headquarters open"
 	buildings = candidate
 	credits -= catalog[kind].cost
+	intel.rebuild(buildings, outposts, tank.pos)
 	events.append({"type": "build", "pos": pos, "site": buildings.size() - 1, "kind": kind})
 	return ""
 
@@ -180,6 +198,7 @@ func upgrade(site: int) -> String:
 	b.spent += cost
 	b.level += 1
 	b.stats = stats(b.kind, b.level)
+	intel.rebuild(buildings, outposts, tank.pos)
 	events.append({"type": "upgrade", "pos": b.pos, "site": site, "kind": b.kind})
 	return ""
 
@@ -204,6 +223,7 @@ func sell(site: int) -> String:
 	credits += refund(site)
 	buildings.remove_at(site)
 	_reroute(buildings)
+	intel.rebuild(buildings, outposts, tank.pos)
 	events.append({"type": "sell", "pos": b.pos, "site": site, "kind": b.kind})
 	return ""
 
@@ -245,7 +265,22 @@ func tank_route() -> Array[Vector2]:
 func order(pos: Vector2) -> String:
 	if _finished():
 		return "Mission complete"
-	var route := Routes.new(buildings, Routes.TANK_RADIUS).route(tank.pos, pos)
+	if not Terrain.inside(pos):
+		return "Outside the map"
+	var planner := Routes.new(buildings, Routes.TANK_RADIUS)
+	var route := planner.route(tank.pos, pos)
+	# Issuing an order on a solid lookout sends the tank to the near side.
+	if route.is_empty() and (not intel.known(pos) or _on_lookout(pos)):
+		var approach: Vector2 = ((tank.pos - pos) * Terrain.GROUND).normalized()
+		for ring in [112.0, 145.0, 224.0]:
+			for j in [0, 1, -1, 2, -2, 3, -3, 4]:
+				var candidate: Vector2 = pos + approach.rotated(j * PI / 4.0) * ring / Terrain.GROUND
+				route = planner.route(tank.pos, candidate)
+				if not route.is_empty():
+					pos = candidate
+					break
+			if not route.is_empty():
+				break
 	if route.is_empty():
 		return "Tank cannot reach that position"
 	_tank_path = route
@@ -254,8 +289,21 @@ func order(pos: Vector2) -> String:
 	return ""
 
 
+func _on_lookout(point: Vector2) -> bool:
+	for site in Terrain.CAMPS:
+		if Terrain.distance(site, point) <= 92.0:
+			return true
+	return false
+
+
 func _move_tank() -> void:
 	Routes.advance(tank, _tank_path, TANK_SPEED * TICK)
+	intel.scout(tank.pos)
+	for i in Terrain.CAMPS.size():
+		if i not in outposts and Terrain.distance(tank.pos, Terrain.CAMPS[i]) <= CAPTURE_RANGE:
+			outposts.append(i)
+			intel.rebuild(buildings, outposts, tank.pos)
+			events.append({"type": "capture", "pos": Terrain.CAMPS[i], "site": i})
 	for i in Terrain.SUPPLIES.size():
 		var cache: Vector2 = Terrain.SUPPLIES[i]
 		if i not in claimed and Terrain.distance(tank.pos, cache) <= 60:
