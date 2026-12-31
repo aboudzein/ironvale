@@ -72,8 +72,8 @@ func _rates() -> void:
 	city[2] = _building("district", Terrain.START[1], 3)
 	city[3] = _building("refinery", Vector2(2400, 1240), 3)
 	_check(industry.capacity(city) == 21 and city[2].stats.power == 15, "Housing upgrade")
-	_check(industry.income(city) == 455 and industry.output(city) == 10, "High tier ore refinery yields")
-	_check(industry.step(20, city, army, Vector2.ZERO, events) == 910 and industry.alloy == 35, "Two cycles")
+	_check(industry.income(city) == 400 and industry.output(city) == 8, "Only trucks can earn extra ore income")
+	_check(industry.step(20, city, army, Vector2.ZERO, events) == 800 and industry.alloy == 31, "Two cycles")
 	for dt in [0, -1, INF, NAN]:
 		_check(industry.step(dt, city, army, Vector2.ZERO, events) == 0 and events.size() == 3, "Invalid dt")
 

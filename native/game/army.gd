@@ -228,7 +228,7 @@ func snapshot() -> Array:
 	for unit in units:
 		var record := {
 			"kind": unit.kind, "level": unit.level, "pos": unit.pos, "angle": unit.angle,
-			"destination": unit.destination, "cooldown": unit.cooldown,
+			"destination": unit.destination, "cooldown": unit.cooldown, "path": unit.path.duplicate(),
 		}
 		# Presence means paid and in progress, even on the initial tick at 0%.
 		if unit.refitting:
@@ -259,6 +259,11 @@ func restore(data: Array, buildings: Array) -> bool:
 			return false
 		var unit := _make(item.kind, restored.size(), item.pos, item.angle, level)
 		unit.cooldown = item.cooldown
+		if item.has("path"):
+			if not item.path is Array or item.path.size() > 4096 or item.path.is_empty() != (item.destination == IDLE):
+				return false
+			if not item.path.is_empty() and (item.path.back() != item.destination or not planner.valid_path(item.pos, item.path)):
+				return false
 		if item.has("refit_progress"):
 			if level == MAX_LEVEL or item.destination != IDLE:
 				return false
@@ -269,7 +274,7 @@ func restore(data: Array, buildings: Array) -> bool:
 		elif item.destination != IDLE:
 			if not Terrain.inside(item.destination):
 				return false
-			_follow(unit, planner.route(unit.pos, item.destination))
+			_follow(unit, item.path.duplicate() if item.has("path") else planner.route(unit.pos, item.destination))
 		restored.append(unit)
 	units = restored
 	return true

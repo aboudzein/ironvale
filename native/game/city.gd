@@ -5,17 +5,20 @@ const Mission = preload("res://game/mission.gd")
 const Catalog = preload("res://game/catalog.gd")
 const Terrain = preload("res://game/terrain.gd")
 const Routes = preload("res://game/navigation.gd")
+const WaveSave = preload("res://game/wave_save.gd")
 const VERSION := 1
 
 
 static func capture(g: Mission) -> Dictionary:
-	if not g.no_rush or g.phase != "prep":
+	if g.phase not in ["prep", "combat"]:
 		return {}
 	var layout := []
 	for b: Dictionary in g.buildings:
 		layout.append([b.kind, b.pos, b.level])
 	return {
 		"map_id": Terrain.current.id, "map_digest": Terrain.current.digest,
+		"battle": WaveSave.capture(g), "tank_path": g.tank_route(),
+		"no_rush": g.no_rush, "phase": g.phase, "hauling": g.hauling.snapshot(),
 		"version": VERSION, "layout": layout, "wave": g.wave, "hp": g.hp,
 		"credits": g.credits, "kills": g.kills, "claimed": g.claimed.duplicate(),
 		"outposts": g.outposts.duplicate(), "explored": g.intel.explored(),
@@ -80,7 +83,11 @@ static func restore(data: Dictionary, extras: Dictionary) -> Mission:
 		return null
 	if not data.get("vanguard") is Vector2 or not data.get("destination") is Vector2 or not data.get("heading") is float or not is_finite(data.heading):
 		return null
-	var g := Mission.new(extras, Mission.IDLE, true)
+	if not data.get("no_rush", true) is bool or data.get("phase", "prep") not in ["prep", "combat"]:
+		return null
+	var g := Mission.new(extras, Mission.IDLE, data.get("no_rush", true))
+	g.enemies.clear()
+	g._next_id = 1
 	if not _layout(g, data.layout) or not g.intel.restore(data.explored):
 		return null
 	if Terrain.blocked(data.vanguard, Routes.TANK_RADIUS):
@@ -96,10 +103,33 @@ static func restore(data: Dictionary, extras: Dictionary) -> Mission:
 	g.tank.pos = data.vanguard
 	g.tank.angle = data.heading
 	g.intel.rebuild(g.buildings, g.outposts, g.tank.pos, g.army.units)
-	# Restore marked sites only after their explored ground and supply claims.
-	if data.has("directives") and not g.directives.restore(data.directives, g):
+	if g.no_rush:
+		if not data.has("hauling"):
+			g.hauling.trucks.clear()
+			g.hauling.rebuild(g.buildings, g.intel)
+		elif not g.hauling.restore(data.hauling, g.buildings, g.intel):
+			return null
+	elif not g.army.units.is_empty():
 		return null
-	if data.destination != Mission.IDLE:
+	# Restore marked sites only after their explored ground and supply claims.
+	if g.no_rush and data.has("directives") and not g.directives.restore(data.directives, g):
+		return null
+	if data.has("tank_path"):
+		var path: Variant = data.tank_path
+		if not path is Array or path.size() > 4096 or path.is_empty() != (data.destination == Mission.IDLE):
+			return null
+		if not path.is_empty():
+			if path.back() != data.destination or not Routes.new(g.buildings, Routes.TANK_RADIUS).valid_path(g.tank.pos, path):
+				return null
+			g._tank_path.assign(path)
+			g.destination = data.destination
+			g.tank.moving = true
+	elif data.destination != Mission.IDLE:
 		g.order(data.destination)
 	g._stage()
+	if data.has("battle"):
+		if not WaveSave.restore(g, data.battle) or g.phase != data.get("phase"):
+			return null
+	elif not g.no_rush or data.get("phase", "prep") != "prep":
+		return null
 	return g

@@ -2,8 +2,6 @@ extends RefCounted
 ## No-rush economy. The mission owns credits, while each factory reserves its
 ## alloy and crew when an order is placed. A blocked exit keeps the order paid.
 
-const Terrain = preload("res://game/terrain.gd")
-const ORE_ALLOY := 2
 const CYCLE_SECONDS := 10
 const MAX_QUEUE := 5
 const TICKS_PER_SECOND := 60
@@ -47,15 +45,13 @@ static func tune(stats: Dictionary, spec: Dictionary, level: int) -> Dictionary:
 
 
 static func credits_for(building: Dictionary) -> int:
-	var bonus := Terrain.ore_bonus(building.pos) if building.sprite == "refinery" else 0
-	return building.stats.income + bonus
+	return building.stats.income
 
 
 static func alloy_for(building: Dictionary) -> int:
 	if building.sprite != "refinery":
 		return 0
-	var bonus := ORE_ALLOY if Terrain.ore_bonus(building.pos) > 0 else 0
-	return [3, 5, 8][building.level - 1] + bonus
+	return [3, 5, 8][building.level - 1]
 
 
 static func crew_for(building: Dictionary) -> int:

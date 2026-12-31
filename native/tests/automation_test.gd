@@ -45,7 +45,7 @@ func _controls() -> void:
 	_orders(g, ["more/tank", "more/tank", "less/tank", "tier/refinery/3", "more/reserve", "more/alloy"])
 	_check(d.targets.tank == 1 and d.levels.refinery == 3 and d.reserve == 400 and d.alloy == 5, "Wrong policy increments")
 	g.update(60)
-	_check(g.buildings[4].level == 1 and g.credits == 1750, "Editing a paused plan spent funds")
+	_check(g.buildings[4].level == 1 and g.credits == 1750 + g.hauling.totals.credits, "Editing a paused plan spent funds")
 	for i in 102:
 		d.change("auto/more/tank")
 	_check(d.targets.tank == 99, "Vehicle target exceeded its upper limit")
@@ -83,7 +83,7 @@ func _priority() -> void:
 		g.update(14)
 		_check(g.buildings.size() == 7 and g.industry.used(g.army) == 1, "Deferred work failed to resume on payday")
 		# Only city-first builds the district in time to earn tax on payday.
-		_check(g.credits == (360 if priority == "city" else 330), "Unexpected charges after both purchases")
+		_check(g.credits == (360 if priority == "city" else 330) + g.hauling.totals.credits, "Unexpected charges after both purchases")
 
 
 func _reserves() -> void:
@@ -96,7 +96,7 @@ func _reserves() -> void:
 	g.update(1)
 	_check(g.credits == 450 and g.industry.alloy == 12, "Alloy floor was crossed")
 	g.update(9)
-	_check(g.credits == 510 and g.industry.alloy == 12 and g.industry.queue_for(WORKS) == ["scout"], "Payout did not fund a scout")
+	_check(g.credits == 565 and g.industry.alloy == 14 and g.industry.queue_for(WORKS) == ["scout"], "Payout did not fund a scout")
 	_orders(g, ["toggle"])
 	g.update(25)
 	_check(g.army.units.size() == 1 and g.industry.queue_for(WORKS).is_empty(), "Pausing should finish paid jobs and stop new spending")
@@ -231,9 +231,9 @@ func _campaign() -> void:
 	_check(g.buildings[0].level == 1 and g.buildings[3].level == 1 and g.buildings[1].level == 1, "Automation upgraded unassigned sites")
 	for unit in g.army.units:
 		_check(not unit.moving and Terrain.distance(unit.pos, RALLY) <= 400, "A new vehicle did not assemble at the rally point")
-	var credits := g.credits
+	var credits := g.credits - int(g.hauling.totals.credits)
 	g.update(30)
-	_check(g.credits == credits + 3 * g.income() and g.army.units.size() == 4, "Completed goals should leave the economy accumulating")
+	_check(g.credits == credits + 3 * g.income() + g.hauling.totals.credits and g.army.units.size() == 4, "Completed goals should leave the economy accumulating")
 	_check(g.start_wave() == "", "Player could not launch combat")
 	_orders(g, ["tier/defense/2"])
 	g.update(3)

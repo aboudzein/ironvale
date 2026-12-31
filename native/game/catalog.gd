@@ -41,6 +41,7 @@ static func create(extras: Dictionary, no_rush := false) -> Dictionary:
 	var catalog := CORE.duplicate(true)
 	if no_rush:
 		catalog.merge(Industry.STRUCTURES.duplicate(true))
+		catalog.refinery.description = "Refine alloy and dispatch a harvester. Shorter ore runs pay more often."
 	for id in extras:
 		if catalog.has(id) or not extras[id] is Dictionary:
 			continue

@@ -9,6 +9,7 @@ const Waves = preload("res://game/waves.gd")
 const Combat = preload("res://game/combat.gd")
 
 const Directives = preload("res://game/directives.gd")
+const Hauling = preload("res://game/hauling.gd")
 const Industry = preload("res://game/industry.gd")
 const Army = preload("res://game/army.gd")
 const Deployment = preload("res://game/deployment.gd")
@@ -22,6 +23,7 @@ const IDLE := Vector2(-1, -1)
 
 var catalog: Dictionary
 var no_rush := false
+var hauling := Hauling.new()
 var industry := Industry.new()
 var directives := Directives.new()
 var deployment_error := ""
@@ -70,6 +72,8 @@ func _init(extras: Dictionary = {}, site := IDLE, industrial := false) -> void:
 		deployment_error = "Choose a site reachable from every approach."
 		return
 	intel.rebuild(buildings, outposts, tank.pos, army.units)
+	if no_rush:
+		hauling.rebuild(buildings, intel)
 	_stage()
 
 
@@ -193,6 +197,8 @@ func build(kind: String, pos: Vector2) -> String:
 		directives.dispatch.built(self, buildings.back())
 	credits -= catalog[kind].cost
 	intel.rebuild(buildings, outposts, tank.pos, army.units)
+	if no_rush:
+		hauling.rebuild(buildings, intel)
 	events.append({"type": "build", "pos": pos, "site": buildings.size() - 1, "kind": kind})
 	return ""
 
@@ -223,6 +229,10 @@ func upgrade(site: int) -> String:
 	b.level += 1
 	b.stats = stats(b.kind, b.level)
 	intel.rebuild(buildings, outposts, tank.pos, army.units)
+	if no_rush:
+		hauling.refresh(buildings, intel)
+		if hauling.trucks.has(b.pos):
+			hauling.trucks[b.pos].level = b.level
 	events.append({"type": "upgrade", "pos": b.pos, "site": site, "kind": b.kind})
 	return ""
 
@@ -250,6 +260,8 @@ func sell(site: int) -> String:
 	buildings.remove_at(site)
 	_reroute(buildings)
 	intel.rebuild(buildings, outposts, tank.pos, army.units)
+	if no_rush:
+		hauling.rebuild(buildings, intel)
 	events.append({"type": "sell", "pos": b.pos, "site": site, "kind": b.kind})
 	return ""
 
@@ -494,6 +506,7 @@ func update(dt: float) -> void:
 			if not army.units.is_empty():
 				army.step(TICK, phase == "combat", enemies, events)
 				intel.scout(tank.pos, army.units)
+			hauling.step(self, TICK)
 		if phase == "combat":
 			Routes.march(enemies, TICK)
 			_spawn_delay -= TICK
