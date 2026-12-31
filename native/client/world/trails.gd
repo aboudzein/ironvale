@@ -155,6 +155,10 @@ func update(game, dt: float) -> void:
 	_observe(-1, "tank", game.tank.pos, dt, current)
 	for unit: Dictionary in game.army.units:
 		_observe(unit.id, unit.kind, unit.pos, dt, current)
+	for home in game.hauling.trucks:
+		var truck: Dictionary = game.hauling.trucks[home]
+		if truck.pos.x >= 0:
+			_observe(home, "harvester", truck.pos, dt, current)
 	for unit: Dictionary in game.enemies:
 		if game.intel.visible(unit.pos):
 			_observe(unit.id, unit.kind, unit.pos, dt, current)
@@ -164,7 +168,7 @@ func update(game, dt: float) -> void:
 	_dust.advance(_time)
 
 
-func _observe(id: int, kind: String, pos: Vector2, dt: float, current: Dictionary) -> void:
+func _observe(id: Variant, kind: String, pos: Vector2, dt: float, current: Dictionary) -> void:
 	var point := Camera.ground(pos, 0.006)
 	var axle: Axle = _seen.get(id)
 	if not axle:
@@ -180,8 +184,11 @@ func _observe(id: int, kind: String, pos: Vector2, dt: float, current: Dictionar
 	if length > minf(1.1, 3.05 * dt + 0.055):
 		axle.gap = STEP * 0.5
 		return
-	var profile := TANK if id < 0 else ENEMY_TANK
-	if kind == "scout":
+	var friendly: bool = kind == "harvester" or id < 0
+	var profile := TANK if friendly else ENEMY_TANK
+	if kind == "harvester":
+		profile = Vector3(0.19, 0.046, 0.32)
+	elif kind == "scout":
 		profile = SCOUT
 	elif kind == "siege":
 		profile = SIEGE
@@ -196,7 +203,7 @@ func _observe(id: int, kind: String, pos: Vector2, dt: float, current: Dictionar
 		_marks.stamp(born, Transform3D(axes, at), Color(phase, profile.x, profile.y, weight))
 		var tail := at - forward * profile.z + right * (profile.x * axle.side) + Vector3.UP * 0.062
 		var drift := axle.side * _random.randf_range(0.035, 0.125)
-		var amount := _random.randf_range(0.30, 0.46) if id < 0 else _random.randf_range(0.20, 0.32)
+		var amount := _random.randf_range(0.30, 0.46) if friendly else _random.randf_range(0.20, 0.32)
 		_dust.stamp(born, Transform3D(axes, tail), Color(phase, drift, _random.randf(), amount))
 		axle.side *= -1.0
 		axle.gap += STEP

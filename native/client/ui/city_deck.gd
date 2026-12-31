@@ -5,6 +5,10 @@ const Army = preload("res://game/army.gd")
 const CITY := ["power", "refinery", "district", "factory"]
 const CLASSES := ["scout", "tank", "siege"]
 const ROW := 454.0
+const HARVESTER_STATES := {
+	"outbound": "TO ORE", "loading": "MINING", "returning": "RETURNING",
+	"unloading": "UNLOADING", "idle": "IDLE", "blocked": "BLOCKED",
+}
 
 
 static func factory(h) -> bool:
@@ -79,10 +83,36 @@ static func draw(h, x: float) -> void:
 	elif vehicle(h):
 		_vehicle(h, x, g.army.get_unit(h.view.army[0]))
 	else:
-		var height: float = (h.size.y - 223 - ROW) * 0.5
+		var bottom: float = h.size.y - 223
+		var site: int = h.view.selected
+		if site >= 0 and site < g.buildings.size() and g.buildings[site].sprite == "refinery":
+			bottom -= 64
+			_harvester(h, x, bottom, g.hauling.trucks[g.buildings[site].pos])
+		var height := (bottom - ROW) * 0.5
 		for i in mini(4, h.kinds.size() - h.page * 4):
 			var p := Vector2(x + (i%2)*146, ROW + floori(i/2.0)*height)
 			h._card(Rect2(p, Vector2(140,height-6)), i, h.kinds[h.page*4+i])
+
+
+static func _harvester(h, x: float, y: float, truck: Dictionary) -> void:
+	var paused: bool = truck.state in ["blocked", "idle"]
+	var tint: Color = h.RED if paused else h.CYAN
+	h.well(Rect2(x,y,286,59))
+	h.label("HARVESTER", x+9, y+14, 18, h.WHITE)
+	h.label(HARVESTER_STATES[truck.state], x+98, y+14, 17, tint)
+	h.label("CARGO  %d%%" % roundi(truck.cargo * 100), x+185, y+14, 16, h.GOLD, 92, HORIZONTAL_ALIGNMENT_RIGHT)
+	h.meter(Rect2(x+9,y+27,268,5), truck.cargo, h.GOLD)
+	if paused:
+		var hint := "Scout for ore to start mining" if truck.state == "idle" else "Clear a route between ore and refinery"
+		if h.Terrain.ORE.is_empty():
+			hint = "No ore deposits on this map"
+		h.label(hint, x+9, y+45, 15, h.MUTED, 268, HORIZONTAL_ALIGNMENT_LEFT, h.BODY)
+	else:
+		var load_value: Dictionary = h.game.hauling.reward(truck.level)
+		var receipt := "%d CREDITS + %d ALLOY / LOAD" % [load_value.credits, load_value.alloy]
+		h.label(receipt, x+9, y+45, h.fitted(receipt,164,16), h.GREEN, 164)
+		var total := "%d DELIVERED" % truck.deliveries
+		h.label(total, x+181, y+45, h.fitted(total,96,16,11), h.MUTED, 96, HORIZONTAL_ALIGNMENT_RIGHT)
 
 
 ## A single vehicle occupies the catalog and selection strip. The tabs above
@@ -249,13 +279,14 @@ static func tooltip(h, key: String, x: float) -> bool:
 		next.level += 1
 		next.stats = g.stats(b.kind,next.level)
 		stats = "%d CREDITS     /     %+d POWER DRAW" % [g.upgrade_cost(h.view.selected),next.stats.power-b.stats.power]
-		match b.kind:
+		match b.sprite:
 			"district", "hq":
 				note = "Crew capacity %d → %d. Income %d → %d credits per cycle." % [Industry.crew_for(b), Industry.crew_for(next), Industry.credits_for(b), Industry.credits_for(next)]
 				if b.kind == "hq":
 					note += " Vanguard gains 15 damage."
 			"refinery":
-				note = "Each cycle yields %d → %d credits and %d → %d alloy." % [Industry.credits_for(b),Industry.credits_for(next),Industry.alloy_for(b),Industry.alloy_for(next)]
+				var haul: Dictionary = g.hauling.reward(next.level)
+				note = "New output every %d s is %d credits and %d alloy. Each delivery adds %d credits and %d alloy." % [Industry.CYCLE_SECONDS, Industry.credits_for(next), Industry.alloy_for(next), haul.credits, haul.alloy]
 			"factory":
 				note = "Unlock %s. Production speed rises from %d%% to %d%%. Current orders keep their progress." % ["tanks" if b.level == 1 else "siege vehicles", 100*Industry.speed(b.level), 100*Industry.speed(next.level)]
 			"power":

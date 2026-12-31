@@ -72,6 +72,11 @@ static func draw(h, rect: Rect2) -> void:
 			var p: Vector2 = rect.position + Terrain.CAMPS[i] * scale
 			_flag(h, p, UNIT if game.outposts.has(i) else h.GOLD)
 	if game.no_rush:
+		for truck: Dictionary in game.hauling.trucks.values():
+			if Terrain.inside(truck.pos):
+				var p: Vector2 = rect.position + truck.pos * scale
+				h.draw_circle(p, 3.7, h.INK, true, -1, true)
+				h.draw_circle(p, 2.7, h.GOLD if truck.cargo > 0 else h.WHITE, true, -1, true)
 		var dispatch = game.directives.dispatch
 		for site in dispatch.plans:
 			var p: Vector2 = rect.position + site.pos * scale

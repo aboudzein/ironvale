@@ -9,6 +9,9 @@ const Streets = preload("res://client/terrain/streets.gd")
 const Valley = preload("res://client/terrain/valley.gd")
 const Arsenal = preload("res://client/models/arsenal.gd")
 const Details = preload("res://client/world/details.gd")
+const Hauling = preload("res://game/hauling.gd")
+const Harvester = preload("res://client/models/harvester.gd")
+const Intake = preload("res://client/models/intake.gd")
 const Cargo = preload("res://client/world/cargo.gd")
 const Shroud = preload("res://client/world/shroud.gd")
 const Indicators = preload("res://client/world/indicators.gd")
@@ -28,6 +31,7 @@ var _preview_kind := ""
 var _valid := StandardMaterial3D.new()
 var _invalid := StandardMaterial3D.new()
 var _time := 0.0
+var _haul_revision := -1
 var _planning := false
 var _survey_land: Valley
 var _survey_cover: Streets
@@ -51,7 +55,7 @@ func setup(mission, camera: Camera) -> void:
 	add_child(_streets)
 	add_child(_trails)
 	_streets.index_cover(_terrain.ground_cover)
-	_streets.rebuild(mission.buildings, mission.no_rush)
+	_rebuild_streets()
 	for post in mission.outposts:
 		_terrain.set_claimed(post)
 	for pos in Terrain.SUPPLIES:
@@ -102,6 +106,11 @@ func _lighting() -> void:
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 	sun.directional_shadow_max_distance = 70
 	add_child(sun)
+
+
+func backdrop() -> void:
+	_overlay.visible = false
+	shroud.visible = false
 
 
 func survey(plan) -> void:
@@ -172,6 +181,13 @@ func present(view: Dictionary, events: Array, dt: float) -> void:
 					old = Arsenal.building(b.sprite, b.level - 1, tint)
 				Workshop.construction(_models[b.pos], b, old, _time)
 		Workshop.present(_models[b.pos], b, _game.industry, _time, dt)
+	for home in _game.hauling.trucks:
+		var truck: Dictionary = _game.hauling.trucks[home]
+		if not Terrain.inside(truck.pos):
+			continue
+		var key := Vector3(home.x, home.y, -1)
+		alive[key] = true
+		_harvester(key, truck, dt)
 	alive[-1] = true
 	_vehicle(-1, "tank", _game.tank, dt)
 	for unit: Dictionary in _game.army.units:
@@ -186,8 +202,8 @@ func present(view: Dictionary, events: Array, dt: float) -> void:
 			_remove(key)
 	for i in _cargo.size():
 		_cargo[i].visible = i not in _game.claimed and _game.intel.known(Terrain.SUPPLIES[i])
-	if events.any(func(e): return e.type == "build" or e.type == "sell"):
-		_streets.rebuild(_game.buildings, _game.no_rush)
+	if _haul_revision != _game.hauling.revision or events.any(func(e): return e.type == "build" or e.type == "sell"):
+		_rebuild_streets()
 	for event: Dictionary in events:
 		match event.type:
 			"capture": _terrain.set_claimed(event.site)
@@ -210,6 +226,43 @@ func _attach(key, mesh: Node3D, level := 1) -> void:
 func _remove(key) -> void:
 	_models[key].node.free()
 	_models.erase(key)
+
+
+func _rebuild_streets() -> void:
+	_haul_revision = _game.hauling.revision
+	_streets.rebuild(_game.buildings, _game.no_rush, _game.hauling.trucks)
+
+
+func _harvester(key: Vector3, truck: Dictionary, dt: float) -> void:
+	var at := Camera.ground(truck.pos)
+	if _models.has(key) and _models[key].level != truck.level:
+		_remove(key)
+	if not _models.has(key):
+		var node := Harvester.create(truck.level)
+		node.position = at
+		Details.ground(node, 0.43, "vehicle")
+		_attach(key, node, truck.level)
+		_models[key].distance = 0.0
+	var actor: Dictionary = _models[key]
+	var model: Node3D = actor.node
+	var forward := Vector3(cos(truck.angle), 0, sin(truck.angle))
+	var travel := clampf((at - model.position).dot(forward), -dt, dt)
+	actor.distance += travel
+	model.position = at
+	model.rotation.y = -truck.angle
+	Harvester.animate(model, actor.distance, travel / dt if dt > 0 else 0.0,
+		truck.state, truck.progress, truck.cargo, _time)
+	var plant: Node3D = _models[truck.home].node
+	var bay := plant.get_node_or_null("ReceivingBay") as Node3D
+	if not Terrain.inside(truck.dock):
+		if bay:
+			bay.free()
+		return
+	if not bay:
+		bay = Intake.create()
+		plant.add_child(bay)
+	bay.position = Camera.ground(truck.dock - truck.home)
+	bay.rotation.y = -Hauling.dock_heading(truck)
 
 
 func _vehicle(id: int, kind: String, unit: Dictionary, dt: float, works = null) -> void:

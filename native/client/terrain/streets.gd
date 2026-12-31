@@ -164,7 +164,7 @@ func preview(pos := Vector2.INF, radius := 0.0) -> void:
 		_clear_segment(lot, lot, radius / Camera.UNITS, true)
 
 
-func rebuild(buildings: Array, roads := true) -> void:
+func rebuild(buildings: Array, roads := true, trucks: Dictionary = {}) -> void:
 	preview()
 	_restore(_trimmed)
 	for building in buildings:
@@ -174,6 +174,14 @@ func rebuild(buildings: Array, roads := true) -> void:
 		_surface.mesh = null
 		_links.clear()
 		return
+	# Keep the loading bay and vehicle corridors clear of soft ground cover.
+	for home in trucks:
+		var path: Array = trucks[home].path
+		var last := Camera.ground(home)
+		for point: Vector2 in path:
+			var next := Camera.ground(point)
+			_clear_segment(last, next, 0.36)
+			last = next
 	# Shortest links first, with at most one path between any pair of lots.
 	# Remote clusters stay separate until development fills the gap.
 	var sites := buildings.filter(func(b): return b.sprite in SITES)

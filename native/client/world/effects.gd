@@ -6,7 +6,7 @@ const Combat = preload("res://game/combat.gd")
 const FONT = preload("res://assets/fonts/BarlowCondensed-Bold.ttf")
 const LIFE := {
 	"shot": 0.22, "destroy": 1.1, "breach": 1.1, "pickup": 1.25,
-	"build": 0.6, "sell": 0.5, "upgrade": 1.25, "strike": 1.18, "trained": 1.3, "refitted": 1.3, "income": 1.6,
+	"build": 0.6, "sell": 0.5, "upgrade": 1.25, "strike": 1.18, "trained": 1.3, "refitted": 1.3, "income": 1.6, "delivery": 1.8,
 }
 
 var camera
@@ -79,6 +79,8 @@ func draw(c: CanvasItem, t: float) -> void:
 				_label(c, pos, u, "+" + str(fx.amount), Color("90ffa4"))
 			"income":
 				_label(c, pos - Vector2(0,75 * camera.zoom), u, "+%d   •   +%d alloy" % [fx.amount, fx.alloy], Color("ffdf79"))
+			"delivery":
+				_label(c, pos - Vector2(0, 49 * camera.zoom), u, "+%d   •   +%d alloy" % [fx.amount, fx.alloy], Color("ffdb68"))
 			"refitted":
 				_label(c, pos, u, "Mk %d fitted" % fx.level, Color("ffdf79"))
 			"trained":

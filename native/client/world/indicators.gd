@@ -158,7 +158,7 @@ func _mode_hint() -> void:
 func _ores() -> void:
 	for p in Terrain.ORE:
 		if _game.intel.known(p):
-			_zone(p, Terrain.ORE_RANGE, GOLD)
+			_zone(p, 74.0 if _game.no_rush else Terrain.ORE_RANGE, GOLD, not _game.no_rush)
 
 
 func _selection() -> void:
@@ -211,7 +211,23 @@ func _selection() -> void:
 		if _view.selected == site:
 			_zone(b.pos, b.stats.range, CYAN)
 			if b.sprite == "refinery":
-				_ores()
+				if _game.no_rush:
+					_haul_route(_game.hauling.trucks[b.pos])
+				else:
+					_ores()
+
+
+func _haul_route(t: Dictionary) -> void:
+	if t.path.is_empty():
+		return
+	_zone(t.ore, 73, GOLD, false)
+	var start := _camera.to_screen(t.dock)
+	for i in range(1, t.path.size()):
+		var end := _camera.to_screen(t.path[i])
+		draw_dashed_line(start, end, DARK, 4, 8, true, true)
+		draw_dashed_line(start, end, GOLD, 1.8, 8, true, true)
+		start = end
+	_zone(t.pos, 54, GOLD, false)
 
 
 func _health(at: Vector2, fraction: float, width: int, color: Color) -> void:
@@ -238,6 +254,10 @@ func _markers() -> void:
 		var p: Vector2 = Terrain.CAMPS[i]
 		if _game.intel.known(p) and _view.tank_selected:
 			_zone(p, 72, CYAN if i in _game.outposts else GOLD, false)
+	for home in _game.hauling.trucks:
+		var truck: Dictionary = _game.hauling.trucks[home]
+		if truck.state in ["loading", "returning", "unloading"] and not _camera.inspecting:
+			_health(_camera.to_screen(truck.pos, 0.85), truck.cargo, 48, GOLD)
 	for unit: Dictionary in _game.enemies:
 		if _game.intel.visible(unit.pos):
 			_health(_camera.to_screen(unit.pos, 0.72), float(unit.hp) / unit.max_hp, 37, BLOCKED)

@@ -6,6 +6,7 @@ const Terrain = preload("res://game/terrain.gd")
 const Camera = preload("res://client/input/camera.gd")
 const Controls = preload("res://client/input/controls.gd")
 const Orders = preload("res://client/input/orders.gd")
+const Ledger = preload("res://client/ui/ledger.gd")
 var camera := Camera.new()
 var controls := Controls.new()
 var game: Mission
@@ -31,6 +32,7 @@ func _initialize() -> void:
 		_drag_selection()
 		_pan()
 	_upgrades()
+	_harvester()
 	_formation()
 	_roof()
 	print("Ironvale selection: %d passed, %d failed" % [_passed, _failed])
@@ -160,6 +162,34 @@ func _upgrades() -> void:
 	var count := game.buildings.size()
 	orders.alter(true)
 	_check(game.buildings.size() == count, "A multi-selection sold a building")
+
+
+func _harvester() -> void:
+	game = Mission.new({}, Mission.IDLE, true)
+	camera = Camera.new()
+	orders = Orders.new(game, camera)
+	var truck: Dictionary = game.hauling.trucks[Terrain.START[4]]
+	var start := camera.to_screen(truck.pos)
+	_drag(start, start)
+	_check(orders.view.harvester and orders.view.selected == 4 and orders.view.army.is_empty(), "Truck click should select its refinery")
+	orders.inspect()
+	for i in 84:
+		camera.advance(Mission.TICK, camera.size, Vector2.ZERO)
+		game.update(Mission.TICK)
+		orders.track(Mission.IDLE)
+	_check(camera.inspecting and camera.to_screen(truck.pos, 0.27).distance_to(camera.anchor()) < 2.0, "Inspection lost the moving harvester")
+	orders.inspect()
+	_check(not camera.inspecting, "Second inspect did not release the truck")
+	orders.click(truck.home, false)
+	_check(orders.view.selected == 4 and not orders.view.harvester, "Clicking the refinery should switch focus from truck to building")
+	var early := Ledger.report(game)
+	game.update(20)
+	var report := Ledger.report(game)
+	_check(early.ore.deliveries == 0 and report.ore.deliveries > 0 and report.ore == game.hauling.totals, "Ledger must count only completed deliveries")
+	_check(report.refinery == early.refinery and report.refinery.alloy == 3, "Delivery totals leaked into the fixed refinery rate")
+	orders.click(truck.pos, false)
+	orders.alter(true)
+	_check(not orders.view.harvester and not orders.busy() and Ledger.report(game).ore == report.ore, "Selling a refinery must release the truck and retain its receipts")
 
 
 func _formation() -> void:

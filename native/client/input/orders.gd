@@ -10,7 +10,7 @@ var game
 var camera
 var model_for_pick: Callable
 var view := {
-	"selected": -1, "tank_selected": false, "placing": "", "targeting": false,
+	"selected": -1, "tank_selected": false, "harvester": false, "placing": "", "targeting": false,
 	"planning": false, "rallying": false, "site_issue": "",
 	"pointer": Vector2(-1,-1), "valid": false, "hover": -1,
 	"army": [], "sites": [], "marquee": Rect2()
@@ -24,6 +24,7 @@ func cancel() -> void:
 	camera.release_inspection()
 	view.selected = -1
 	view.tank_selected = false
+	view.harvester = false
 	view.placing = ""
 	view.targeting = false
 	view.planning = false
@@ -98,6 +99,13 @@ func track(pos: Vector2) -> void:
 			camera.follow_inspection(game.tank.pos)
 		elif view.army.size() == 1:
 			camera.follow_inspection(game.army.get_unit(view.army[0]).pos)
+		elif view.harvester:
+			var truck: Dictionary = game.hauling.trucks[game.buildings[view.selected].pos]
+			if Terrain.inside(truck.pos):
+				camera.follow_inspection(truck.pos)
+			else:
+				camera.release_inspection()
+				view.harvester = false
 		elif view.selected < 0:
 			camera.release_inspection()
 	view.pointer = pos
@@ -146,7 +154,10 @@ func tank() -> void:
 func inspect() -> void:
 	if view.selected >= 0 and view.selected < game.buildings.size():
 		var b: Dictionary = game.buildings[view.selected]
-		camera.inspect(b.pos, 2.85 if b.sprite == "hq" else 3.05, 0.43)
+		if view.harvester and Terrain.inside(game.hauling.trucks[b.pos].pos):
+			camera.inspect(game.hauling.trucks[b.pos].pos, 5.4, 0.27)
+		else:
+			camera.inspect(b.pos, 2.85 if b.sprite == "hq" else 3.05, 0.43)
 	elif view.tank_selected and view.army.is_empty():
 		camera.inspect(game.tank.pos, VEHICLE_ZOOM.tank, 0.26)
 	elif view.army.size() == 1 and not view.tank_selected:
@@ -261,8 +272,8 @@ func click(pos: Vector2, repeat: bool) -> void:
 		var kind: String = view.placing
 		error = game.build(kind, pos)
 		if error == "":
-			if kind == "refinery" and game.ore_bonus(pos) > 0:
-				message.emit("Ore connected    +55 credits and 2 alloy per cycle" if game.no_rush else "Ore connected   +%d credits per wave" % game.ore_bonus(pos), false)
+			if game.catalog[kind].sprite == "refinery":
+				_refinery_built(pos)
 			if not repeat or game.credits < game.catalog[kind].cost:
 				if game.no_rush:
 					_select_sites([game.buildings.size() - 1])
@@ -271,7 +282,8 @@ func click(pos: Vector2, repeat: bool) -> void:
 	elif id != 0:
 		_select_mobile(id, repeat)
 	else:
-		var site := hit(pos, true)
+		var refinery := _harvester(pos)
+		var site := refinery if refinery >= 0 else hit(pos, true)
 		if repeat:
 			if site >= 0:
 				var sites: Array = view.sites.duplicate()
@@ -284,9 +296,44 @@ func click(pos: Vector2, repeat: bool) -> void:
 		if site < 0 and (not view.army.is_empty() or view.tank_selected or _supply(pos) >= 0 or _lookout(pos) >= 0):
 			move(pos)
 			return
-		_select_sites([site] if site >= 0 and view.selected != site else [])
+		var same: bool = view.selected == site and view.harvester == (refinery >= 0)
+		_select_sites([site] if site >= 0 and not same else [])
+		view.harvester = refinery >= 0 and not same
 	if error != "":
 		message.emit(error, true)
+
+
+func _refinery_built(pos: Vector2) -> void:
+	if not game.no_rush:
+		if game.ore_bonus(pos) > 0:
+			message.emit("Ore connected   +%d credits per wave" % game.ore_bonus(pos), false)
+		return
+	match game.hauling.trucks[pos].state:
+		"idle":
+			message.emit("No ore on this map" if Terrain.ORE.is_empty() else "Scout for ore to put this harvester to work", false)
+		"blocked":
+			message.emit("Harvester blocked    •    Clear a route to the ore", true)
+		_:
+			message.emit("Harvester dispatched    •    Click the truck and press I to follow", false)
+
+
+# Clicking a truck opens its refinery controls. It never joins the army or a
+# drag selection, and a direct click on the building still inspects the plant.
+func _harvester(pos: Vector2) -> int:
+	if not game.no_rush:
+		return -1
+	var cursor: Vector2 = camera.to_screen(pos)
+	var rect := Rect2(cursor - Vector2.ONE, Vector2(2,2))
+	for i in game.buildings.size():
+		var b: Dictionary = game.buildings[i]
+		if b.sprite != "refinery":
+			continue
+		var truck: Dictionary = game.hauling.trucks[b.pos]
+		var key := Vector3(b.pos.x, b.pos.y, -1)
+		if Terrain.inside(truck.pos) and _overlaps(rect, key, truck.pos, 40, 0.5):
+			return i
+	return -1
+
 
 func primary() -> void:
 	if game.phase == "prep":
