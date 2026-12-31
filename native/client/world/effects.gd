@@ -89,16 +89,16 @@ func draw(c: CanvasItem, t: float) -> void:
 					var offset := Vector2.from_angle(TAU * i / 4.0 + 0.58) * (12 + 29 * u)
 					Ink.bolt(c, at, at + offset, t, Color(1, 0.42, 0.1, 1.0 - u))
 			"destroy", "breach":
-				_blast(c, pos, u, 55)
+				blast(c, pos, u, 55)
 				var hit: bool = fx.type == "breach"
 				_label(c, pos, u, ("−" if hit else "+") + str(fx.amount), Color("ff897a") if hit else Color("ffe998"))
 			"strike":
-				_blast(c, pos, u, 128)
+				blast(c, pos, u, 128)
 				for i in 6:
 					var offset := Vector2.from_angle(i * 2.4) * Vector2(111, 73)
 					var delay := i * 0.052
 					if u > delay:
-						_blast(c, pos + offset, (u - delay) / (1.0 - delay), 74)
+						blast(c, pos + offset, (u - delay) / (1.0 - delay), 74)
 			"pickup":
 				_ring(c, pos, u, 65, Color("83ffae"))
 				_label(c, pos, u, "+" + str(fx.amount), Color("90ffa4"))
@@ -215,7 +215,7 @@ func _projectile(c: CanvasItem, fx: Dictionary, age: float, q: Vector2) -> void:
 			c.draw_line(a, a + last.direction_to(a) * 14, Color("ffeebc"), 4, true)
 		last = a
 	if flight >= 1:
-		_blast(c, q, (age - fx.flight) / 0.54, 92 if mortar else (45 if salvo else 67))
+		blast(c, q, (age - fx.flight) / 0.54, 92 if mortar else (45 if salvo else 67))
 
 
 func _incoming(c: CanvasItem, fx: Dictionary, u: float) -> void:
@@ -272,7 +272,7 @@ func _shield(c: CanvasItem, fx: Dictionary, at: Vector2, u: float) -> void:
 	Ink.ellipse(c, at - Vector2(0, sin(tilt) * pulse * 0.69), cos(tilt) * pulse, Terrain.ASPECT, Color(cyan, fade * 0.8), 1.8)
 
 
-static func _blast(c: CanvasItem, p: Vector2, u: float, size: float) -> void:
+static func blast(c: CanvasItem, p: Vector2, u: float, size: float) -> void:
 	var fade := 1.0 - u
 	var flash := maxf(0, 1.0 - u * 2.7)
 	if flash > 0:

@@ -9,6 +9,7 @@ const SupportStations = preload("res://client/models/support_stations.gd")
 const Camera = preload("res://client/input/camera.gd")
 const Ink = preload("res://client/world/ink.gd")
 const Effects = preload("res://client/world/effects.gd")
+const RivalMarks = preload("res://client/world/rival_marks.gd")
 const FONT = preload("res://assets/fonts/BarlowCondensed-Bold.ttf")
 const CYAN := Color("81eaff")
 const GOLD := Color("ffca54")
@@ -20,18 +21,21 @@ var _camera: Camera
 var _view := {}
 var _time := 0.0
 var _effects := Effects.new()
+var _rival := RivalMarks.new()
 
 
 func setup(mission, camera: Camera) -> void:
 	_game = mission
 	_camera = camera
 	_effects.camera = camera
+	_rival.setup(mission, camera)
 
 
 func present(view: Dictionary, events: Array, t: float) -> void:
 	_view = view
 	_time = t
 	_effects.advance(events, _game, _time)
+	_rival.present(view, events, _time)
 	queue_redraw()
 
 
@@ -39,12 +43,14 @@ func _draw() -> void:
 	if _view.is_empty():
 		return
 	_effects.ground(self, _time)
+	_rival.ground(self)
 	_orders()
 	if _game.no_rush and not _camera.inspecting:
 		_dispatch()
 	_selection()
 	_markers()
 	_effects.draw(self, _time)
+	_rival.draw(self)
 	ThreatReadout.draw(self, _game, _camera, _view)
 	if _view.marquee.has_area():
 		draw_rect(_view.marquee, Color(CYAN, 0.12))
@@ -296,7 +302,7 @@ func _contact(pos: Vector2) -> void:
 
 func _windup(unit: Dictionary) -> void:
 	var progress := Behavior.progress(unit)
-	var start := _camera.to_screen(unit.pos, 0.43)
+	var start := ThreatReadout.screen_at(_camera, _view, unit, 0.43)
 	if unit.action == "deploy":
 		var r := clampf(36 * _camera.zoom, 12, 58)
 		for angle in [0.0, PI]:
@@ -340,7 +346,7 @@ func _markers() -> void:
 		if _game.intel.visible(unit.pos):
 			if not _camera.inspecting and unit.get("action") in ["deploy", "aim"]:
 				_windup(unit)
-			_health(_camera.to_screen(unit.pos, 0.72), float(unit.hp) / unit.max_hp, 37, BLOCKED)
+			_health(ThreatReadout.screen_at(_camera, _view, unit, 0.72), float(unit.hp) / unit.max_hp, 37, BLOCKED)
 		elif not _camera.inspecting and bounds.has_point(_camera.to_screen(unit.pos)) and _game.detected(unit.pos):
 			_contact(unit.pos)
 	if _game.hp < 20 or _view.selected == 0:

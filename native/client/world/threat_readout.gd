@@ -2,12 +2,23 @@ extends RefCounted
 ## Identify a visible vehicle under the pointer and explain its current order.
 ## Radar echoes stay anonymous. This view never changes the simulation.
 const Behavior = preload("res://game/behavior.gd")
+const Camera = preload("res://client/input/camera.gd")
 const Terrain = preload("res://game/terrain.gd")
 const FONT = preload("res://assets/fonts/BarlowCondensed-Bold.ttf")
 const BODY = preload("res://assets/fonts/Barlow-SemiBold.ttf")
 const RED := Color("ff8c73")
 const MUTED := Color("b5c5cc")
 const SIZE := Vector2(248, 63)
+
+
+## A vehicle leaving the factory is still on the ramp. Use the same projected
+## position for its health bar, hover target and readout until it joins the road.
+static func screen_at(camera, view: Dictionary, unit: Dictionary, height := 0.0) -> Vector2:
+	if view.has("departures") and view.departures.has(unit.id):
+		var model: Vector3 = view.departures[unit.id]
+		var ground := Vector2(model.x, model.z) * Camera.UNITS / Terrain.GROUND
+		return camera.to_screen(ground, model.y + height)
+	return camera.to_screen(unit.pos, height)
 
 
 static func pick(g, camera, view: Dictionary) -> Dictionary:
@@ -19,7 +30,7 @@ static func pick(g, camera, view: Dictionary) -> Dictionary:
 	var nearest := clampf(39 * camera.zoom, 14, 76)
 	var found := {}
 	for unit: Dictionary in g.enemies:
-		var d := pointer.distance_to(camera.to_screen(unit.pos, 0.29))
+		var d := pointer.distance_to(screen_at(camera, view, unit, 0.29))
 		if d <= nearest and g.intel.visible(unit.pos):
 			nearest = d
 			found = unit
@@ -50,9 +61,9 @@ static func draw(canvas: Node2D, g, camera, view: Dictionary) -> void:
 	if unit.is_empty():
 		return
 	var limit: Vector2 = camera.field_rect().end - SIZE - Vector2(8, 8)
-	var pos: Vector2 = camera.to_screen(unit.pos, 0.65) - Vector2(SIZE.x * 0.5, SIZE.y + 24)
+	var pos := screen_at(camera, view, unit, 0.65) - Vector2(SIZE.x * 0.5, SIZE.y + 24)
 	if pos.y < 8:
-		pos.y = camera.to_screen(unit.pos).y + 36
+		pos.y = screen_at(camera, view, unit).y + 36
 	pos = pos.clamp(Vector2(8, 8), limit).round()
 	canvas.draw_rect(Rect2(pos, SIZE), Color("0d151cf5"))
 	canvas.draw_rect(Rect2(pos, Vector2(3, SIZE.y)), RED)

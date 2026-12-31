@@ -15,6 +15,7 @@ const Intake = preload("res://client/models/intake.gd")
 const Cargo = preload("res://client/world/cargo.gd")
 const Shroud = preload("res://client/world/shroud.gd")
 const Indicators = preload("res://client/world/indicators.gd")
+const RivalYard = preload("res://client/world/rival_yard.gd")
 
 var lens := Camera3D.new()
 var shroud := Shroud.new()
@@ -23,8 +24,10 @@ var _camera: Camera
 var _terrain := Valley.new()
 var _streets := Streets.new()
 var _trails := Trails.new()
+var _rival := RivalYard.new()
 var _overlay := Indicators.new()
 var _models := {}
+var _departures := {}
 var _cargo: Array[Node3D] = []
 var _preview: Node3D
 var _preview_kind := ""
@@ -39,7 +42,7 @@ var _survey_revision := -1
 
 
 func model_for_pick(key) -> Node3D:
-	return _models[key].node if _models.has(key) else null
+	return _models[key].node if _models.has(key) else _rival.model_for_pick(key)
 
 
 func setup(mission, camera: Camera) -> void:
@@ -54,6 +57,8 @@ func setup(mission, camera: Camera) -> void:
 	add_child(_terrain)
 	add_child(_streets)
 	add_child(_trails)
+	add_child(_rival)
+	_rival.setup(mission)
 	_streets.index_cover(_terrain.ground_cover)
 	_rebuild_streets()
 	for post in mission.outposts:
@@ -119,6 +124,7 @@ func survey(plan) -> void:
 		_terrain.visible = false
 		_streets.visible = false
 		_trails.visible = false
+		_rival.visible = false
 		for entry in _models.values():
 			entry.node.visible = false
 		for crate in _cargo:
@@ -150,10 +156,15 @@ func present(view: Dictionary, events: Array, dt: float) -> void:
 		_terrain.visible = true
 		_streets.visible = true
 		_trails.visible = true
+		_rival.visible = true
 		for entry in _models.values():
 			entry.node.visible = true
 		shroud.visible = true
 		_overlay.visible = true
+	if _game.factions != null and _game.phase == "won":
+		# Results stop the mission clock on the winning shot. Let the fallen
+		# headquarters burn and come down behind them.
+		dt = get_process_delta_time()
 	_time += dt
 	_camera.apply_to(lens)
 	_trails.update(_game, dt)
@@ -191,21 +202,23 @@ func present(view: Dictionary, events: Array, dt: float) -> void:
 		var key := Vector3(home.x, home.y, -1)
 		alive[key] = true
 		_harvester(key, truck, dt)
+	var charted := _rival.present(_time, dt)
 	alive[-1] = true
 	_vehicle(-1, "tank", _game.tank, dt)
 	for unit: Dictionary in _game.army.units:
 		alive[unit.id] = true
 		_vehicle(unit.id, unit.kind, unit, dt, releases.get(unit.id))
+	_departures.clear()
 	for unit: Dictionary in _game.enemies:
 		if _game.intel.visible(unit.pos):
 			alive[unit.id] = true
-			_vehicle(unit.id, unit.kind, unit, dt)
+			_vehicle(unit.id, unit.kind, unit, dt, _rival.gate_for(unit))
 	for key in _models.keys():
 		if not alive.has(key):
 			_remove(key)
 	for i in _cargo.size():
 		_cargo[i].visible = i not in _game.claimed and _game.intel.known(Terrain.SUPPLIES[i])
-	if _haul_revision != _game.hauling.revision or events.any(func(e): return e.type == "build" or e.type == "sell"):
+	if charted or _haul_revision != _game.hauling.revision or events.any(func(e): return e.type == "build" or e.type == "sell"):
 		_rebuild_streets()
 	for event: Dictionary in events:
 		match event.type:
@@ -217,6 +230,11 @@ func present(view: Dictionary, events: Array, dt: float) -> void:
 			actor.turret.rotation.y = lerp_angle(actor.turret.rotation.y, actor.aim, turn)
 	_ghost(view)
 	shroud.present(_game.intel, _camera)
+	# The model is briefly inside the factory while the route already starts
+	# on the apron. Keep display positions out of orders and simulation state.
+	if not _departures.is_empty():
+		view = view.duplicate()
+		view.departures = _departures
 	_overlay.present(view, events, _time)
 
 
@@ -233,7 +251,7 @@ func _remove(key) -> void:
 
 func _rebuild_streets() -> void:
 	_haul_revision = _game.hauling.revision
-	_streets.rebuild(_game.buildings, _game.no_rush, _game.hauling.trucks)
+	_streets.rebuild(_game.buildings + _rival.lots(), _game.no_rush, _game.hauling.trucks)
 
 
 func _harvester(key: Vector3, truck: Dictionary, dt: float) -> void:
@@ -272,6 +290,8 @@ func _vehicle(id: int, kind: String, unit: Dictionary, dt: float, works = null) 
 	var heading := -atan2(sin(unit.angle) / Terrain.ASPECT, cos(unit.angle))
 	var level: int = _game.buildings[0].level if id == -1 else unit.get("level", 1)
 	var refitting: bool = unit.get("refitting", false)
+	# Hostiles have a route instead of a destination, and never park.
+	var moving: bool = unit.get("moving", true)
 	var destination := Camera.ground(unit.pos)
 	if _models.has(id) and _models[id].level != level:
 		heading = _models[id].node.rotation.y
@@ -286,18 +306,20 @@ func _vehicle(id: int, kind: String, unit: Dictionary, dt: float, works = null) 
 			_models[id].gate = Camera.ground(works)
 			_models[id].released = _time
 			# An arrival may already have an automatic order on this frame.
-			_models[id].departure = unit.destination
+			_models[id].departure = unit.get("destination")
 	var actor: Dictionary = _models[id]
 	var body: Node3D = actor.node
 	var previous := body.position
-	if actor.has("gate") and not refitting and (not unit.moving or unit.destination == actor.departure):
-		Workshop.rollout(actor, destination, _time, heading if unit.moving else INF)
+	if actor.has("gate") and not refitting and (not moving or unit.get("destination") == actor.departure):
+		Workshop.rollout(actor, destination, _time, heading if moving else INF)
+		if id > 0 and actor.has("gate"):
+			_departures[id] = body.position
 	else:
 		if actor.has("gate"):
 			actor.erase("gate")
 			body.scale = Vector3.ONE
 		body.position = destination
-		if id > 0 or unit.moving:
+		if moving:
 			body.rotation.y = lerp_angle(body.rotation.y, heading, 1.0 - exp(-18.0 * dt))
 	if id > 0:
 		actor.aim = 0.0
@@ -307,7 +329,7 @@ func _vehicle(id: int, kind: String, unit: Dictionary, dt: float, works = null) 
 	if refitting:
 		Workshop.field_service(actor, unit, _time)
 	var age: float = _time - actor.get("shot", -1.0)
-	if id < 0 and unit.moving and age > 0.65:
+	if id < 0 and moving and age > 0.65:
 		actor.aim = 0.0
 	var travel := minf(previous.distance_to(body.position), dt * 5.0)
 	actor.distance = actor.get("distance", 0.0) + travel
