@@ -16,13 +16,36 @@ func reset() -> void:
 	_velocity = Vector2.ZERO
 
 
-func direction() -> Vector2:
-	return Vector2(
+func edge_motion(pointer: Vector2, field: Rect2, screen: Vector2) -> Vector2:
+	if _button != 0 or not Rect2(Vector2.ZERO, screen).has_point(pointer):
+		return Vector2.ZERO
+	if pointer.x >= screen.x - 6:
+		return Vector2.RIGHT
+	if not field.has_point(pointer):
+		return Vector2.ZERO
+	var edge := Vector2.ZERO
+	const BAND := 12.0
+	if pointer.x < BAND:
+		edge.x = -1
+	elif pointer.x >= field.end.x - BAND:
+		edge.x = 1
+	if pointer.y < BAND:
+		edge.y = -1
+	elif pointer.y >= field.end.y - BAND:
+		edge.y = 1
+	return edge.limit_length()
+
+
+func direction(pointer: Vector2, camera) -> Vector2:
+	var keys := Vector2(
 		int(Input.is_physical_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT)) -
 		int(Input.is_physical_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT)),
 		int(Input.is_physical_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN)) -
 		int(Input.is_physical_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP))
 	)
+	if keys != Vector2.ZERO:
+		return keys
+	return edge_motion(pointer, camera.field_rect(), camera.size)
 
 
 func handle(event: InputEvent, app) -> void:
@@ -34,9 +57,9 @@ func handle(event: InputEvent, app) -> void:
 			_motion(event, app)
 		elif event is InputEventMouseButton:
 			_click(event, app)
-	elif event is InputEventMagnifyGesture and app.hud.menu == "":
+	elif event is InputEventMagnifyGesture and app.hud.menu == "" and app.camera.field_rect().has_point(event.position):
 		app.camera.zoom_by(event.factor, event.position)
-	elif event is InputEventPanGesture and app.hud.menu == "":
+	elif event is InputEventPanGesture and app.hud.menu == "" and app.camera.field_rect().has_point(event.position):
 		app.camera.drag(-event.delta * 24)
 
 
@@ -106,6 +129,7 @@ func _key(event: InputEventKey, app) -> void:
 		KEY_ESCAPE: app.action("cancel" if app.orders.busy() else "pause")
 		KEY_SPACE: app.action("primary")
 		KEY_P: app.action("pause")
+		KEY_N: app.action("survey")
 		KEY_M: app.action("mute")
 		KEY_E: app.action("extensions")
 		KEY_F: app.action("speed")
@@ -114,6 +138,8 @@ func _key(event: InputEventKey, app) -> void:
 		KEY_PLUS, KEY_EQUAL, KEY_KP_ADD: app.action("in")
 		KEY_MINUS, KEY_KP_SUBTRACT: app.action("out")
 		KEY_T: app.action("tank")
+		KEY_Q: app.camera.orbit(-1)
+		KEY_R: app.camera.orbit(1)
 		KEY_BRACKETLEFT: app.action("prev")
 		KEY_BRACKETRIGHT: app.action("next")
 		_:

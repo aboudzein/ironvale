@@ -1,7 +1,7 @@
 extends RefCounted
 ## Translates a player's selection into mission orders. Never spends resources directly.
 const Terrain = preload("res://game/terrain.gd")
-const Sprites = preload("res://client/world/sprites.gd")
+const HEIGHT := {"hq": 1.42, "cannon": 0.65, "tesla": 1.28, "missile": 0.83, "power": 1.22, "refinery": 1.13}
 signal message(text: String, bad: bool)
 var game
 var camera
@@ -23,20 +23,27 @@ func cancel() -> void:
 func busy() -> bool:
 	return view.selected >= 0 or view.tank_selected or view.placing != "" or view.targeting
 
+func _distance(pos: Vector2, point: Vector2, radius: float, height: float) -> float:
+	# Project a vertical capsule for picking from any angle, including roof clicks.
+	var top: Vector2 = camera.to_screen(point, height)
+	var bottom: Vector2 = camera.to_screen(point)
+	var cursor: Vector2 = camera.to_screen(pos)
+	var nearest := Geometry2D.get_closest_point_to_segment(cursor, bottom, top)
+	var offset: Vector2 = (cursor - nearest) * Terrain.GROUND / (radius * camera.zoom)
+	return offset.length_squared()
+
+
 func hit(pos: Vector2) -> int:
-	var best := 0.33
+	var best := 1.0
 	var index := -1
 	for i in game.buildings.size():
 		var b: Dictionary = game.buildings[i]
-		var sprite: String = game.catalog[b.kind].sprite
-		var width := float(Sprites.WIDTH[sprite])
-		var rect: Rect2 = Sprites.BUILDINGS[sprite]
-		var p := (pos - b.pos) / Vector2(width, width * rect.size.y / rect.size.x) as Vector2
-		p.y += 0.29
-		if p.length_squared() < best:
-			best = p.length_squared()
+		var score := _distance(pos, b.pos, b.radius * 0.95, HEIGHT[b.sprite] * 0.75)
+		if score < best:
+			best = score
 			index = i
 	return index
+
 
 func track(pos: Vector2) -> void:
 	view.pointer = pos
@@ -69,11 +76,22 @@ func tank() -> void:
 
 func _supply(pos: Vector2) -> int:
 	for i in Terrain.SUPPLIES.size():
-		if not game.claimed.has(i) and pos.distance_to(Terrain.SUPPLIES[i] - Vector2(0,23)) < 52:
+		if not game.claimed.has(i) and game.intel.known(Terrain.SUPPLIES[i]) and _distance(pos, Terrain.SUPPLIES[i], 47, 0.65) < 1.0:
 			return i
 	return -1
 
+func _lookout(pos: Vector2) -> int:
+	for i in Terrain.CAMPS.size():
+		var site: Vector2 = Terrain.CAMPS[i]
+		if game.intel.known(site) and _distance(pos, site, 50, 0.87) < 1.0:
+			return i
+	return -1
+
+
 func move(pos: Vector2) -> void:
+	var post := _lookout(pos)
+	if post >= 0:
+		pos = Terrain.CAMPS[post]
 	var cache := _supply(pos)
 	var error: String = game.order(Terrain.SUPPLIES[cache] if cache >= 0 else pos)
 	if error != "":
@@ -93,13 +111,13 @@ func click(pos: Vector2, repeat: bool) -> void:
 				message.emit("Ore connected   +%d credits per wave" % game.ore_bonus(pos), false)
 			if not repeat or game.credits < game.catalog[kind].cost:
 				cancel()
-	elif pos.distance_to(game.tank.pos - Vector2(0, 19)) < 56:
+	elif _distance(pos, game.tank.pos, 47, 0.44) < 1.0:
 		var was_selected: bool = view.tank_selected
 		cancel()
 		view.tank_selected = not was_selected
 	else:
 		var site := hit(pos)
-		if site < 0 and (view.tank_selected or _supply(pos) >= 0):
+		if site < 0 and (view.tank_selected or _supply(pos) >= 0 or _lookout(pos) >= 0):
 			move(pos)
 			return
 		var previous: int = view.selected

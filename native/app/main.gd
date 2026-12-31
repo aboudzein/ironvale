@@ -31,18 +31,24 @@ func _ready() -> void:
 	_start()
 
 
-func _start() -> void:
+func _start(site := Mission.IDLE) -> void:
+	var next := Mission.new(extensions.structures(), site)
+	if next.deployment_error != "":
+		hud.survey.message = next.deployment_error
+		return
 	if world:
 		world.free()
-	game = Mission.new(extensions.structures())
+	game = next
 	camera = Camera.new()
+	camera.headquarters = game.buildings[0].pos
+	camera.center = camera.headquarters
 	camera.advance(0, get_viewport().get_visible_rect().size, Vector2.ZERO)
 	orders = Orders.new(game, camera)
 	orders.message.connect(_notify)
 	world = Battlefield.new()
 	add_child(world)
 	move_child(world, 0)
-	world.setup(game)
+	world.setup(game, camera)
 	hud.size = camera.size
 	hud.setup(game, orders, camera, extensions)
 	controls.reset()
@@ -65,7 +71,11 @@ func _input(event: InputEvent) -> void:
 
 
 func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_MOUSE_EXIT and is_node_ready():
+		hud.pointer = Mission.IDLE
+		controls.reset()
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and is_node_ready():
+		hud.pointer = Mission.IDLE
 		controls.reset()
 		if hud.menu == "" and game.phase == "combat":
 			_open("pause")
@@ -75,9 +85,7 @@ func _process(dt: float) -> void:
 	var size := get_viewport().get_visible_rect().size
 	var active := hud.menu.is_empty()
 	var elapsed := minf(dt, 0.1) if active else 0.0
-	camera.advance(elapsed, size, controls.direction() if active else Vector2.ZERO)
-	world.position = camera.to_screen(Vector2.ZERO)
-	world.scale = Vector2.ONE * camera.zoom
+	camera.advance(elapsed, size, controls.direction(hud.pointer, camera) if active else Vector2.ZERO)
 	hud.size = size
 	hud.alert_time = maxf(0, hud.alert_time - elapsed)
 	var field := active and hud.hit(hud.pointer).is_empty()
@@ -90,13 +98,19 @@ func _process(dt: float) -> void:
 	if not events.is_empty():
 		_report(events)
 		modules.dispatch("combat", {"events": events})
-	world.present(orders.view, events, sim_dt)
+	if hud.menu == "survey":
+		hud.survey.update(size, hud.pointer)
+		world.survey(hud.survey)
+	else:
+		world.present(orders.view, events, sim_dt)
+	hud.fog_texture = world.shroud.texture
 	hud.queue_redraw()
 
 
 func _report(events: Array) -> void:
 	for event in events:
 		match event.type:
+			"capture": _notify("Lookout secured    •    Permanent radar coverage")
 			"pickup": _notify("Supply cache recovered    +%d credits" % event.amount)
 			"breach": _notify("Headquarters hit    −%d HP" % event.amount, true)
 			"clear":
@@ -112,6 +126,8 @@ func _open(page: String) -> void:
 	controls.reset()
 	_pages.append(hud.menu)
 	hud.menu = page
+	if page == "survey":
+		hud.survey.reset(hud.size)
 	if page == "extensions":
 		hud.pack_page = 0
 		extensions.discover()
@@ -127,7 +143,11 @@ func action(key: String) -> void:
 		return
 	modules.dispatch("cue", {"name": "select"})
 	match key:
-		"pause", "restart", "help", "extensions": _open(key)
+		"pause", "restart", "help", "extensions", "survey": _open(key)
+		"site": hud.survey.choose(hud.pointer)
+		"deploy":
+			if hud.survey.ready():
+				_start(hud.survey.site)
 		"back":
 			if not _pages.is_empty():
 				hud.menu = _pages.pop_back()
@@ -142,6 +162,7 @@ func action(key: String) -> void:
 		"prev", "next":
 			var pages := maxi(1, ceili(float(hud.kinds.size()) / Hud.PER_PAGE))
 			hud.page = posmod(hud.page + (1 if key == "next" else -1), pages)
+			hud.prepare_page()
 		"primary": orders.primary()
 		"tank": orders.tank()
 		"upgrade", "sell": orders.alter(key == "sell")

@@ -11,7 +11,7 @@ static func draw(h) -> void:
 	if h.menu=="help":
 		_help(h)
 		return
-	var size := Vector2(566,396 if h.menu=="pause" else 309)
+	var size := Vector2(566,452 if h.menu=="pause" else 309)
 	var p: Vector2 = (h.size-size)/2
 	h.panel(Rect2(p,size))
 	h.label("TWIN LAKES     /     WAVE %02d" % h.game.wave,p.x+32,p.y+36,18,h.GOLD)
@@ -22,7 +22,8 @@ static func draw(h) -> void:
 		h.button("extensions",Rect2(p+Vector2(288,204),Vector2(246,50)),"EXTENSIONS")
 		h.button("restart",Rect2(p+Vector2(32,267),Vector2(246,50)),"RESTART MISSION")
 		h.button("quit",Rect2(p+Vector2(288,267),Vector2(246,50)),"QUIT TO DESKTOP")
-		h.label("Godot Engine   •   godotengine.org/license",p.x+32,p.y+354,16,h.MUTED,-1,HORIZONTAL_ALIGNMENT_LEFT,h.BODY)
+		h.button("survey",Rect2(p+Vector2(32,330),Vector2(502,48)),"NEW SKIRMISH   /   CHOOSE HQ SITE")
+		h.label("Godot Engine   •   godotengine.org/license",p.x+32,p.y+409,16,h.MUTED,-1,HORIZONTAL_ALIGNMENT_LEFT,h.BODY)
 	elif h.menu=="restart":
 		h.label("RESTART MISSION?",p.x+32,p.y+88,43)
 		h.paragraph("Your current base will be lost. Enabled extensions will be applied to the new skirmish.",p.x+32,p.y+131,502,3)
@@ -36,24 +37,26 @@ static func draw(h) -> void:
 		h.button("new",Rect2(p+Vector2(264,217),Vector2(270,58)),"PLAY AGAIN",true,23)
 
 static func _help(h) -> void:
-	var p: Vector2 = h.size/2-Vector2(367,326)
-	h.panel(Rect2(p,Vector2(734,652)))
-	h.label("TWIN LAKES    /    FIELD MANUAL",p.x+32,p.y+38,20,h.GOLD)
-	h.label("Hold the valley for 12 waves",p.x+32,p.y+86,40)
+	var p: Vector2 = h.size/2 - Vector2(392,368)
+	h.panel(Rect2(p, Vector2(784,736)))
+	h.label("TWIN LAKES    /    FIELD MANUAL", p.x+32, p.y+38, 20, h.GOLD)
+	h.label("Hold the valley for 12 waves", p.x+32, p.y+86, 40)
 	var rows := [
-		["EXPLORE","Drag or use WASD to pan. Scroll to zoom. Click the minimap or a threat marker. Home returns to HQ."],
-		["COMMAND","Press T to select Vanguard. Right-click clear terrain to move. Green supply crates are worth 100 credits each."],
-		["BUILD","Select a card or press 1–6. Place on open ground. Shift repeats. Select an existing building to upgrade or sell."],
-		["EXPAND","Refineries near gold ore earn 55 extra credits per wave. Add power plants for more defenses. Upgrading HQ strengthens Vanguard."],
-		["DEFEND","Space starts a wave or arms an airstrike. Click the ground to strike once per wave. F cycles speed. Esc cancels or pauses."],
+		["CAMERA", "Drag, use WASD or move to an edge. Scroll or pinch to zoom. Q and R rotate. Home resets. Press N to choose a new base site."],
+		["SCOUT", "Press T to select Vanguard. Right-click the ground or radar to scout the dark shroud. Click a supply crate to collect 100 credits."],
+		["LOOKOUTS", "Approach a gold flag to capture a lookout and keep the area in sight. Enemy units disappear in fog, but scouted land stays mapped."],
+		["BUILD", "Select a card or press 1–6. Place on clear, explored ground. Hold Shift to repeat. Select a building to upgrade or sell."],
+		["EXPAND", "Refineries near gold ore earn 55 extra credits per wave. Add power plants to expand. Upgrading HQ strengthens Vanguard."],
+		["DEFEND", "Space starts a wave or arms one airstrike per wave. Click the ground to strike. F changes combat speed. Esc cancels or pauses."],
 	]
 	for i in rows.size():
-		var y: float = p.y+145+i*71
-		h.label(rows[i][0],p.x+32,y,21,h.CYAN)
-		h.paragraph(rows[i][1],p.x+170,y-13,524,3,h.WHITE,18)
-	var tip: String = h.field_tips[(h.game.wave - 1) % h.field_tips.size()] if h.field_tips.size() else "Use E to manage community extensions. F11 toggles fullscreen."
-	h.paragraph(tip,p.x+32,p.y+504,670,2,h.GOLD,18)
-	h.button("back",Rect2(p+Vector2(32,573),Vector2(670,51)),"BACK",true,22)
+		var y: float = p.y + 144 + i * 73
+		h.label(rows[i][0], p.x+32, y, 21, h.CYAN)
+		h.paragraph(rows[i][1], p.x+170, y-13, 580, 3, h.WHITE, 18)
+	var tip: String = h.field_tips[(h.game.wave-1) % h.field_tips.size()] if h.field_tips.size() else "Use E to manage community extensions. F11 toggles fullscreen."
+	h.paragraph(tip, p.x+32, p.y+574, 720, 3, h.GOLD, 18)
+	h.button("back", Rect2(p+Vector2(32,657), Vector2(720,51)), "BACK", true, 22)
+
 
 static func _extensions(h) -> void:
 	var p: Vector2 = h.size/2-Vector2(422,347)

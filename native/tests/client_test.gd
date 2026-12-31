@@ -54,6 +54,14 @@ func _camera() -> void:
 	for i in 90:
 		cam.advance(1.0 / 60, screen, Vector2.ZERO)
 	_check(cam.center.distance_to(Terrain.START[0]) < 0.1, "Home did not find HQ")
+	_check(cam.anchor() == Vector2(642,450), "Unobstructed map should fill the left of the viewport")
+	for step in 8:
+		cam.orbit(1)
+		for i in 52:
+			cam.advance(1.0/60, screen, Vector2.ZERO)
+		var world := Vector2(1720, 911)
+		_check(cam.to_world(cam.to_screen(world)).distance_to(world) < 0.01, "Rotated pick missed the terrain")
+	_check(absf(cam.yaw) < 0.001, "Full circle did not return north")
 	cam.advance(0.1, Vector2(4200, 1200), Vector2.RIGHT)
 	_check(cam.zoom >= cam.scale_min(), "Wide window exposed the edge of the map")
 
@@ -79,7 +87,34 @@ func _run() -> void:
 	_check(app.modules.errors.is_empty(), "Source module failed to load")
 	_check(hud.sound_available == ResourceLoader.exists("res://modules/sound/module.gd"), "Audio controls do not match the build")
 	_check(hud.hit(hud.map_rect.get_center()) == "minimap", "Minimap hit region missing")
-	_check(not hud.marker_positions.is_empty() == ResourceLoader.exists("res://modules/threats/module.gd"), "Threat marker hook mismatch")
+	_check(hud.marker_positions.is_empty(), "A marker disclosed a hidden enemy")
+	_check(hud.hit(Vector2(440,870)) == "" and hud.hit(Vector2(810,25)) == "", "Old horizontal HUD still blocks the battlefield")
+	_check(hud.map_rect.position.x >= app.camera.field_rect().end.x, "Radar is outside the right-hand panel")
+	_check(app.world is Node3D and app.world.lens.is_current(), "No active 3D world")
+	_check(app.world.shroud.texture != null and hud.fog_texture == app.world.shroud.texture, "World and radar do not share sight data")
+	_check(app.controls.edge_motion(Vector2(1,300),app.camera.field_rect(),hud.size) == Vector2.LEFT, "Left edge did not scroll")
+	_check(app.controls.edge_motion(hud.map_rect.get_center(),app.camera.field_rect(),hud.size) == Vector2.ZERO, "Radar should block edge motion")
+	_key(KEY_Q)
+	for i in 12:
+		app._process(0.08)
+	_check(absf(app.camera.yaw + PI/4.0) < 0.001, "Camera orbit shortcut failed")
+	var pick := Vector2(1700,1270)
+	var projection: Vector2 = app.world.lens.unproject_position(Camera.ground(pick))
+	_check(projection.distance_to(app.camera.to_screen(pick)) < 0.5, "Physical camera diverged from projected orders")
+	_click(app.camera.to_screen(Terrain.START[0], 0.65))
+	_check(app.orders.view.selected == 0, "Could not select a roof at a rotated angle")
+	_key(KEY_ESCAPE)
+	app.camera.focus(Vector2(2900,1500))
+	for i in 14:
+		app._process(0.08)
+	await process_frame
+	await process_frame
+	_check(hud.marker_positions.values().has(Terrain.START[0]) == ResourceLoader.exists("res://modules/threats/module.gd"), "Off-screen HQ marker hook mismatch")
+	_key(KEY_HOME)
+	for i in 14:
+		app._process(0.08)
+	await process_frame
+	await process_frame
 	var start: Vector2 = app.camera.center
 	_key(KEY_1)
 	_check(app.orders.view.placing == "cannon", "Hotkey did not select a cannon")
@@ -138,6 +173,29 @@ func _run() -> void:
 	_check(app.game.phase == "lost" and hud.menu == "lost", "A finished mission should stay on results")
 	app.action("new")
 	_check(app.game.wave == 1 and hud.menu == "", "Play again failed")
+	var original = app.game
+	_key(KEY_N)
+	await process_frame
+	await process_frame
+	_check(hud.menu == "survey" and not app.world.shroud.visible, "Missing full map deployment view")
+	_click(hud.survey.camera.to_screen(Terrain.FRONTS[0]))
+	_check(not hud.survey.ready(), "Choosing an enemy approach should not discard the skirmish")
+	_key(KEY_ESCAPE)
+	await process_frame
+	await process_frame
+	_check(hud.menu == "" and app.game == original and app.world.shroud.visible, "Cancelling deployment changed the active game")
+	app.action("survey")
+	await process_frame
+	await process_frame
+	var chosen := Vector2(2200,1250)
+	_click(hud.survey.camera.to_screen(chosen))
+	_check(hud.survey.ready() and app.game == original, "Selecting a site must wait for confirmation")
+	app.action("deploy")
+	await process_frame
+	await process_frame
+	_check(app.game.buildings[0].pos.distance_to(chosen) < 0.01 and app.game.credits == 1800, "New skirmish used the wrong HQ")
+	_key(KEY_HOME)
+	_check(app.camera.headquarters.distance_to(chosen) < 0.01, "Home still uses the original coordinates")
 	app.free()
 	_check(not has_group("ironvale_audio") and not has_group("ironvale_markers"), "Left module nodes attached")
 	print("Ironvale client: %d passed, %d failed" % [_passes, _failures])

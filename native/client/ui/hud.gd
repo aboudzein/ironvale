@@ -1,16 +1,29 @@
 extends "res://client/ui/skin.gd"
-
+## The entire command console occupies one continuous strip at the right.
+## All hit regions use the same logical pixels as the viewport and camera.
 const Terrain = preload("res://game/terrain.gd")
-const Sprites = preload("res://client/world/sprites.gd")
-const Plate = preload("res://assets/frontier.webp")
+const Portraits = preload("res://client/ui/portraits.gd")
 const Screens = preload("res://client/ui/screens.gd")
+const Survey = preload("res://client/ui/survey.gd")
+const Radar = preload("res://client/ui/radar.gd")
+const WIDTH := preload("res://client/input/camera.gd").SIDEBAR
+const INSIDE := 286
 const PER_PAGE := 6
+const HINTS := {
+	"help": "Field manual    H", "pause": "Pause game    P", "extensions": "Manage extensions    E",
+	"in": "Zoom in    +", "out": "Zoom out    −", "home": "Center on HQ and reset the view    Home",
+	"speed": "Cycle combat speed    F", "mute": "Toggle sound    M", "prev": "Previous page    [",
+	"lookouts": "Scout gold flags with Vanguard to secure permanent vision.",
+	"survey": "Start at a new location with HQ and a scout    N",
+	"next": "Next page    ]", "cancel": "Cancel selection    Esc"
+}
 var game
 var orders
 var camera
 var extensions
 var view: Dictionary
 var menu := ""
+var survey := Survey.new()
 var speed := 1
 var muted := false
 var sound_available := false
@@ -21,13 +34,18 @@ var alert := ""
 var bad_alert := false
 var alert_time := 0.0
 var map_rect := Rect2()
+var fog_texture: Texture2D
 var marker_positions := {}
 var extension_snapshot := {}
 var field_tips: Array = []
+var _portraits := Portraits.new()
+
 
 func _ready() -> void:
+	add_child(_portraits)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+
 
 func setup(mission, controller, viewport, registry) -> void:
 	game = mission
@@ -43,275 +61,299 @@ func setup(mission, controller, viewport, registry) -> void:
 	alert_time = 0
 	extension_snapshot = registry.structures()
 	field_tips = registry.tips()
+	prepare_page()
 	queue_redraw()
+
+
+func prepare_page() -> void:
+	_portraits.prepare(kinds.slice(page * PER_PAGE, (page + 1) * PER_PAGE), game.catalog)
+
 
 func notify(text: String, bad := false) -> void:
 	alert = text
 	bad_alert = bad
 	alert_time = 2.65
 
+
 func _draw() -> void:
 	if not game:
 		return
 	regions.clear()
-	_header()
-	_draw_map()
-	_deck()
-	_wave()
-	_context()
-	_markers()
-	if alert_time > 0 and menu == "":
-		var w := minf(790.0,BODY.get_string_size(alert,HORIZONTAL_ALIGNMENT_LEFT,-1,20).x+54)
-		box(Rect2((size.x-w)/2,99,w,44),INK,RED if bad_alert else GREEN,5,5)
-		label(alert,(size.x-w)/2,120,20,RED if bad_alert else GREEN,w,HORIZONTAL_ALIGNMENT_CENTER,BODY)
+	var x := size.x - WIDTH
+	_console(x)
+	x += 16
+	_header(x)
+	if menu == "survey":
+		area(Rect2(x-16,0,WIDTH,55), "block")
+		survey.draw(self)
+		return
+	map_rect = Rect2(x + 3, 59, INSIDE - 6, 186)
+	Radar.draw(self, map_rect)
+	_map_controls(x)
+	_resources(x)
+	_deck(x)
+	_selection(x, size.y - 222)
+	_controls(x, size.y - 151)
+	_wave(x, size.y - 109)
+	Radar.markers(self)
 	if menu != "":
 		regions.clear()
 		Screens.draw(self)
+		return
+	_tooltip()
+	if alert_time > 0:
+		var w := minf(790.0, BODY.get_string_size(alert, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x + 54)
+		var left: float = camera.field_rect().get_center().x - w * 0.5
+		box(Rect2(left, 21, w, 44), INK, RED if bad_alert else GREEN, 4, 5)
+		label(alert, left, 42, 20, RED if bad_alert else GREEN, w, HORIZONTAL_ALIGNMENT_CENTER, BODY)
 
-func _header() -> void:
-	var r := Rect2(0,0,size.x,78)
-	area(r,"block")
-	draw_rect(r, Color("101c26"))
-	draw_rect(Rect2(0,77,size.x,2),Color("596870"))
-	draw_rect(Rect2(0,79,size.x,3),Color("050e1988"))
-	emblem(Vector2(58,37),1.03)
-	label("IRONVALE",101,37,43,WHITE,-1,HORIZONTAL_ALIGNMENT_LEFT,BRAND)
-	var x := size.x/2-376
-	bullion(Vector2(x,38),1.18)
-	label("CREDITS",x+32,21,15,MUTED,-1,HORIZONTAL_ALIGNMENT_LEFT,BODY)
-	label(str(game.credits),x+32,48,33)
-	label("+%d/wave" % game.income(),x+44+DISPLAY.get_string_size(str(game.credits),HORIZONTAL_ALIGNMENT_LEFT,-1,33).x,50,18,GREEN)
-	line(Vector2(x+232,18),Vector2(x+219,62),EDGE,1.5)
-	x += 269
-	var a := Vector2(x,39)
-	poly([a+Vector2(-1,-18),a+Vector2(14,-18),a+Vector2(2,-3),a+Vector2(10,-3),a+Vector2(-12,18),a+Vector2(-5,2),a+Vector2(-14,2)],CYAN)
-	label("POWER",x+28,21,15,MUTED,-1,HORIZONTAL_ALIGNMENT_LEFT,BODY)
-	label(str(game.used())+" / "+str(game.capacity()),x+28,48,30)
-	line(Vector2(x+180,18),Vector2(x+167,62),EDGE,1.5)
-	x += 214
-	var shield := Vector2(x,39)
-	draw_polyline(PackedVector2Array([shield+Vector2(0,-16),shield+Vector2(14,-10),shield+Vector2(11,5),shield+Vector2(0,16),shield+Vector2(-11,5),shield+Vector2(-14,-10),shield+Vector2(0,-16)]),GREEN,4,true)
-	line(shield-Vector2(6,2),shield+Vector2(6,-2),GREEN,3)
-	line(shield-Vector2(0,8),shield+Vector2(0,4),GREEN,3)
-	label("BASE HP",x+29,21,15,MUTED,-1,HORIZONTAL_ALIGNMENT_LEFT,BODY)
-	label("%d / 20" % game.hp,x+29,48,30,RED if game.hp<7 else WHITE)
-	x = size.x - 80
-	button("pause",Rect2(x,16,56,45),"")
-	for offset in [22,34]:
-		draw_rect(Rect2(x+offset-2,30,5,17),WHITE)
-	if sound_available:
-		x -= 64
-		button("mute",Rect2(x,16,56,45),"")
-		var c := Vector2(x+26,39)
-		poly([c+Vector2(-10,-4),c+Vector2(-5,-4),c+Vector2(2,-10),c+Vector2(2,10),c+Vector2(-5,4),c+Vector2(-10,4)],MUTED if muted else WHITE)
-		if muted:
-			line(c+Vector2(6,-4),c+Vector2(14,4),RED,2)
-			line(c+Vector2(14,-4),c+Vector2(6,4),RED,2)
-		else:
-			for rad in [8,13]:
-				draw_arc(c,rad,-0.78,0.78,12,WHITE,2,true)
-	x -= 86
-	button("speed",Rect2(x,16,78,45),"")
-	for dx in [14,24]:
-		poly([Vector2(x+dx,32),Vector2(x+dx+9,39),Vector2(x+dx,46)],GOLD)
-	label(str(speed)+"×",x+43,38,21)
-	button("extensions",Rect2(x-151,16,143,45),"EXTENSIONS",false,19)
 
-func _draw_map() -> void:
-	var pos := Vector2(24,size.y-222)
-	panel(Rect2(pos,Vector2(294,200)))
-	label("TWIN LAKES",pos.x+16,pos.y+21,19,WHITE)
-	rule(pos.x+113,pos.y+22,91)
-	for data in [["out","−"],["in","+"],["home","HQ"]]:
-		var j := ["out","in","home"].find(data[0])
-		button(data[0],Rect2(pos.x+183+j*32,pos.y+7,28,28),data[1],false,15 if j==2 else 23)
-	map_rect = Rect2(pos+Vector2(12,42),Vector2(270,146))
-	draw_texture_rect(Plate,map_rect,false,Color("788e94"))
-	draw_rect(map_rect,Color("0b273366"))
-	for j in range(1,10):
-		var start := map_rect.position+Vector2(j*27,0)
-		line(start,start+Vector2(0,146),Color("96c5cd28"))
-	for j in range(1,6):
-		var start := map_rect.position+Vector2(0,j*24.3333)
-		line(start,start+Vector2(270,0),Color("96c5cd28"))
-	var ratio := map_rect.size / Terrain.WORLD
-	var visible_rect := Rect2(map_rect.position + camera.to_world(Vector2(0,80))*ratio,Vector2(size.x,size.y-296)/camera.zoom * ratio)
-	draw_rect(visible_rect,Color("b5e8eb25"))
-	draw_rect(visible_rect,Color("d8f5f1"),false,1.5)
-	for p in Terrain.ORE:
-		var c: Vector2 = map_rect.position+p*ratio
-		poly([c+Vector2(0,-4),c+Vector2(4,0),c+Vector2(0,4),c+Vector2(-4,0)],GOLD)
-	for i in Terrain.SUPPLIES.size():
-		if i not in game.claimed:
-			var c: Vector2 = map_rect.position+Terrain.SUPPLIES[i]*ratio
-			draw_rect(Rect2(c-Vector2(1,4),Vector2(2,8)),GREEN)
-			draw_rect(Rect2(c-Vector2(4,1),Vector2(8,2)),GREEN)
-	for b in game.buildings:
-		var r := Rect2(map_rect.position+b.pos*ratio-Vector2(3,3),Vector2(7,7))
-		draw_rect(r,Color("34a7ff"))
-		draw_rect(r,WHITE,false,1)
-	for unit in game.enemies:
-		draw_circle(map_rect.position+unit.pos*ratio,3.2,Color("ff5f42"))
-	draw_circle(map_rect.position+game.tank.pos*ratio,3.6,CYAN)
-	draw_rect(map_rect,EDGE,false,1)
-	area(map_rect,"minimap")
+func _console(x: float) -> void:
+	var frame := Rect2(x, 0, WIDTH, size.y)
+	area(frame, "block")
+	gradient(frame, Color("24333e"), Color("101920"))
+	draw_rect(Rect2(x, 0, 4, size.y), Color("080f15"))
+	draw_rect(Rect2(x+4, 0, 2, size.y), Color("72838a"))
+	draw_rect(Rect2(x+6, 0, 2, size.y), Color("344755"))
+	draw_rect(Rect2(x+4, 0, 3, 53), GOLD)
+	draw_rect(Rect2(x+4, size.y-72, 3, 72), GOLD)
 
-func _deck() -> void:
-	var count := mini(PER_PAGE,kinds.size()-page*PER_PAGE)
-	var cards_width := 122.0*(count+1)+18
-	var w := maxf(cards_width,410)
-	var pos := Vector2((size.x-w)/2,size.y-222)
-	panel(Rect2(pos,Vector2(w,200)))
-	label("FIELD COMMAND",pos.x+16,pos.y+20,19)
-	rule(pos.x+166,pos.y+21,w-370)
-	if kinds.size()>PER_PAGE:
-		button("prev",Rect2(pos.x+w-174,pos.y+6,35,27),"<")
-		label("%d / %d" % [page+1,ceili(kinds.size()/float(PER_PAGE))],pos.x+w-130,pos.y+19,16)
-		button("next",Rect2(pos.x+w-87,pos.y+6,35,27),">")
-	button("help",Rect2(pos.x+w-42,pos.y+6,29,27),"?")
-	for i in count+1:
-		var r := Rect2(pos+Vector2((w-cards_width)/2+12+i*122,41),Vector2(116,146))
-		var tank := i==count
-		var kind: String = "" if tank else kinds[page*PER_PAGE+i]
-		var spec: Dictionary = {} if tank else game.catalog[kind]
-		var chosen: bool = view.tank_selected if tank else view.placing == kind
-		var affordable: bool = tank or (game.credits >= spec.cost and game.used()+spec.power <= game.capacity())
-		var over := r.has_point(pointer) and menu==""
-		var edge := GOLD if chosen else (WHITE if over else (Color("407b7d") if tank else EDGE))
-		var bg := Color("16363e") if tank else Color("233541")
-		box(r,bg.lightened(0.14 if over else 0.0),edge,4)
-		if chosen:
-			draw_rect(r.grow(-2),GOLD,false,2)
-		var p := r.position
-		box(Rect2(p+Vector2(5,6),Vector2(19,22)),INK,EDGE,3)
-		label("T" if tank else str(i+1),p.x+5,p.y+17,15,WHITE,19,HORIZONTAL_ALIGNMENT_CENTER)
-		var texture := Sprites.vanguard() if tank else Sprites.building(spec.sprite)
-		var paint := Color.WHITE if tank else Color.from_string(spec.color,Color.WHITE)
-		artwork(texture,Rect2(p+Vector2(11,8),Vector2(95,81)),paint if affordable else paint.darkened(0.42))
-		var title: String = "VANGUARD" if tank else spec.name.to_upper()
-		var px := 19
-		while px > 12 and DISPLAY.get_string_size(title,HORIZONTAL_ALIGNMENT_LEFT,-1,px).x > 108:
-			px -= 1
-		label(title,p.x+3,p.y+103,px,WHITE if affordable else MUTED,110,HORIZONTAL_ALIGNMENT_CENTER)
-		if tank:
-			label("READY" if chosen else "SELECT",p.x,p.y+127,18,CYAN,116,HORIZONTAL_ALIGNMENT_CENTER)
-		else:
-			bullion(p+Vector2(38,127),0.53)
-			label(str(spec.cost),p.x+54,p.y+127,20,GOLD if affordable else RED)
-		area(r,"tank" if tank else "build/"+kind)
 
-func _wave() -> void:
-	var p := Vector2(size.x-318,size.y-222)
-	panel(Rect2(p,Vector2(294,200)))
-	for i in 2:
-		var c := p+Vector2(33,24+i*10)
-		draw_polyline(PackedVector2Array([c+Vector2(-12,-5),c+Vector2(0,1),c+Vector2(12,-5)]),GOLD,5,true)
-	label("WAVE %02d" % game.wave,p.x+59,p.y+30,31)
-	label("/ 12",p.x+171,p.y+32,23,MUTED)
-	rule(p.x+217,p.y+31,56)
-	for i in 12:
-		var r := Rect2(p+Vector2(16+i*22,60),Vector2(19,7))
-		draw_rect(r,GOLD if i+1==game.wave else (GREEN if i+1<game.wave else EDGE))
-	var prep: bool = game.phase=="prep"
-	draw_circle(p+Vector2(21,94),4,GREEN if prep else RED)
-	label("PREPARING" if prep else "IN COMBAT",p.x+34,p.y+94,17,GREEN if prep else RED)
-	label("%d HOSTILES" % game.remaining,p.x+140,p.y+94,17,MUTED,135,HORIZONTAL_ALIGNMENT_RIGHT)
-	var text := "START WAVE   »" if prep else ("CANCEL STRIKE" if view.targeting else "AIRSTRIKE")
-	var spent: bool = not prep and not game.strike_ready
-	button("primary",Rect2(p+Vector2(15,120),Vector2(264,63)),"STRIKE USED" if spent else text,true,27,spent)
+func _header(x: float) -> void:
+	emblem(Vector2(x+27, 25), 0.76)
+	label("IRONVALE", x + 59, 26, 35, WHITE, -1, HORIZONTAL_ALIGNMENT_LEFT, BRAND)
+	if menu == "survey":
+		return
+	button("help", Rect2(x+208, 10, 35, 34), "?", false, 23)
+	button("pause", Rect2(x+250, 10, 36, 34), "")
+	for offset in [262, 270]:
+		draw_rect(Rect2(x+offset, 20, 4, 14), WHITE)
 
-func _context() -> void:
-	var action := hit(pointer)
-	var pos := Vector2(size.x/2-376,size.y-309)
-	var title := ""
-	var note := ""
+
+func _map_controls(x: float) -> void:
+	var c := Vector2(x+11, 265)
+	draw_arc(c, 7, 0, TAU, 24, CYAN, 1.5, true)
+	for direction in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
+		line(c + direction*4, c + direction*10, CYAN, 1.8)
+	draw_circle(c, 1.7, CYAN)
+	label("TWIN LAKES", x + 27, 265, 19)
+	var flag := Vector2(x+119, 267)
+	line(flag + Vector2(0,4), flag - Vector2(0,9), WHITE, 1.6)
+	poly([flag - Vector2(0,9), flag + Vector2(10,-5), flag - Vector2(0,1)], GOLD)
+	label("%d/%d" % [game.outposts.size(), Terrain.CAMPS.size()], x+133, 265, 16, MUTED)
+	button("out", Rect2(x+166, 252, 31, 27), "−", false, 22)
+	button("in", Rect2(x+202, 252, 31, 27), "+", false, 22)
+	button("home", Rect2(x+238, 252, 48, 27), "HQ", false, 17)
+
+
+func _resources(x: float) -> void:
+	box(Rect2(x, 287, INSIDE, 73), INK, Color("41515c"), 3)
+	var hp_tint := GREEN if game.hp > 6 else RED
+	var energy: int = game.used()
+	var capacity: int = game.capacity()
+	var credits := str(game.credits)
+	var power := "%d / %d" % [energy, capacity]
+	var power_tint := CYAN if energy < capacity else GOLD
+	for offset in [94, 192]:
+		line(Vector2(x+offset,298), Vector2(x+offset,350), Color("344652"))
+	bullion(Vector2(x+17, 303), 0.59)
+	label("CREDITS", x+32, 302, 15, MUTED)
+	bolt(Vector2(x+113, 303), 8.5)
+	label("POWER", x+126, 302, 15, MUTED)
+	shield(Vector2(x+209, 303), 8.2, hp_tint)
+	label("BASE HP", x+224, 302, 15, MUTED)
+	label(credits, x+6, 325, fitted(credits, 82, 29), GOLD, 82, HORIZONTAL_ALIGNMENT_CENTER)
+	label(power, x+98, 326, fitted(power, 90, 24), WHITE, 90, HORIZONTAL_ALIGNMENT_CENTER)
+	label("%d / 20" % game.hp, x+195, 326, 24, WHITE, 88, HORIZONTAL_ALIGNMENT_CENTER)
+	label("+%d / WAVE" % game.income(), x+2, 347, 14, GREEN, 90, HORIZONTAL_ALIGNMENT_CENTER)
+	_gauge(x+105, 344, float(energy) / maxf(1.0, capacity), power_tint)
+	_gauge(x+203, 344, game.hp / 20.0, hp_tint)
+
+
+func _gauge(x: float, y: float, ratio: float, color: Color) -> void:
+	for i in 10:
+		var segment := Rect2(x + i*7.4, y, 5.7, 5)
+		draw_rect(segment, Color("354651"))
+		segment.size.x *= clampf(ratio * 10.0 - i, 0, 1)
+		if segment.size.x > 0:
+			draw_rect(segment, color)
+
+
+func _deck(x: float) -> void:
+	var count := mini(PER_PAGE, kinds.size() - page * PER_PAGE)
+	label("CONSTRUCTION", x + 2, 377, 19)
+	if kinds.size() > PER_PAGE:
+		button("prev", Rect2(x+177, 365, 29, 25), "<")
+		label("%d / %d" % [page+1, ceili(kinds.size()/float(PER_PAGE))], x+206, 377, 16, MUTED, 51, HORIZONTAL_ALIGNMENT_CENTER)
+		button("next", Rect2(x+257, 365, 29, 25), ">")
+	else:
+		rule(x+128, 378, 155)
+	# Reserve the lower controls, letting the production portraits grow on tall displays.
+	var step := (size.y - 223 - 395) / 3.0
+	for i in count:
+		var a := Vector2(x + (i % 2)*146, 395 + floori(i/2.0)*step)
+		_card(Rect2(a, Vector2(140, step-6)), i, kinds[page*PER_PAGE+i])
+
+
+func _card(r: Rect2, index: int, kind: String) -> void:
+	var spec: Dictionary = game.catalog[kind]
+	var selected: bool = view.placing == kind
+	var affordable: bool = game.credits >= spec.cost and game.used() + spec.power <= game.capacity()
+	var hover := menu == "" and r.has_point(pointer)
+	var rim := GOLD if selected else (WHITE if hover else Color("586c77"))
+	var p := r.position
+	var face := Color("425d70") if hover else Color("364c5b")
+	if selected:
+		face = Color("685430")
+	box(r, INK, rim, 3, 2)
+	gradient(Rect2(p+Vector2(2,2), r.size-Vector2(4,25)), face, Color("192731"))
+	var art := Rect2(p+Vector2(20,3), Vector2(100, r.size.y-27))
+	var texture := _portraits.get_icon(kind)
+	artwork(texture, Rect2(art.position+Vector2(1,3), art.size), Color("02091190"))
+	artwork(texture, art, Color.WHITE if affordable else Color("9199a0"))
+	box(Rect2(p+Vector2(5,5), Vector2(18,19)), GOLD if selected else Color("0b1823c8"), Color.TRANSPARENT, 2)
+	label(str(index+1), p.x + 5, p.y + 14, 15, INK if selected else MUTED, 18, HORIZONTAL_ALIGNMENT_CENTER)
+	var title: String = spec.name.to_upper()
+	var cost := str(spec.cost)
+	var cost_w := DISPLAY.get_string_size(cost, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x
+	var caption := r.end.y - 12
+	var room := r.size.x - cost_w - 30
+	label(title, p.x+7, caption, fitted(title, room, 16), WHITE if affordable else MUTED, room)
+	bullion(Vector2(r.end.x-cost_w-16, caption+0.4), 0.46)
+	label(cost, r.end.x-cost_w-6, caption, 17, GOLD if affordable else RED)
+	if selected:
+		draw_rect(r.grow(-1), GOLD, false, 2)
+	area(r, "build/" + kind)
+
+
+func _selection(x: float, y: float) -> void:
+	var r := Rect2(x, y, INSIDE, 63)
 	var selected: int = view.selected
 	if selected >= 0 and selected < game.buildings.size():
-		var b: Dictionary = game.buildings[selected]
-		var spec: Dictionary = game.catalog[b.kind]
-		title = "%s   /   LEVEL %d" % [spec.name.to_upper(),b.level]
-		note = "%d damage    %d range    %d power" % [b.stats.damage,b.stats.range,b.stats.power]
-		if b.stats.damage == 0:
-			note = "%+d grid capacity    +%d credits per wave" % [-b.stats.power,b.stats.income + (game.ore_bonus(b.pos) if b.kind=="refinery" else 0)]
-	elif view.targeting:
-		title = "AIRSTRIKE   /   SELECT TARGET"
-		note = "One strike per wave. Right-click to cancel."
-	elif view.placing != "":
-		var spec: Dictionary = game.catalog[view.placing]
-		title = spec.name.to_upper()+"   /   PLACE ON CLEAR GROUND"
-		note = "Hold Shift to repeat. Right-click to cancel."
+		_structure(r, selected)
+	elif view.targeting or view.placing != "":
+		var striking: bool = view.targeting
+		var title: String = "AIRSTRIKE" if striking else game.catalog[view.placing].name.to_upper()
+		var hint := "Click the ground to strike" if striking else "Place on explored ground"
 		if view.placing == "refinery":
-			note = "Build in a gold zone for 55 extra credits per wave."
-	elif view.tank_selected:
-		title = "VANGUARD   /   LEVEL %d" % game.buildings[0].level
-		note = "Click to move or collect green supply crates. Vanguard fires automatically."
-	elif action.begins_with("build/") or action=="tank":
-		if action=="tank":
-			title = "VANGUARD   /   T"
-			note = "Select your tank and scout for supply crates before launching a wave."
-		else:
-			var spec: Dictionary = game.catalog[action.trim_prefix("build/")]
-			title = spec.name.to_upper()+"    /    "+("%d POWER" % spec.power if spec.power>0 else "+%d POWER" % -spec.power)
-			if spec.damage>0:
-				title += "    /    %d DAMAGE    /    %d RANGE" % [spec.damage,spec.range]
-			note = spec.description
-		box(Rect2(pos,Vector2(752,73)),PANEL,EDGE,5,5)
-		label(title,pos.x+18,pos.y+18,19,GOLD)
-		paragraph(note,pos.x+18,pos.y+32,715,2,WHITE,16)
-		return
-	if title == "":
-		return
-	panel(Rect2(pos,Vector2(752,73)))
-	label(title,pos.x+17,pos.y+21,20,GOLD)
-	label(note,pos.x+17,pos.y+49,17,WHITE,426 if selected>=0 else 648,HORIZONTAL_ALIGNMENT_LEFT,BODY)
-	if selected>=0:
-		if game.buildings[selected].level<3:
-			button("upgrade",Rect2(pos+Vector2(417,13),Vector2(148,47)),"UPGRADE  %d" % game.upgrade_cost(selected),true,19)
-		if selected>0:
-			button("sell",Rect2(pos+Vector2(574,13),Vector2(109,47)),"SELL  %d" % game.refund(selected),false,18)
-	button("cancel",Rect2(pos+Vector2(695,13),Vector2(44,47)),"×",false,26)
+			hint = "Ore grants +55 credits per wave"
+		box(r, Color("2a2b28"), GOLD, 3)
+		label(title, x+12, y+18, 20, GOLD, 224)
+		label(hint, x+12, y+42, 15, WHITE, 226, HORIZONTAL_ALIGNMENT_LEFT, BODY)
+		button("cancel", Rect2(x+243, y+15, 33, 33), "×", false, 24)
+	else:
+		var chosen: bool = view.tank_selected
+		var hover := menu == "" and r.has_point(pointer)
+		var border := GOLD if chosen else (WHITE if hover else Color("42718a"))
+		box(r, Color("233f50") if hover or chosen else Color("173242"), border, 3, 2)
+		artwork(_portraits.get_icon("vanguard"), Rect2(x+7,y+5,76,53))
+		label("VANGUARD", x+91, y+20, 22, WHITE)
+		label("MOVING" if game.tank.moving else "SCOUT TANK", x+91, y+43, 15, CYAN)
+		box(Rect2(x+246,y+18,26,26), INK, EDGE, 3)
+		label("T", x+246, y+30, 17, WHITE, 26, HORIZONTAL_ALIGNMENT_CENTER)
+		area(r, "tank")
+		if chosen:
+			button("cancel", Rect2(x+243, y+15, 33, 33), "×", false, 24)
 
-func _markers() -> void:
-	marker_positions.clear()
-	var bounds := Rect2(42,124,size.x-84,size.y-390)
-	var mid := bounds.get_center()
-	var providers := get_tree().get_nodes_in_group("ironvale_markers")
-	if providers.is_empty() or menu != "":
-		return
-	var hostiles := PackedVector2Array()
-	for enemy in game.enemies:
-		hostiles.append(enemy.pos)
-	var targets := []
-	for provider in providers:
-		var state := {"hq": game.buildings[0].pos, "tank": game.tank.pos, "hostiles": hostiles.duplicate()}
-		targets.append_array(provider.map_markers(state))
-	var occupied := []
-	for i in targets.size():
-		var marker: Dictionary = targets[i]
-		var p: Vector2 = camera.to_screen(marker.pos)
-		if bounds.grow(34).has_point(p):
-			continue
-		var d := p-mid
-		var at := mid + d * minf(bounds.size.x / maxf(2*absf(d.x),0.01),bounds.size.y / maxf(2*absf(d.y),0.01))
-		var near := false
-		for prev in occupied:
-			if at.distance_to(prev)<78:
-				near = true
-		if near or occupied.size()>=5:
-			continue
-		occupied.append(at)
-		var key := "jump/%d" % i
-		var r := Rect2(at-Vector2(22,20),Vector2(44,40))
-		var col: Color = marker.get("color",CYAN)
-		box(r,INK.lerp(col,0.27),col,5,4)
-		draw_set_transform(at,d.angle())
-		poly([Vector2(25,-7),Vector2(35,0),Vector2(25,7)],col)
-		draw_set_transform(Vector2.ZERO)
-		if marker.get("icon") != "armor":
-			label(marker.get("label","?"),at.x-22,at.y,18,WHITE,44,HORIZONTAL_ALIGNMENT_CENTER)
+
+func _structure(r: Rect2, site: int) -> void:
+	var b: Dictionary = game.buildings[site]
+	var x := r.position.x
+	var y := r.position.y
+	var title: String = game.catalog[b.kind].name.to_upper() + "    /    LV %d" % b.level
+	box(r, INK, EDGE, 3)
+	label(title, x+8, y+14, fitted(title, 224, 18), GOLD, 224)
+	button("cancel", Rect2(x+250, y+3, 31, 22), "×", false, 19)
+	var width := 139 if site > 0 else 274
+	var full: bool = b.level >= 3
+	var caption := "MAX LEVEL" if full else "UPGRADE   %d" % game.upgrade_cost(site)
+	button("upgrade", Rect2(x+6, y+28, width, 30), caption, true, 17, full)
+	if site > 0:
+		button("sell", Rect2(x+151, y+28, 129, 30), "SELL   %d" % game.refund(site), false, 17)
+
+
+func _controls(x: float, y: float) -> void:
+	button("extensions", Rect2(x, y, 154 if sound_available else 203, 35), "EXTENSIONS", false, 18)
+	var left := x + (160 if sound_available else 209)
+	button("speed", Rect2(left, y, 77, 35), "")
+	for dx in [13,22]:
+		poly([Vector2(left+dx,y+11),Vector2(left+dx+8,y+17.5),Vector2(left+dx,y+24)], GOLD)
+	label(str(speed)+"×", left+42, y+17, 21)
+	if sound_available:
+		button("mute", Rect2(x+243, y, 43, 35), "")
+		var c := Vector2(x+262,y+17.5)
+		poly([c+Vector2(-10,-4),c+Vector2(-5,-4),c+Vector2(2,-10),c+Vector2(2,10),c+Vector2(-5,4),c+Vector2(-10,4)], MUTED if muted else WHITE)
+		if muted:
+			line(c+Vector2(6,-4), c+Vector2(14,4), RED, 2)
+			line(c+Vector2(14,-4), c+Vector2(6,4), RED, 2)
 		else:
-			draw_rect(Rect2(at+Vector2(-12,0),Vector2(24,6)),Color("ffd2b7"))
-			draw_rect(Rect2(at+Vector2(-7,-7),Vector2(12,5)),Color("ffd2b7"))
-			line(at+Vector2(4,-4),at+Vector2(12,-4),Color("ffd2b7"),2)
-		marker_positions[key] = marker.pos
-		area(r,key)
+			for rad in [8,13]:
+				draw_arc(c, rad, -0.78, 0.78, 12, WHITE, 2, true)
+
+
+func _wave(x: float, y: float) -> void:
+	var prep: bool = game.phase == "prep"
+	var spent: bool = not prep and not game.strike_ready
+	label("WAVE %02d" % game.wave, x, y+10, 23)
+	label("/ 12", x+83, y+11, 19, MUTED)
+	if prep and game.wave == 1:
+		button("survey", Rect2(x+137,y-3,149,26), "CHOOSE HQ SITE", false, 16)
+	else:
+		var status := "%d HOSTILES" % game.remaining
+		var status_w := DISPLAY.get_string_size(status, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x
+		draw_circle(Vector2(x+INSIDE-status_w-12,y+11), 3.5, GREEN if prep else RED, true, -1, true)
+		label(status, x, y+10, 17, MUTED, INSIDE, HORIZONTAL_ALIGNMENT_RIGHT)
+	for i in 12:
+		draw_rect(Rect2(x+i*24, y+28, 22, 5), GOLD if i+1 == game.wave else (GREEN if i+1 < game.wave else EDGE))
+	var text := "START WAVE" if prep else ("CANCEL STRIKE" if view.targeting else "AIRSTRIKE")
+	button("primary", Rect2(x, y+43, INSIDE, 53), "STRIKE USED" if spent else text, true, 25, spent)
+	if not spent:
+		for dx in [0, 8]:
+			var c := Vector2(x+249+dx,y+68)
+			draw_polyline([c+Vector2(-3,-7), c+Vector2(3,0), c+Vector2(-3,7)], INK, 3.5, true)
+
+
+func _tooltip() -> void:
+	var key := hit(pointer)
+	var x := size.x - WIDTH - 16
+	if Rect2(map_rect.position.x+111, 251, 49, 28).has_point(pointer):
+		key = "lookouts"
+	if HINTS.has(key):
+		var text: String = HINTS[key]
+		var width := BODY.get_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,-1,16).x+30
+		var y := clampf(pointer.y, 28, size.y-28)
+		box(Rect2(x-width,y-20,width,40), INK, EDGE, 3, 4)
+		label(text, x-width+15, y, 16, WHITE, -1, HORIZONTAL_ALIGNMENT_LEFT, BODY)
+		return
+	var title := ""
+	var stats := ""
+	var note := ""
+	if key.begins_with("build/"):
+		var spec: Dictionary = game.catalog[key.trim_prefix("build/")]
+		title = spec.name.to_upper()
+		stats = "%d POWER" % spec.power if spec.power > 0 else "+%d POWER" % -spec.power
+		if spec.damage > 0:
+			stats += "     /     %d DAMAGE     /     %d RANGE" % [spec.damage, spec.range]
+		if spec.income > 0:
+			stats += "     /     +%d CREDITS PER WAVE" % spec.income
+		note = spec.description
+	elif key == "tank":
+		title = "VANGUARD"
+		stats = "LEVEL %d     /     %d OF %d LOOKOUTS" % [game.buildings[0].level, game.outposts.size(), Terrain.CAMPS.size()]
+		note = "Scout dark terrain, collect supply crates and capture lookouts. Vanguard fires automatically."
+	elif key == "upgrade" or key == "sell":
+		var site: int = view.selected
+		var b: Dictionary = game.buildings[site]
+		title = "%s    /    LV %d" % [game.catalog[b.kind].name.to_upper(), b.level]
+		stats = "%d DAMAGE     /     %d RANGE     /     %d POWER" % [b.stats.damage, b.stats.range, b.stats.power]
+		if b.stats.damage == 0:
+			var income: int = b.stats.income + (game.ore_bonus(b.pos) if b.kind == "refinery" else 0)
+			stats = "%+d GRID CAPACITY     /     +%d CREDITS PER WAVE" % [-b.stats.power, income]
+		note = "Recover %d credits and free the site." % game.refund(site) if key == "sell" else game.catalog[b.kind].description
+	else:
+		return
+	var y := clampf(pointer.y-73, 16, size.y-170)
+	box(Rect2(x-350, y, 350, 152), INK, EDGE, 4, 6)
+	label(title, x-333, y+22, 21, GOLD)
+	label(stats, x-333, y+50, 16, CYAN, 320)
+	paragraph(note, x-333, y+70, 316, 4, WHITE, 16)

@@ -9,6 +9,7 @@ const LIFE := {
 	"build": 0.6, "sell": 0.5, "upgrade": 0.8, "strike": 1.18,
 }
 
+var camera
 var _active: Array[Dictionary] = []
 var _scars: Array[Dictionary] = []
 var _tracks: Array[Dictionary] = []
@@ -25,7 +26,7 @@ func advance(events: Array, game, t: float) -> void:
 	if game.tank.moving and (_tracks.is_empty() or game.tank.pos.distance_squared_to(_tracks.back().pos) > 56):
 		_tracks.append({"pos": game.tank.pos, "angle": game.tank.angle, "start": t})
 	for event: Dictionary in events:
-		if not LIFE.has(event.type):
+		if not LIFE.has(event.type) or (event.type == "destroy" and not game.intel.visible(event.pos)):
 			continue
 		var fx := event.duplicate()
 		fx.start = t
@@ -46,43 +47,47 @@ func advance(events: Array, game, t: float) -> void:
 
 func ground(c: CanvasItem, t: float) -> void:
 	for mark in _scars:
-		var size := Vector2(1, 0.66) * float(mark.size)
+		var at: Vector2 = camera.to_screen(mark.pos)
+		var size: Vector2 = Vector2(1, 0.66) * float(mark.size) * camera.zoom
 		var fade: float = minf(1.0, (mark.start + 12 - t) * 0.25)
-		Ink.haze(c, mark.pos, size, Color(0.13, 0.075, 0.047, fade * 0.80))
+		Ink.haze(c, at, size, Color(0.13, 0.075, 0.047, fade * 0.80))
 		for i in 8:
 			var offset := Vector2.from_angle(i * 2.4) * size * (0.37 + sin(i * 12.1) * 0.29)
-			Ink.haze(c, mark.pos + offset, size * 0.36, Color(0.09, 0.09, 0.075, fade * 0.34))
+			Ink.haze(c, at + offset, size * 0.36, Color(0.09, 0.09, 0.075, fade * 0.34))
 	for track in _tracks:
-		var side := Vector2.from_angle(track.angle).orthogonal() * Vector2(1,0.72)
+		if t - track.start < 0.16:
+			continue
+		var side := (Vector2.from_angle(track.angle) / Vector2(1,0.72)).normalized().orthogonal() * Vector2(1,0.72)
 		var tint := Color(0.16, 0.10, 0.05, 0.43 * (1.0 - (t - track.start) / 5))
 		for sign_ in [-1, 1]:
-			c.draw_line(track.pos + side * 11 * sign_, track.pos + side * 21 * sign_, tint, 4.3, true)
+			c.draw_line(camera.to_screen(track.pos + side * 15 * sign_), camera.to_screen(track.pos + side * 25 * sign_), tint, 4.3 * camera.zoom, true)
 
 
 func draw(c: CanvasItem, t: float) -> void:
 	for fx in _active:
 		var age: float = t - fx.start
 		var u: float = age / fx.life
+		var pos: Vector2 = camera.to_screen(fx.pos) if fx.has("pos") else Vector2.ZERO
 		match fx.type:
 			"shot":
 				_shot(c, fx, age, u, t)
 			"destroy", "breach":
-				_blast(c, fx.pos, u, 55)
+				_blast(c, pos, u, 55)
 				var hit: bool = fx.type == "breach"
-				_label(c, fx.pos, u, ("−" if hit else "+") + str(fx.amount), Color("ff897a") if hit else Color("ffe998"))
+				_label(c, pos, u, ("−" if hit else "+") + str(fx.amount), Color("ff897a") if hit else Color("ffe998"))
 			"strike":
-				_blast(c, fx.pos, u, 128)
+				_blast(c, pos, u, 128)
 				for i in 6:
 					var offset := Vector2.from_angle(i * 2.4) * Vector2(111, 73)
 					var delay := i * 0.052
 					if u > delay:
-						_blast(c, fx.pos + offset, (u - delay) / (1.0 - delay), 74)
+						_blast(c, pos + offset, (u - delay) / (1.0 - delay), 74)
 			"pickup":
-				_ring(c, fx.pos, u, 65, Color("83ffae"))
-				_label(c, fx.pos, u, "+" + str(fx.amount), Color("90ffa4"))
+				_ring(c, pos, u, 65, Color("83ffae"))
+				_label(c, pos, u, "+" + str(fx.amount), Color("90ffa4"))
 			"build", "upgrade", "sell":
 				var tint := Color("ffd56b") if fx.type == "upgrade" else Color("98eeff")
-				_ring(c, fx.pos, u, 121, tint)
+				_ring(c, pos, u, 121, tint)
 
 
 static func _label(c: CanvasItem, p: Vector2, u: float, text: String, color: Color) -> void:
@@ -100,25 +105,26 @@ static func _ring(c: CanvasItem, p: Vector2, u: float, size: float, color: Color
 		Ink.lamp(c, q, 14 * (1.0 - u), color)
 
 
-static func _shot(c: CanvasItem, fx: Dictionary, age: float, u: float, t: float) -> void:
-	var p: Vector2 = fx.from
-	var q: Vector2 = fx.to - Vector2(0, 18)
+func _shot(c: CanvasItem, fx: Dictionary, age: float, u: float, t: float) -> void:
+	var p: Vector2 = camera.to_screen(fx.from)
+	var q: Vector2 = camera.to_screen(fx.to, 0.22)
 	var fade := 1.0 - u
 	match fx.kind:
 		"tesla":
-			p.y -= 18 if fx.chain else 75
+			p = camera.to_screen(fx.from, 0.22 if fx.chain else 1.13)
 			Ink.bolt(c, p, q, t, Color(fx.color, fade))
 			Ink.lamp(c, p, fade * 52, fx.color)
 			Ink.lamp(c, q, fade * 53, Color("eaffff"))
 		"missile":
-			p.y -= 66
+			p = camera.to_screen(fx.from, 0.78)
 			_rocket(c, p, q, age)
 		_:
 			if fx.kind == "tank":
-				p.y -= 30
-				p += p.direction_to(q) * 42
+				p = camera.to_screen(fx.from, 0.38)
+				p += p.direction_to(q) * 48 * camera.zoom
 			else:
-				p += Vector2(54 if q.x > p.x else -54, -3)
+				p = camera.to_screen(fx.from, 0.56)
+				p += p.direction_to(q) * 55 * camera.zoom
 			Ink.lamp(c, p, 49 * fade, Color("ffb540"))
 			c.draw_line(p, q, Color(1, 0.43, 0.04, fade * 0.56), 4.2, true)
 			c.draw_line(p.lerp(q, u), q, Color(1, 0.98, 0.63, fade), 1.7, true)

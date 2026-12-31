@@ -104,3 +104,37 @@ func rule(x: float, y: float, width: float) -> void:
 	for i in 5:
 		var at := Vector2(x+width-8-i*10,y)
 		line(at+Vector2(-2,5),at+Vector2(3,-5),EDGE,5)
+
+
+func gradient(r: Rect2, top: Color, bottom: Color) -> void:
+	draw_polygon(
+		[r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)],
+		[top, top, bottom, bottom]
+	)
+
+
+func fitted(text: String, w: float, max_px: int, min_px := 13) -> int:
+	var px := max_px
+	while px > min_px and DISPLAY.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x > w:
+		px -= 1
+	return px
+
+
+func bolt(p: Vector2, r: float) -> void:
+	var shape := PackedVector2Array([
+		Vector2(-0.1,-1), Vector2(0.8,-1), Vector2(0.12,-0.2), Vector2(0.7,-0.2),
+		Vector2(-0.65,1), Vector2(-0.23,0.13), Vector2(-0.8,0.13)
+	])
+	for i in shape.size():
+		shape[i] = p + shape[i] * r
+	draw_colored_polygon(shape, CYAN)
+
+
+func shield(p: Vector2, r: float, color: Color) -> void:
+	draw_polyline([
+		p + Vector2(0,-r), p + Vector2(0.85,-0.6) * r, p + Vector2(0.7,0.36) * r,
+		p + Vector2(0,r), p + Vector2(-0.7,0.36) * r, p + Vector2(-0.85,-0.6) * r,
+		p + Vector2(0,-r)
+	], color, 2, true)
+	line(p - Vector2(0,3.7), p + Vector2(0,2.4), color, 1.6)
+	line(p - Vector2(3.1,0.6), p + Vector2(3.1,-0.6), color, 1.6)

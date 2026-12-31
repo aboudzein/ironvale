@@ -1,124 +1,139 @@
-extends RefCounted
-## Tactical annotations reflect the simulation's range and terrain projection.
-
-const Ground = preload("res://game/terrain.gd")
+extends Node2D
+## Screen-facing tactical graphics. Only the 3D scene draws physical objects.
+const Terrain = preload("res://game/terrain.gd")
 const Combat = preload("res://game/combat.gd")
+const Camera = preload("res://client/input/camera.gd")
 const Ink = preload("res://client/world/ink.gd")
-const Sprites = preload("res://client/world/sprites.gd")
-
-const FRIEND := Color("6becff")
+const Effects = preload("res://client/world/effects.gd")
+const FONT = preload("res://assets/fonts/BarlowCondensed-Bold.ttf")
+const CYAN := Color("81eaff")
+const GOLD := Color("ffca54")
 const CLEAR := Color("8df9a3")
 const BLOCKED := Color("ff6c59")
-const GOLD := Color("ffd666")
+const DARK := Color("101b24dc")
+var _game
+var _camera: Camera
+var _view := {}
+var _time := 0.0
+var _effects := Effects.new()
 
 
-static func _zone(c: CanvasItem, p: Vector2, radius: float, tint: Color) -> void:
+func setup(mission, camera: Camera) -> void:
+	_game = mission
+	_camera = camera
+	_effects.camera = camera
+
+
+func present(view: Dictionary, events: Array, t: float) -> void:
+	_view = view
+	_time = t
+	_effects.advance(events, _game, _time)
+	queue_redraw()
+
+
+func _draw() -> void:
+	if _view.is_empty():
+		return
+	_effects.ground(self, _time)
+	_orders()
+	_selection()
+	_markers()
+	_effects.draw(self, _time)
+
+
+func _zone(pos: Vector2, radius: float, tint: Color, fill := true) -> void:
 	if radius <= 0:
 		return
-	Ink.ellipse(c, p, radius, Ground.ASPECT, Color(tint, 0.115))
-	Ink.ellipse(c, p, radius, Ground.ASPECT, Color("121f2987"), 5)
-	Ink.ellipse(c, p, radius, Ground.ASPECT, Color(tint, 0.94), 2.4)
-	for i in 32:
-		var d := Vector2.from_angle(i * TAU / 32) * Vector2(1, Ground.ASPECT)
-		var length := 13 if i % 4 == 0 else 6
-		c.draw_line(p + d * (radius - length), p + d * radius, tint, 2, true)
+	var at := _camera.to_screen(pos)
+	var r := radius * _camera.zoom
+	if fill:
+		Ink.ellipse(self, at, r, Terrain.ASPECT, Color(tint, 0.11))
+	Ink.ellipse(self, at, r, Terrain.ASPECT, Color("121f2985"), 4.5)
+	Ink.ellipse(self, at, r, Terrain.ASPECT, tint, 2.0)
 
 
-static func _ores(c: CanvasItem, target: Vector2) -> void:
-	for p in Ground.ORE:
-		var linked := Ground.distance(p, target) <= Ground.ORE_RANGE
-		_zone(c, p, Ground.ORE_RANGE, GOLD if linked else Color("efbf65"))
-		if linked:
-			c.draw_dashed_line(p, target, GOLD, 4, 11, true, true)
-
-
-static func _commands(c: CanvasItem, game, t: float) -> void:
-	if game.destination.x < 0:
+func _orders() -> void:
+	if _game.destination.x < 0:
 		return
-	var p: Vector2 = game.destination
-	var start: Vector2 = game.tank.pos
-	var v := start.direction_to(p)
-	for waypoint: Vector2 in game.tank_route():
-		v = start.direction_to(waypoint)
-		c.draw_dashed_line(start, waypoint, Color("123751ac"), 5, 11, true, true)
-		c.draw_dashed_line(start, waypoint, FRIEND, 2, 11, true, true)
-		start = waypoint
-	for i in 3:
-		var a := p - v * (10 * i + 9 * fposmod(-t * 1.4, 1.0))
-		var wing := v.orthogonal() * 11
-		c.draw_polyline([a - v * 8 - wing, a, a - v * 8 + wing], FRIEND, 3.0, true)
+	var start := _camera.to_screen(_game.tank.pos)
+	for waypoint in _game.tank_route():
+		var end := _camera.to_screen(waypoint)
+		draw_dashed_line(start, end, DARK, 4, 10, true, true)
+		draw_dashed_line(start, end, CYAN, 2, 10, true, true)
+		start = end
+	Ink.ellipse(self, start, 15.0 + 9.0 * sin(_time * 4.0), Terrain.ASPECT, CYAN, 2.0)
+	draw_circle(start, 4, CYAN, true, -1, true)
 
 
-static func markers(c: CanvasItem, game, t: float, bounds: Rect2) -> void:
-	for i in Ground.SUPPLIES.size():
-		var p: Vector2 = Ground.SUPPLIES[i]
-		if not bounds.has_point(p) or i in game.claimed:
-			continue
-		var tex := Sprites.prop("crate")
-		Ink.shade(c, tex, p, 62)
-		Ink.haze(c, p, Vector2(65,42), Color(0.33,1,0.46,0.35 + sin(t * 4) * 0.1))
-		Ink.stamp(c, tex, p, 62)
-		var badge := p + Vector2(0,-62 + 3 * sin(t * 2.6 + i))
-		c.draw_circle(badge, 11, Color("132d21f8"), true, -1, true)
-		c.draw_circle(badge, 11, CLEAR, false, 1.6, true)
-		for d in [Vector2.DOWN, Vector2.RIGHT]:
-			c.draw_line(badge - 6 * d, badge + 6 * d, CLEAR, 3.1, true)
-	for p in Ground.ORE:
-		if not bounds.has_point(p):
-			continue
-		for i in 4:
-			var shine := pow(maxf(0, sin(t * 2.5 + i * 1.5 + p.x)), 15.0)
-			var q: Vector2 = p + Vector2(34 * sin(i * 2), 17 * cos(i * 7.8) - 24)
-			Ink.lamp(c, q, 22 * shine, Color("fff089"))
-	for p in game.fronts():
-		if not bounds.has_point(p):
-			continue
-		var wave := fposmod(t * 0.7, 1.0)
-		Ink.ellipse(c, p, 34 + 38 * wave, Ground.ASPECT, Color(BLOCKED, 1.0 - wave), 3.0)
-		for i in [-1, 1]:
-			var flare: Vector2 = p + Vector2(0, i * 42)
-			Ink.plume(c, flare, t + i, 74)
-			Ink.lamp(c, flare, 30 + 6 * sin(t * 17 + i), Color("ff461d"))
+func _ores() -> void:
+	for p in Terrain.ORE:
+		if _game.intel.known(p):
+			_zone(p, Terrain.ORE_RANGE, GOLD)
 
 
-static func ranges(c: CanvasItem, game, view: Dictionary, t: float) -> void:
-	_commands(c, game, t)
-	var p: Vector2 = view.pointer
-	if view.targeting:
-		if p.x >= 0:
-			_zone(c, p, Combat.STRIKE_RADIUS, BLOCKED)
-	elif view.placing != "":
-		var spec: Dictionary = game.catalog[view.placing]
+func _selection() -> void:
+	var pos: Vector2 = _view.pointer
+	if _view.targeting:
+		if Terrain.inside(pos):
+			_zone(pos, Combat.STRIKE_RADIUS, BLOCKED)
+			var at := _camera.to_screen(pos)
+			for dir in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
+				draw_line(at + dir * 7, at + dir * 23, BLOCKED, 3, true)
+		return
+	if _view.placing != "":
+		var spec: Dictionary = _game.catalog[_view.placing]
 		if spec.sprite == "refinery":
-			_ores(c, p)
-		if p.x >= 0:
-			var color := CLEAR if view.valid else BLOCKED
-			_zone(c, p, spec.range, color)
-			Ink.ellipse(c, p, spec.radius, Ground.ASPECT, Color(color, 0.32))
-			Ink.ellipse(c, p, spec.radius, Ground.ASPECT, color, 3.5)
-	elif view.tank_selected:
-		_zone(c, game.tank.pos, Combat.TANK_RANGE, FRIEND)
-	elif view.selected >= 0 and view.selected < game.buildings.size():
-		var b: Dictionary = game.buildings[view.selected]
-		_zone(c, b.pos, b.stats.range, FRIEND)
-		if b.sprite == "refinery":
-			_ores(c, b.pos)
-
-
-static func preview(c: CanvasItem, game, view: Dictionary) -> void:
-	var p: Vector2 = view.pointer
-	if p.x < 0:
+			_ores()
+		if Terrain.inside(pos):
+			var tint := CLEAR if _view.valid else BLOCKED
+			if _game.intel.known(pos):
+				_zone(pos, spec.range, tint)
+			_zone(pos, spec.radius + 5, tint, false)
 		return
-	if view.targeting:
-		c.draw_circle(p, 25, BLOCKED, false, 2.7, true)
-		for i in 4:
-			var d := Vector2.RIGHT.rotated(PI * i / 2)
-			c.draw_line(p + d * 12, p + d * 44, BLOCKED, 2.8, true)
-	elif view.placing != "":
-		var spec: Dictionary = game.catalog[view.placing]
-		var tint := Color.from_string(spec.color, Color.WHITE) * Color("aeffe2dd") if view.valid else Color("ff8b83aa")
-		Ink.stamp(c, Sprites.building(spec.sprite), p, Sprites.WIDTH[spec.sprite], tint)
-		if not view.valid:
-			for d in [Vector2(11,11), Vector2(-11,11)]:
-				c.draw_line(p - d, p + d, Color("521315"), 7.0, true)
-				c.draw_line(p - d, p + d, BLOCKED, 3.5, true)
+	if _view.tank_selected:
+		_zone(_game.tank.pos, Combat.TANK_RANGE, CYAN)
+		_zone(_game.tank.pos, 57, CYAN, false)
+	var site: int = _view.selected if _view.selected >= 0 else _view.hover
+	if site >= 0 and site < _game.buildings.size():
+		var b: Dictionary = _game.buildings[site]
+		_zone(b.pos, b.radius + 8, GOLD if _view.selected == site else CYAN, false)
+		if _view.selected == site:
+			_zone(b.pos, b.stats.range, CYAN)
+			if b.sprite == "refinery":
+				_ores()
+
+
+func _health(at: Vector2, fraction: float, width: int, color: Color) -> void:
+	var r := Rect2(at.round() - Vector2(width * 0.5, 2), Vector2(width, 5))
+	draw_rect(r.grow(2), DARK)
+	draw_rect(r, Color("432421"))
+	r.size.x = roundf(width * fraction)
+	draw_rect(r, color)
+
+
+func _markers() -> void:
+	var bounds := _camera.field_rect().grow(65)
+	for i in Terrain.SUPPLIES.size():
+		var p: Vector2 = Terrain.SUPPLIES[i]
+		if i in _game.claimed or not _game.intel.visible(p):
+			continue
+		var at := _camera.to_screen(p, 0.76) + Vector2(0, 2 * sin(_time * 2.6 + i))
+		if bounds.has_point(at):
+			draw_circle(at, 10, DARK, true, -1, true)
+			draw_arc(at, 10, 0, TAU, 28, CLEAR, 1.5, true)
+			for dir in [Vector2.DOWN, Vector2.RIGHT]:
+				draw_line(at - 5 * dir, at + 5 * dir, CLEAR, 2.8, true)
+	for i in Terrain.CAMPS.size():
+		var p: Vector2 = Terrain.CAMPS[i]
+		if _game.intel.known(p) and _view.tank_selected:
+			_zone(p, 72, CYAN if i in _game.outposts else GOLD, false)
+	for unit: Dictionary in _game.enemies:
+		if _game.intel.visible(unit.pos):
+			_health(_camera.to_screen(unit.pos, 0.72), float(unit.hp) / unit.max_hp, 37, BLOCKED)
+	if _game.hp < 20 or _view.selected == 0:
+		_health(_camera.to_screen(_game.buildings[0].pos, 2.20), _game.hp / 20.0, 82, CLEAR if _game.hp > 5 else BLOCKED)
+	for b: Dictionary in _game.buildings:
+		if b.level > 1:
+			var at := _camera.to_screen(b.pos) + Vector2(b.radius * _camera.zoom * 0.80, 0)
+			draw_circle(at, 11, DARK, true, -1, true)
+			draw_string(FONT, at + Vector2(-10, 6), str(b.level), HORIZONTAL_ALIGNMENT_CENTER, 20, 17, GOLD)
