@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <title>Ironvale • River Pass</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 40 40%22%3E%3Cpath fill=%22%23ffc344%22 d=%22M3 4L20 0l17 4v19L20 40 3 23z%22/%3E%3Cpath fill=%22%23162026%22 d=%22M10 9h5v5h10V9h5v12L20 32 10 21z%22/%3E%3C/svg%3E"
+    />
+    <!-- styles -->
+  </head>
+  <body>
+    <main id="game" aria-label="Ironvale tower defense" tabindex="-1">
+      <canvas
+        id="field"
+        aria-label="River Pass battlefield. Select a building or a plus sign to construct a new one."
+      ></canvas>
+      <div class="shade"></div>
+      <header>
+        <div class="brand">
+          <svg viewBox="0 0 68 46" aria-hidden="true">
+            <defs>
+              <linearGradient id="brass" x1="0%" x2="0%" y1="0%" y2="100%">
+                <stop stop-color="#ffe391" />
+                <stop offset=".6" stop-color="#ffc335" />
+                <stop offset="1" stop-color="#f39b13" />
+              </linearGradient>
+            </defs>
+            <g fill="url(#brass)">
+              <path d="M0 7h15v6H5zm7 9h8v7h-3zm61-9H53v6h10zm-7 9h-8v7h3z" />
+              <path fill-rule="evenodd" d="M18 4l16-4 16 4v22L34 45 18 26zm6 5v14l10 12 10-12V9L34 6z" />
+              <path d="M27 11h4v4h6v-4h4v10l-7 9-7-9z" />
+            </g>
+          </svg>
+          <b>IRONVALE</b>
+        </div>
+        <section id="resources" aria-label="Base resources">
+          <div class="resource money" title="Credits earned from kills and wave income">
+            <i data-icon="credits"></i>
+            <div><small>Credits</small><strong id="credits"></strong></div>
+            <span id="income"></span>
+          </div>
+          <div class="resource energy" title="Power used and available capacity">
+            <i data-icon="power"></i>
+            <div><small>Power</small><strong id="power"></strong></div>
+          </div>
+          <div class="resource health" title="Command center integrity">
+            <i data-icon="shield"></i>
+            <div><small>Base HP</small><strong id="hp"></strong></div>
+          </div>
+        </section>
+        <nav>
+          <button id="speed" title="Game speed (F)" aria-label="Change game speed">
+            <i data-icon="speed"></i><b>1×</b>
+          </button>
+          <button id="sound" title="Sound (M)" aria-label="Mute sound"><i data-icon="audio"></i></button>
+          <button id="pause" title="Pause (P)" aria-label="Pause game"><i data-icon="pause"></i></button>
+        </nav>
+      </header>
+      <section id="map" class="panel">
+        <div class="head">
+          <i data-icon="map"></i>River Pass<span class="rule"></span
+          ><button id="reset" title="Center battlefield" aria-label="Center battlefield">
+            <i data-icon="focus"></i>
+          </button>
+        </div>
+        <canvas
+          id="mini"
+          width="448"
+          height="240"
+          role="img"
+          aria-label="Tactical minimap. Tap to focus."
+        ></canvas>
+        <div class="zoom">
+          <button aria-label="Zoom in" title="Zoom in (+)" id="zoomIn"><i data-icon="plus"></i></button
+          ><button aria-label="Zoom out" title="Zoom out (-)" id="zoomOut">
+            <i data-icon="minus"></i>
+          </button>
+        </div>
+      </section>
+      <section id="deck" class="panel">
+        <div class="head">
+          <i data-icon="tools"></i>Construction<span class="rule"></span><em class="hazard"></em>
+          <button id="help" title="Field manual (?)" aria-label="Field manual">
+            <i data-icon="help"></i>
+          </button>
+        </div>
+        <div id="cards"></div>
+      </section>
+      <section id="wave" class="panel">
+        <div class="wavehead">
+          <i data-icon="wave"></i
+          ><strong>Wave <span id="current">01</span> <span class="total">/ 12</span></strong
+          ><em class="hazard"></em>
+        </div>
+        <div id="pips"></div>
+        <div id="intel"></div>
+        <button id="primary" class="yellow"></button>
+      </section>
+      <div id="selection" hidden></div>
+      <div id="tooltip" hidden></div>
+      <div role="status" id="toast" hidden></div>
+      <div id="scrim" hidden>
+        <section
+          class="panel"
+          id="dialog"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="heading"
+        ></section>
+      </div>
+      <div id="loading">DEPLOYING TO RIVER PASS</div>
+    </main>
+    <!-- game -->
+    <!-- notices -->
+  </body>
+</html>

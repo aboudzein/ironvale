@@ -1,0 +1,32 @@
+{
+  "name": "ironvale",
+  "version": "0.1.0",
+  "description": "Isometric military tower defense in River Pass",
+  "scripts": {
+    "test": "node --experimental-strip-types --test tests/*.test.mjs",
+    "build": "node scripts/build.mjs",
+    "check": "tsc --noEmit",
+    "start": "npm run build && node scripts/open.mjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/aboudzein/ironvale.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "MIT",
+  "bugs": {
+    "url": "https://github.com/aboudzein/ironvale/issues"
+  },
+  "homepage": "https://github.com/aboudzein/ironvale#readme",
+  "devDependencies": {
+    "@fontsource/barlow": "^6.0.2",
+    "@fontsource/barlow-condensed": "^6.0.2",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.1.2"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  }
+}
