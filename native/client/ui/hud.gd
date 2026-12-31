@@ -548,6 +548,8 @@ func _tooltip() -> void:
 		var spec: Dictionary = game.catalog[key.trim_prefix("build/")]
 		title = spec.name.to_upper()
 		stats = "%d POWER" % spec.power if spec.power > 0 else "+%d POWER" % -spec.power
+		if spec.sprite in ["radar", "shield"]:
+			stats += "     /     %d RANGE" % spec.range
 		if spec.damage > 0:
 			stats += "     /     %d DAMAGE     /     %d RANGE" % [spec.damage, spec.range]
 		if spec.income > 0:
@@ -567,10 +569,19 @@ func _tooltip() -> void:
 		var b: Dictionary = game.buildings[site]
 		title = "%s    /    LV %d" % [game.catalog[b.kind].name.to_upper(), b.level]
 		stats = "%d DAMAGE     /     %d RANGE     /     %d POWER" % [b.stats.damage, b.stats.range, b.stats.power]
-		if b.stats.damage == 0:
+		if b.sprite == "shield":
+			stats = "%d / %d CHARGES     /     %d RANGE     /     %d POWER" % [b.charge, b.stats.shield, b.stats.range, b.stats.power]
+		elif b.sprite == "radar":
+			stats = "%d DETECTION RANGE     /     %d POWER" % [b.stats.range, b.stats.power]
+		elif b.stats.damage == 0:
 			var income: int = b.stats.income + (game.ore_bonus(b.pos) if not game.no_rush and b.sprite == "refinery" else 0)
 			stats = "%+d GRID CAPACITY     /     +%d CREDITS PER %s" % [-b.stats.power, income, "10s" if game.no_rush else "WAVE"]
 		note = "Recover %d credits and free the site." % game.refund(site) if key == "sell" else game.catalog[b.kind].description
+		if key == "upgrade" and b.sprite in ["shield", "radar"] and b.level < 3:
+			var next: Dictionary = game.stats(b.kind, b.level + 1)
+			note = "Range %d → %d." % [b.stats.range, next.range]
+			if b.sprite == "shield":
+				note += " Charges per wave %d → %d." % [b.stats.shield, next.shield]
 		if key == "sell" and game.no_rush and b.sprite == "refinery":
 			note = "Recover %d credits. This removes the refinery, its harvester and any undelivered ore." % game.refund(site)
 	else:

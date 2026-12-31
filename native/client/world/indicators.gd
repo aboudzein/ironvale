@@ -2,6 +2,7 @@ extends Node2D
 ## Screen-facing tactical graphics. Only the 3D scene draws physical objects.
 const Terrain = preload("res://game/terrain.gd")
 const Combat = preload("res://game/combat.gd")
+const ThreatReadout = preload("res://client/world/threat_readout.gd")
 const Behavior = preload("res://game/behavior.gd")
 const Defenses = preload("res://game/defenses.gd")
 const SupportStations = preload("res://client/models/support_stations.gd")
@@ -44,6 +45,7 @@ func _draw() -> void:
 	_selection()
 	_markers()
 	_effects.draw(self, _time)
+	ThreatReadout.draw(self, _game, _camera, _view)
 	if _view.marquee.has_area():
 		draw_rect(_view.marquee, Color(CYAN, 0.12))
 		draw_rect(_view.marquee, CYAN, false, 1.75)

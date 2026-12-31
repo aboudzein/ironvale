@@ -4,6 +4,7 @@ const Maps = preload("res://kernel/maps.gd")
 const Store = preload("res://app/city_store.gd")
 const Main = preload("res://app/main.tscn")
 const Extensions = preload("res://kernel/extensions.gd")
+const ThreatReadout = preload("res://client/world/threat_readout.gd")
 const Terrain = preload("res://game/terrain.gd")
 const Camera = preload("res://client/input/camera.gd")
 var _passes := 0
@@ -93,6 +94,11 @@ func _run() -> void:
 	_check(hud.menu == "load" and hud.slots.size() == 5 and not hud.slots[0].occupied, "No empty save browser")
 	_key(KEY_ESCAPE)
 	await _drawn()
+	_click_action("extensions")
+	await _drawn()
+	_check(not hud.regions.any(func(region): return region[1] == "restart"), "Title packs offered to restart a backdrop")
+	_key(KEY_ESCAPE)
+	await _drawn()
 	_click_action("survey")
 	await _drawn()
 	_check(hud.menu == "survey" and Terrain.current.id == "highland-reach", "New Game should offer the large battlefield")
@@ -112,6 +118,17 @@ func _run() -> void:
 	_check(Terrain.current.id == "highland-reach" and Terrain.WORLD == Vector2(11520, 7680), "App launched on the small battlefield")
 	_check(app.camera.zoom < 0.8 and app.game.intel.visible(Terrain.START[0] + Vector2(1100,0)), "Opening view has no room to expand")
 	_check(not app.game.intel.known(Terrain.current.starts[0]), "Large map revealed a remote base")
+	_click_action("defense")
+	await _drawn()
+	_click_action("build/barrage")
+	_check(app.orders.view.placing == "barrage", "Rocket Rack card did not arm placement")
+	_click_action("next")
+	await _drawn()
+	for kind in ["gatling", "mortar", "shield", "radar"]:
+		_click_action("build/" + kind)
+		_check(app.orders.view.placing == kind, "Missing second-page card for " + kind)
+	_key(KEY_ESCAPE)
+	await _drawn()
 	# The placement and camera fixtures below exercise the original village.
 	_key(KEY_N)
 	await _drawn()
@@ -120,6 +137,7 @@ func _run() -> void:
 	_click_action("outpost")
 	await _drawn()
 	_check(Terrain.current.id == "twin-lakes", "Original outpost unavailable")
+	_threats()
 	await _city(hud)
 	_key(KEY_Q)
 	for i in 12:
@@ -266,6 +284,26 @@ func _click_action(key: String) -> void:
 			_click(area[0].get_center())
 			return
 	_check(false, "Missing button " + key)
+
+
+func _threats() -> void:
+	var g = app.game
+	_check(g.build("radar", Vector2(1500, 1300)) == "", "Could not set up radar")
+	var view: Dictionary = app.orders.view.duplicate(true)
+	var unit := {"kind": "tank", "pos": Vector2(400, 1280), "action": "aim", "target": g.buildings[1].pos}
+	g.enemies.append(unit)
+	view.pointer = unit.pos
+	_check(g.detected(unit.pos) and ThreatReadout.pick(g, app.camera, view).is_empty(), "Radar revealed a hostile order")
+	unit.pos = Vector2(1430, 1260)
+	view.pointer = unit.pos
+	_check(ThreatReadout.pick(g, app.camera, view) == unit, "Visible tank missing from hover readout")
+	_check(ThreatReadout.describe(g, unit) == "Targeting Cannon", "Target name missing from readout")
+	view.targeting = true
+	_check(ThreatReadout.pick(g, app.camera, view).is_empty(), "Hover card covered an airstrike")
+	g.enemies.clear()
+	_check(g.sell(5) == "", "Could not retire test radar")
+	g.credits = 850
+	g.events.clear()
 
 
 func _city(hud) -> void:

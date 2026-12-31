@@ -12,7 +12,7 @@ static func title(h) -> void:
 	_scrim(h, h.size.x * 0.5)
 	var latest := _latest(h.slots) if h.has_save else {}
 	var x := roundf(maxf(72.0, h.size.x * 0.05))
-	var y := roundf((h.size.y - 612.0) * 0.5)
+	var y := roundf((h.size.y - 622.0) * 0.5)
 	_insignia(h, Vector2(x + 48, y + 56), 1.0)
 	var brand: Font = h.BRAND
 	var mark := "IRONVALE"
@@ -20,12 +20,12 @@ static func title(h) -> void:
 	h.label(mark, x-3, y+185, px, Color(0,0,0,0.55), -1, HORIZONTAL_ALIGNMENT_LEFT, brand)
 	h.label(mark, x-5, y+181, px, h.WHITE, -1, HORIZONTAL_ALIGNMENT_LEFT, brand)
 	var motto := str(ProjectSettings.get_setting("application/config/description", ""))
-	h.label(motto, x, y+258, 21, Color("c9cfcd"), -1, HORIZONTAL_ALIGNMENT_LEFT, h.BODY)
+	h.label(motto, x, y+272, 21, Color("c9cfcd"), -1, HORIZONTAL_ALIGNMENT_LEFT, h.BODY)
 
 	var items := [["survey", "NEW GAME"], ["load", "LOAD GAME"], ["extensions", "EXTENSIONS"], ["quit", "QUIT"]]
 	if h.has_save:
 		items.push_front(["continue", "CONTINUE"])
-	var top := y + 312.0
+	var top := y + 322.0
 	for i in items.size():
 		var lead := i == 0
 		var r := Rect2(x, top, 392, 64 if lead else 50)
@@ -72,7 +72,7 @@ static func slots(h) -> void:
 	var extent := Vector2(880, 756)
 	var p: Vector2 = ((h.size - extent) / 2).round()
 	h.panel(Rect2(p, extent))
-	h.label("SAVE GAME" if saving else "LOAD GAME", p.x+32, p.y+52, 46)
+	h.label("SAVE GAME" if saving else "LOAD GAME", p.x+32, p.y+47, 46)
 	if h.save_error.is_empty():
 		var hint := "Choose a slot. Saving over a game replaces it." if saving else "Choose a game to load."
 		h.label(hint, p.x+32, p.y+100, 18, h.MUTED, 816, HORIZONTAL_ALIGNMENT_LEFT, h.BODY)
@@ -125,9 +125,10 @@ static func _slot(h, r: Rect2, index: int, entry: Dictionary, saving: bool, newe
 
 	var name := str(entry.get("map", "")).to_upper()
 	var name_px: int = h.fitted(name, 330, 27, 17)
-	h.label(name, left, y+31, name_px, h.WHITE, 330)
+	name = _clipped(h.DISPLAY, name, 330, name_px)
+	h.label(name, left, y+31, name_px)
 	if newest:
-		var after: float = left + minf(330, h.DISPLAY.get_string_size(name, HORIZONTAL_ALIGNMENT_LEFT, -1, name_px).x) + 14
+		var after: float = left + h.DISPLAY.get_string_size(name, HORIZONTAL_ALIGNMENT_LEFT, -1, name_px).x + 14
 		h.label("LATEST", after, y+32, 16, h.GOLD)
 	var fighting: bool = entry.get("phase", "prep") == "combat"
 	var mode := str(entry.get("mode", "")).replace("_", " ").capitalize()
@@ -223,9 +224,17 @@ static func _fit(font: Font, text: String, width: float, px: int) -> int:
 	return px
 
 
-## An iron beam standing between two valley walls: the letters I and V.
+static func _clipped(font: Font, text: String, width: float, px: int) -> String:
+	if font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x <= width:
+		return text
+	while not text.is_empty() and font.get_string_size(text + "…", HORIZONTAL_ALIGNMENT_LEFT, -1, px).x > width:
+		text = text.left(-1)
+	return text.strip_edges() + "…"
+
+
+## A block of ore held between two valley walls.
 static func _insignia(h, at: Vector2, k: float) -> void:
-	var light := Color("ffd27a")
+	var light := Color("ffd98c")
 	var gold: Color = h.GOLD
 	var dark := Color("a8701f")
 	var shell := [Vector2(-34,-56), Vector2(34,-56), Vector2(48,-42), Vector2(48,14), Vector2(0,56), Vector2(-48,14), Vector2(-48,-42)]
@@ -233,10 +242,15 @@ static func _insignia(h, at: Vector2, k: float) -> void:
 	_facet(h, shell, gold)
 	_facet(h, _scaled(shell, 0.915), Color("14191b"))
 	for side: float in [-1.0, 1.0]:
-		# Each wall has a lit crest and a shaded inner face.
-		_facet(h, [Vector2(side*36,-39), Vector2(side*24,-39), Vector2(0,20), Vector2(0,42), Vector2(side*36,10)], gold if side < 0 else dark)
-		_facet(h, [Vector2(side*24,-39), Vector2(side*17,-39), Vector2(0,4), Vector2(0,20)], light if side < 0 else gold)
-	_facet(h, [Vector2(-10,-39), Vector2(10,-39), Vector2(10,-31), Vector2(4,-27), Vector2(4,-14), Vector2(0,-4), Vector2(-4,-14), Vector2(-4,-27), Vector2(-10,-31)], h.WHITE)
+		# Each wall steps down to the valley floor, lit from the upper left.
+		_facet(h, [Vector2(side*37,-22), Vector2(side*23,-10), Vector2(0,13), Vector2(0,43), Vector2(side*37,11)], gold if side < 0 else dark)
+		_facet(h, [Vector2(side*37,-22), Vector2(side*37,-14), Vector2(0,21), Vector2(0,13)], light if side < 0 else gold)
+	var top := Vector2(0,-42)
+	var core := Vector2(0,-21)
+	var base := Vector2(0,0)
+	_facet(h, [top, core, Vector2(-19,-11), Vector2(-19,-32)], h.WHITE)
+	_facet(h, [top, Vector2(19,-32), Vector2(19,-11), core], Color("b4bdbd"))
+	_facet(h, [core, Vector2(19,-11), base, Vector2(-19,-11)], Color("717c7f"))
 	h.draw_set_transform(Vector2.ZERO)
 
 

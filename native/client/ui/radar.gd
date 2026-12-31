@@ -99,6 +99,9 @@ static func draw(h, rect: Rect2) -> void:
 	for enemy in game.enemies:
 		if game.intel.visible(enemy.pos):
 			h.draw_circle(rect.position + enemy.pos * scale, 3.1, HOSTILE, true, -1, true)
+		elif game.detected(enemy.pos):
+			# A sensor return does not identify the vehicle or reveal terrain.
+			h.draw_arc(rect.position + enemy.pos * scale, 4, 0, TAU, 16, h.GOLD, 1.7, true)
 	var tank: Vector2 = rect.position + game.tank.pos * scale
 	h.draw_circle(tank, 4.3, h.INK, true, -1, true)
 	h.draw_circle(tank, 3.4, h.GREEN if h.view.tank_selected else h.CYAN, true, -1, true)

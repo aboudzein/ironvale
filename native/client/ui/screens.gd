@@ -76,7 +76,7 @@ static func _city_manual(h) -> void:
 		["SCOUTING", "Press T for Vanguard. Right-click to explore. Collect supply crates and capture gold flags for permanent vision."],
 		["VEHICLE WORKS", "B cycles through factories. Train scouts at level 1. Press U to upgrade buildings. Level 2 adds tanks, level 3 siege."],
 		["ARMY ORDERS", "Right-click to move the group. G selects all trained vehicles. U refits one vehicle or upgrades a building group."],
-		["DEFENSE", "Press Space to start each wave. During combat, press Space and click a target for one airstrike per wave."],
+		["DEFENSE", "Use [ and ] to page through defenses. Space launches the wave. Press it again and click to call an airstrike."],
 		["STANDING ORDERS", "O sets budgets, rally points, army and upgrade targets. P opens Save Game. N opens New Game."],
 	]
 	for i in topics.size():
@@ -98,8 +98,8 @@ static func _classic_manual(h) -> void:
 	var rows := [
 		["CAMERA", "WASD, middle-drag or Alt-drag to pan. Scroll or pinch to zoom. Q/R rotate. I inspects one selection. Home resets. N picks a new site."],
 		["SCOUT", "Press T to select Vanguard. Right-click the ground or radar to scout the dark shroud. Click a supply crate to collect 100 credits."],
-		["LOOKOUTS", "Approach a gold flag to capture a lookout and keep the area in sight. Enemy units disappear in fog, but scouted land stays mapped."],
-		["BUILD", "Choose a card or press 1–6. Place on clear, explored ground. Hold Shift to repeat. Press U to upgrade selected buildings."],
+		["LOOKOUTS", "Approach a gold flag to capture a lookout and keep the area in sight. Radar marks contacts in fog. Only scouts and structures reveal land."],
+		["BUILD", "Choose a card or press 1–6. Use [ and ] for more cards. Build on explored ground. Hold Shift to repeat. U upgrades."],
 		["EXPAND", "Refineries near gold ore earn 55 extra credits per wave. Add power plants to expand. Upgrading HQ strengthens Vanguard."],
 		["DEFEND", "Space starts a wave or arms one airstrike per wave. Click the ground to strike. F changes combat speed. Esc cancels or pauses."],
 	]
@@ -118,7 +118,7 @@ static func _extensions(h) -> void:
 	h.label("FIELD COMMAND   /   CONTENT PACKS",p.x+32,p.y+35,17,h.CYAN)
 	h.label("EXTENSIONS",p.x+32,p.y+78,44)
 	h.button("back",Rect2(p+Vector2(764,30),Vector2(46,46)),"×",false,28)
-	h.paragraph("Drop a folder containing extension.json into the extensions folder, then rescan. Changes are saved for the next skirmish.",p.x+32,p.y+115,770,2,h.MUTED,19)
+	h.paragraph("Drop a folder containing extension.json into the extensions folder, then rescan. Changes apply to your next game.",p.x+32,p.y+115,770,2,h.MUTED,19)
 	var entries: Array = h.extensions.packs.duplicate()
 	for error in h.extensions.errors:
 		entries.append({"error":error})
@@ -146,6 +146,10 @@ static func _extensions(h) -> void:
 		h.label("%d / %d" % [h.pack_page+1,pages],p.x+678,p.y+536,19,h.WHITE,85,HORIZONTAL_ALIGNMENT_CENTER)
 		h.button("pack_next",Rect2(p+Vector2(768,514),Vector2(43,46)),">",false,20,h.pack_page==pages-1)
 	h.line(p+Vector2(32,581),p+Vector2(812,581),h.EDGE)
+	if h.at_title:
+		h.label("Your next game will use the enabled packs.",p.x+32,p.y+629,18,h.MUTED)
+		h.button("back",Rect2(p+Vector2(586,603),Vector2(226,55)),"DONE",true,21)
+		return
 	var changed: bool = h.extension_snapshot != h.extensions.structures() or h.field_tips != h.extensions.tips()
 	h.label("A restart will replace your current base." if changed else "Your current base is unchanged.",p.x+32,p.y+629,17,h.GOLD if changed else h.MUTED,397,HORIZONTAL_ALIGNMENT_LEFT,h.BODY)
 	h.button("back",Rect2(p+Vector2(439,603),Vector2(136,55)),"CLOSE")
