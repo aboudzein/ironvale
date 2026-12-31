@@ -1,6 +1,7 @@
 extends RefCounted
 ## Structure blueprints. New ids may use any existing sprite and weapon behavior.
 
+const Industry = preload("res://game/industry.gd")
 const STARTING := ["hq", "cannon", "tesla", "power", "refinery"]
 const CORE := {
 	"hq": {
@@ -36,8 +37,10 @@ const CORE := {
 }
 
 
-static func create(extras: Dictionary) -> Dictionary:
+static func create(extras: Dictionary, no_rush := false) -> Dictionary:
 	var catalog := CORE.duplicate(true)
+	if no_rush:
+		catalog.merge(Industry.STRUCTURES.duplicate(true))
 	for id in extras:
 		if catalog.has(id) or not extras[id] is Dictionary:
 			continue
@@ -57,6 +60,8 @@ static func stats(spec: Dictionary, level: int) -> Dictionary:
 		"damage": spec.damage, "range": spec.range, "interval": spec.interval,
 		"power": spec.power, "income": spec.income,
 	}
+	if Industry.STRUCTURES.has(spec.sprite):
+		return Industry.tune(result, spec, level)
 	if spec.damage > 0:
 		result.damage = roundi(spec.damage * [1.0, 1.7, 2.65][steps])
 		result.range += 20 * steps

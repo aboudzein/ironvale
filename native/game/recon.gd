@@ -14,6 +14,7 @@ var coverage := PackedByteArray()
 var _remembered := PackedByteArray()
 var _stations := PackedByteArray()
 var _last_cell := Vector2i(-1, -1)
+var _army_cells: Array[Vector2i] = []
 
 
 func _init() -> void:
@@ -36,7 +37,7 @@ func visible(pos: Vector2) -> bool:
 
 
 # Permanent sources change only when the base changes or a lookout is captured.
-func rebuild(buildings: Array, outposts: Array, tank: Vector2) -> void:
+func rebuild(buildings: Array, outposts: Array, tank: Vector2, units: Array = []) -> void:
 	_stations = _remembered.duplicate()
 	for b: Dictionary in buildings:
 		var reach := maxf(450, b.stats.range + 110)
@@ -46,17 +47,41 @@ func rebuild(buildings: Array, outposts: Array, tank: Vector2) -> void:
 	for i in outposts:
 		_reveal(_stations, Terrain.CAMPS[i], POST_RADIUS)
 	_last_cell = Vector2i(-1, -1)
-	scout(tank)
+	scout(tank, units)
 
 
-func scout(pos: Vector2) -> void:
+func scout(pos: Vector2, units: Array = []) -> void:
 	var cell := Vector2i(pos / CELL)
-	if cell == _last_cell:
+	var changed := cell != _last_cell or units.size() != _army_cells.size()
+	if units.size() != _army_cells.size():
+		_army_cells.resize(units.size())
+	for i in units.size():
+		var next := Vector2i(units[i].pos / CELL)
+		if next != _army_cells[i]:
+			_army_cells[i] = next
+			changed = true
+	if not changed:
 		return
 	_last_cell = cell
 	coverage = _stations.duplicate()
 	_reveal(coverage, pos, SCOUT_RADIUS, true)
+	for unit: Dictionary in units:
+		_reveal(coverage, unit.pos, unit.sight, true)
 	revision += 1
+
+
+func explored() -> PackedByteArray:
+	return _remembered.duplicate()
+
+
+func restore(data: PackedByteArray) -> bool:
+	if data.size() != WIDTH * HEIGHT:
+		return false
+	for value in data:
+		if value != UNKNOWN and value != MEMORY:
+			return false
+	_remembered = data.duplicate()
+	return true
 
 
 func _reveal(layer: PackedByteArray, pos: Vector2, radius: float, mobile := false) -> void:

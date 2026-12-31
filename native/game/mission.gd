@@ -8,6 +8,8 @@ const Routes = preload("res://game/navigation.gd")
 const Waves = preload("res://game/waves.gd")
 const Combat = preload("res://game/combat.gd")
 
+const Industry = preload("res://game/industry.gd")
+const Army = preload("res://game/army.gd")
 const Deployment = preload("res://game/deployment.gd")
 const Recon = preload("res://game/recon.gd")
 const CAPTURE_RANGE := 157.0
@@ -18,6 +20,9 @@ const TANK_SPEED := 230.0
 const IDLE := Vector2(-1, -1)
 
 var catalog: Dictionary
+var no_rush := false
+var industry := Industry.new()
+var army := Army.new()
 var deployment_error := ""
 var buildings: Array = []
 var enemies: Array = []
@@ -45,8 +50,9 @@ var _spawn_delay := 0.0
 var _bank := 0.0
 
 
-func _init(extras: Dictionary = {}, site := IDLE) -> void:
-	catalog = Catalog.create(extras)
+func _init(extras: Dictionary = {}, site := IDLE, industrial := false) -> void:
+	no_rush = industrial
+	catalog = Catalog.create(extras, no_rush)
 	if site == IDLE:
 		for i in Catalog.STARTING.size():
 			var id: String = Catalog.STARTING[i]
@@ -61,7 +67,7 @@ func _init(extras: Dictionary = {}, site := IDLE) -> void:
 	if not _reroute(buildings):
 		deployment_error = "Choose a site reachable from every approach."
 		return
-	intel.rebuild(buildings, outposts, tank.pos)
+	intel.rebuild(buildings, outposts, tank.pos, army.units)
 	_stage()
 
 
@@ -85,6 +91,8 @@ func ore_bonus(pos: Vector2) -> int:
 
 
 func income() -> int:
+	if no_rush:
+		return industry.income(buildings)
 	var value := 0
 	for b: Dictionary in buildings:
 		value += b.stats.income
@@ -146,6 +154,8 @@ func can_build(kind: String, pos: Vector2) -> String:
 	for b: Dictionary in buildings:
 		if Terrain.distance(pos, b.pos) < radius + b.radius + 8:
 			return "Site occupied"
+	if army.obstructs(pos, radius):
+		return "Move your vehicles first"
 	if Terrain.distance(tank.pos, pos) < radius + Routes.TANK_RADIUS:
 		return "Move your tank first"
 	for unit: Dictionary in enemies:
@@ -168,7 +178,7 @@ func build(kind: String, pos: Vector2) -> String:
 		return "Keep a route to headquarters open"
 	buildings = candidate
 	credits -= catalog[kind].cost
-	intel.rebuild(buildings, outposts, tank.pos)
+	intel.rebuild(buildings, outposts, tank.pos, army.units)
 	events.append({"type": "build", "pos": pos, "site": buildings.size() - 1, "kind": kind})
 	return ""
 
@@ -198,7 +208,7 @@ func upgrade(site: int) -> String:
 	b.spent += cost
 	b.level += 1
 	b.stats = stats(b.kind, b.level)
-	intel.rebuild(buildings, outposts, tank.pos)
+	intel.rebuild(buildings, outposts, tank.pos, army.units)
 	events.append({"type": "upgrade", "pos": b.pos, "site": site, "kind": b.kind})
 	return ""
 
@@ -212,6 +222,8 @@ func can_sell(site: int) -> String:
 		return "Command center required"
 	if used() - buildings[site].stats.power > capacity():
 		return "Power plant required"
+	if no_rush:
+		return industry.can_sell(site, buildings, army)
 	return ""
 
 
@@ -223,7 +235,7 @@ func sell(site: int) -> String:
 	credits += refund(site)
 	buildings.remove_at(site)
 	_reroute(buildings)
-	intel.rebuild(buildings, outposts, tank.pos)
+	intel.rebuild(buildings, outposts, tank.pos, army.units)
 	events.append({"type": "sell", "pos": b.pos, "site": site, "kind": b.kind})
 	return ""
 
@@ -250,12 +262,39 @@ func _reroute(layout: Array) -> bool:
 		var unit: Dictionary = enemies[i]
 		unit.path = paths[i]
 		unit.distance = Routes.length_from(unit.pos, unit.path)
+	if not army.units.is_empty():
+		army.reroute(layout)
 	if tank.moving:
 		_tank_path = Routes.new(layout, Routes.TANK_RADIUS).route(tank.pos, destination)
 		if _tank_path.is_empty():
 			tank.moving = false
 			destination = IDLE
 	return true
+
+
+func train(site: int, kind: String) -> String:
+	if not no_rush or _finished():
+		return "Vehicle production unavailable"
+	var error := industry.enqueue(site, kind, credits, buildings, army)
+	if error == "":
+		credits -= Industry.UNITS[kind].cost
+	return error
+
+
+func cancel_training(site: int) -> String:
+	if not no_rush or _finished() or not _valid(site):
+		return "Vehicle production unavailable"
+	var refund_amount := industry.cancel(buildings[site].pos)
+	if refund_amount == 0:
+		return "No vehicles queued"
+	credits += refund_amount
+	return ""
+
+
+func command(ids: Array, pos: Vector2) -> String:
+	if not no_rush or _finished():
+		return "Army unavailable"
+	return army.order(ids, pos, buildings, tank.pos)
 
 
 func tank_route() -> Array[Vector2]:
@@ -298,11 +337,11 @@ func _on_lookout(point: Vector2) -> bool:
 
 func _move_tank() -> void:
 	Routes.advance(tank, _tank_path, TANK_SPEED * TICK)
-	intel.scout(tank.pos)
+	intel.scout(tank.pos, army.units)
 	for i in Terrain.CAMPS.size():
 		if i not in outposts and Terrain.distance(tank.pos, Terrain.CAMPS[i]) <= CAPTURE_RANGE:
 			outposts.append(i)
-			intel.rebuild(buildings, outposts, tank.pos)
+			intel.rebuild(buildings, outposts, tank.pos, army.units)
 			events.append({"type": "capture", "pos": Terrain.CAMPS[i], "site": i})
 	for i in Terrain.SUPPLIES.size():
 		var cache: Vector2 = Terrain.SUPPLIES[i]
@@ -326,6 +365,11 @@ func _stage() -> void:
 	_combat.reset()
 	for b: Dictionary in buildings:
 		b.cooldown = 0.0
+	if not no_rush:
+		_stage_convoy()
+
+
+func _stage_convoy() -> void:
 	var lanes := fronts().size()
 	var count := maxi(3, lanes)
 	for i in count:
@@ -353,6 +397,8 @@ func _deploy(progress: float) -> void:
 func start_wave() -> String:
 	if phase != "prep":
 		return "Wave unavailable"
+	if no_rush:
+		_stage_convoy()
 	phase = "combat"
 	strike_ready = true
 	events.append({"type": "wave", "wave": wave})
@@ -377,13 +423,18 @@ func strike(pos: Vector2) -> String:
 func update(dt: float) -> void:
 	if _finished() or not is_finite(dt) or dt <= 0:
 		return
-	if phase == "prep" and not tank.moving:
+	if phase == "prep" and not tank.moving and not no_rush:
 		return
 	_bank += dt
 	while _bank + 1e-10 >= TICK and not _finished():
 		_bank -= TICK
 		if tank.moving:
 			_move_tank()
+		if no_rush:
+			credits += industry.step(TICK, buildings, army, tank.pos, events)
+			if not army.units.is_empty():
+				army.step(TICK, phase == "combat", enemies, events)
+				intel.scout(tank.pos, army.units)
 		if phase == "combat":
 			Routes.march(enemies, TICK)
 			_spawn_delay -= TICK
@@ -391,7 +442,7 @@ func update(dt: float) -> void:
 				_reinforce()
 			_combat.step(TICK, tank, buildings, enemies, events)
 			_resolve()
-		elif not tank.moving:
+		elif not tank.moving and not no_rush:
 			_bank = 0.0
 
 
@@ -424,7 +475,7 @@ func _resolve() -> void:
 		strike_ready = false
 		events.append({"type": "defeat"})
 	elif remaining == 0:
-		var earnings := income()
+		var earnings := 0 if no_rush else income()
 		credits += earnings
 		if wave == WAVE_COUNT:
 			phase = "won"
