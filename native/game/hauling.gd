@@ -1,6 +1,7 @@
 extends RefCounted
 ## One independent ore shuttle per refinery. Trips use mission ticks, including
 ## during combat. Planning happens only on construction or new discoveries.
+const Sides = preload("res://game/factions/sides.gd")
 const Terrain = preload("res://game/terrain.gd")
 const Routes = preload("res://game/navigation.gd")
 const Planner = preload("res://game/haul_routes.gd")
@@ -47,7 +48,7 @@ func rebuild(buildings: Array, intel) -> void:
 	var planner := Planner.new(buildings)
 	var fleet: Dictionary[Vector2, Dictionary] = {}
 	for b: Dictionary in buildings:
-		if b.sprite != "refinery":
+		if b.sprite != "refinery" or not Sides.local(b):
 			continue
 		var t: Dictionary = trucks[b.pos] if trucks.has(b.pos) else _new_truck(b.pos)
 		t.level = b.level
@@ -155,7 +156,8 @@ func refresh(buildings: Array, intel) -> void:
 
 
 func step(g, dt: float) -> void:
-	refresh(g.buildings, g.intel)
+	if _sight != g.intel.revision:
+		refresh(g.player_obstacles(), g.intel)
 	for home in trucks:
 		var t := trucks[home]
 		match t.state:
@@ -218,7 +220,7 @@ func restore(data: Variant, buildings: Array, intel) -> bool:
 	var planner := Planner.new(buildings)
 	var active_deliveries := 0
 	for b: Dictionary in buildings:
-		if b.sprite != "refinery":
+		if b.sprite != "refinery" or not Sides.local(b):
 			continue
 		var t := _new_truck(b.pos)
 		t.level = b.level

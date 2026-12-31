@@ -59,7 +59,7 @@ func rally_problem(g, point: Vector2) -> String:
 		return "Scout the rally point first"
 	if Terrain.blocked(point, Routes.TANK_RADIUS):
 		return "Choose open ground for the rally point"
-	for building: Dictionary in g.buildings:
+	for building: Dictionary in g.player_obstacles():
 		if Terrain.distance(point, building.pos) < Routes.TANK_RADIUS + building.radius:
 			return "Rally point inside a building"
 	for site in plans:
