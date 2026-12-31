@@ -41,7 +41,7 @@ static func present(actor: Dictionary, site: Dictionary, industry, clock: float,
 				actor.node.add_child(actor.product)
 		Arsenal.production(actor.node, industry.progress(site.pos), kind, clock, actor.get("product"))
 	else:
-		Arsenal.animate(actor.node, clock)
+		Arsenal.animate(actor.node, clock, clock - actor.get("shot", -100.0))
 	for emitter in actor.vents:
 		emitter.emitting = site.kind != "factory" or working
 		emitter.speed_scale = 1.0 if dt > 0 else 0.0

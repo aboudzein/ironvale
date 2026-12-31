@@ -3,7 +3,7 @@ extends RefCounted
 const Terrain = preload("res://game/terrain.gd")
 const Routes = preload("res://game/navigation.gd")
 const Army = preload("res://game/army.gd")
-const HEIGHT := {"hq": 1.42, "cannon": 0.65, "tesla": 1.28, "missile": 0.83, "power": 1.22, "refinery": 1.13, "district": 0.74, "factory": 0.95}
+const HEIGHT := {"hq": 1.42, "cannon": 0.65, "tesla": 1.28, "missile": 0.83, "power": 1.22, "refinery": 1.13, "radar": 1.55, "shield": 1.05, "barrage": 0.94, "mortar": 0.98, "gatling": 0.76, "district": 0.74, "factory": 0.95}
 const VEHICLE_ZOOM := {"scout": 7.8, "tank": 6.1, "siege": 5.2}
 signal message(text: String, bad: bool)
 var game

@@ -88,6 +88,26 @@ func _harvester(tier: int) -> void:
 func _initialize() -> void:
 	for tier in range(1, 4):
 		_harvester(tier)
+		for kind in ["radar", "shield", "barrage", "gatling", "mortar"]:
+			var model := Arsenal.building(kind, tier)
+			var other := Arsenal.building(kind, tier)
+			_inspect(model, other)
+			Arsenal.animate(model, 1.0, 0.0)
+			Arsenal.animate(model, 1.1, 0.1)
+			if kind in ["radar", "shield"]:
+				var pivot := "Antenna" if kind == "radar" else "Rotor"
+				var pose: Transform3D = model.get_node(pivot).transform
+				_check(pose != other.get_node(pivot).transform, "Station failed to rotate independently")
+				Arsenal.animate(model, 1.1, 0.1)
+				_check(pose == model.get_node(pivot).transform, "Station moved while paused")
+			else:
+				var turret := model.get_node("Turret")
+				_check(turret.get_meta("spin") > 0.0 and not other.get_node("Turret").has_meta("spin"), "Shared firing state")
+				var spin: float = turret.get_meta("spin")
+				Arsenal.animate(model, 1.1, 0.1)
+				_check(turret.get_meta("spin") == spin, "Paused barrel moved")
+			model.free()
+			other.free()
 	for kind in ["district", "factory"]:
 		var height := 0.0
 		for tier in range(1, 4):

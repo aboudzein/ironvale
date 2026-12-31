@@ -2,6 +2,9 @@ extends Node2D
 ## Screen-facing tactical graphics. Only the 3D scene draws physical objects.
 const Terrain = preload("res://game/terrain.gd")
 const Combat = preload("res://game/combat.gd")
+const Behavior = preload("res://game/behavior.gd")
+const Defenses = preload("res://game/defenses.gd")
+const SupportStations = preload("res://client/models/support_stations.gd")
 const Camera = preload("res://client/input/camera.gd")
 const Ink = preload("res://client/world/ink.gd")
 const Effects = preload("res://client/world/effects.gd")
@@ -57,6 +60,26 @@ func _zone(pos: Vector2, radius: float, tint: Color, fill := true) -> void:
 		Ink.ellipse(self, at, r, Terrain.ASPECT, Color(tint, 0.11))
 	Ink.ellipse(self, at, r, Terrain.ASPECT, Color("121f2985"), 4.5)
 	Ink.ellipse(self, at, r, Terrain.ASPECT, tint, 2.0)
+
+
+func _coverage(pos: Vector2, stats: Dictionary, tint: Color, radar: bool) -> void:
+	# At normal zoom the radar perimeter may extend beyond the entire screen.
+	_zone(pos, stats.range, tint, not radar)
+	if stats.get("minimum", 0) > 0:
+		_zone(pos, stats.minimum, BLOCKED)
+
+
+func _sweep(b: Dictionary) -> void:
+	# The dish faces +Z. Project its heading onto the same ground plane as sight.
+	var yaw := SupportStations.antenna_yaw(_time)
+	var heading := _camera.yaw + PI / 2 - yaw
+	var radius: float = b.stats.range * _camera.zoom
+	var edge := Vector2.from_angle(heading) * radius
+	draw_set_transform(_camera.to_screen(b.pos), 0, Vector2(1, Terrain.ASPECT))
+	draw_polygon(PackedVector2Array([Vector2.ZERO, edge, edge.rotated(0.19)]),
+			PackedColorArray([Color(CYAN, 0.055), Color(CYAN, 0.16), Color(CYAN, 0)]))
+	draw_line(Vector2.ZERO, edge, Color(CYAN, 0.52), 1.6, true)
+	draw_set_transform_matrix(Transform2D.IDENTITY)
 
 
 func _orders() -> void:
@@ -177,7 +200,7 @@ func _selection() -> void:
 		if Terrain.inside(pos):
 			var tint := CLEAR if _view.valid else BLOCKED
 			if _game.intel.known(pos):
-				_zone(pos, spec.range, tint)
+				_coverage(pos, spec, tint, spec.sprite == "radar")
 			_zone(pos, spec.radius + 5, tint, false)
 		return
 	if _camera.inspecting:
@@ -209,7 +232,10 @@ func _selection() -> void:
 		var b: Dictionary = _game.buildings[site]
 		_zone(b.pos, b.radius + 8, GOLD if _view.selected == site else CYAN, false)
 		if _view.selected == site:
-			_zone(b.pos, b.stats.range, CYAN)
+			var online: bool = b.jammed <= 0 and (b.sprite != "shield" or b.charge > 0)
+			_coverage(b.pos, b.stats, CYAN if online else BLOCKED, b.sprite == "radar")
+			if b.sprite == "radar" and online:
+				_sweep(b)
 			if b.sprite == "refinery":
 				if _game.no_rush:
 					_haul_route(_game.hauling.trucks[b.pos])
@@ -238,6 +264,56 @@ func _health(at: Vector2, fraction: float, width: int, color: Color) -> void:
 	draw_rect(r, color)
 
 
+func _station_status(b: Dictionary) -> void:
+	var at := _camera.to_screen(b.pos, 1.74 if b.sprite == "radar" else 1.24).round()
+	if b.jammed > 0:
+		if _camera.zoom < 0.35:
+			draw_circle(at, 5, DARK, true, -1, true)
+			draw_line(at - Vector2(3, 3), at + Vector2(3, 3), BLOCKED, 2.5, true)
+			return
+		draw_rect(Rect2(at - Vector2(30, 10), Vector2(60, 21)), DARK)
+		draw_string(FONT, at + Vector2(-30, 5), "JAMMED", HORIZONTAL_ALIGNMENT_CENTER, 60, 15, BLOCKED)
+		draw_rect(Rect2(at + Vector2(-30, 9), Vector2(60 * b.jammed / Defenses.JAM_TIME, 2)), BLOCKED)
+	elif b.sprite == "shield":
+		var step := clampf(roundf(15 * _camera.zoom), 5, 15)
+		var start := at - Vector2(b.stats.shield * step * 0.5, 3)
+		draw_rect(Rect2(start, Vector2(b.stats.shield * step, 6)).grow(2), DARK)
+		for i in b.stats.shield:
+			var pip := Rect2(start + Vector2(i * step + 1, 0), Vector2(step - 2, 6))
+			draw_rect(pip, CYAN if i < b.charge else Color("596978"))
+
+
+func _contact(pos: Vector2) -> void:
+	var at := _camera.to_screen(pos)
+	var pulse := fposmod(_time * 0.72 + pos.x * 0.0008, 1.0)
+	var fade := 1.0 - smoothstep(0.15, 1.0, pulse)
+	Ink.haze(self, at, Vector2.ONE * 15, Color(BLOCKED, fade * 0.58))
+	draw_circle(at, 3, Color(BLOCKED, 0.33 + fade * 0.67), true, -1, true)
+	draw_arc(at, 4 + 10 * pulse, 0, TAU, 22, Color(BLOCKED, fade), 1.4, true)
+
+
+func _windup(unit: Dictionary) -> void:
+	var progress := Behavior.progress(unit)
+	var start := _camera.to_screen(unit.pos, 0.43)
+	if unit.action == "deploy":
+		var r := clampf(36 * _camera.zoom, 12, 58)
+		for angle in [0.0, PI]:
+			draw_arc(start, r, angle - 0.9, angle + 0.9, 14, DARK, 5, true)
+			draw_arc(start, r, angle - 0.9, angle - 0.9 + progress * 1.8, 14, GOLD, 2.5, true)
+		return
+	var target := _camera.to_screen(unit.target, 0.65)
+	var size := lerpf(34, 13, progress) * clampf(_camera.zoom, 0.63, 1.6)
+	var tint := Color(BLOCKED, 0.55 + 0.45 * progress)
+	if start.distance_to(target) > size + 12:
+		var end := target.move_toward(start, size)
+		draw_dashed_line(start, end, Color(DARK, 0.64), 3, 8, true, true)
+		draw_dashed_line(start, end, tint, 1.5, 8, true, true)
+	for i in 4:
+		var angle := i * PI / 2
+		draw_arc(target, size, angle - 0.48, angle + 0.48, 8, DARK, 4, true)
+		draw_arc(target, size, angle - 0.48, angle + 0.48, 8, tint, 2, true)
+
+
 func _markers() -> void:
 	var bounds := _camera.field_rect().grow(65)
 	for i in Terrain.SUPPLIES.size():
@@ -260,7 +336,11 @@ func _markers() -> void:
 			_health(_camera.to_screen(truck.pos, 0.85), truck.cargo, 48, GOLD)
 	for unit: Dictionary in _game.enemies:
 		if _game.intel.visible(unit.pos):
+			if not _camera.inspecting and unit.get("action") in ["deploy", "aim"]:
+				_windup(unit)
 			_health(_camera.to_screen(unit.pos, 0.72), float(unit.hp) / unit.max_hp, 37, BLOCKED)
+		elif not _camera.inspecting and bounds.has_point(_camera.to_screen(unit.pos)) and _game.detected(unit.pos):
+			_contact(unit.pos)
 	if _game.hp < 20 or _view.selected == 0:
 		_health(_camera.to_screen(_game.buildings[0].pos, 2.20), _game.hp / 20.0, 82, CLEAR if _game.hp > 5 else BLOCKED)
 	for unit: Dictionary in _game.army.units:
@@ -269,6 +349,8 @@ func _markers() -> void:
 	for b: Dictionary in _game.buildings:
 		if _camera.inspecting:
 			continue
+		if b.jammed > 0 or b.sprite == "shield":
+			_station_status(b)
 		if b.kind == "factory" and not _game.industry.queue_for(b.pos).is_empty():
 			var waiting: bool = _game.industry.blocked(b.pos)
 			var top := _camera.to_screen(b.pos, 0.97 + b.level * 0.3)

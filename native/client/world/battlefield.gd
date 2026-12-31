@@ -163,6 +163,9 @@ func present(view: Dictionary, events: Array, dt: float) -> void:
 	for event: Dictionary in events:
 		match event.type:
 			"build", "upgrade": builds[event.pos] = event
+			"incoming":
+				if _models.has(event.id):
+					_models[event.id].shot = _time
 			"trained": releases[event.id] = event.site
 	for b: Dictionary in _game.buildings:
 		alive[b.pos] = true
@@ -296,6 +299,11 @@ func _vehicle(id: int, kind: String, unit: Dictionary, dt: float, works = null) 
 		body.position = destination
 		if id > 0 or unit.moving:
 			body.rotation.y = lerp_angle(body.rotation.y, heading, 1.0 - exp(-18.0 * dt))
+	if id > 0:
+		actor.aim = 0.0
+		if unit.get("action", "advance") != "advance":
+			var offset: Vector2 = (unit.target - unit.pos) * Terrain.GROUND
+			actor.aim = -offset.angle() - body.rotation.y
 	if refitting:
 		Workshop.field_service(actor, unit, _time)
 	var age: float = _time - actor.get("shot", -1.0)

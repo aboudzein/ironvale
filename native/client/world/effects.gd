@@ -3,9 +3,11 @@ extends RefCounted
 
 const Ink = preload("res://client/world/ink.gd")
 const Combat = preload("res://game/combat.gd")
+const Terrain = preload("res://game/terrain.gd")
 const FONT = preload("res://assets/fonts/BarlowCondensed-Bold.ttf")
 const LIFE := {
 	"shot": 0.22, "destroy": 1.1, "breach": 1.1, "pickup": 1.25,
+	"incoming": 0.28, "shield": 0.65, "jammed": 0.52,
 	"build": 0.6, "sell": 0.5, "upgrade": 1.25, "strike": 1.18, "trained": 1.3, "refitted": 1.3, "income": 1.6, "delivery": 1.8,
 }
 
@@ -20,7 +22,8 @@ func advance(events: Array, game, t: float) -> void:
 			_active.remove_at(i)
 	while not _scars.is_empty() and t - _scars.front().start > 12:
 		_scars.pop_front()
-	for event: Dictionary in events:
+	for index in events.size():
+		var event: Dictionary = events[index]
 		if not LIFE.has(event.type) or (event.type == "destroy" and not game.intel.visible(event.pos)):
 			continue
 		var fx := event.duplicate()
@@ -29,13 +32,26 @@ func advance(events: Array, game, t: float) -> void:
 		match event.type:
 			"income":
 				fx.pos = game.buildings[0].pos
+			"incoming":
+				fx.seen = game.intel.visible(event.from)
+				# The next event resolves this round. Several hits in the same
+				# frame can strike the same tower and exhaust its last charge.
+				var next: Dictionary = events[index + 1] if index + 1 < events.size() else {}
+				fx.blocked = next.get("type") == "shield" and next.pos == event.pos
+				if fx.blocked:
+					fx.radius = _shield_radius(event.pos, game)
+			"shield":
+				fx.radius = _shield_radius(event.pos, game)
 			"upgrade":
 				fx.tier = game.buildings[event.site].level if event.site < game.buildings.size() else 0
 			"destroy", "breach", "strike":
 				_scars.append({"pos": event.pos, "start": t, "size": 138 if event.type == "strike" else 51})
 			"shot":
-				if event.kind == "missile":
-					fx.life = Combat.MISSILE_FLIGHT + 0.54
+				if event.kind in ["missile", "barrage", "mortar"]:
+					fx.flight = event.get("flight", Combat.MISSILE_FLIGHT)
+					fx.life = fx.flight + 0.54
+				elif event.kind == "gatling":
+					fx.life = 0.12
 				elif event.kind == "tesla":
 					var site: int = event.site
 					fx.chain = site >= 0 and site < game.buildings.size() and event.from != game.buildings[site].pos
@@ -63,6 +79,15 @@ func draw(c: CanvasItem, t: float) -> void:
 		match fx.type:
 			"shot":
 				_shot(c, fx, age, u, t)
+			"incoming":
+				_incoming(c, fx, u)
+			"shield":
+				_shield(c, fx, pos, u)
+			"jammed":
+				var at: Vector2 = camera.to_screen(fx.pos, 0.56)
+				for i in 4:
+					var offset := Vector2.from_angle(TAU * i / 4.0 + 0.58) * (12 + 29 * u)
+					Ink.bolt(c, at, at + offset, t, Color(1, 0.42, 0.1, 1.0 - u))
 			"destroy", "breach":
 				_blast(c, pos, u, 55)
 				var hit: bool = fx.type == "breach"
@@ -118,9 +143,17 @@ func _shot(c: CanvasItem, fx: Dictionary, age: float, u: float, t: float) -> voi
 			Ink.bolt(c, p, q, t, Color(fx.color, fade))
 			Ink.lamp(c, p, fade * 52, fx.color)
 			Ink.lamp(c, q, fade * 53, Color("eaffff"))
-		"missile":
-			p = camera.to_screen(fx.from, 0.78)
-			_rocket(c, p, q, age)
+		"missile", "barrage", "mortar":
+			_projectile(c, fx, age, q)
+		"gatling":
+			p = _muzzle(fx, 48, 0.40)
+			var dir := p.direction_to(q)
+			Ink.lamp(c, p, 24 * fade, Color("ffba4d"))
+			for i in 2:
+				var offset := dir.orthogonal() * (i * 2 - 1) * 1.7
+				var end := minf(1.0, 1.6 * u + i * 0.38)
+				c.draw_line(p.lerp(q, maxf(0, end - 0.26)) + offset, p.lerp(q, end) + offset, Color(1, 0.93, 0.52, fade), 1.8, true)
+			Ink.lamp(c, q, 15 * fade, Color("ffc458"))
 		_:
 			if fx.kind == "tank":
 				p = camera.to_screen(fx.from, 0.38)
@@ -134,22 +167,109 @@ func _shot(c: CanvasItem, fx: Dictionary, age: float, u: float, t: float) -> voi
 			Ink.lamp(c, q, 46 * fade, Color("ffd160"))
 
 
-static func _rocket(c: CanvasItem, p: Vector2, q: Vector2, age: float) -> void:
-	var flight := age / Combat.MISSILE_FLIGHT
+func _muzzle(fx: Dictionary, reach: float, height: float, side := 0.0) -> Vector2:
+	# Rotate on the ground before projection, keeping flashes attached to the
+	# raised barrel even when the camera is looking down the bore.
+	var forward: Vector2 = ((fx.to - fx.from) * Terrain.GROUND).normalized()
+	var offset := forward * reach + forward.orthogonal() * side
+	return camera.to_screen(fx.from + offset / Terrain.GROUND, height)
+
+
+func _projectile(c: CanvasItem, fx: Dictionary, age: float, q: Vector2) -> void:
+	# Stagger the launches in a salvo to match the three simulation impacts.
+	var mortar: bool = fx.kind == "mortar"
+	var salvo: bool = fx.kind == "barrage"
+	var delay := maxf(0, fx.flight - Combat.MISSILE_FLIGHT) if salvo else 0.0
+	if age < delay:
+		return
+	var p: Vector2 = camera.to_screen(fx.from, 0.78)
+	if salvo:
+		p = _muzzle(fx, 16, 0.74, (delay / Combat.SALVO_DELAY - 1.0) * 15)
+	elif mortar:
+		p = _muzzle(fx, 24, 0.88)
+	var flight: float = (age - delay) / (fx.flight - delay)
+	var lift := clampf((205.0 if mortar else 95.0) * camera.zoom, 35.0, 320.0)
+	var flare := 1.0 - smoothstep(0.0, 0.11, age - delay)
+	if flare > 0:
+		Ink.lamp(c, p, 34 * flare, Color("ffac40"))
 	var last := p
 	for i in range(11, -1, -1):
-		var f := flight - i * 0.049
+		var f := flight - i * (0.013 if mortar else 0.049)
 		if f < 0 or f > 1:
 			continue
-		var a := p.lerp(q,f) - Vector2(0, 400 * f * (1.0 - f))
+		var a := p.lerp(q,f) - Vector2(0, lift * 4.0 * f * (1.0 - f))
+		if mortar:
+			if i < 11:
+				c.draw_line(last, a, Color(1, 0.73, 0.46, (11 - i) * 0.067), 2.7, true)
+			if i == 0:
+				Ink.lamp(c, a, 19, Color("ff9743"))
+				c.draw_circle(a, 3.8, Color("403834"), true, -1, true)
+			last = a
+			continue
 		var radius := 6.0 + i * 0.92
+		if i < 11:
+			c.draw_line(last, a, Color(0.95, 0.93, 0.90, (11 - i) * 0.043), 2.1 + i * 0.45, true)
 		Ink.haze(c, a, Vector2.ONE * radius, Color(0.98, 0.95, 0.9, (12 - i) * 0.04))
 		if i == 0:
 			Ink.lamp(c, a, 27, Color("ff8e23"))
 			c.draw_line(a, a + last.direction_to(a) * 14, Color("ffeebc"), 4, true)
 		last = a
 	if flight >= 1:
-		_blast(c, q, (age - Combat.MISSILE_FLIGHT) / 0.54, 67)
+		_blast(c, q, (age - fx.flight) / 0.54, 92 if mortar else (45 if salvo else 67))
+
+
+func _incoming(c: CanvasItem, fx: Dictionary, u: float) -> void:
+	var target: Vector2 = camera.to_screen(fx.pos, 0.65)
+	var fade := 1.0 - u
+	# A hit may be visible while the firing vehicle is outside sight.
+	if fx.seen:
+		var start: Vector2 = camera.to_screen(fx.from, 0.43)
+		start += start.direction_to(target) * 43.0 * camera.zoom
+		if fx.blocked:
+			var pulse := _pulse(fx.radius, u * fx.life / LIFE.shield)
+			target = _contact(camera.to_screen(fx.pos), start, pulse)
+			Ink.lamp(c, target, 39 * fade, Color("b6faff"))
+		Ink.lamp(c, start, 36 * fade, Color("ff7745"))
+		c.draw_line(start, target, Color(0.94, 0.25, 0.12, fade * 0.37), 5.2, true)
+		c.draw_line(start.lerp(target, u), target, Color(1, 0.85, 0.64, fade), 2, true)
+	if not fx.blocked:
+		Ink.lamp(c, target, 48 * fade, Color("ff754d"))
+
+
+static func _shield_radius(target: Vector2, game) -> float:
+	return 146.0 if target == game.buildings[0].pos else 90.0
+
+
+func _pulse(radius: float, u: float) -> float:
+	return clampf(radius * camera.zoom, 23.0, 460.0) * (0.86 + 0.14 * smoothstep(0, 0.27, u))
+
+
+static func _contact(at: Vector2, source: Vector2, pulse: float) -> Vector2:
+	var scale := Terrain.GROUND if source.y > at.y else Vector2.ONE
+	return at + ((source - at) * scale).limit_length(pulse) / scale
+
+
+func _shield(c: CanvasItem, fx: Dictionary, at: Vector2, u: float) -> void:
+	var fade := (1.0 - u) * (1.0 - u)
+	var pulse := _pulse(fx.radius, u)
+	var cyan := Color(0.27, 0.90, 1.0, fade)
+	if fx.from != fx.pos:
+		var source: Vector2 = camera.to_screen(fx.from, 0.91)
+		var hit := _contact(at, source, pulse)
+		c.draw_line(source, hit, Color(cyan, fade * 0.17), 10.0, true)
+		c.draw_line(source, hit, cyan, 1.8, true)
+		Ink.lamp(c, source, 43 * fade, cyan)
+	# A translucent cap and a travelling latitude show the impact
+	# independently of which way the player has turned the camera.
+	var shell := PackedVector2Array()
+	for i in 49:
+		var angle := TAU * i / 48
+		shell.append(at + Vector2(cos(angle), sin(angle) * (Terrain.ASPECT if i < 24 else 1.0)) * pulse)
+	c.draw_colored_polygon(shell.slice(0, 48), Color(0.08, 0.65, 1.0, 0.21 * fade))
+	c.draw_polyline(shell, Color(cyan, 0.23 * fade), 10, true)
+	c.draw_polyline(shell, cyan, 2.6, true)
+	var tilt := u * PI * 0.48
+	Ink.ellipse(c, at - Vector2(0, sin(tilt) * pulse * 0.69), cos(tilt) * pulse, Terrain.ASPECT, Color(cyan, fade * 0.8), 1.8)
 
 
 static func _blast(c: CanvasItem, p: Vector2, u: float, size: float) -> void:

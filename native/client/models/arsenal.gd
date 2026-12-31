@@ -4,6 +4,8 @@ extends RefCounted
 
 const Forge = preload("res://client/models/forge.gd")
 const Industry = preload("res://client/models/industry.gd")
+const Batteries = preload("res://client/models/batteries.gd")
+const SupportStations = preload("res://client/models/support_stations.gd")
 const Defense = preload("res://client/models/defense.gd")
 const Works = preload("res://client/models/works.gd")
 const Quarters = preload("res://client/models/quarters.gd")
@@ -44,6 +46,10 @@ static func _part(label: String, assembly: Forge, pos := ZERO, yaw := 0.0) -> Di
 
 
 static func _structure(kind: String, level: int, team: Color) -> Array:
+	if kind in ["barrage", "mortar", "gatling"]:
+		return Batteries.parts(kind, level, team)
+	if kind in ["radar", "shield"]:
+		return SupportStations.parts(kind, level, team)
 	if kind == "district":
 		var quarters := Quarters.new(team, level)
 		quarters.district()
@@ -101,6 +107,7 @@ static func _structure(kind: String, level: int, team: Color) -> Array:
 
 static func _spawn(kind: String, parts: Array) -> Node3D:
 	var model := Node3D.new()
+	model.set_meta("sprite", kind)
 	model.name = kind.capitalize().replace(" ", "")
 	for part in parts:
 		var instance := MeshInstance3D.new()
@@ -113,7 +120,14 @@ static func _spawn(kind: String, parts: Array) -> Node3D:
 	return model
 
 
-static func animate(model: Node3D, sim_time: float) -> void:
+static func animate(model: Node3D, sim_time: float, shot_age := 100.0) -> void:
+	match model.get_meta("sprite"):
+		"barrage", "mortar", "gatling":
+			Batteries.animate(model, sim_time, shot_age)
+			return
+		"shield", "radar":
+			SupportStations.animate(model, sim_time)
+			return
 	if model.get_child_count() == 1:
 		return
 	var fan := model.get_node_or_null("FanLeft") as Node3D
