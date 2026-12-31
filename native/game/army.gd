@@ -5,6 +5,8 @@ const Terrain = preload("res://game/terrain.gd")
 const Routes = preload("res://game/navigation.gd")
 const IDLE := Vector2(-1, -1)
 const SPACING := 100.0
+const MAX_LEVEL := 3
+const REFIT_SECONDS := [4, 6]
 const TYPES := {
 	"scout": {"speed": 300.0, "sight": 760.0, "range": 225.0, "damage": 10, "interval": 0.5, "splash": 0.0},
 	"tank": {"speed": 185.0, "sight": 500.0, "range": 310.0, "damage": 38, "interval": 0.8, "splash": 0.0},
@@ -34,11 +36,22 @@ func get_unit(id: int) -> Dictionary:
 	return units[-2 - id]
 
 
-static func _make(kind: String, index: int, pos: Vector2, angle: float) -> Dictionary:
-	var unit: Dictionary = TYPES[kind].duplicate()
+static func stats(kind: String, level: int) -> Dictionary:
+	if not TYPES.has(kind) or level < 1 or level > MAX_LEVEL:
+		return {}
+	var result: Dictionary = TYPES[kind].duplicate()
+	# Scale the base specification each time so rounding and reloads don't stack.
+	result.damage = roundi(result.damage * (1.0 + 0.30 * (level - 1)))
+	result.range *= 1.0 + 0.10 * (level - 1)
+	return result
+
+
+static func _make(kind: String, index: int, pos: Vector2, angle: float, level := 1) -> Dictionary:
+	var unit := stats(kind, level)
 	unit.merge({
 		"id": -2 - index, "kind": kind, "pos": pos, "angle": angle, "cooldown": 0.0,
 		"moving": false, "path": [], "destination": IDLE,
+		"level": level, "refitting": false, "refit_progress": 0.0,
 	})
 	return unit
 
@@ -111,6 +124,8 @@ func order(ids: Array, target: Vector2, buildings: Array, tank := Vector2.INF) -
 	var group: Array[Dictionary] = []
 	for unit in units:
 		if selected.has(unit.id):
+			if unit.refitting:
+				return "Wait for the refit or select ready vehicles"
 			group.append(unit)
 		else:
 			reserved.append(unit.destination if unit.moving else unit.pos)
@@ -159,14 +174,35 @@ func reroute(buildings: Array) -> void:
 			_follow(unit, planner.route(unit.pos, unit.destination))
 
 
+func begin_refit(unit: Dictionary, events: Array) -> void:
+	_follow(unit, [])
+	unit.refitting = true
+	unit.refit_progress = 0.0
+	events.append({"type": "refit", "id": unit.id, "kind": unit.kind, "pos": unit.pos, "level": unit.level + 1})
+
+
+static func _advance_refit(unit: Dictionary, dt: float, events: Array) -> void:
+	unit.refit_progress += dt / REFIT_SECONDS[unit.level - 1]
+	if unit.refit_progress < 1.0 - 1e-10:
+		return
+	unit.refitting = false
+	unit.refit_progress = 0.0
+	unit.level += 1
+	unit.merge(stats(unit.kind, unit.level), true)
+	events.append({"type": "refitted", "id": unit.id, "kind": unit.kind, "pos": unit.pos, "level": unit.level})
+
+
 func step(dt: float, combat: bool, enemies: Array, events: Array) -> void:
 	for unit in units:
+		unit.cooldown = maxf(0.0, unit.cooldown - dt)
+		if unit.refitting:
+			_advance_refit(unit, dt, events)
+			continue
 		if unit.moving:
 			Routes.advance(unit, unit.path, dt * unit.speed)
 			if unit.path.is_empty():
 				unit.moving = false
 				unit.destination = IDLE
-		unit.cooldown = maxf(0.0, unit.cooldown - dt)
 		if not combat or unit.cooldown > 1e-10:
 			continue
 		# Mission supplies targets in order of distance remaining to HQ.
@@ -190,10 +226,14 @@ static func _fire(unit: Dictionary, target: Dictionary, enemies: Array, events: 
 func snapshot() -> Array:
 	var records := []
 	for unit in units:
-		records.append({
-			"kind": unit.kind, "pos": unit.pos, "angle": unit.angle,
+		var record := {
+			"kind": unit.kind, "level": unit.level, "pos": unit.pos, "angle": unit.angle,
 			"destination": unit.destination, "cooldown": unit.cooldown,
-		})
+		}
+		# Presence means paid and in progress, even on the initial tick at 0%.
+		if unit.refitting:
+			record.refit_progress = unit.refit_progress
+		records.append(record)
 	return records
 
 
@@ -213,9 +253,20 @@ func restore(data: Array, buildings: Array) -> bool:
 			return false
 		if not item.get("destination") is Vector2:
 			return false
-		var unit := _make(item.kind, restored.size(), item.pos, item.angle)
+		# Cities saved before vehicle refits contain only Mk 1 units.
+		var level: Variant = item.get("level", 1)
+		if not level is int or level < 1 or level > MAX_LEVEL:
+			return false
+		var unit := _make(item.kind, restored.size(), item.pos, item.angle, level)
 		unit.cooldown = item.cooldown
-		if item.destination != IDLE:
+		if item.has("refit_progress"):
+			if level == MAX_LEVEL or item.destination != IDLE:
+				return false
+			if not item.refit_progress is float or not is_finite(item.refit_progress) or item.refit_progress < 0.0 or item.refit_progress >= 1.0:
+				return false
+			unit.refitting = true
+			unit.refit_progress = item.refit_progress
+		elif item.destination != IDLE:
 			if not Terrain.inside(item.destination):
 				return false
 			_follow(unit, planner.route(unit.pos, item.destination))

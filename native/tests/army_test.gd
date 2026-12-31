@@ -23,6 +23,7 @@ func _initialize() -> void:
 	_formation()
 	_detour()
 	_combat()
+	_refits()
 	_saves()
 	print("Ironvale army: %d passed, %d failed" % [_passed, _failed])
 	quit(1 if _failed else 0)
@@ -152,6 +153,39 @@ func _combat() -> void:
 		_check(events.size() == 2, "Ready at the first tick after reload")
 
 
+func _refits() -> void:
+	for kind in Army.TYPES:
+		var army := Army.new()
+		army.spawn(kind, SITE, WORKS, Terrain.TANK_START, [])
+		var unit := army.units[0]
+		var start: Vector2 = unit.pos
+		var events := []
+		_check(unit.level == 1 and not unit.refitting and unit.refit_progress == 0, "New vehicles must begin at Mk 1")
+		_check(army.order([-2], Vector2(1400, 1325), WORKS) == "", "A refit can stop a moving vehicle")
+		for target in [2, 3]:
+			var previous := Army.stats(kind, target - 1)
+			var preview := Army.stats(kind, target)
+			var enemies := [{"hp": 300, "pos": start + Vector2(previous.range + 1.0, 0)}]
+			events.clear()
+			army.begin_refit(unit, events)
+			_check(events == [{"type": "refit", "id": -2, "kind": kind, "pos": start, "level": target}], "Start event must identify new equipment")
+			_check(unit.refitting and not unit.moving and unit.path.is_empty() and unit.destination == Army.IDLE, "Stop immediately to refit")
+			_check(army.order([-2], Vector2(1400, 1325), WORKS) != "", "Immobilize the unit until work completes")
+			var ticks := 240 if target == 2 else 360
+			for i in ticks - 1:
+				army.step(TICK, true, [{"hp": 100, "pos": start}], events)
+			_check(unit.pos == start and unit.refitting and unit.level == target - 1 and unit.damage == previous.damage and events.size() == 1, "Refitting units cannot move, fire or gain stats early")
+			army.step(TICK, true, enemies, events)
+			_check(not unit.refitting and unit.level == target and unit.refit_progress == 0.0, "Refit completes on its last tick")
+			_check(events.size() == 2 and events.back() == {"type": "refitted", "id": -2, "kind": kind, "pos": start, "level": target}, "Refit finishes exactly once")
+			_check(unit.damage == preview.damage and unit.range == preview.range and unit.range > previous.range and unit.damage > previous.damage, "Stats must match the preview")
+			army.step(TICK, true, enemies, events)
+			_check(enemies[0].hp == 300 - unit.damage and events.back().type == "shot", "Fire at the new range after the refit")
+		_check(army.order([-2], Vector2(1400,1325), WORKS) == "", "Orders resume at Mk 3")
+	_check(Army.stats("tank", 3).damage == 61 and Army.stats("tank", 3).range == 372.0, "Scale from the base, without compounding")
+	_check(Army.stats("unknown", 1).is_empty() and Army.stats("scout", 4).is_empty(), "Invalid previews return no stats")
+
+
 func _saves() -> void:
 	var army := Army.new()
 	army.spawn("scout", SITE, WORKS, Terrain.TANK_START, [])
@@ -166,4 +200,14 @@ func _saves() -> void:
 		var invalid := data.duplicate(true)
 		invalid[1].merge(patch, true)
 		_check(not saved.restore(invalid, WORKS) and saved.snapshot() == data, "A bad record must reject the whole army")
+	for patch in [{"level": 0}, {"level": 4}, {"level": 1.0}, {"refit_progress": "0.4"},
+			{"refit_progress": -0.1}, {"refit_progress": NAN}, {"refit_progress": 1.0},
+			{"level": 3, "refit_progress": 0.0}, {"destination": Vector2(1400, 1325), "refit_progress": 0.1}]:
+		var invalid := data.duplicate(true)
+		invalid[1].merge(patch, true)
+		_check(not saved.restore(invalid, WORKS) and saved.snapshot() == data, "Invalid refits must not change the army")
+	var legacy := data.duplicate(true)
+	for unit: Dictionary in legacy:
+		unit.erase("level")
+	_check(saved.restore(legacy, WORKS) and saved.snapshot() == data, "Load a 0.4 army as Mk 1 without losing orders")
 	_check(saved.spawn("siege", SITE, WORKS, Terrain.TANK_START, []) and saved.get_unit(-4).kind == "siege", "Resume the next production ID")

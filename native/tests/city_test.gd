@@ -23,6 +23,7 @@ func _initialize() -> void:
 	_campaign()
 	var scratch := DirAccess.create_temp("ironvale_save")
 	var store := Store.new(scratch.get_current_dir().path_join("city.iv"))
+	_field_refits(Store.new(scratch.get_current_dir().path_join("refit.iv")))
 	var g := Mission.new({}, Mission.IDLE, true)
 	_check(g.no_rush and g.enemies.is_empty() and g.credits == 850, "Unexpected city start")
 	_check(not store.exists() and store.resume({}) == null, "Unexpected existing city")
@@ -80,6 +81,55 @@ func _initialize() -> void:
 	_check(custom.credits == 1755 and custom.industry.alloy == 17, "Custom HQ income failed")
 	print("City: %d passed, %d failed" % [passed,failed])
 	quit(1 if failed else 0)
+
+
+func _field_refits(store: Store) -> void:
+	var g := Mission.new({}, Mission.IDLE, true)
+	g.update(60)
+	_check(g.build("factory", WORKS) == "" and g.upgrade(5) == "", "Build a tank factory for field refits")
+	_check(g.train(5, "tank") == "" and g.train(5, "scout") == "", "Prepare two vehicles")
+	g.update(12)
+	_check(g.army.units.size() == 2, "Expected two units on the ground")
+	for id in [-1, 0, -4]:
+		_check(g.refit(id) != "" and g.refit_cost(id).credits == 0, "Invalid refit or Vanguard refit")
+	_check(Mission.new().refit_problem(-2) != "", "Classic defense has no field refits")
+	_check(g.refit_cost(-2) == {"credits": 90, "alloy": 3, "seconds": 4}, "Incorrect Mk 2 tank price")
+	_check(g.refit_cost(-3) == {"credits": 45, "alloy": 2, "seconds": 4}, "Round up fractional alloy costs")
+	var bank := g.credits
+	var metal := g.industry.alloy
+	var crew := g.industry.used(g.army)
+	var before := g.army.snapshot()
+	g.credits = 89
+	_check(g.refit(-2) != "" and g.credits == 89 and g.industry.alloy == metal, "Refits cannot overspend credits")
+	g.credits = bank
+	g.industry.alloy = 2
+	_check(g.refit(-2) != "" and g.credits == bank and g.industry.alloy == 2 and g.army.snapshot() == before, "Insufficient alloy changed resources or units")
+	g.industry.alloy = metal
+	g.events.clear()
+	_check(g.refit(-2) == "" and g.refit(-2) != "" and g.events.size() == 1, "Start only one refit per vehicle")
+	_check(g.credits == bank - 90 and g.industry.alloy == metal - 3 and g.industry.used(g.army) == crew, "Only charge once and reuse the existing crew")
+	_check(store.save(g), "Save on the first tick before any work")
+	g = store.resume({})
+	_check(g != null and g.army.get_unit(-2).refitting and g.refit(-2) != "", "Reloading on the first tick must preserve a paid refit")
+	g.update(1)
+	_check(is_equal_approx(g.army.get_unit(-2).refit_progress, 0.25), "The refit must follow simulation time")
+	_check(g.command([-3, -2], Vector2(1920,1100)) != "" and not g.army.get_unit(-3).moving, "A blocked formation should not move partially")
+	_check(g.command([-3], Vector2(1920,1100)) == "", "Unrelated vehicles can still move")
+	_check(store.save(g), "Save an active refit")
+	g = store.resume({})
+	g.update(3)
+	_check(g.army.get_unit(-2).level == 2 and g.army.get_unit(-3).level == 1 and g.credits == bank - 90 and g.industry.alloy == metal - 3, "Resume only the paid job and finish at the original deadline")
+	_check(g.refit_cost(-2) == {"credits": 180, "alloy": 6, "seconds": 6} and g.refit(-2) == "", "Buy a Mk 3 refit")
+	g.update(6)
+	_check(store.save(g), "Save a completed refit")
+	g = store.resume({})
+	var vehicle := g.army.get_unit(-2)
+	_check(vehicle.level == 3 and vehicle.damage == 61 and vehicle.range == 372.0 and not vehicle.refitting, "Reconstruct final equipment from the tier")
+	bank = g.credits
+	metal = g.industry.alloy
+	_check(g.refit_cost(-2).seconds == 0 and g.refit(-2) != "" and g.credits == bank and g.industry.alloy == metal, "A max-tier unit must not spend more")
+	g.phase = "won"
+	_check(g.refit(-3) != "", "The mission has ended")
 
 
 func _crowded_city() -> void:

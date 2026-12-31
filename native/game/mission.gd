@@ -291,6 +291,47 @@ func cancel_training(site: int) -> String:
 	return ""
 
 
+func refit_cost(id: int) -> Dictionary:
+	var unit := army.get_unit(id)
+	if unit.is_empty() or unit.level >= Army.MAX_LEVEL:
+		return {"credits": 0, "alloy": 0, "seconds": 0}
+	var spec: Dictionary = Industry.UNITS[unit.kind]
+	var scale := 0.5 if unit.level == 1 else 1.0
+	return {"credits": ceili(spec.cost * scale), "alloy": ceili(spec.alloy * scale),
+		"seconds": Army.REFIT_SECONDS[unit.level - 1]}
+
+
+func refit_problem(id: int) -> String:
+	if not no_rush or _finished():
+		return "Field refits unavailable"
+	if id == -1:
+		return "Upgrade headquarters to improve Vanguard"
+	var unit := army.get_unit(id)
+	if unit.is_empty():
+		return "Select a trained vehicle"
+	if unit.refitting:
+		return "Refit in progress"
+	if unit.level >= Army.MAX_LEVEL:
+		return "Maximum level"
+	var cost := refit_cost(id)
+	if credits < cost.credits:
+		return "Insufficient credits"
+	if industry.alloy < cost.alloy:
+		return "Need more alloy from refineries"
+	return ""
+
+
+func refit(id: int) -> String:
+	var error := refit_problem(id)
+	if not error.is_empty():
+		return error
+	var cost := refit_cost(id)
+	credits -= cost.credits
+	industry.alloy -= cost.alloy
+	army.begin_refit(army.get_unit(id), events)
+	return ""
+
+
 func command(ids: Array, pos: Vector2) -> String:
 	if not no_rush or _finished():
 		return "Army unavailable"
