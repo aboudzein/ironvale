@@ -16,11 +16,16 @@
 | Validate HQ sites and track line of sight | [game/deployment.gd](native/game/deployment.gd) and [game/recon.gd](native/game/recon.gd) |
 | Resolve orders, the economy and victory | [game/mission.gd](native/game/mission.gd) |
 | Run No Rush income, crew, stockpiles and vehicle production | [game/industry.gd](native/game/industry.gd) |
+| Plan harvester routes, load ore and credit deliveries | [game/haul_routes.gd](native/game/haul_routes.gd) and [game/hauling.gd](native/game/hauling.gd) |
+| Animate the cutter, cargo, dump bed and grate | [models/harvester.gd](native/client/models/harvester.gd) and [models/intake.gd](native/client/models/intake.gd) |
 | Configure and execute standing orders | [policy.gd](native/game/automation/policy.gd), [census.gd](native/game/automation/census.gd) and [directives.gd](native/game/directives.gd) |
 | Mark future construction and send new arrivals to a rally point | [game/dispatch.gd](native/game/dispatch.gd) |
 | Draw priorities, goals and reserve controls | [standing_panel.gd](native/client/ui/standing_panel.gd) |
 | Deploy and command formations | [game/army.gd](native/game/army.gd) |
-| Rebuild a saved city and manage the local file | [game/city.gd](native/game/city.gd) and [app/city_store.gd](native/app/city_store.gd) |
+| Draw the title, pause and save browser | [client/ui/game_menu.gd](native/client/ui/game_menu.gd) |
+| Rebuild a saved game and manage local files | [game/city.gd](native/game/city.gd), [game/wave_save.gd](native/game/wave_save.gd) and [app/city_store.gd](native/app/city_store.gd) |
+| Choose an enemy action, acquire a target and track ammunition | [game/behavior.gd](native/game/behavior.gd) and [game/waves.gd](native/game/waves.gd) |
+| Tune weapon priorities, radar detection and shields | [game/defenses.gd](native/game/defenses.gd) and [game/combat.gd](native/game/combat.gd) |
 | Plan routes and resolve weapon fire | [game/navigation.gd](native/game/navigation.gd) and [game/combat.gd](native/game/combat.gd) |
 | Map input to camera movements and mission orders | [client/input](native/client/input/) |
 | Generate the terrain mesh, water and instanced scenery | [client/terrain](native/client/terrain/) |
@@ -38,13 +43,27 @@
 4. Each frame the application drains the event queue once. Visuals and audio consume the same batch of events. Each trusted listener receives a separate copy. Gameplay changes belong in the game rules or the validated content catalog.
 5. Restarting replaces the mission, camera, orders and battlefield. Source modules receive a fresh `start` event. Exiting frees those modules and their child nodes.
 
+## Vehicle decisions
+
+Every hostile owns its route, heading, current action, target, time remaining and number of shots used. Shared rules define its role. On each fixed tick the behavior system resolves decisions before navigation moves vehicles. Scouts keep advancing. Tanks scan every 0.2 seconds, claim an available defense and recheck it when firing. Siege vehicles deploy within range of HQ, aim and fire twice. Units hold their place through deployment, aim, fire and recovery. They resume their route after spending their ammunition.
+
+The renderer turns the turret separately from the hull and reads the same action clock for warning cues. Saving captures the current decision and the route. Loading validates the action against the unit’s role and restores the remaining time. Older snapshots with no decision data resume on the march.
+
+Building, selling and loading refresh the radar and shield indexes. Terrain sight, radar detection and build permission are separate. A jam suppresses a weapon or station for two seconds. The first covering shield with charge absorbs a jam or spends one charge per point of HQ damage. Batteries and shield generators share their normal upgrade and standing-order rules with the other defenses.
+
 ## Two economies, one mission
 
-The native application starts in No Rush. A fixed simulation tick advances the city's ten-second production cycle in both preparation and combat. Classic uses the same map and battle rules, with income at the end of a wave. No Rush stages enemies only when the player launches a wave. A paused menu freezes game time.
+The title screen runs a disposable outpost on the opening map chosen by [the main scene](native/app/main.tscn). New Game creates a fresh mission. No Rush is the default mode. A fixed simulation tick advances the city's ten-second production cycle in both preparation and combat. Classic uses the same map and battle rules, with income at the end of a wave. No Rush stages enemies only when the player launches a wave. A paused menu freezes game time.
 
-Each Vehicle Works has a queue keyed by its position. Orders reserve crew, alloy and credits. Selling an occupied factory or housing needed for reserved crews is rejected. A finished vehicle waits when all exits are blocked. A movement order proposes reachable formation slots before assigning any paths. Negative IDs distinguish Vanguard and its allies from the enemy column. Enemy formations currently target HQ. Friendly vehicles can cross one another in transit and occupy separate destination slots.
+Each Vehicle Works has a queue keyed by its position. Orders reserve crew, alloy and credits. Selling an occupied factory or housing needed for reserved crews is rejected. A finished vehicle waits when all exits are blocked. A movement order proposes reachable formation slots before assigning any paths. Negative IDs distinguish Vanguard and its allies from the enemy column. Friendly vehicles can cross one another in transit and occupy separate destination slots.
 
-A manual No Rush save is available during preparation. The game stores progress, unit orders and queue state in `user://city.iv`. The application writes and reads back a temporary file before replacing that slot. Loading reconstructs a fresh mission using the installed catalog. Incompatible layouts and missing weapon types reject the load while leaving the live city intact. Object deserialization is disabled.
+In No Rush the ten-second city payout covers regular production. The proximity bonus is exclusive to Classic. Each No Rush refinery owns one harvester keyed by its location. A layout change or discovery of ore triggers planning over the known deposits. The planner reuses vehicle navigation and looks for a clear dock and mining face. Multiple trucks prefer different approaches to the same seam. Harvesters yield to construction and keep their loads through detours. They have no combat or crew role. Only the final unloading tick adds credits and alloy, increments the delivery count and emits a `delivery` event. The client drives all moving machinery from that state.
+
+## Saved games
+
+Save Game works during preparation and active waves. Five local slots use `user://city.iv` and `user://city-2.iv` through `user://city-5.iv`. Slot 1 also reads previous single-city saves. Save metadata includes the map name, mode, wave, phase and time. Listing slots leaves the running terrain binding alone. Continue chooses the newest readable entry.
+
+The store verifies a temporary file before replacing the chosen slot. New files carry a checksum. Older files retain their original length-prefixed format. Object deserialization is disabled. The game reconstructs a fresh mission against the original map digest and installed catalog. It validates movement paths, truck loads, paid work, enemy positions, reinforcement timing, airstrike state, weapon cooldowns and missiles still in flight. A failed load preserves the live game. A city saved before harvesters existed gets one empty truck per refinery.
 
 ## Command automation
 
@@ -60,7 +79,7 @@ The console is a paused view. Drawing it reads a report and never issues a purch
 
 ## Battlefield coordinates and visibility
 
-[Map files](MAPS.md) describe a battlefield in game units. The catalog validates and normalizes each definition before the app binds one map to the simulation. It records the map ID and digest in each save. The New Skirmish screen pauses the active mission and uses a separate terrain scene while previewing another map. Cancel restores the previous binding. A failed restore leaves the running mission intact.
+[Map files](MAPS.md) describe a battlefield in game units. The catalog validates and normalizes each definition before the app binds one map to the simulation. It records the map ID and digest in each save. The New Game screen pauses the active mission and uses a separate terrain scene while previewing another map. Cancel restores the previous binding. A failed restore leaves the running mission intact.
 
 Map size determines the route grid, fog texture, camera limits and radar projection. A terrain change invalidates the cached navigation masks, scenery and radar artwork. The desktop app currently supports one live battlefield at a time. Concurrent matches in a server process will need per-match terrain state.
 
