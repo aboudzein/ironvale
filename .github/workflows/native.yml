@@ -1,0 +1,30 @@
+name: Test native Ironvale
+on:
+  push:
+    branches: [main]
+    paths: ['native/**', 'scripts/*.sh', 'scripts/*.gd', 'examples/**', '.github/workflows/native.yml']
+  pull_request:
+    paths: ['native/**', 'scripts/*.sh', 'scripts/*.gd', 'examples/**', '.github/workflows/native.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  godot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Godot 4.8
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL --retry 3 -o godot.zip https://github.com/godotengine/godot-builds/releases/download/4.8-stable/Godot_v4.8-stable_linux.x86_64.zip
+          echo 'df6cc1aa1dab73ae61bfe9607a4cbcd8e9d8312f1c2792bc7234c2c3bb3b8893  godot.zip' | sha256sum --check
+          unzip -q godot.zip
+          mv Godot_v4.8-stable_linux.x86_64 godot
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: Test the full game and the core alone
+        run: scripts/test-native.sh

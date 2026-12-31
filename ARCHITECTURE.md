@@ -1,85 +1,42 @@
-# Engine architecture
+# Ironvale architecture
 
-Ironvale uses a custom TypeScript engine. The simulation advances in fixed 1/60-second steps. A Canvas 2D client draws the battlefield at the browser's refresh rate. The sound plugin uses Web Audio. esbuild bundles the game, styles, fonts and images into one offline HTML file.
+[Godot 4.8](native/project.godot) owns rendering, audio playback, window management, input events, asset import and native exports. The game implements the Twin Lakes rules in GDScript. The desktop project is self-contained under `native/`. A small kernel loads optional features without any imports from the mission.
 
-The kernel handles the lifecycle of optional features. The game owns every rule that decides the outcome of a battle. A browser client and a headless test can run the same mission.
+## Where to work
 
-## Find the owner of a change
-
-| Change | Start here |
+| Responsibility | Entry point |
 | --- | --- |
-| Choose which plugins ship | [app/main.ts](src/app/main.ts) |
-| Install, dispatch or dispose plugins | [kernel/index.ts](src/kernel/index.ts) |
-| Add a typed hook or a UI capability | [contracts/index.ts](src/contracts/index.ts) |
-| Edit the map, starting forces or attack formations | [game/content/twin-lakes.ts](src/game/content/twin-lakes.ts) |
-| Tune costs, damage, power or range | [game/content/balance.ts](src/game/content/balance.ts) |
-| Change line of sight, pathfinding or collision | [game/world](src/game/world) |
-| Change movement, wave deployment or combat | [game/systems](src/game/systems) |
-| Handle player orders, economy or mission transitions | [game/game.ts](src/game/game.ts) |
-| Validate or migrate saved state | [game/checkpoint.ts](src/game/checkpoint.ts) |
-| Change camera gestures or key bindings | [client/input](src/client/input) |
-| Draw units, terrain, minimap or effects | [client/render](src/client/render) |
-| Change the HUD, menus or layout | [client/ui](src/client/ui) |
-| Add sounds, persist saves or mark threats | [plugins](src/plugins) |
+| Assemble the application and start a fresh mission | [app/main.gd](native/app/main.gd) |
+| Scan packs, persist selections and validate manifests | [kernel/extensions.gd](native/kernel/extensions.gd) and [kernel/manifest.gd](native/kernel/manifest.gd) |
+| Load trusted modules, fan out events and release nodes | [kernel/modules.gd](native/kernel/modules.gd) |
+| Define starting forces, blueprints, income and upgrades | [game/catalog.gd](native/game/catalog.gd) |
+| Author the map, supplies, ore and incoming formations | [game/terrain.gd](native/game/terrain.gd) and [game/waves.gd](native/game/waves.gd) |
+| Resolve orders, the economy and victory | [game/mission.gd](native/game/mission.gd) |
+| Plan routes and resolve weapon fire | [game/navigation.gd](native/game/navigation.gd) and [game/combat.gd](native/game/combat.gd) |
+| Map input to camera movements and mission orders | [client/input](native/client/input/) |
+| Draw terrain, vehicles, placement previews and effects | [client/world](native/client/world/) |
+| Display the command deck, minimap and modal screens | [client/ui](native/client/ui/) |
+| Add a bundled weapon, sound effect or off-screen marker | [Longbow](native/extensions/longbow/), [sound](native/modules/sound/) and [threats](native/modules/threats/) |
+| Verify rules, packs and interaction | [tests](native/tests/) |
 
-## Allowed dependencies
+## One skirmish
 
-Each row lists what a module can import from other parts of the source tree. Use the public `index.ts` when crossing a module boundary. The same rules apply to types and re-exports.
+1. The application discovers trusted source modules and data packs. The kernel validates each pack, checks for duplicate IDs and applies the player's saved preferences. Every mission receives its own catalog. A rescan can change the next skirmish without altering an active one.
+2. The player can issue orders and scout during preparation. Construction checks terrain, footprints, funds and power. The mission computes routes for every entrance and active hostile before accepting a building. Vehicles use straight paths where possible and Godot's AStarGrid2D to find detours.
+3. The mission runs fixed 1/60-second ticks. It owns health, damage, positions, purchases, deployment and outcomes. Camera movement uses elapsed time even at triple combat speed. Modal screens pause the simulation.
+4. Each frame the application drains the event queue once. Visuals and audio consume the same batch of events. Each trusted listener receives a separate copy. Gameplay changes belong in the game rules or the validated content catalog.
+5. Restarting replaces the mission, camera, orders and battlefield. Source modules receive a fresh `start` event. Exiting frees those modules and their child nodes.
 
-| Module | Allowed dependencies |
-| --- | --- |
-| `kernel` | None |
-| `game` | None |
-| `contracts` | Kernel and game types |
-| `client` | Contracts, game and assets |
-| Each plugin | Contracts, game and assets |
-| `app` | Kernel, contracts, client and the plugins selected in `main.ts` |
+## Extension boundary
 
-Only [the composition root](src/app/main.ts) imports concrete plugins. Each plugin owns its implementation, UI contributions and cleanup. A plugin cannot import a sibling or reach inside the browser client. For example, the threat overlay gets a narrow camera interface through the mount hook. It can project a position or reveal a unit without importing the Canvas renderer.
+Apply the deletion test. If Twin Lakes can still accept orders and finish a battle after a feature is removed, consider putting it in a pack or module.
 
-The game has its own dependency order. The model defines state and events. Content describes the scenario and tuning. World code turns content into navigable terrain. Systems use those layers to resolve movement and combat. The Game class sequences the systems, and the checkpoint codec reconstructs a validated game. The [content entry](src/game/content/index.ts) selects one scenario at build time.
+- **Player content** lives in `user://extensions/<id>/extension.json`. The native game reads data through a versioned schema. Scripts, arbitrary assets and unknown fields are rejected. Bundled packs follow the same schema under `res://extensions/`.
+- **Trusted source modules** live in `res://modules/<id>/module.gd`. They can run code with the application's permissions. Keep dependencies local to the module and use the documented events or marker interface. A source module ships in a new build.
+- **Core rules** depend on Godot primitives and the game folder alone. They can run headlessly. They do not read files, create windows, check extension IDs or depend on a concrete renderer.
 
-## What happens during play
+See [the extension guide](native/EXTENSIONS.md) for a complete pack and module. Run [the native test script](scripts/test-native.sh) to verify both the full project and a fresh copy with both optional directories absent.
 
-1. The app installs the chosen plugins. The client requests a saved mission and starts a fresh one if no plugin returns a valid checkpoint.
-2. The client mounts its UI and shares the toolbar, overlay slot, icon function and camera interface. Audio waits for a user gesture.
-3. Input issues orders to the simulation. Each frame advances fixed ticks and drains the resulting game events once. The renderer, HUD and plugins consume the same batch. Camera movement uses real time even when combat runs at 3× speed.
-4. The checkpoint plugin writes preparation states to browser storage. The game owns the versioned data format. Reloading during battle returns to the previous preparation.
-5. A restart swaps the game and battlefield inside the existing session. Leaving the page releases listeners, camera observers and plugin resources. A browser restoring a cached page resumes the original session.
+## Earlier prototype
 
-## Add a plugin
-
-Apply the deletion test. A feature belongs in a plugin when the mission can still start, accept orders, progress through combat and finish without it. Changing an attack's actual damage belongs in the game. Displaying an extra battle report can be a plugin.
-
-Create a folder under `src/plugins` with an `index.ts`. This example adds a preparation tip to the field manual.
-
-```ts
-import type { GamePlugin } from '../../contracts/index.ts'
-
-export const scoutingTip: GamePlugin = {
-  id: 'scouting-tip',
-  install({ on }) {
-    on('help', (tips) => {
-      tips.push('Send Vanguard to a green supply marker before the first wave.')
-    })
-  },
-}
-```
-
-Import the new entry in [app/main.ts](src/app/main.ts) and include it in the list passed to `start`. Add a test under `tests/plugins`. Keep any plugin styles beside its code and import them from the plugin entry. Returning a cleanup function from `install` releases any owned nodes, timers or platform resources.
-
-Hooks are synchronous and run in registration order. Duplicate IDs fail before installation. The browser host reports and disables a plugin that throws from a hook. Tests can omit the error reporter to get an immediate failure. Normal shutdown cleans up in reverse order. Plugins are trusted code bundled at build time. This release has no runtime mod loader or security sandbox.
-
-## Verify a change
-
-```sh
-npm ci
-npm run check
-npm test
-npm run build
-npm run build:core
-```
-
-The second type check compiles the kernel and game with only ECMAScript types. [Architecture tests](tests/architecture) parse TypeScript imports, check dependency directions and cycles, and inspect the minimal bundle for accidental plugin dependencies. [Kernel tests](tests/kernel) cover lifecycle ordering, isolation, failure handling and teardown.
-
-Open `dist/ironvale.html` for the shipped configuration. Open `dist/ironvale-core.html` for the same mission without sound, local saves or edge markers. Both builds should allow building, scouting, combat, victory, defeat and replay. The default GitHub Pages workflow publishes only the full build.
+The [browser implementation](WEB-ARCHITECTURE.md) stays available for reference. It shares source artwork with Godot. Its TypeScript runtime, plugins and browser saves are independent of native builds.

@@ -1,27 +1,29 @@
 # Contributing to Ironvale
 
-Start with the [setup and controls](README.md#play). A useful bug report includes the browser, wave number, buildings and upgrades, steps to reproduce, and what you expected to happen.
+Start with [desktop setup and controls](README.md#play-on-desktop). A useful bug report includes the game version, operating system, active packs, wave number, buildings and upgrades, steps to reproduce and what you expected to happen.
 
-## Where code belongs
+## Choose a home for your feature
 
-Start with the [engine architecture](ARCHITECTURE.md). Put gameplay rules and authored content in the headless game, browser presentation in the client, and removable features in their own plugin folders. Keep plugin registration in `src/app/main.ts` and use public module entries. Mirror the relevant ownership area under `tests/`. Dependency checks run with the rest of the tests.
+Use a [JSON pack or trusted source module](native/EXTENSIONS.md) for removable features. The [architecture guide](ARCHITECTURE.md) covers the game rules, client, extension kernel and launch sequence. Keep presentation out of the simulation. Put tests alongside the relevant suite under `native/tests/`.
 
-## Testing a change
+## Test a change
 
-Run these checks from the repository root after `npm ci`.
+With Godot 4.8 on your path, run these from the repository root.
 
 ```sh
-npm run check
-npm test
-npm run build
-npm run build:core
+scripts/test-native.sh
+godot --path native
 ```
 
-Open `dist/ironvale.html` and `dist/ironvale-core.html` offline and play through the affected scenario. For a balance change, describe the trade-off and give a reproducible build order or automated test. For a control or layout change, verify the affected actions at desktop and narrow window sizes.
+The script imports the project, runs the simulation, registry and client tests, then imports a clean copy without packs or source modules. Set `GODOT` to an alternate editor executable if needed. For packaging changes, run `scripts/build-native.sh` and test the extracted executable.
+
+Try an extension with a new skirmish, disable it, then start another. Check that changes never rewrite a battle in progress. For a balance change, describe the trade-off and give a reproducible build order or automated test. For a layout change, check a windowed game and fullscreen.
+
+For the earlier browser prototype or shared artwork, also run `npm ci`, `npm run check`, `npm test`, `npm run build` and `npm run build:core`. Open the standalone files in `dist/` offline and play the affected scenario.
 
 ## Sharing work
 
 - Keep each commit focused, independently meaningful and runnable. Explain why a gameplay change helps the player.
 - Maintainers push directly to `main` after testing. Outside contributors can submit a pull request from a fork. Preserve individual commits. Squash merging is disabled. Never force-push to `main`.
-- Keep credentials, tokens, local settings, generated builds and dependency directories out of version control.
+- Keep credentials, tokens, generated builds, Godot's local cache and dependency directories out of version control. Commit the source assets, their import settings and script UIDs.
 - Include the origin and license of new assets in the [asset notes](assets/README.md). Use original or compatibly licensed material that others can redistribute and modify.

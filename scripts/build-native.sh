@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+godot="${GODOT:-godot}"
+mkdir -p dist
+out="$PWD/dist"
+scratch="$(mktemp -d)"
+trap 'rm -rf "$scratch"' EXIT
+package="$scratch/Ironvale"
+mkdir -p "$package"
+"$godot" --headless --path native --import
+"$godot" --headless --path native --export-release Linux "$package/Ironvale.x86_64"
+"$godot" --headless --path native --script "$PWD/scripts/godot-notices.gd" -- "$package/GODOT-NOTICES.txt"
+cp LICENSE native/app/icon.svg "$package/"
+repo="https://github.com/aboudzein/ironvale"
+sed -E "s@\]\(([a-zA-Z.][^:)]*)\)@]($repo/blob/main/\1)@g" README.md > "$package/README.md"
+sed -E "s@\]\(\.\./examples/@](examples/@g; s@\]\((modules|extensions)/@]($repo/tree/main/native/\1/@g" native/EXTENSIONS.md > "$package/EXTENSIONS.md"
+cp native/assets/fonts/OFL.txt "$package/BARLOW-OFL.txt"
+cp scripts/install-linux.sh "$package/install.sh"
+mkdir -p "$package/examples"
+cp -R examples/harbor "$package/examples/"
+chmod +x "$package/Ironvale.x86_64"
+"$package/Ironvale.x86_64" --headless --quit-after 4
+(cd "$scratch" && zip -qr Ironvale-linux-x86_64.zip Ironvale)
+install -m755 "$package/Ironvale.x86_64" "$out/Ironvale.x86_64"
+mv "$scratch/Ironvale-linux-x86_64.zip" "$out/"
+echo "Linux build ready in $out/Ironvale-linux-x86_64.zip"

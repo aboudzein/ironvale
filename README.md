@@ -1,57 +1,57 @@
 # Ironvale
 
-[**Play Ironvale in your browser**](https://aboudzein.github.io/ironvale/) · [Field controls](#controls) · [Engine architecture](ARCHITECTURE.md) · [Contribute](CONTRIBUTING.md)
+[Play on desktop](#play-on-desktop) · [Controls](#controls) · [Make an extension](native/EXTENSIONS.md) · [Architecture](ARCHITECTURE.md) · [Contribute](CONTRIBUTING.md)
 
-![Twin Lakes with the blue Vanguard tank at headquarters and supplies to the west](.github/twin-lakes.png)
+![Twin Lakes in Godot with the blue Vanguard tank, a supply crate and the Longbow extension](.github/twin-lakes.png)
 
-**Ironvale** is an open-source, isometric strategy game that combines base building with tower defense. Hold the command center through 12 waves of scouts, tanks and siege armor.
+Ironvale is an open-source isometric strategy game built with Godot. Scout Twin Lakes, grow an industrial outpost and keep headquarters standing through 12 waves of scouts, tanks and siege armor.
 
-Before the first wave, try sending your Vanguard tank west to pick up a supply crate. Spend the credits on a forward cannon, or build a refinery near a gold deposit to earn more each wave. A refinery in an ore field pays an extra 55 credits per wave. Each supply crate is worth 100 credits once.
+Send Vanguard west to collect your first 100 credits. A forward cannon can cover a weak flank, or a refinery near gold ore can bring in 55 extra credits every wave. Pick your ground freely. Forests, rocks, buildings and water shape the routes enemy vehicles take. Keep a path to headquarters open from all eight approaches.
 
-Twin Lakes is one continuous battlefield. Build on clear ground, use forests and rock formations to shape the approach, and watch for attacks from eight directions. Vehicles find new routes around construction, so leave a path to headquarters open from each direction. Later waves can split across four fronts at once.
+This first native build includes one single-player map, one commandable tank, five core structures you can build and a removable Longbow artillery pack. Each launch starts a new skirmish. Extension preferences persist between sessions.
 
-The current prototype has one single-player map, one commandable tank and five buildable structures. There’s no campaign or multiplayer yet.
+## Play on desktop
 
-## Play
+The first packaged target is Linux x86-64. Extract the Linux zip and launch `Ironvale.x86_64`. You can also run `./install.sh` inside the extracted folder to add Ironvale to Applications and install the `ironvale` command for your user. The executable runs offline and includes Godot.
 
-Open the [live game](https://aboudzein.github.io/ironvale/) on desktop or mobile. Take as long as you like to explore and prepare, then choose **Start Wave**. If browser storage is available, reloading in combat restores the start of that wave. Twin Lakes uses its own save slot and leaves earlier River Pass saves intact.
+### Run from source
 
-### Run locally
-
-With Node.js 22.18 or newer and npm installed, run these commands from the repository root.
+Use Godot 4.8 Standard. Import [native/project.godot](native/project.godot) in the editor and press **F5**, or run these commands from the repository root.
 
 ```sh
-npm ci
-npm start
+godot --headless --path native --import
+godot --path native
 ```
 
-The first install needs network access unless the packages are cached. `npm start` builds and opens **`dist/ironvale.html`** in your browser. You can copy that single file to another computer and play offline without Node.js or a server. Use `npm run build` to create the file without opening it.
+To build the Linux zip, install Godot's matching Linux export templates and the `zip` command. Run `scripts/build-native.sh`. The executable and `Ironvale-linux-x86_64.zip` appear in `dist/`.
 
 ## Controls
 
 | Action | Control |
 | --- | --- |
-| Explore | Drag the terrain, use `WASD` or the arrow keys, or move to an edge. Pinch or scroll to zoom. |
-| Jump to a flank | Tap the minimap or a red threat marker. Press `Home` or use the minimap’s focus button to return to HQ. |
-| Command Vanguard | Select **Vanguard** or press `T`, then tap open ground or a supply crate. You can also right-click the terrain or minimap to send the tank. It fires automatically. |
-| Build | Select a card or press `1`–`5`, then tap clear ground. Hold `Shift` while placing to build more of the same type. |
-| Upgrade or sell | Select a building to see its options. HQ upgrades improve power, income and tank damage. |
+| Explore | Drag open ground or use `WASD` or the arrow keys. Scroll to zoom around the pointer. |
+| Jump to a flank | Click the minimap or a threat marker. Press `Home` to return to HQ. |
+| Scout | Press `T` and click open ground or a supply crate. You can also right-click terrain or the minimap. Vanguard fires automatically. |
+| Build | Select a card or press `1`–`6`, then click clear ground. Hold `Shift` to repeat. Use `[` and `]` to page through extra cards. |
+| Upgrade or sell | Select a building. HQ upgrades increase power, income and tank damage. |
 | Start a wave | Press `Space` during preparation. |
-| Call an airstrike | Press `Space` during combat, then click the target. One strike is available per wave. |
-| Cycle speed · mute · pause | `F` · `M` · `P` |
+| Call an airstrike | Press `Space` in combat, then click the target. You get one strike per wave. |
+| Cycle combat speed · mute · pause | `F` · `M` · `P` |
 | Cancel a selection or pause | `Esc` |
-| Open the field manual | `?` |
+| Field manual · extensions · fullscreen | `H` · `E` · `F11` |
 
-## Engine
+## Make an extension
 
-Ironvale runs a custom TypeScript simulation at 60 fixed ticks per second. The browser client uses Canvas 2D. A small plugin kernel connects Web Audio, checkpoint storage and offscreen threat markers. The [architecture guide](ARCHITECTURE.md) maps each system to its folder and explains how to add a feature.
+Press **E → Open Folder**. Copy the whole [harbor](examples/harbor/) folder there. Select **Rescan**, then **Apply & Restart** and confirm. Find the Watchtower on the next page of building cards. Edit its cost or range in `extension.json` and rescan to try your own balance.
 
-Run `npm run build:core` to create `dist/ironvale-core.html` with every optional plugin removed. The game rules and mission are identical to the regular build.
+Player packs provide weapons and field tips using validated JSON. Trusted GDScript modules can add custom behavior from the source project. See the [extension guide](native/EXTENSIONS.md) for the API, examples and safety boundaries. The mission also runs with every optional feature removed.
 
-## Contributing
+## Development
 
-Run `npm run check` for TypeScript checks and `npm test` for architecture, kernel, game, camera and plugin tests. See [Contributing](CONTRIBUTING.md) for playtesting and commit guidelines.
+Run `scripts/test-native.sh` for simulation, extension, controls and core-only checks. The [architecture guide](ARCHITECTURE.md) maps features to folders. See [Contributing](CONTRIBUTING.md) for the workflow.
+
+The [earlier browser prototype](https://aboudzein.github.io/ironvale/) remains playable. It has separate browser saves and its own TypeScript runtime. With Node.js 22.18 or newer, use `npm ci` and `npm start` to run that version.
 
 ## License
 
-Ironvale uses the [MIT license](LICENSE). The [asset notes](assets/README.md) document the AI-generated terrain and sprites, their prompts, and the synthesized sound effects. Barlow and Barlow Condensed are distributed under the [SIL Open Font License 1.1](assets/Barlow-OFL.txt).
+Ironvale uses the [MIT license](LICENSE). The [asset notes](assets/README.md) document the original generated terrain, sprites, fonts and synthesized effects. Barlow and Barlow Condensed use the [SIL Open Font License 1.1](native/assets/fonts/OFL.txt). Linux packages include the Godot Engine and third-party notices.

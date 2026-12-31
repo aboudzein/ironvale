@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+godot="${GODOT:-godot}"
+scratch="$(mktemp -d)"
+trap 'rm -rf "$scratch"' EXIT
+
+# Some script failures only show up in Godot's log, even on a zero exit.
+run() {
+  if ! "$godot" --headless --path "$@" > "$scratch/log" 2>&1 ||
+      grep -Eq '(^|[[:space:]])(SCRIPT )?ERROR:|instances were leaked' "$scratch/log"; then
+    cat "$scratch/log" >&2
+    exit 1
+  fi
+  grep 'passed, .*failed' "$scratch/log" || true
+}
+
+run native --import
+for suite in simulation extensions client; do
+  run native --script "res://tests/${suite}_test.gd"
+done
+
+# Import from scratch with both optional directories physically absent.
+echo "Checking a fresh copy without source modules or content packs"
+mkdir "$scratch/core"
+cp -R native/{app,assets,client,game,kernel,tests,project.godot} "$scratch/core/"
+run "$scratch/core" --import
+run "$scratch/core" --script res://tests/client_test.gd
