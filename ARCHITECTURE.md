@@ -16,6 +16,9 @@
 | Validate HQ sites and track line of sight | [game/deployment.gd](native/game/deployment.gd) and [game/recon.gd](native/game/recon.gd) |
 | Resolve orders, the economy and victory | [game/mission.gd](native/game/mission.gd) |
 | Run No Rush income, crew, stockpiles and vehicle production | [game/industry.gd](native/game/industry.gd) |
+| Configure and execute standing orders | [policy.gd](native/game/automation/policy.gd), [census.gd](native/game/automation/census.gd) and [directives.gd](native/game/directives.gd) |
+| Mark future construction and send new arrivals to a rally point | [game/dispatch.gd](native/game/dispatch.gd) |
+| Draw priorities, goals and reserve controls | [standing_panel.gd](native/client/ui/standing_panel.gd) |
 | Deploy and command formations | [game/army.gd](native/game/army.gd) |
 | Rebuild a saved city and manage the local file | [game/city.gd](native/game/city.gd) and [app/city_store.gd](native/app/city_store.gd) |
 | Plan routes and resolve weapon fire | [game/navigation.gd](native/game/navigation.gd) and [game/combat.gd](native/game/combat.gd) |
@@ -42,6 +45,18 @@ The native application starts in No Rush. A fixed simulation tick advances the c
 Each Vehicle Works has a queue keyed by its position. Orders reserve crew, alloy and credits. Selling an occupied factory or housing needed for reserved crews is rejected. A finished vehicle waits when all exits are blocked. A movement order proposes reachable formation slots before assigning any paths. Negative IDs distinguish Vanguard and its allies from the enemy column. Enemy formations currently target HQ. Friendly vehicles can cross one another in transit and occupy separate destination slots.
 
 A manual No Rush save is available during preparation. The game stores progress, unit orders and queue state in `user://city.iv`. The application writes and reads back a temporary file before replacing that slot. Loading reconstructs a fresh mission using the installed catalog. Incompatible layouts and missing weapon types reject the load while leaving the live city intact. Object deserialization is disabled.
+
+## Command automation
+
+Each No Rush mission owns its policy, planned sites and rally point. The commander chooses the goals and the simulation does the work. Use the same mission methods for a manual order and its automatic counterpart. This keeps the treasury, power grid, housing, unit queues and route validation authoritative.
+
+1. After each industry tick, send only newly trained vehicles to the active rally point. The formation resolver reserves nearby destinations. If no arrival slot is reachable the unit stays at the factory and the player gets a warning.
+2. Every 60 enabled ticks, count vehicles in the field and in paid queues. Index idle factories by tier, then use the commander's priority to choose whether construction or production spends first.
+3. Attempt one city purchase. Consider marked sites in order, skipping blocked sites. Then consider authorized upgrades to existing power plants, refineries, housing, factories and defenses. An automatic purchase must leave the requested credit and alloy floors untouched. A manual command can spend those reserves.
+4. Each free production line can start one job. Assign low-tier factories first and try the heaviest compatible missing class first per line. Update the counts on every successful purchase. A paid order occupies its line and contributes to its target until the unit deploys.
+5. Save the settings, partial decision interval, marked sites and rally point. Validate the saved plan after restoring the buildings, explored land and claimed supplies. Older cities start with spending disabled.
+
+The console is a paused view. Drawing it reads a report and never issues a purchase. The field and minimap show marked sites and rally points. Real-time receipts summarize automatic purchases. Trusted code that adds a new type of automation should provide a bounded decision step, a reason it may be waiting, and validated save and restore behavior.
 
 ## Battlefield coordinates and visibility
 

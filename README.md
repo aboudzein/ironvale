@@ -1,10 +1,26 @@
 # Ironvale
 
-[Play on desktop](#play-on-desktop) · [Build a city](#build-a-city) · [Controls](#controls) · [Maps](MAPS.md) · [Roadmap](ROADMAP.md) · [Make an extension](native/EXTENSIONS.md) · [Architecture](ARCHITECTURE.md) · [Contribute](CONTRIBUTING.md)
+[Play on desktop](#play-on-desktop) · [Standing orders](#standing-orders) · [Build a city](#build-a-city) · [Controls](#controls) · [Maps](MAPS.md) · [Roadmap](ROADMAP.md) · [Make an extension](native/EXTENSIONS.md) · [Architecture](ARCHITECTURE.md) · [Contribute](CONTRIBUTING.md)
 
 ![A working factory, housing towers and a newly trained column in Twin Lakes](.github/twin-lakes.png)
 
 Ironvale is an open-source 3D strategy and tower defense game built in Godot. Explore the [shoreline of Twin Lakes](.github/shoreline.png), develop a city, train its army and defend headquarters through 12 waves.
+
+## Standing orders
+
+In **No Rush**, command the city by setting spending priorities, marking future building sites and choosing the army you want. [Watch a 29-second time-lapse](https://aboudzein.github.io/ironvale/command.mp4) of a four-site expansion, from marking the ground to the arrival of the sixth vehicle. The middle of the recording is accelerated 10×.
+
+![The standing orders console with an army goal, upgrade levels and protected reserves](.github/standing-orders.png)
+
+**Try a hands-off buildup from the starting outpost.**
+
+1. Press **L**. Choose **Vehicle Works** and click explored ground with space around its doors. Choose **Housing** and click a second site. You can [mark up to 24 sites](.github/build-plan.png) before you have the money. Each card stays active for repeated placement. Click the active card again, then click a marker to remove it.
+2. Press **O** or click **Orders** on the right. Choose **Army**. The preset turns on automatic spending and sets a force of two scouts, three tanks and one siege vehicle. It also authorizes factory, power, housing and refinery upgrades. You can change any target.
+3. Keep **300 credits** available for emergency defenses, or set your own credit and alloy reserves. Choose **Set Point** and click explored open ground for new vehicles to assemble there. The city resumes. Press **F** to speed it up.
+4. Scout with Vanguard while the city grows. Press **O** again to see the last purchase, what's waiting and which targets are met. The console pauses the simulation while you make changes. Switching automation off stops new purchases. Paid work finishes, and the rally point stays active until you clear it.
+5. Start a wave with **Space** when you are ready. The city follows your standing orders during combat too. Save between waves with **P** to keep your orders, marked sites, queues and rally point.
+
+**Industry** favors economic upgrades. **Defense** strengthens power plants and towers. Each preset replaces the previous upgrade and force targets and keeps your reserves, marked sites and rally point. **City** or **Army** decides who gets the first chance to spend. Manual purchases can use reserves. All factories count both deployed and paid vehicles toward the same targets. Lowering a target keeps existing units and orders intact.
 
 ## Build a city
 
@@ -54,6 +70,8 @@ To reduce scenery and shadow detail, launch with `-- --detail=low`. For example,
 
 | Action | Control |
 | --- | --- |
+| Standing orders | `O` opens the console. Set force and upgrade targets, reserve resources, or send new vehicles to a rally point. |
+| Plan construction | `L` toggles planning. Select a card and click to mark a site. `Esc` or right-click leaves planning. |
 | Choose a new HQ | Press `N` or open **New Skirmish** from the pause menu. Deploying replaces the current game. |
 | Explore | Middle-drag, Alt-drag, move to a screen edge, use `WASD` or the arrow keys, or pan on a trackpad. Scroll or pinch to zoom around the pointer. |
 | Rotate | Press `Q` or `R` to turn the view by 45°. Radar stays north-up. |
@@ -80,7 +98,7 @@ Player packs provide weapons and field tips using validated JSON. Trusted GDScri
 
 ## Development
 
-Run `scripts/test-native.sh` for economy, army, save, model, simulation, map, terrain, extension, selection, controls and core-only checks. The [architecture guide](ARCHITECTURE.md) maps features to folders. See [Contributing](CONTRIBUTING.md) for the workflow.
+Run `scripts/test-native.sh` for automation, economy, army, save, model, simulation, map, terrain, extension, selection, controls and core-only checks. The [architecture guide](ARCHITECTURE.md) maps features to folders. See [Contributing](CONTRIBUTING.md) for the workflow.
 
 The [earlier browser prototype](https://aboudzein.github.io/ironvale/) remains playable. It has separate browser saves and its own TypeScript runtime. With Node.js 22.18 or newer, use `npm ci` and `npm start` to run that version.
 
