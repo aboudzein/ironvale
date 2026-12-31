@@ -3,17 +3,22 @@ extends RefCounted
 ## into ridges or drops below the waterline, keeping the orders plane exact.
 const Land = preload("res://game/terrain.gd")
 const REGION := Vector2(38.4, 25.6 / Land.ASPECT)
-const INNER := Vector2i(216, 200)
-const PAD := 20
+const INNER := Vector2i(324, 300)
+const PAD := 30
 const GRID := INNER + Vector2i.ONE * (PAD * 2)
 const STRIDE := GRID.x + 1
 const CELL := REGION / Vector2(INNER)
 const OFFSET := Vector2.ONE * PAD
+# Shape constants are tuned in units of the original survey grid.
+const FINE := INNER.x / 216.0
 const LAKES := [9, 10, 33, 34, 35, 36, 37]
 var heights := PackedFloat32Array()
 var _soil := PackedFloat32Array()
 var _trail := PackedFloat32Array()
+var _shore := PackedFloat32Array()
+var _canopy := PackedFloat32Array()
 var _noise := FastNoiseLite.new()
+var _ridges := FastNoiseLite.new()
 
 
 func _init() -> void:
@@ -21,9 +26,14 @@ func _init() -> void:
 	heights.resize(count)
 	_soil.resize(count)
 	_trail.resize(count)
+	_shore.resize(count)
 	_noise.seed = 2876
 	_noise.frequency = 0.096
 	_noise.fractal_octaves = 3
+	_ridges.seed = 511
+	_ridges.frequency = 0.062
+	_ridges.fractal_type = FastNoiseLite.FRACTAL_RIDGED
+	_ridges.fractal_octaves = 4
 	for lake in [false, true]:
 		for i in Land.EDGES.size():
 			if lake != (i in LAKES):
@@ -40,13 +50,17 @@ func _init() -> void:
 				continue
 			var k := x + y * STRIDE
 			var offset := (Vector2(x,y) - Vector2(GRID) * 0.5).abs() - Vector2(INNER) * 0.5
+			offset /= FINE
 			var rounded := offset + Vector2.ONE * 18.0
 			var shore := rounded.max(Vector2.ZERO).length() - 18.0
-			var rough := _noise.get_noise_2d(x,y)
+			var rough := _noise.get_noise_2d(x * 0.42 / FINE, y * 0.42 / FINE)
 			var d := shore - 9.5 - rough * 11.0
 			var hill := smoothstep(0.0, 4.0, maxf(offset.x, offset.y)) * (0.36 + rough * 0.37)
 			var h := maxf(heights[k], hill) if heights[k] > -0.02 else heights[k]
+			if h > 0.0:
+				h *= 0.62 + 0.72 * _crag(x, y)
 			heights[k] = lerpf(h, -1.12, smoothstep(-2.5, 3.5, d))
+			_shore[k] = maxf(_shore[k], smoothstep(-4.5, -0.5, d))
 			_soil[k] = maxf(_soil[k], smoothstep(-3.4, 0.0, d))
 	for p in Land.GROVES + Land.ROCKS:
 		_disturb(Vector2(p.x, p.y) * Land.GROUND / 100, p.z / 100.0 + 0.25)
@@ -62,21 +76,42 @@ func _bounds(at: Vector2, radius: Vector2) -> Rect2i:
 
 
 func _crest(at: Vector2, radius: Vector2, lake: bool) -> void:
-	var area := _bounds(at, radius * 1.05)
+	var reach := radius + Vector2.ONE * 0.65 if lake else radius * 1.05
+	var area := _bounds(at, reach)
 	var amplitude := clampf(minf(radius.x, radius.y) * 0.68, 0.24, 2.7)
 	for y in range(area.position.y, area.end.y):
 		for x in range(area.position.x, area.end.x):
 			var k := x + y * STRIDE
 			var d := (((Vector2(x, y) - OFFSET) * CELL - at) / radius).length()
-			var rough := _noise.get_noise_2d(x, y)
+			var rough := _noise.get_noise_2d(x / FINE, y / FINE)
+			if not lake:
+				# Erode the outline inward only. Blocked ground stays honest.
+				d += maxf(0.0, _noise.get_noise_2d(x * 2.1 / FINE + 400, y * 2.1 / FINE) + 0.12) * 0.42 * smoothstep(0.35, 0.8, d)
 			var interior := (1.0 - d) * (1.0 + rough * 0.29)
 			var h := smoothstep(0.0, 0.42, interior)
-			_soil[k] = maxf(_soil[k], smoothstep(-0.16, 0.1, interior))
+			if lake:
+				# Beaches keep a constant width around lakes of any size.
+				_shore[k] = maxf(_shore[k], smoothstep(0.62, 0.02, (d - 1.0) * minf(radius.x, radius.y)))
+			else:
+				_soil[k] = maxf(_soil[k], smoothstep(-0.16, 0.1, interior))
 			if lake and interior > 0.0:
 				heights[k] = minf(heights[k], -1.45 * smoothstep(0.0, 0.54, interior + 0.046))
 			elif not lake and h > 0.0:
-				var ridge := (1.0 - 0.46 * d) * amplitude * (1.0 + rough * 0.72)
-				heights[k] = maxf(heights[k], h * ridge)
+				var ridge := (1.0 - 0.46 * d) * amplitude * (1.0 + rough * 0.5) * (0.52 + 0.82 * _crag(x, y))
+				heights[k] = maxf(heights[k], _ledges(h * ridge, rough))
+
+
+func _crag(x: int, y: int) -> float:
+	return clampf(_ridges.get_noise_2d(x / FINE, y / FINE) * 0.5 + 0.5, 0.0, 1.0)
+
+
+func _ledges(height: float, shift: float) -> float:
+	# Glacial benches: sheer risers between narrow, grassy treads.
+	const RISE := 0.46
+	var level := height / RISE + shift * 0.8
+	var tread := floorf(level) + smoothstep(0.42, 0.92, level - floorf(level))
+	var fade := smoothstep(0.12, 0.5, height)
+	return maxf(lerpf(height, (tread - shift * 0.8) * RISE, 0.72 * fade), 0.0)
 
 
 func _disturb(at: Vector2, radius: float) -> void:
@@ -137,6 +172,13 @@ func elevation(at: Vector2) -> float:
 		lerpf(heights[k + STRIDE], heights[k + STRIDE + 1], u), p.y - floorf(p.y))
 
 
+## How much traffic or shingle keeps plants from growing here.
+func worn(at: Vector2) -> float:
+	var p := Vector2i((at / CELL + OFFSET).round()).clamp(Vector2i.ZERO, GRID)
+	var k := p.x + p.y * STRIDE
+	return maxf(_trail[k], _shore[k])
+
+
 func mesh() -> ArrayMesh:
 	var indices := PackedInt32Array()
 	var vertices := PackedVector3Array()
@@ -154,7 +196,7 @@ func mesh() -> ArrayMesh:
 			var dz := heights[k - mini(y, 1) * STRIDE] - heights[k + mini(GRID.y - y, 1) * STRIDE]
 			vertices[k] = Vector3(p.x, heights[k], p.y)
 			normals[k] = Vector3(dx, CELL.x * 2.0, dz).normalized()
-			colors[k] = Color(_trail[k], _soil[k], 0, 1)
+			colors[k] = Color(_trail[k], _soil[k], _shore[k], 1)
 			if x == GRID.x or y == GRID.y:
 				continue
 			var i := (y * GRID.x + x) * 6
@@ -175,9 +217,24 @@ func mesh() -> ArrayMesh:
 	return result
 
 
+func shade(at: Vector2, height: float) -> void:
+	# Record a tree top so the lakes can mirror the tree line.
+	if _canopy.is_empty():
+		_canopy = heights.duplicate()
+	var p := Vector2i((at / CELL + OFFSET).round())
+	for y in range(maxi(p.y - 1, 0), mini(p.y + 2, GRID.y + 1)):
+		for x in range(maxi(p.x - 1, 0), mini(p.x + 2, GRID.x + 1)):
+			var k := x + y * STRIDE
+			var top := height if x == p.x and y == p.y else height * 0.55
+			_canopy[k] = maxf(_canopy[k], top)
+
+
+## Depth below datum in red, reflected skyline height in green.
 func bathymetry() -> Texture2D:
+	var skyline := heights if _canopy.is_empty() else _canopy
 	var bytes := PackedByteArray()
-	bytes.resize(heights.size())
-	for i in bytes.size():
-		bytes[i] = clampi(roundi(-heights[i] * 255.0), 0, 255)
-	return ImageTexture.create_from_image(Image.create_from_data(STRIDE, GRID.y + 1, false, Image.FORMAT_R8, bytes))
+	bytes.resize(heights.size() * 2)
+	for i in heights.size():
+		bytes[i * 2] = clampi(roundi(-heights[i] * 255.0), 0, 255)
+		bytes[i * 2 + 1] = clampi(roundi(skyline[i] / 3.4 * 255.0), 0, 255)
+	return ImageTexture.create_from_image(Image.create_from_data(STRIDE, GRID.y + 1, false, Image.FORMAT_RG8, bytes))

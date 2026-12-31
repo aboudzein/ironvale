@@ -1,5 +1,8 @@
 extends RefCounted
-## Faceted scenery templates. Each mesh is built once and instanced across the map.
+## Scenery templates. Each mesh is built once and instanced across the map.
+## Foliage meshes tag their surface in UV: sprays in 0..1, bark -1, blades -2.
+const BARK := Vector2(-1, 0)
+const BLADE := Vector2(-2, 0)
 var _tool := SurfaceTool.new()
 var _rng := RandomNumberGenerator.new()
 
@@ -78,51 +81,233 @@ func _finish(metal := 0.0, glow := Color.BLACK) -> ArrayMesh:
 	return _tool.commit()
 
 
-func pine() -> ArrayMesh:
-	_pole(Vector3(0, -0.1, 0), 0.038, 0.95, Color("725234"), 5)
-	var tiers := [0.2, 0.345, 0.475, 0.60, 0.71, 0.805]
-	var palette := [Color("254537"), Color("2a5239"), Color("38633c"),
-		Color("4d753a"), Color("6e8e42"), Color("90a854")]
-	for i in tiers.size():
-		var angle := i * 0.57
-		var radius := 0.276 - i * 0.033
-		var n := 16 if i < 4 else 10
-		var base := Vector3.UP * float(tiers[i])
-		var crown := base + Vector3.UP * (0.356 - i * 0.029)
-		var rim := _ring(base, radius, n, angle, 1.0)
-		var shoulders := _ring(base.lerp(crown, 0.48), radius * 0.42, n, angle, 0.73)
-		_band(rim, shoulders, palette[i], true)
-		_cap(shoulders, crown, palette[i].lightened(0.055))
-		_cap(rim, base + Vector3.UP * 0.026, palette[i].darkened(0.31))
-	return _finish()
+func _leaf(p: Vector3, uv: Vector2, normal: Vector3, color: Color) -> void:
+	_tool.set_uv(uv)
+	_tool.set_normal(normal)
+	_tool.set_color(color)
+	_tool.add_vertex(p)
 
 
-func rock(gold := false) -> ArrayMesh:
-	var n := 7
-	var tone := Color("c98626") if gold else Color("807b6c")
-	var yaw := _rng.randf() * PI
-	var foot := _ring(Vector3.DOWN * 0.27, 0.52, n, yaw, 0.44)
-	var base := _ring(Vector3.UP * 0.09, 0.53, n, yaw, 0.60)
-	var belt := _ring(Vector3(0.058,0.44,0.014), 0.42, n, yaw + 0.08, 0.73)
-	var top := _ring(Vector3(0.023,0.63,0.032), 0.29, n, yaw + 0.19, 0.86)
-	_band(foot, base, tone.darkened(0.4), true)
-	_band(base, belt, tone.darkened(0.18), true)
-	_band(belt, top, Color("f4ac2e") if gold else tone.lightened(0.16), true)
-	_cap(top, Vector3(0.08,0.67,0.01), Color("ffe570") if gold else tone.lightened(0.22))
-	return _finish(0.27 if gold else 0.0, Color("c37109") if gold else Color.BLACK)
+func _quad(p: Array[Vector3], uv: Array[Vector2], n: Array[Vector3], c: Array[Color]) -> void:
+	for i in [0, 1, 2, 1, 3, 2]:
+		_leaf(p[i], uv[i], n[i], c[i])
 
 
-func tuft() -> ArrayMesh:
+func _limb(from: Vector3, to: Vector3, r0: float, r1: float, tone: Color, n := 6) -> void:
+	var axis := (to - from).normalized()
+	var u := axis.cross(Vector3.FORWARD if absf(axis.y) > 0.8 else Vector3.UP).normalized()
+	var v := axis.cross(u)
+	for i in n:
+		var a := u * cos(TAU * i / n) + v * sin(TAU * i / n)
+		var b := u * cos(TAU * (i + 1) / n) + v * sin(TAU * (i + 1) / n)
+		_quad([from + a * r0, from + b * r0, to + a * r1, to + b * r1],
+			[BARK, BARK, BARK, BARK], [a, b, a, b], [tone, tone, tone, tone])
+
+
+## One needle spray bent over its midpoint. `lift` and `sag` are the heights of
+## the middle and the tip, relative to the point where it leaves the trunk.
+func _spray(at: Vector3, yaw: float, reach: float, width: float, lift: float, sag: float, tile: Vector2, tone: Color, dark: float) -> void:
+	var out := Vector3(cos(yaw), 0, sin(yaw))
+	var side := Vector3(-out.z, 0, out.x) * width * 0.5
+	var roll := Vector3.UP * width * _rng.randf_range(-0.16, 0.16)
+	var points: Array[Vector3] = [at, at + out * reach * 0.52 + Vector3.UP * lift, at + out * reach + Vector3.UP * sag]
+	var shades := [dark, lerpf(dark, 1.0, 0.62), 1.0]
+	for i in 2:
+		var p: Array[Vector3] = []
+		var uv: Array[Vector2] = []
+		var n: Array[Vector3] = []
+		var c: Array[Color] = []
+		for j in [i, i + 1]:
+			for s in [-1.0, 1.0]:
+				# Outer edges hang lower, giving every bough a rounded back.
+				p.append(points[j] + (side + roll) * s - Vector3.UP * width * 0.13)
+				uv.append(tile + Vector2([0.02, 0.5, 0.98][j], 0.5 + 0.46 * s) * 0.5)
+				n.append((out * (0.25 + 0.42 * j) + Vector3.UP * 0.95 + side.normalized() * s * 0.5).normalized())
+				var glow: float = shades[j]
+				c.append(Color(tone.r * glow, tone.g * glow, tone.b * glow, 1.0 - 0.45 * j * at.y))
+		_quad(p, uv, n, c)
+
+
+func _plant(material: Material) -> ArrayMesh:
+	_tool.set_material(material)
+	return _tool.commit()
+
+
+## Five conifers: tall spruce, broad fir, sapling, Scots pine and a dead snag.
+func pine(material: Material, form := 0) -> ArrayMesh:
+	var bark := Color(1, 1, 1, 1)
+	var lean := Vector3(_rng.randf_range(-0.03, 0.03), 0, _rng.randf_range(-0.03, 0.03))
+	var top := lean + Vector3.UP * (1.0 if form != 3 else 0.93)
+	var girth: float = [0.024, 0.030, 0.020, 0.032, 0.026][form]
+	if form == 3:
+		bark = Color(1.65, 1.12, 0.78, 1)
+	elif form == 4:
+		bark = Color(1.9, 1.9, 1.85, 1)
+	_limb(Vector3(0, -0.12, 0), top * 0.5, girth * 1.25, girth * 0.72, bark)
+	_limb(top * 0.5, top, girth * 0.72, 0.003, bark)
+	var whorls: int = [24, 21, 15, 12, 10][form]
+	var start: float = [0.10, 0.07, 0.04, 0.44, 0.22][form]
+	var spread: float = [0.215, 0.285, 0.30, 0.27, 0.16][form]
+	var tile: Vector2 = [Vector2(0, 0), Vector2(0.5, 0), Vector2(0, 0), Vector2(0, 0.5), Vector2(0.5, 0.5)][form]
+	for i in whorls:
+		var t := (i + _rng.randf_range(-0.22, 0.22)) / whorls
+		t = clampf(t, 0.0, 1.0)
+		var y := lerpf(start, 0.965, t)
+		var fullness := pow(1.0 - t, 0.82) * minf(1.0, 0.70 + t * 2.4) + 0.10
+		if form == 3:
+			fullness = sqrt(maxf(0.0, 1.0 - pow(t * 1.25 - 0.32, 2.0))) * 0.98
+		var count := 8 if form < 3 and t < 0.6 else 6
+		if form == 4:
+			count = 3
+		var phase := _rng.randf() * TAU
+		for j in count:
+			if form == 3 and _rng.randf() < 0.13 or form == 4 and _rng.randf() < 0.3:
+				continue
+			var reach := spread * fullness * _rng.randf_range(0.62, 1.22)
+			var yaw := phase + TAU * (j + _rng.randf_range(-0.24, 0.24)) / count
+			var pitch: float = lerpf([-0.42, -0.24, -0.10, 0.10, -0.2][form], 0.42, t * t)
+			pitch += _rng.randf_range(-0.12, 0.12)
+			var tone := Color.WHITE * _rng.randf_range(0.72, 1.36)
+			tone = tone.lerp(Color(1.42, 1.30, 0.88), t * 0.34)
+			var width := reach * (0.92 if form == 3 else 0.74)
+			_spray(top * (y / top.y), yaw, reach, width, reach * (pitch * 0.42 + 0.07), reach * pitch, tile, tone, 0.24 + 0.34 * t)
+	if form != 4:
+		for j in 3:
+			_spray(top * 0.93, j * TAU / 3.0, 0.045, 0.07, 0.05, 0.085, tile, Color(1.3, 1.25, 0.9), 0.7)
+	return _plant(material)
+
+
+## Low juniper mats that soften the edge of a grove or an outcrop.
+func shrub(material: Material) -> ArrayMesh:
+	for i in 21:
+		var ring := i % 3
+		var tone := Color(0.95, 1.0, 0.72) * _rng.randf_range(0.62, 1.05)
+		_spray(Vector3(_rng.randf_range(-0.08, 0.08), 0.03 + ring * 0.05, _rng.randf_range(-0.08, 0.08)), i * 2.4,
+			0.42 - ring * 0.09, 0.27, 0.10 + ring * 0.05, 0.02 + ring * 0.09, Vector2(0, 0.5), tone, 0.35)
+	return _plant(material)
+
+
+## A windthrown trunk with its broken limbs.
+func deadfall(material: Material) -> ArrayMesh:
+	var gray := Color(1.7, 1.62, 1.5, 1)
+	var a := Vector3(-0.5, 0.035, 0)
+	var b := Vector3(0.5, 0.028, 0.05)
+	_limb(a, b, 0.044, 0.022, gray, 8)
+	var cut := Color(3.6, 3.0, 2.2, 1)
+	_limb(a, a - Vector3(0.002, 0, 0), 0.044, 0.0, cut, 8)
 	for i in 6:
-		var p := Vector3(_rng.randf_range(-0.036,0.036), 0, _rng.randf_range(-0.034,0.034))
-		var h := _rng.randf_range(0.038,0.105)
-		var side := Vector3(cos(i), 0, sin(i)) * 0.011
-		_face(p - side, p + side, p * 2.0 + Vector3.UP * h, Color("a9b654") * _rng.randf_range(0.65,1.04))
-	var mesh := _finish()
-	var mat := mesh.surface_get_material(0) as StandardMaterial3D
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.albedo_color = Color(0.98, 0.98, 0.91)
-	return mesh
+		var at := a.lerp(b, _rng.randf_range(0.25, 0.95))
+		var way := Vector3(_rng.randf_range(0.2, 0.8), _rng.randf_range(0.1, 0.9), _rng.randf_range(-1, 1)).normalized()
+		_limb(at, at + way * _rng.randf_range(0.06, 0.17), 0.010, 0.003, gray, 4)
+	return _plant(material)
+
+
+## Weathered joint blocks. An icosphere is cut by random fracture planes, then
+## its beds erode back into shallow shelves. `detail` 1 is a cobble, 3 a landmark.
+func rock(material: Material, detail := 2) -> ArrayMesh:
+	var points := PackedVector3Array()
+	var faces := PackedInt32Array()
+	_sphere(detail, points, faces)
+	var planes := []
+	for i in 13:
+		var y := 1.0 - 2.0 * (i + 0.5) / 13.0
+		var way := Vector3(sqrt(1.0 - y * y) * cos(i * 2.4), y, sqrt(1.0 - y * y) * sin(i * 2.4))
+		way = (way + Vector3(_rng.randf(), _rng.randf(), _rng.randf()) * 0.7 - Vector3.ONE * 0.35).normalized()
+		planes.append(Plane(way, _rng.randf_range(0.37, 0.54)))
+	var noise := FastNoiseLite.new()
+	noise.seed = _rng.randi() % 9999
+	noise.frequency = 1.5
+	noise.fractal_octaves = 3
+	var dip := _rng.randf_range(-0.22, 0.22)
+	for i in points.size():
+		var way := points[i]
+		var r := 0.62
+		for plane: Plane in planes:
+			var facing := way.dot(plane.normal)
+			if facing > 0.1:
+				r = minf(r, plane.d / facing)
+		var p := way * r * (1.0 + noise.get_noise_3dv(way) * 0.11)
+		if detail > 1:
+			var bed := (p.y + p.x * dip) * 5.6 + noise.get_noise_2d(way.x, way.z) * 0.9
+			var groove := 1.0 - smoothstep(0.0, 0.24, absf(bed - roundf(bed)))
+			var inset := 1.0 - groove * 0.10 - 0.075 * float(posmod(roundi(bed + 0.5), 3) == 1)
+			p = Vector3(p.x * inset, p.y, p.z * inset)
+		points[i] = Vector3(p.x * 1.08, p.y * 0.98 + 0.17, p.z * 1.08)
+	var normals := PackedVector3Array()
+	normals.resize(points.size())
+	for i in range(0, faces.size(), 3):
+		var n := (points[faces[i + 2]] - points[faces[i]]).cross(points[faces[i + 1]] - points[faces[i]])
+		for j in 3:
+			normals[faces[i + j]] += n
+	for i in range(0, faces.size(), 3):
+		var flat := (points[faces[i + 2]] - points[faces[i]]).cross(points[faces[i + 1]] - points[faces[i]]).normalized()
+		for j in 3:
+			# Keep broken arrises crisp while the faces themselves stay worn.
+			_tool.set_normal((normals[faces[i + j]].normalized() * 0.42 + flat * 0.58).normalized())
+			_tool.set_color(Color.WHITE)
+			_tool.add_vertex(points[faces[i + j]])
+	_tool.index()
+	_tool.set_material(material)
+	return _tool.commit()
+
+
+func _sphere(detail: int, points: PackedVector3Array, faces: PackedInt32Array) -> void:
+	var g := (1.0 + sqrt(5.0)) / 2.0
+	for p in [Vector3(-1, g, 0), Vector3(1, g, 0), Vector3(-1, -g, 0), Vector3(1, -g, 0),
+			Vector3(0, -1, g), Vector3(0, 1, g), Vector3(0, -1, -g), Vector3(0, 1, -g),
+			Vector3(g, 0, -1), Vector3(g, 0, 1), Vector3(-g, 0, -1), Vector3(-g, 0, 1)]:
+		points.append(p.normalized())
+	# Clockwise fronts, matching Godot's winding.
+	var list := [0, 5, 11, 0, 1, 5, 0, 7, 1, 0, 10, 7, 0, 11, 10, 1, 9, 5, 5, 4, 11, 11, 2, 10, 10, 6, 7, 7, 8, 1,
+		3, 4, 9, 3, 2, 4, 3, 6, 2, 3, 8, 6, 3, 9, 8, 4, 5, 9, 2, 11, 4, 6, 10, 2, 8, 7, 6, 9, 1, 8]
+	for level in detail:
+		var next := []
+		var middle := {}
+		for i in range(0, list.size(), 3):
+			var m := []
+			for j in 3:
+				var a: int = list[i + j]
+				var b: int = list[i + (j + 1) % 3]
+				var key := Vector2i(mini(a, b), maxi(a, b))
+				if not middle.has(key):
+					middle[key] = points.size()
+					points.append((points[a] + points[b]).normalized())
+				m.append(middle[key])
+			next.append_array([list[i], m[0], m[2], m[0], list[i + 1], m[1], m[2], m[1], list[i + 2], m[0], m[1], m[2]])
+		list = next
+	faces.append_array(PackedInt32Array(list))
+
+
+## A tussock of curved blades. `kind` 1 adds seed heads, 2 is lakeside sedge.
+func tuft(material: Material, kind := 0) -> ArrayMesh:
+	var tall: float = [1.0, 1.25, 2.3][kind]
+	var blades: int = [15, 13, 17][kind]
+	for i in blades:
+		var yaw: float = i * 2.4 + _rng.randf_range(-0.4, 0.4)
+		var out := Vector3(cos(yaw), 0, sin(yaw))
+		var root := out * _rng.randf_range(0.0, 0.045)
+		var h := _rng.randf_range(0.045, 0.105) * tall
+		var tip := root + out * h * _rng.randf_range(0.25, 0.85) + Vector3.UP * h
+		var bend := root + out * h * 0.13 + Vector3.UP * h * 0.60
+		var side := Vector3(-out.z, 0, out.x) * 0.0062
+		# Linear albedo. Straw is mixed with fresh growth in every clump.
+		var tone := Color(0.115, 0.150, 0.040).lerp(Color(0.31, 0.255, 0.115), _rng.randf() ** 2.2)
+		if kind == 2:
+			tone = Color(0.12, 0.165, 0.055).lerp(Color(0.30, 0.25, 0.12), _rng.randf())
+		var low := Color(tone.r * 0.42, tone.g * 0.42, tone.b * 0.42, 1.0)
+		var n := (Vector3.UP + out * 0.35).normalized()
+		_quad([root - side, root + side, bend - side * 0.8, bend + side * 0.8],
+			[BLADE, BLADE, BLADE, BLADE], [n, n, n, n], [low, low, tone, tone])
+		var end := Color(tone.r * 1.25, tone.g * 1.25, tone.b * 1.2, 0.4)
+		_leaf(bend - side * 0.8, BLADE, n, tone)
+		_leaf(bend + side * 0.8, BLADE, n, tone)
+		_leaf(tip, BLADE, n, end)
+		if kind == 1 and i % 3 == 0:
+			var seed_tone := Color(0.42, 0.33, 0.17, 0.4)
+			_leaf(tip - side * 1.3, BLADE, n, seed_tone)
+			_leaf(tip + side * 1.3, BLADE, n, seed_tone)
+			_leaf(tip + (tip - bend).normalized() * 0.03, BLADE, n, seed_tone)
+	return _plant(material)
 
 
 func station() -> ArrayMesh:

@@ -1,6 +1,8 @@
 # Art and sound
 
-The native game builds its original 3D [structures and vehicles](../native/client/models/), [terrain and scenery](../native/client/terrain/) and [supply crates](../native/client/world/cargo.gd) in Godot. The sidebar renders portraits from these same models. The ground shader and radar use the Twin Lakes painting.
+The native game builds its original 3D [structures and vehicles](../native/client/models/), [terrain and scenery](../native/client/terrain/) and [supply crates](../native/client/world/cargo.gd) in Godot. The sidebar renders portraits from the same models. The radar and browser prototype use the Twin Lakes painting.
+
+The native terrain shaders blend turf, soil, granite and beach shingle on a 3D landscape. The [texture generator](../native/client/terrain/textures/bake.py) produces the ground layers, surface detail, water ripples and branch atlas from seeded noise and brush strokes. To regenerate them, run `python3 bake.py` from that folder with NumPy, SciPy and Pillow installed, then reimport the project in Godot. The generated textures ship with the game. Players and contributors building the game need no Python environment.
 
 The terrain painting and browser sprite sheets are original game assets generated with OpenAI's built-in image generation tool for this project. They are included under the project license to the extent rights apply. The sprite sheets retain transparent backgrounds. The game selects individual frames in code. The source prompts below are useful for creating alternative art, but will not reproduce the same pixels.
 
