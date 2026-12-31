@@ -49,7 +49,10 @@ func list_slots() -> Array[Dictionary]:
 		# Reading the list never binds another battlefield or runs extensions.
 		var id: String = data.get("map_id", Maps.DEFAULT_ID)
 		entry.map = data.get("map_name", id.replace("-", " ").capitalize())
-		entry.mode = "No Rush" if data.get("no_rush", true) else "Classic"
+		if data.has("mode"):
+			entry.mode = "Skirmish"
+		else:
+			entry.mode = "No Rush" if data.get("no_rush", true) else "Classic"
 		entry.phase = data.get("phase", "prep")
 		entry.wave = data.wave
 		entry.credits = data.credits
@@ -69,7 +72,7 @@ func _valid_header(data: Dictionary) -> bool:
 		return false
 	if not data.get("credits") is int or data.credits < 0 or data.credits > 2147483647:
 		return false
-	if not data.get("no_rush", true) is bool or data.get("phase", "prep") not in ["prep", "combat"]:
+	if not City.valid_mode(data):
 		return false
 	if data.has("saved_usec") and (not data.saved_usec is int or data.saved_usec < 1):
 		return false

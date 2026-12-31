@@ -132,6 +132,27 @@ func explored() -> PackedByteArray:
 	return _remembered.duplicate()
 
 
+# Vehicles can move within their current cell between visibility updates.
+# Rebuilding from their newer coordinates would reveal ground on every load.
+func samples() -> PackedVector2Array:
+	return _positions.duplicate()
+
+
+func rebuild_sampled(data: Variant, buildings: Array, outposts: Array, tank: Vector2, units: Array) -> bool:
+	if not data is PackedVector2Array or data.size() != units.size() + 1:
+		return false
+	var observers := []
+	for i in data.size():
+		var sample: Vector2 = data[i]
+		var vehicle: Vector2 = tank if i == 0 else units[i - 1].pos
+		if not Terrain.inside(sample) or Vector2i(sample / CELL) != Vector2i(vehicle / CELL):
+			return false
+		if i > 0:
+			observers.append({"pos": sample, "sight": units[i - 1].sight})
+	rebuild(buildings, outposts, data[0], observers)
+	return true
+
+
 func restore(data: PackedByteArray) -> bool:
 	if data.size() != width * height:
 		return false
