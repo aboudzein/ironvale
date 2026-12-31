@@ -8,6 +8,7 @@ const Routes = preload("res://game/navigation.gd")
 const Waves = preload("res://game/waves.gd")
 const Combat = preload("res://game/combat.gd")
 
+const Directives = preload("res://game/directives.gd")
 const Industry = preload("res://game/industry.gd")
 const Army = preload("res://game/army.gd")
 const Deployment = preload("res://game/deployment.gd")
@@ -22,6 +23,7 @@ const IDLE := Vector2(-1, -1)
 var catalog: Dictionary
 var no_rush := false
 var industry := Industry.new()
+var directives := Directives.new()
 var deployment_error := ""
 var buildings: Array = []
 var enemies: Array = []
@@ -134,7 +136,8 @@ func refund(site: int) -> int:
 	return floori(buildings[site].spent * 0.75)
 
 
-func can_build(kind: String, pos: Vector2) -> String:
+# A commander may mark a site before its funds, power or workforce arrive.
+func site_problem(kind: String, pos: Vector2) -> String:
 	if _finished():
 		return "Mission complete"
 	if not catalog.has(kind) or kind == "hq":
@@ -154,6 +157,15 @@ func can_build(kind: String, pos: Vector2) -> String:
 	for b: Dictionary in buildings:
 		if Terrain.distance(pos, b.pos) < radius + b.radius + 8:
 			return "Site occupied"
+	return ""
+
+
+func can_build(kind: String, pos: Vector2) -> String:
+	var error := site_problem(kind, pos)
+	if error != "":
+		return error
+	var spec: Dictionary = catalog[kind]
+	var radius: float = spec.radius
 	if army.obstructs(pos, radius):
 		return "Move your vehicles first"
 	if Terrain.distance(tank.pos, pos) < radius + Routes.TANK_RADIUS:
@@ -177,6 +189,8 @@ func build(kind: String, pos: Vector2) -> String:
 	if not _reroute(candidate):
 		return "Keep a route to headquarters open"
 	buildings = candidate
+	if no_rush:
+		directives.dispatch.built(self, buildings.back())
 	credits -= catalog[kind].cost
 	intel.rebuild(buildings, outposts, tank.pos, army.units)
 	events.append({"type": "build", "pos": pos, "site": buildings.size() - 1, "kind": kind})
@@ -474,7 +488,9 @@ func update(dt: float) -> void:
 		if tank.moving:
 			_move_tank()
 		if no_rush:
+			var first := events.size()
 			credits += industry.step(TICK, buildings, army, tank.pos, events)
+			directives.step(self, first)
 			if not army.units.is_empty():
 				army.step(TICK, phase == "combat", enemies, events)
 				intel.scout(tank.pos, army.units)

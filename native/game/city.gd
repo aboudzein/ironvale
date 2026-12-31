@@ -21,6 +21,7 @@ static func capture(g: Mission) -> Dictionary:
 		"outposts": g.outposts.duplicate(), "explored": g.intel.explored(),
 		"vanguard": g.tank.pos, "heading": g.tank.angle, "destination": g.destination,
 		"army": g.army.snapshot(), "industry": g.industry.snapshot(),
+		"directives": g.directives.snapshot(),
 	}
 
 
@@ -95,6 +96,9 @@ static func restore(data: Dictionary, extras: Dictionary) -> Mission:
 	g.tank.pos = data.vanguard
 	g.tank.angle = data.heading
 	g.intel.rebuild(g.buildings, g.outposts, g.tank.pos, g.army.units)
+	# Restore marked sites only after their explored ground and supply claims.
+	if data.has("directives") and not g.directives.restore(data.directives, g):
+		return null
 	if data.destination != Mission.IDLE:
 		g.order(data.destination)
 	g._stage()
