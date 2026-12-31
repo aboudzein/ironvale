@@ -1,12 +1,24 @@
 # Ironvale
 
-[Play on desktop](#play-on-desktop) · [Defenses](#read-an-attack) · [Harvesters](#follow-a-harvester) · [Standing orders](#standing-orders) · [Build a city](#build-a-city) · [Controls](#controls) · [Maps](MAPS.md) · [Roadmap](ROADMAP.md) · [Make an extension](native/EXTENSIONS.md) · [Architecture](ARCHITECTURE.md) · [Contribute](CONTRIBUTING.md)
+[Play on desktop](#play-on-desktop) · [Skirmish](#command-a-faction) · [Defenses](#read-an-attack) · [Harvesters](#follow-a-harvester) · [Standing orders](#standing-orders) · [Build a city](#build-a-city) · [Controls](#controls) · [Maps](MAPS.md) · [Roadmap](ROADMAP.md) · [Make an extension](native/EXTENSIONS.md) · [Architecture](ARCHITECTURE.md) · [Contribute](CONTRIBUTING.md)
 
 ![Ironvale main menu with an ore harvester working outside a Highland Reach refinery](.github/main-menu.jpg)
 
-Ironvale is an open-source 3D strategy and tower defense game built in Godot. Explore the [shoreline of Twin Lakes](.github/shoreline.png), develop a city, train its army and defend headquarters through 12 waves.
+Ironvale is an open-source 3D strategy and tower defense game built in Godot. Explore the [shoreline of Twin Lakes](.github/shoreline.png), develop a city and field an army. Fight a rival base in Skirmish or defend against 12 waves in No Rush and Classic.
 
-Choose **New Game → Highland Reach → No Rush → Start with Outpost**. Highland Reach has nine times the area of Twin Lakes. You can pick one of four suggested HQ sites or start anywhere on clear terrain. Starting with the outpost gives you a working refinery from the first second.
+Choose **New Game → Highland Reach → Skirmish → Start with Outpost**. Highland Reach has nine times the area of Twin Lakes. You can pick one of four suggested HQ sites or start anywhere on clear terrain. Starting with the outpost gives you a working refinery from the first second.
+
+## Command a faction
+
+You lead **Vale Command**. Across the map, the **Cinder Union** has a headquarters, a refinery and a vehicle factory. The red diamond previews the rival HQ for your chosen start. The rest of the base stays hidden until you scout it.
+
+1. **Build during the ceasefire.** There is no timer. Place Vehicle Works, upgrade it once and train two tanks. Defend your HQ before moving out. The Union earns credits and alloy and can park six completed vehicles.
+2. **Declare war** on the right or press **Space**. The rival sends its reserves first, then vehicles it can afford to manufacture. A lull gives you time to regroup. The war continues until a headquarters falls.
+3. **Go on the offensive.** Select units with a drag box, **T** for Vanguard or **G** for the trained army. Click **Locate HQ**, then right-click the red diamond. The group finds firing positions. A new target becomes the priority for friendly vehicles in range.
+4. **Choose your target.** Destroy the refinery to stop new income. Destroy the factory to stop production and HQ repairs. Vehicles already built can still fight. Destroy the HQ to win. If your own HQ falls, you lose.
+5. **Use support.** During war, press **Space** and click visible ground for an airstrike. It recharges in 60 seconds. Shield arrays recover one charge every 30 seconds.
+
+**Pause → Save Game** keeps the ceasefire or active war, including both economies, orders and units. **New Game** starts a separate match. This first opponent follows a fixed production plan and uses role-specific vehicle tactics. Player vehicles do not yet take damage. Persistent worlds, multiple AI rivals and multiplayer are on the [roadmap](ROADMAP.md).
 
 ## Read an attack
 
@@ -19,19 +31,19 @@ Choose **New Game → Highland Reach → No Rush → Start with Outpost**. Highl
 - **Siege vehicles** deploy, aim and fire twice before advancing again. A **Rocket Rack** favors siege vehicles and fires a three-rocket salvo. Hit the gun during deployment or aim to stop an incoming shot.
 - **Radar Stations** spot distant columns for **Heavy Mortars**. Mortars can fire at unseen contacts, with a blind spot inside 220 ground units. Send a scout to reveal the terrain for construction.
 
-In No Rush, open **Defense** on the right and use `[` and `]` to page through the cards. The original Cannon, Missiles and Tesla Coil are still available. Each of the eight core defenses has three levels. See the [20-option defense study](DEFENSES.md) for the five additions and fifteen future possibilities.
+In Skirmish or No Rush, open **Defense** on the right and use `[` and `]` to page through the cards. The original Cannon, Missiles and Tesla Coil are still available. Each of the eight core defenses has three levels. See the [20-option defense study](DEFENSES.md) for the five additions and fifteen future possibilities.
 
 ## Follow a harvester
 
 [Watch a trip from the ore field to the refinery](https://aboudzein.github.io/ironvale/harvest.mp4). Click the yellow truck and press **I** to follow it. The cutter lowers, the belt feeds the bed and the truck returns to tip its load onto the receiving grate. Press **I** or **Esc** to return. Click its refinery for the route, cargo level and delivery count. The city ledger (**C**) separates regular production from ore receipts.
 
-Each No Rush refinery sends out one harvester even when automatic spending is off. A level 1 load is worth **55 credits and 2 alloy**. Level 2 pays **75 and 3**, and level 3 pays **100 and 4**. The stockpile changes when unloading finishes. Short journeys pay more often. Deposits can supply multiple refineries and currently never run out.
+Each player refinery in Skirmish or No Rush sends out one harvester even when automatic spending is off. A level 1 load is worth **55 credits and 2 alloy**. Level 2 pays **75 and 3**, and level 3 pays **100 and 4**. The stockpile changes when unloading finishes. Short journeys pay more often. Deposits can supply multiple refineries and currently never run out.
 
 Explore to find ore. Building across a route sends the truck around the obstruction. If the route is sealed, the truck waits until you open a path or discover an accessible deposit. The refinery keeps its regular ten-second output. Selling the refinery retires its truck and forfeits any undelivered load.
 
 ## Standing orders
 
-In **No Rush**, command the city by setting spending priorities, marking future building sites and choosing the army you want. [Watch a 29-second time-lapse](https://aboudzein.github.io/ironvale/command.mp4) of a four-site expansion, from marking the ground to the arrival of the sixth vehicle. The middle of the recording is accelerated 10×.
+In **Skirmish** and **No Rush**, command the city by setting spending priorities, marking future building sites and choosing the army you want. [Watch a 29-second time-lapse](https://aboudzein.github.io/ironvale/command.mp4) of a four-site expansion, from marking the ground to the arrival of the sixth vehicle. The middle of the recording is accelerated 10×.
 
 ![The standing orders console with an army goal, upgrade levels and protected reserves](.github/standing-orders.png)
 
@@ -41,7 +53,7 @@ In **No Rush**, command the city by setting spending priorities, marking future 
 2. Press **O** or click **Orders** on the right. Choose **Army**. The preset turns on automatic spending and sets a force of two scouts, three tanks and one siege vehicle. It also authorizes factory, power, housing and refinery upgrades. You can change any target.
 3. Keep **300 credits** available for emergency defenses, or set your own credit and alloy reserves. Choose **Set Point** and click explored open ground for new vehicles to assemble there. The city resumes. Press **F** to speed it up.
 4. Scout with Vanguard while the city grows. Press **O** again to see the last purchase, what's waiting and which targets are met. The console pauses the simulation while you make changes. Switching automation off stops new purchases. Paid work finishes, and the rally point stays active until you clear it.
-5. Start a wave with **Space** when you are ready. The city follows your standing orders during combat too. Use **P → Save Game** to keep your orders, marked sites, queues and rally point.
+5. Press **Space** when ready to declare war in Skirmish or start a wave in No Rush. The city follows your standing orders during combat too. Use **P → Save Game** to keep your orders, marked sites, queues and rally point.
 
 **Industry** favors economic upgrades. **Defense** strengthens power plants and towers. Each preset replaces the previous upgrade and force targets and keeps your reserves, marked sites and rally point. **City** or **Army** decides who gets the first chance to spend. Manual purchases can use reserves. All factories count both deployed and paid vehicles toward the same targets. Lowering a target keeps existing units and orders intact.
 
@@ -53,7 +65,7 @@ In **No Rush**, command the city by setting spending priorities, marking future 
 2. **Grow the city.** Housing brings tax income and crew. Power plants expand the grid. Refineries supply credits and alloy. Build near gold ore to shorten your supply lines. Service roads appear automatically between nearby economic buildings. They do not restrict movement.
 3. **Upgrade.** Select a building and hover over Upgrade to see the next tier. A level-two factory unlocks tanks, and level three unlocks siege vehicles. Upgrades speed up queued work. Orders reserve credits, alloy and crew immediately. Undo Last refunds the newest order.
 4. **Command your army.** Press **G** and right-click a flank. Scouts reveal ground, tanks hold approaches and siege guns hit groups. Vehicles fire automatically. Vanguard can collect supply crates worth 100 credits and capture permanent lookouts.
-5. **Save your game.** Press **P → Save Game** and choose one of [five local slots](.github/saved-games.jpg). You can save during a wave in either mode. Occupied slots ask before replacing a game. Older cities appear in slot 1. **Continue** loads the most recent save. **Load Game** opens the full list from the title screen or the pause menu. Save before leaving a mission to keep your progress.
+5. **Save your game.** Press **P → Save Game** and choose one of [five local slots](.github/saved-games.jpg). You can save during combat in all three modes. Occupied slots ask before replacing a game. Older cities appear in slot 1. **Continue** loads the most recent save. **Load Game** opens the full list from the title screen or the pause menu. Save before leaving a mission to keep your progress.
 
 ### Watch a tank roll off the line
 
@@ -67,7 +79,7 @@ Press **N** to [survey the battlefield](.github/deployment.png). Use the arrows 
 
 For a broad, flat building area, download [Foundry Plains](https://aboudzein.github.io/ironvale/foundry-plains.json) and load it with **N → Import Map**. Its three starting sites share a broad plain. The outpost refinery is close to ore.
 
-Choose a clear HQ site and **Deploy HQ** to start with Vanguard and 1,800 credits, or use **Start with Outpost**. All eight enemy approaches adapt to your base. **Classic** keeps the original wave payouts, starting defenses and single scout. Both modes support removable weapon packs.
+Choose a clear HQ site and **Deploy HQ** to start with Vanguard and 1,800 credits, or use **Start with Outpost**. Wave modes use eight enemy approaches. Skirmish routes attackers from the rival factory. **Classic** keeps the original wave payouts, starting defenses and single scout. All three modes support removable weapon packs.
 
 ## Play on desktop
 
@@ -110,8 +122,9 @@ To reduce scenery and shadow detail, launch with `-- --detail=low`. For example,
 | Command vehicles | Press `G` for all trained vehicles. Right-click terrain or radar to move your selection. |
 | Inspect | Select one vehicle or building, then press `I` to move close. Press `I` again or `Esc` to return. |
 | Upgrade or sell | `U` upgrades the selected buildings together or refits one trained vehicle. Improve Vanguard by upgrading HQ. Sell buildings individually. |
-| Start a wave | Press `Space` during preparation. |
-| Call an airstrike | Press `Space` in combat, then click the target. You get one strike per wave. |
+| Engage | Press `Space` to declare war in Skirmish or launch the next wave in No Rush and Classic. |
+| Attack a base | Select vehicles and right-click the rival HQ or a scouted structure. Use **Locate HQ** to find the objective. |
+| Call an airstrike | Press `Space` in combat, then click the target. Skirmish requires direct sight and recharges in 60 seconds. Other modes grant one strike per wave. |
 | Cycle game speed · mute · pause | `F` · `M` · `P` |
 | Cancel a selection or pause | `Esc` |
 | Field manual · extensions · fullscreen | `H` · `E` · `F11` |
