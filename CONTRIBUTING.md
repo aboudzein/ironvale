@@ -15,7 +15,7 @@ scripts/test-native.sh
 godot --path native
 ```
 
-The script imports the project, runs the simulation, registry and client tests, then imports a clean copy without packs or source modules. Set `GODOT` to an alternate editor executable if needed. For packaging changes, run `scripts/build-macos.sh` on Apple silicon or `scripts/build-native.sh` on Linux and test the extracted game.
+The script imports the project, runs the simulation, industry, army, save, model, registry and client tests, then imports a clean copy without packs or source modules. Set `GODOT` to an alternate editor executable if needed. For packaging changes, run `scripts/build-macos.sh` on Apple silicon or `scripts/build-native.sh` on Linux and test the extracted game.
 
 Try an extension with a new skirmish, disable it, then start another. Check that changes never rewrite a battle in progress. For a balance change, describe the trade-off and give a reproducible build order or automated test. For a layout change, check a windowed game and fullscreen. Try a custom HQ, rotate the camera and check selection, construction, radar and fog alignment.
 

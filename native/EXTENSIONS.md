@@ -9,7 +9,7 @@ For a ready-made example, copy the entire [harbor folder](../examples/harbor/) i
 1. In Ironvale, press `E` to open **Extensions** and choose **Open Folder**.
 2. Create a subfolder named `harbor` and save the following JSON as `harbor/extension.json`. The filename matters. Keep one manifest per direct subfolder.
 3. Choose **Rescan** and enable **Harbor Guard** if needed. A skipped pack displays its validation error in the list.
-4. Choose **Apply & Restart** to replace the current base with a fresh skirmish, or close the menu to keep playing your existing battle. The registry gives each mission its own copy of the chosen weapons. Look for **Watchtower** on the next page of build cards if the first page is full.
+4. Choose **Apply & Restart** to replace the current base with a fresh skirmish, or close the menu to keep playing your existing battle. The registry gives each mission its own copy of the chosen weapons. In No Rush, look under **Defense**. Use the next page if the first is full.
 
 ```json
 {
@@ -37,6 +37,8 @@ For a ready-made example, copy the entire [harbor folder](../examples/harbor/) i
   ]
 }
 ```
+
+If a saved city uses a pack, keep that pack enabled when you load the city. Loading with a missing tower leaves the current game and the saved city intact.
 
 The game identifies this tower as `harbor.watch`. Use that ID when discussing a bug or testing the catalog. Keep the pack ID stable between versions so the player's preference carries over.
 
@@ -98,7 +100,7 @@ The optional `on_event` callback receives the event name and a copy of the paylo
 | Hook | Data |
 | --- | --- |
 | `on_event("start", payload)` | A fresh mission with its opening wave number. Reset mission-specific state here. |
-| `on_event("combat", payload)` | A chronological `events` array. Preparation also emits events such as `build`, `upgrade`, `sell`, `pickup` and `capture` (lookout `site` index and `pos`). Combat emits `wave`, `shot`, `strike`, `destroy`, `breach`, `clear`, `victory` and `defeat`. |
+| `on_event("combat", payload)` | A chronological `events` array. Preparation also emits events such as `build`, `upgrade`, `sell`, `pickup` and `capture` (lookout `site` index and `pos`). No Rush also emits `income` (credits in `amount` plus `alloy`), `blocked` (factory position and vehicle type) and `trained` (vehicle ID, kind, position and factory position in `site`). Combat emits `wave`, `shot`, `strike`, `destroy`, `breach`, `clear`, `victory` and `defeat`. |
 | `on_event("cue", payload)` | An interface cue named `select` or `error`. |
 | `on_event("mute", payload)` | A `muted` boolean. The [sound module](modules/sound/module.gd) joins the `ironvale_audio` group to expose the mute control. |
 

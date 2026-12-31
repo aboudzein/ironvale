@@ -1,16 +1,22 @@
 # Ironvale
 
-[Play on desktop](#play-on-desktop) · [Controls](#controls) · [Make an extension](native/EXTENSIONS.md) · [Architecture](ARCHITECTURE.md) · [Contribute](CONTRIBUTING.md)
+[Play on desktop](#play-on-desktop) · [Build a city](#build-a-city) · [Controls](#controls) · [Roadmap](ROADMAP.md) · [Make an extension](native/EXTENSIONS.md) · [Architecture](ARCHITECTURE.md) · [Contribute](CONTRIBUTING.md)
 
-![Twin Lakes in 3D with the blue Vanguard tank, the starting outpost and the command sidebar](.github/twin-lakes.png)
+![A working factory, housing towers and a newly trained column in Twin Lakes](.github/twin-lakes.png)
 
-Ironvale is an open-source 3D strategy and tower defense game built with Godot. Scout Twin Lakes, grow an industrial outpost and keep headquarters standing through 12 waves of scouts, tanks and siege armor.
+Ironvale is an open-source 3D strategy and tower defense game built in Godot. Explore the [shoreline of Twin Lakes](.github/shoreline.png), develop a city, train its army and defend headquarters through 12 waves.
 
-Start with a working outpost and 850 credits, or press **N** to [survey the valley](.github/deployment.png). Pick clear ground outside the red zones and choose **Deploy HQ** to start with Vanguard and 1,800 credits. All eight enemy approaches adapt to your base. Press **Esc** before deploying to return to your current game.
+## Build a city
 
-Send Vanguard to a gold flag to capture one of five lookouts. Scouted ground stays open for construction. Enemies disappear when they leave your line of sight, so a lookout can give you early warning after Vanguard moves on. Supply crates hold 100 credits each. Refineries near gold ore earn 55 extra credits per wave. Keep a path to HQ open from each approach.
+**No Rush** opens with a working outpost, Vanguard and 850 credits. Nothing attacks until you start a wave. There is no countdown between waves. Press **C** to inspect your [city ledger](.github/ledger.png).
 
-The native game includes one single-player map, one commandable tank, five core structures you can build and a removable Longbow artillery pack. Each launch starts a new skirmish. Extension preferences persist between sessions.
+1. **Start production.** In the City tab, choose Vehicle Works (400 credits) and click clear ground. Leave room around the doors. Click Scout to start the line. Every factory runs its own queue of up to five vehicles.
+2. **Grow the city.** Housing brings tax income and crew. Power plants expand the grid. Refineries supply credits and alloy. Build near gold ore for an extra 55 credits and 2 alloy every ten seconds. Service roads appear automatically between nearby economic buildings. They do not restrict movement.
+3. **Upgrade.** Select a building and hover over Upgrade to see the next tier. A level-two factory unlocks tanks, and level three unlocks siege vehicles. Upgrades speed up queued work. Orders reserve credits, alloy and crew immediately. Undo Last refunds the newest order.
+4. **Command your army.** Press **G** and right-click a flank. Scouts reveal ground, tanks hold approaches and siege guns hit groups. Vehicles fire automatically. Vanguard can collect supply crates worth 100 credits and capture five permanent lookouts.
+5. **Save between waves.** Choose **P → Save City** during preparation. This is one manual slot on this device. On a later launch, choose **P → Load City**. Production, the army, explored territory and upgrades resume. An unsaved game is lost when you quit.
+
+Press **N** to [survey the valley](.github/deployment.png). Choose a clear HQ site and **Deploy HQ** to start with Vanguard and 1,800 credits, or use **Start with Outpost**. All eight enemy approaches adapt to your base. **Classic** keeps the original wave payouts, starting defenses and single scout. Both modes support removable weapon packs.
 
 ## Play on desktop
 
@@ -30,32 +36,37 @@ godot --path native
 
 For an offline package, install the matching Godot 4.8 export templates. On a Mac, run `scripts/build-macos.sh` for `dist/Ironvale-macOS-arm64.zip`. On Linux, install the `zip` command and run `scripts/build-native.sh` for `dist/Ironvale-linux-x86_64.zip`. Set `GODOT` to your editor executable if needed.
 
+To reduce scenery and shadow detail, launch with `-- --detail=low`. For example, run `ironvale -- --detail=low` on Linux or `open -a Ironvale --args -- --detail=low` on macOS. The game selects this setting automatically on non-Arc Intel graphics and the llvmpipe software renderer. Use `-- --detail=high` to force full detail. Both settings use the same map and game rules.
+
 ## Controls
 
 | Action | Control |
 | --- | --- |
-| Choose a new HQ | Press `N` or select **Choose HQ Site** in the right sidebar before wave one. Deploying replaces the current game. |
-| Explore | Drag the ground, move to a screen edge, use `WASD` or the arrow keys, or pan on a trackpad. Scroll or pinch to zoom around the pointer. |
+| Choose a new HQ | Press `N` or open **New Skirmish** from the pause menu. Deploying replaces the current game. |
+| Explore | Middle-drag, Alt-drag, move to a screen edge, use `WASD` or the arrow keys, or pan on a trackpad. Scroll or pinch to zoom around the pointer. |
 | Rotate | Press `Q` or `R` to turn the view by 45°. Radar stays north-up. |
 | Jump to a flank | Click the minimap or a threat marker. Press `0` or `Home` to return to HQ and reset the view. |
 | Scout | Press `T` and click open ground, a lookout or a supply crate. You can also right-click terrain or the minimap. Vanguard fires automatically. |
-| Build | Select a card or press `1`–`6`, then click explored, clear ground. Hold `Shift` to repeat. Use `[` and `]` to page through extra cards. |
+| Build | Click a card or use its number key. Click explored, clear ground. Hold `Shift` to repeat. Use `[` and `]` for other pages. |
+| City economy | `C` opens or closes the ledger. |
+| Production | `B` selects the next factory or places your first. Use `1`–`3` while a factory is selected to queue vehicles. |
+| Command units | Click a vehicle, drag a selection box, Shift-click to change the group, or press `G` for all trained vehicles. Right-click terrain or radar to move. |
 | Upgrade or sell | Select a building. HQ upgrades increase power, income and tank damage. |
 | Start a wave | Press `Space` during preparation. |
 | Call an airstrike | Press `Space` in combat, then click the target. You get one strike per wave. |
-| Cycle combat speed · mute · pause | `F` · `M` · `P` |
+| Cycle game speed · mute · pause | `F` · `M` · `P` |
 | Cancel a selection or pause | `Esc` |
 | Field manual · extensions · fullscreen | `H` · `E` · `F11` |
 
 ## Make an extension
 
-Press **E → Open Folder**. Copy the whole [harbor](examples/harbor/) folder there. Select **Rescan**, then **Apply & Restart** and confirm. Find the Watchtower on the next page of building cards. Edit its cost or range in `extension.json` and rescan to try your own balance.
+Press **E → Open Folder**. Copy the whole [harbor](examples/harbor/) folder there. Select **Rescan**, then **Apply & Restart** and confirm. Find the Watchtower under Defense. Use the next page if the first is full. Edit its cost or range in `extension.json` and rescan to try your own balance.
 
 Player packs provide weapons and field tips using validated JSON. Trusted GDScript modules can add custom behavior from the source project. See the [extension guide](native/EXTENSIONS.md) for the API, examples and safety boundaries. The mission also runs with every optional feature removed.
 
 ## Development
 
-Run `scripts/test-native.sh` for simulation, extension, controls and core-only checks. The [architecture guide](ARCHITECTURE.md) maps features to folders. See [Contributing](CONTRIBUTING.md) for the workflow.
+Run `scripts/test-native.sh` for economy, army, save, model, simulation, extension, controls and core-only checks. The [architecture guide](ARCHITECTURE.md) maps features to folders. See [Contributing](CONTRIBUTING.md) for the workflow.
 
 The [earlier browser prototype](https://aboudzein.github.io/ironvale/) remains playable. It has separate browser saves and its own TypeScript runtime. With Node.js 22.18 or newer, use `npm ci` and `npm start` to run that version.
 

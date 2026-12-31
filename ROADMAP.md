@@ -1,0 +1,27 @@
+# Ironvale roadmap
+
+The first goal is a city worth defending. A player can spend an evening building industry, save the city, then return to command the army it produced. The order below is proposed. Each milestone has a playable test.
+
+## Current development · No Rush
+
+- [x] Choose an HQ site, explore Twin Lakes, capture lookouts and build on scouted land.
+- [x] Keep the camera, radar and tactical controls aligned as the 3D view rotates.
+- [x] Let housing, power and ore refineries support parallel vehicle factories. Keep Classic Defense available.
+- [x] Make every tier visible. Train three vehicle classes, select a group and issue orders.
+- [x] Save in preparation and restore the economy, production queues, army and explored ground.
+- [x] Check the [environment](.github/shoreline.png), [factory controls](.github/twin-lakes.png) and [deployment view](.github/deployment.png) at strategic and close zoom.
+- [x] Complete the desktop acceptance run on Linux and Apple silicon, including a clean build with optional features removed.
+
+**Acceptance run.** Start at the original outpost. Build a Vehicle Works, queue a scout, add housing and connect a refinery to ore. Upgrade the factory while it works. Save with a tank in production and reload. Order the group across the valley, defend the first wave and check that the next wave waits for your command.
+
+## Proposed next milestones
+
+| Priority | What the player gains | Test before moving on |
+| --- | --- | --- |
+| 1 · Logistics | See harvesters carry ore from new fields to refineries. | A round trip changes inventory. A blocked route gives a useful warning. Moving a refinery changes measured output. Save and reload two supply lines. |
+| 2 · Army command | Set factory rally points, recall groups, repair damaged vehicles and replace losses. | Move two formations independently through a narrow pass. Damaged units can return for repairs. Replacements reach the assigned rally point. |
+| 3 · Opponents and maps | Scout an enemy that can change its plan and exploit an exposed flank. | Two maps support complete games. Scouting gives advance warning. Repeating a seed and orders reproduces the same outcome. |
+| 4 · Creator tools | Build and share units and production rules as removable packs. | A sample pack can be installed and removed without editing the game. A save that needs a missing pack identifies it. Clean builds still run on both desktop targets. |
+| 5 · Scale | Command larger armies without losing responsiveness. | Record frame time, order latency, memory and simulation cost at increasing unit counts on both targets. Publish the measurements and choose optimizations from the bottlenecks. |
+
+100,000 moving units is a long-term research target. We have no measured capacity claim for it. See [the architecture](ARCHITECTURE.md) for the current boundaries and [contributing](CONTRIBUTING.md) for the test commands.
