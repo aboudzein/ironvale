@@ -39,6 +39,8 @@ var page := 0
 var pack_page := 0
 var kinds: Array = []
 var alert := ""
+var order_time := 0.0
+var _order := ""
 var bad_alert := false
 var alert_time := 0.0
 var map_rect := Rect2()
@@ -75,6 +77,7 @@ func setup(mission, controller, viewport, registry) -> void:
 	menu = ""
 	speed = 1
 	alert_time = 0
+	order_time = 0
 	extension_snapshot = registry.structures()
 	field_tips = registry.tips()
 	prepare_page()
@@ -91,7 +94,10 @@ func page_count() -> int:
 
 func switch_page(index: int) -> void:
 	if game.no_rush:
-		orders.cancel()
+		if view.planning:
+			view.placing = ""
+		else:
+			orders.cancel()
 	page = posmod(index, page_count())
 	prepare_page()
 
@@ -113,6 +119,11 @@ func notify(text: String, bad := false) -> void:
 	alert = text
 	bad_alert = bad
 	alert_time = 2.65
+
+
+func record_order(note: String) -> void:
+	_order = note
+	order_time = 3.6
 
 
 func _draw() -> void:
@@ -146,6 +157,15 @@ func _draw() -> void:
 		regions.clear()
 		Screens.draw(self)
 		return
+	if order_time > 0 and alert_time <= 0 and not camera.inspecting and not view.marquee.has_area():
+		var w := minf(530, BODY.get_string_size(_order, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + 116)
+		var receipt := Rect2(18,18,w,35)
+		if not receipt.grow(15).has_point(pointer):
+			box(receipt, Color("101819e6"), Color("475453"), 3)
+			draw_rect(Rect2(18,19,3,33), GREEN)
+			label("ORDERS", 34,35,17,GREEN)
+			line(Vector2(93,27),Vector2(93,45),EDGE)
+			label(_order, 107,35,16,WHITE,w-99,HORIZONTAL_ALIGNMENT_LEFT,BODY)
 	_tooltip()
 	if alert_time > 0:
 		var w := minf(790.0, BODY.get_string_size(alert, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x + 54)
@@ -271,7 +291,7 @@ func _card(r: Rect2, index: int, kind: String) -> void:
 	var selected: bool = view.placing == kind
 	var funded: bool = game.credits >= spec.cost
 	var powered: bool = game.used() + spec.power <= game.capacity()
-	var ready := funded and powered
+	var ready: bool = view.planning or (funded and powered)
 	var hover := menu == "" and r.has_point(pointer)
 	var p := r.position
 	var rim := Color("07090a")
@@ -319,7 +339,18 @@ func _selection(x: float, y: float) -> void:
 		return # Vehicle details already include orders and inspection.
 	var r := Rect2(x, y, INSIDE, 63)
 	var selected: int = view.selected
-	if view.sites.size() > 1:
+	if view.planning or view.rallying:
+		plate(r, Color("314952"), Color("18292e"), CYAN)
+		var text := "RALLY POINT" if view.rallying else "BUILD PLAN    /    %d SITES" % game.directives.dispatch.plans.size()
+		label(text, x+12, y+18, 20, CYAN, 224)
+		var hint := "Select a card or remove a site"
+		if view.rallying:
+			hint = "Choose explored ground"
+		elif view.placing != "":
+			hint = "Mark " + game.catalog[view.placing].name
+		label(hint, x+12, y+42, 15, WHITE, 226, HORIZONTAL_ALIGNMENT_LEFT, BODY)
+		button("cancel", Rect2(x+243, y+15, 33, 33), "×", false, 24)
+	elif view.sites.size() > 1:
 		_structure_group(r)
 	elif selected >= 0 and selected < game.buildings.size():
 		_structure(r, selected)
@@ -405,7 +436,16 @@ func _structure(r: Rect2, site: int) -> void:
 
 
 func _controls(x: float, y: float) -> void:
-	button("extensions", Rect2(x, y, 154 if sound_available else 203, 35), "EXTENSIONS", false, 18)
+	if game.no_rush:
+		var auto: bool = game.directives.enabled
+		var r := Rect2(x, y, 98 if sound_available else 120, 35)
+		button("directives", r, "")
+		draw_circle(Vector2(x+12,y+18),4.0,GREEN if auto else MUTED,true,-1,true)
+		label("ORDERS", x+21, y+17, 17, GREEN if auto else WHITE)
+		keycap(Rect2(r.end.x-24,y+8,17,19), "O", auto)
+		button("extensions", Rect2(r.end.x+4, y, 52 if sound_available else 79, 35), "PACKS", false, 15)
+	else:
+		button("extensions", Rect2(x, y, 154 if sound_available else 203, 35), "EXTENSIONS", false, 18)
 	var left := x + (160 if sound_available else 209)
 	button("speed", Rect2(left, y, 77, 35), "")
 	for dx in [13,22]:
@@ -466,6 +506,11 @@ func _tooltip() -> void:
 	var x := size.x - WIDTH - 16
 	if Rect2(map_rect.position.x+111, 251, 49, 28).has_point(pointer):
 		key = "lookouts"
+	if key == "directives":
+		var d: Dictionary = game.directives.report(game)
+		var status := "ON" if d.enabled else "OFF"
+		card_tip(x, "STANDING ORDERS    /    O", "SPENDING %s    •    %d PLANNED    •    L TO MARK" % [status, d.plans], d.reason if d.enabled else "Mark future sites, set army and upgrade targets, choose a rally point and keep a reserve.")
+		return
 	if key == "inspect":
 		var note := "Return to your previous view." if camera.inspecting else "Zoom in on this selection. Press I again to return."
 		card_tip(x, "INSPECT    /    I", "Q / R   ROTATE      •      HOME   RESET", note + " Pan or zoom at any time to take control.")

@@ -1,5 +1,6 @@
 extends RefCounted
 ## Modal pages share the same hit regions as the battlefield toolbar.
+const Standing = preload("res://client/ui/standing_panel.gd")
 const Ledger = preload("res://client/ui/ledger.gd")
 const PAGE_SIZE := 3
 const SELECT_HINT := "Left-drag a box to select vehicles or buildings. Vehicles take priority. Shift-drag adds to the group. Shift-click toggles one member."
@@ -15,6 +16,7 @@ static func draw(h) -> void:
 	h.draw_rect(screen, Color("030a11ad"))
 	h.area(screen, "block")
 	match h.menu:
+		"directives": Standing.draw(h)
 		"economy": Ledger.draw(h)
 		"extensions": _extensions(h)
 		"help":
@@ -87,12 +89,12 @@ static func _city_manual(h) -> void:
 	var topics := [
 		["CITY INCOME", "Earn credits and alloy every 10 seconds. C opens the ledger. F changes speed even between waves."],
 		["CAMERA", "WASD, middle-drag or Alt-drag to pan. Scroll to zoom. Q/R rotate. I inspects a selection or returns. Home resets."],
-		["BUILDING", "Build Housing for crew and power plants for the grid. Place refineries near gold ore for bonus credits and alloy."],
+		["PLANNING", "L marks future sites. Choose a card, then click explored land. Housing adds crew. Refineries earn more near ore."],
 		["SCOUTING", "Press T for Vanguard. Right-click to explore. Collect supply crates and capture gold flags for permanent vision."],
 		["VEHICLE WORKS", "B cycles through factories. Train scouts at level 1. Press U to upgrade buildings. Level 2 adds tanks, level 3 siege."],
 		["ARMY ORDERS", "Right-click to move the group. G selects all trained vehicles. U refits one vehicle or upgrades a building group."],
 		["DEFENSE", "Press Space to start each wave. During combat, press Space and click a target for one airstrike per wave."],
-		["SAVES & MODES", "Press P to save or load a city. Save between waves. Press N to start a new skirmish or switch to Classic."],
+		["STANDING ORDERS", "O sets budgets, rally points, army and upgrade targets. Save between waves with P. N opens New Skirmish."],
 	]
 	for i in topics.size():
 		var a := p + Vector2(32 + (i%2)*450, 170 + floori(i/2.0)*121)

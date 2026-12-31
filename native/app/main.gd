@@ -113,6 +113,7 @@ func _process(dt: float) -> void:
 	var active := hud.menu.is_empty()
 	var elapsed := minf(dt, 0.1) if active else 0.0
 	camera.advance(elapsed, size, controls.direction(hud.pointer, camera) if active else Vector2.ZERO)
+	hud.order_time = maxf(0, hud.order_time - elapsed)
 	hud.alert_time = maxf(0, hud.alert_time - elapsed)
 	var field := active and hud.hit(hud.pointer).is_empty()
 	var sim_dt := elapsed * (hud.speed if game.phase == "combat" or game.no_rush else 1)
@@ -132,6 +133,8 @@ func _process(dt: float) -> void:
 func _report(events: Array) -> void:
 	for event in events:
 		match event.type:
+			"rally_blocked": _notify("Rally blocked    •    " + event.text, true)
+			"automatic": hud.record_order(event.text)
 			"blocked": _notify("Factory exit blocked    •    Move vehicles away from the doors", true)
 			"capture": _notify("Lookout secured    •    Permanent radar coverage")
 			"pickup": _notify("Supply cache recovered    +%d credits" % event.amount)
@@ -202,6 +205,19 @@ func action(key: String) -> void:
 		return
 	modules.dispatch("cue", {"name": "select"})
 	match key:
+		"directives":
+			if game.no_rush and hud.menu == "":
+				if orders.view.planning or orders.view.rallying:
+					orders.cancel()
+				_open("directives")
+		"auto/plan", "auto/rally":
+			if game.no_rush and hud.menu in ["", "directives"]:
+				if hud.menu == "directives":
+					_resume_play()
+				if key == "auto/plan":
+					orders.plan_mode()
+				else:
+					orders.rally_mode()
 		"pause", "restart", "help", "extensions", "survey": _open(key)
 		"map_prev", "map_next":
 			if not maps.items.is_empty():
@@ -266,7 +282,11 @@ func action(key: String) -> void:
 		"pack_prev": hud.pack_page -= 1
 		"pack_next": hud.pack_page += 1
 		_:
-			if key.begins_with("train/"):
+			if key.begins_with("auto/") and hud.menu == "directives" and game.no_rush:
+				var issue := game.directives.change(key)
+				if not issue.is_empty():
+					_notify(issue, true)
+			elif key.begins_with("train/"):
 				orders.produce(key.trim_prefix("train/"))
 			elif key.begins_with("build/"):
 				orders.choose(key.trim_prefix("build/"))
