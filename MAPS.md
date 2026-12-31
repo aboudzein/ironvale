@@ -14,6 +14,14 @@ Choose **New Game** at launch or press **N** during play. Highland Reach is sele
 
 On Linux the default map directory is `~/.local/share/ironvale/maps`. On macOS it is `~/Library/Application Support/ironvale/maps`. To distribute an update without breaking existing saves, give the revision a new ID and keep the older file installed. To remove a local map, move its file out of the maps directory.
 
+## Plan for two headquarters
+
+In Skirmish, the red diamond previews the rival HQ for the selected site. Before you select a site, the preview uses the original outpost. Try selecting the marked location yourself. The rival relocates to the farthest viable alternative. The eight wave entrances still belong in the map file so the same map works in Classic and No Rush.
+
+Leave open ground around at least two widely separated starts. The rival needs a clear HQ, refinery, factory and an exit for its vehicles. Ironvale first checks numbered starts, then looks for fallback sites across the interior. It checks that the rival can march to your HQ and that Vanguard can reach the rival base. If both routes cannot be found, try a different start or give the bases more room.
+
+Run `godot --headless --path native --script res://tests/rival_test.gd -- /absolute/path/to/map.json` to check the outpost and every suggested site on your own map.
+
 ## Authoring coordinates
 
 The origin is the upper-left corner. Increasing X moves east and increasing Y moves south. Each point is an array `[x, y]`. Due to the angled camera, 100 horizontal units and 72 vertical units cover the same distance on the ground. Landmarks use the same scale on every map. Rocks and groves use a ground radius. Edges use two explicitly projected radii.
