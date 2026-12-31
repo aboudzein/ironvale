@@ -17,7 +17,7 @@ run() {
 
 run native --import
 run native --script res://tests/maps_test.gd -- "$PWD"/examples/maps/*.json
-for suite in architecture simulation extensions army industry models city save_slots wave_save behavior defenses haul_routes hauling terrain selection dispatch automation planning_input client; do
+for suite in architecture spacing simulation extensions army industry models city save_slots wave_save behavior defenses haul_routes hauling terrain selection dispatch automation planning_input client; do
   run native --script "res://tests/${suite}_test.gd"
 done
 

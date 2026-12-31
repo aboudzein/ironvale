@@ -2,6 +2,7 @@ extends RefCounted
 ## A grid guides long detours. Start, end and all movement stay in world space.
 
 const Terrain = preload("res://game/terrain.gd")
+const Spacing = preload("res://game/spatial/spacing.gd")
 const TANK_RADIUS := 40.0
 const UNIT_RADIUS := 28.0
 const CELL := Vector2(32.0, 32.0 * Terrain.ASPECT)
@@ -180,18 +181,18 @@ static func march(enemies: Array, dt: float) -> void:
 	# Nearest to the breach has right of way. A shooter keeps its place
 	# in the column until its finite attack finishes, even in a narrow pass.
 	enemies.sort_custom(_closer)
+	var grid := Spacing.new(enemies, dt) if enemies.size() >= Spacing.MIN_SIZE else null
 	for i in enemies.size():
 		var unit: Dictionary = enemies[i]
 		var stride: float = unit.speed * dt * (0.6 if unit.slow > 0 else 1.0)
 		unit.slow = maxf(0.0, unit.slow - dt)
-		if unit.get("action", "advance") != "advance":
-			continue
-		for j in i:
-			var front: Dictionary = enemies[j]
-			var spacing: float = (front.spacing + unit.spacing) * 0.5
-			stride = clampf(Terrain.distance(unit.pos, front.pos) - spacing, 0.0, stride)
-		advance(unit, unit.path, stride)
-		unit.distance -= stride
+		if unit.get("action", "advance") == "advance":
+			if i > 0 and stride > 0.0:
+				stride = grid.limit(unit, stride) if grid else Spacing.limit_group(unit, stride, enemies, i)
+			advance(unit, unit.path, stride)
+			unit.distance -= stride
+		if grid:
+			grid.insert(unit)
 
 
 static func _closer(a: Dictionary, b: Dictionary) -> bool:
