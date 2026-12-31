@@ -2,18 +2,19 @@
 
 [**Play Ironvale in your browser**](https://aboudzein.github.io/ironvale/) · [Field controls](#controls) · [Contribute](CONTRIBUTING.md)
 
-![A scout column approaches the first bend of the River Pass defenses](.github/river-pass.png)
+![Twin Lakes with the blue Vanguard tank at headquarters and supplies to the west](.github/twin-lakes.png)
 
+**Ironvale** is an open-source, isometric strategy game that combines base building with tower defense. Hold the command center through 12 waves of scouts, tanks and siege armor.
 
-The first convoy is waiting on the bridge. A cannon on the inside bend can hit it twice. A refinery on that same plot could pay for your next line of defenses. Which do you build?
+Before the first wave, try sending your Vanguard tank west to pick up a supply crate. Spend the credits on a forward cannon, or build a refinery near a gold deposit to earn more each wave. A refinery in an ore field pays an extra 55 credits per wave. Each supply crate is worth 100 credits once.
 
-**Ironvale** is an open-source, isometric tower defense game. Hold River Pass for 12 waves as scouts give way to tanks and siege armor. Build power plants to support more weapons, upgrade headquarters to open new sites, and call in one airstrike per wave.
+Twin Lakes is one continuous battlefield. Build on clear ground, use forests and rock formations to shape the approach, and watch for attacks from eight directions. Vehicles find new routes around construction, so leave a path to headquarters open from each direction. Later waves can split across four fronts at once.
 
-The current game is a single-player prototype with one map, a fixed enemy route and five buildable structures. There’s no campaign or multiplayer yet.
+The current prototype has one single-player map, one commandable tank and five buildable structures. There’s no campaign or multiplayer yet.
 
 ## Play
 
-Open the [live game](https://aboudzein.github.io/ironvale/) on desktop or mobile. Landscape mode shows the entire valley. You can pan around the map in portrait mode. If browser storage is available, the game saves your setup between waves. Reloading during combat takes you back to the start of that wave.
+Open the [live game](https://aboudzein.github.io/ironvale/) on desktop or mobile. Take as long as you like to explore and prepare, then choose **Start Wave**. If browser storage is available, reloading in combat restores the start of that wave. Twin Lakes uses its own save slot and leaves earlier River Pass saves intact.
 
 ### Run locally
 
@@ -30,18 +31,20 @@ The first install needs network access unless the packages are cached. `npm star
 
 | Action | Control |
 | --- | --- |
-| Build | Click a **+** site and a building card in either order. Keys `1`–`5` select cards. |
-| Upgrade or sell | Click an existing building to inspect its options. |
+| Explore | Drag the terrain, use `WASD` or the arrow keys, or move to an edge. Pinch or scroll to zoom. |
+| Jump to a flank | Tap the minimap or a red threat marker. Press `Home` or use the minimap’s focus button to return to HQ. |
+| Command Vanguard | Select **Vanguard** or press `T`, then tap open ground or a supply crate. You can also right-click the terrain or minimap to send the tank. It fires automatically. |
+| Build | Select a card or press `1`–`5`, then tap clear ground. Hold `Shift` while placing to build more of the same type. |
+| Upgrade or sell | Select a building to see its options. HQ upgrades improve power, income and tank damage. |
 | Start a wave | Press `Space` during preparation. |
-| Call an airstrike | Press `Space` during combat, then click the target on the battlefield. |
-| Move the camera | Drag to pan, scroll to zoom, or click the minimap. |
+| Call an airstrike | Press `Space` during combat, then click the target. One strike is available per wave. |
 | Cycle speed · mute · pause | `F` · `M` · `P` |
 | Cancel a selection or pause | `Esc` |
 | Open the field manual | `?` |
 
 ## Contributing
 
-Run `npm run check` for TypeScript checks and `npm test` for the simulation tests. See [Contributing](CONTRIBUTING.md) for playtesting and commit guidelines.
+Run `npm run check` for TypeScript checks and `npm test` for camera, simulation and checkpoint tests. See [Contributing](CONTRIBUTING.md) for playtesting and commit guidelines.
 
 ## License
 
