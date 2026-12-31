@@ -81,7 +81,8 @@ func _activate(next: Mission) -> void:
 	hud.save_error = ""
 	controls.reset()
 	_pages.clear()
-	modules.dispatch("start", {"mode": "skirmish"} if game.factions else {"wave": game.wave})
+	var mode := "skirmish" if game.factions else ("no_rush" if game.no_rush else "classic")
+	modules.dispatch("start", {"mode": mode, "wave": game.wave})
 
 
 func _exit_tree() -> void:

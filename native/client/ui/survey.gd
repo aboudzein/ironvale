@@ -117,6 +117,16 @@ func draw(h) -> void:
 		var top := center.y-57 if center.y > 62 else center.y+32
 		h.box(Rect2(left, top, 136, 24), h.INK, h.RED, 3)
 		h.label("CINDER UNION HQ", left, top+12, 15, h.WHITE, 136, HORIZONTAL_ALIGNMENT_CENTER)
+		var home := camera.to_screen(site if ready() else Terrain.START[0])
+		var tag := "VALE COMMAND" if ready() else "YOUR OUTPOST"
+		var tag_x := clampf(home.x - 68, 6, field.end.x - 142)
+		var tag_y := home.y + 34 if home.y + 66 < field.end.y else home.y - 58
+		h.box(Rect2(tag_x,tag_y,136,24), h.INK, h.CYAN, 3)
+		h.label(tag, tag_x, tag_y+12, 15, h.WHITE, 136, HORIZONTAL_ALIGNMENT_CENTER)
+		if not ready():
+			h.draw_circle(home, 8, h.INK, true, -1, true)
+			h.draw_circle(home, 5, h.CYAN, true, -1, true)
+			h.draw_arc(home, 16, 0, TAU, 32, h.CYAN, 2, true)
 	if ready():
 		Ink.ellipse(h, camera.to_screen(site), 33, Terrain.ASPECT, h.CYAN, 3)
 	if Terrain.inside(preview):

@@ -9,7 +9,7 @@ For a ready-made example, copy the entire [harbor folder](../examples/harbor/) i
 1. In Ironvale, press `E` to open **Extensions** and choose **Open Folder**.
 2. Create a subfolder named `harbor` and save the following JSON as `harbor/extension.json`. The filename matters. Keep one manifest per direct subfolder.
 3. Choose **Rescan** and enable **Harbor Guard** if needed. A skipped pack displays its validation error in the list.
-4. Choose **Apply & Restart** to replace the current base with a fresh skirmish, or close the menu to keep playing your existing battle. The registry gives each mission its own copy of the chosen weapons. In No Rush, look under **Defense**. Use the next page if the first is full.
+4. Choose **Apply & Restart** to replace the current base with a fresh skirmish, or close the menu to keep playing your existing battle. The registry gives each mission its own copy of the chosen weapons. In Skirmish and No Rush, look under **Defense**. Use the next page if the first is full.
 
 ```json
 {
@@ -99,8 +99,8 @@ The optional `on_event` callback receives the event name and a copy of the paylo
 
 | Hook | Data |
 | --- | --- |
-| `on_event("start", payload)` | A fresh mission with its opening wave number. Reset mission-specific state here. |
-| `on_event("combat", payload)` | A chronological `events` array. Preparation also emits events such as `build`, `upgrade`, `sell`, `pickup` and `capture` (lookout `site` index and `pos`). No Rush also emits `delivery` (dock position, refinery `home`, credits in `amount` and `alloy`), `income` (credits in `amount` plus `alloy`), `blocked` (factory position and vehicle type) and `trained` (vehicle ID, kind, position and factory position in `site`). Combat emits `incoming` (attacker ID, origin, target position and damage, with zero indicating suppression), `shield` (source, protected position and charges spent), `jammed` (disabled site position), `wave`, `shot`, `strike`, `destroy`, `breach`, `clear`, `victory` and `defeat`. |
+| `on_event("start", payload)` | Reset mission state here. Read `mode` for `skirmish`, `no_rush` or `classic`. Older modules can still read `wave`, which stays at 1 throughout Skirmish. |
+| `on_event("combat", payload)` | A chronological `events` array. Preparation also emits events such as `build`, `upgrade`, `sell`, `pickup` and `capture` (lookout `site` index and `pos`). Skirmish and No Rush also emit `delivery` (dock position, refinery `home`, credits in `amount` and `alloy`), `income` (credits in `amount` plus `alloy`), `blocked` (factory position and vehicle type) and `trained` (vehicle ID, kind, position and factory position in `site`). Combat emits `incoming` (attacker ID, origin, target position and damage, with zero indicating suppression), `shield` (source, protected position and charges spent), `jammed` (disabled site position), `wave`, `shot`, `strike`, `destroy`, `breach`, `clear`, `victory` and `defeat`. Skirmish emits `war` on declaration and `rival_destroyed` with the site’s `kind` and `pos` instead of advancing through waves. |
 | `on_event("cue", payload)` | An interface cue named `select` or `error`. |
 | `on_event("mute", payload)` | A `muted` boolean. The [sound module](modules/sound/module.gd) joins the `ironvale_audio` group to expose the mute control. |
 
