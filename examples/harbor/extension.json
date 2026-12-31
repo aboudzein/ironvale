@@ -1,0 +1,24 @@
+{
+  "api": 1,
+  "id": "harbor",
+  "version": "1.0.0",
+  "name": "Harbor Guard",
+  "description": "Adds a fast cannon to protect exposed refineries from scouts.",
+  "structures": [
+    {
+      "id": "watch",
+      "name": "Watchtower",
+      "description": "Fast firing with a short reach. Place it near a bend.",
+      "sprite": "cannon",
+      "color": "79edcf",
+      "cost": 185,
+      "power": 12,
+      "damage": 12,
+      "range": 255,
+      "interval": 0.22
+    }
+  ],
+  "tips": [
+    "Place Watchtowers near a refinery to intercept scouts at close range."
+  ]
+}

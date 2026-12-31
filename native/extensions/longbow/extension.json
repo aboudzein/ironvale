@@ -1,0 +1,24 @@
+{
+  "api": 1,
+  "id": "longbow",
+  "version": "1.0.0",
+  "name": "Longbow Artillery",
+  "description": "Adds a long-range missile battery. Heavy volleys punish dense columns, but scouts can slip through during reloads.",
+  "structures": [
+    {
+      "id": "battery",
+      "name": "Longbow",
+      "description": "Long-range splash damage. Pair with a cannon to cover its slow reload.",
+      "sprite": "missile",
+      "color": "ffc365",
+      "cost": 390,
+      "power": 25,
+      "damage": 120,
+      "range": 540,
+      "interval": 2.8
+    }
+  ],
+  "tips": [
+    "Longbow can reach across two approaches. Place it between flanks and cover the gap with a cannon."
+  ]
+}
