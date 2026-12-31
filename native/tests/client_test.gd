@@ -351,7 +351,10 @@ func _city(hud) -> void:
 	var center: Vector2 = app.camera.to_screen(app.game.army.units[0].pos)
 	_click(center)
 	_check(app.orders.view.army == [-2], "Couldn't select vehicle on the field")
-	_key(KEY_ESCAPE)
+	var destination: Vector2 = app.game.army.units[0].destination
+	_click(app.camera.to_screen(Vector2(1910, 1070)))
+	_check(not app.orders.busy() and app.game.army.units[0].moving and app.game.army.units[0].destination == destination,
+			"Left-click on the battlefield should deselect without changing the scout's route")
 	_button(center-Vector2(75,75),true)
 	var box := InputEventMouseMotion.new()
 	box.position = center+Vector2(75,75)

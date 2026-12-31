@@ -101,10 +101,11 @@ To reduce scenery and shadow detail, launch with `-- --detail=low`. For example,
 | Explore | Middle-drag, Alt-drag, move to a screen edge, use `WASD` or the arrow keys, or pan on a trackpad. Scroll or pinch to zoom around the pointer. |
 | Rotate | Press `Q` or `R` to turn the view by 45°. Radar stays north-up. |
 | Jump to a flank | Click the minimap or a threat marker. Press `0` or `Home` to return to HQ and reset the view. |
-| Scout | Press `T` and click open ground, a lookout or a supply crate. You can also right-click terrain or the minimap. Vanguard fires automatically. |
+| Scout | Press `T` to select Vanguard. Right-click terrain, a lookout, a supply crate or the minimap. Vanguard fires automatically. |
 | Build | Click a card or use its number key. Place on explored land. Trees and brush clear automatically. Water, rock, resources, occupied ground and access to HQ still matter. Hold `Shift` to repeat. Use `[` and `]` for other pages. |
 | City economy | `C` opens or closes the ledger. |
 | Production | `B` selects the next factory or places your first. Use `1`–`3` while a factory is selected to queue vehicles. |
+| Select or deselect | Left-click a unit or building to select it. Click empty ground or the sole selected unit again to deselect. Existing movement orders continue. |
 | Select a group | Left-drag a box. Vehicles, including Vanguard, take priority. Box buildings alone to select several. Shift-drag adds to the group, Shift-click toggles a member. |
 | Command vehicles | Press `G` for all trained vehicles. Right-click terrain or radar to move your selection. |
 | Inspect | Select one vehicle or building, then press `I` to move close. Press `I` again or `Esc` to return. |

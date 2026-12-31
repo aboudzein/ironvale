@@ -233,13 +233,15 @@ func _select_sites(sites: Array) -> void:
 
 
 func _select_mobile(id: int, append: bool) -> void:
-	var was_vanguard: bool = view.tank_selected and view.army.is_empty()
+	var sole: bool = (view.tank_selected and view.army.is_empty()) if id == -1 else (not view.tank_selected and view.army == [id])
 	if not append or not view.sites.is_empty():
 		cancel()
+		if sole:
+			return
 	else:
 		camera.release_inspection()
 	if id == -1:
-		view.tank_selected = not view.tank_selected if append else not was_vanguard
+		view.tank_selected = not view.tank_selected
 	elif view.army.has(id):
 		view.army.erase(id)
 	else:
@@ -292,9 +294,6 @@ func click(pos: Vector2, repeat: bool) -> void:
 				else:
 					sites.append(site)
 				_select_sites(sites)
-			return
-		if site < 0 and (not view.army.is_empty() or view.tank_selected or _supply(pos) >= 0 or _lookout(pos) >= 0):
-			move(pos)
 			return
 		var same: bool = view.selected == site and view.harvester == (refinery >= 0)
 		_select_sites([site] if site >= 0 and not same else [])

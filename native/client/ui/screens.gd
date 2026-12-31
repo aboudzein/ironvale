@@ -4,7 +4,7 @@ const GameMenu = preload("res://client/ui/game_menu.gd")
 const Standing = preload("res://client/ui/standing_panel.gd")
 const Ledger = preload("res://client/ui/ledger.gd")
 const PAGE_SIZE := 3
-const SELECT_HINT := "Left-drag a box to select vehicles or buildings. Vehicles take priority. Shift-drag adds to the group. Shift-click toggles one member."
+const SELECT_HINT := "Left-click to select or click empty ground to deselect. Drag a box to select a group. Shift-click toggles one member. Right-click to move."
 const CONFIRMATIONS := {
 	"restart": ["RESTART MISSION?", "Your current base will be lost. Enabled extensions will apply to the new skirmish.", "new", "RESTART"],
 	"overwrite": ["REPLACE SLOT %d?", "The current game will replace the existing save in this slot. Your other games will be kept.", "overwrite_ok", "REPLACE SAVE"],
@@ -97,7 +97,7 @@ static func _classic_manual(h) -> void:
 	h.paragraph(SELECT_HINT, p.x+32, p.y+120, 720, 2, h.WHITE, 18)
 	var rows := [
 		["CAMERA", "WASD, middle-drag or Alt-drag to pan. Scroll or pinch to zoom. Q/R rotate. I inspects one selection. Home resets. N picks a new site."],
-		["SCOUT", "Press T to select Vanguard. Right-click the ground or radar to scout the dark shroud. Click a supply crate to collect 100 credits."],
+		["SCOUT", "Press T to select Vanguard. Right-click the ground or radar to scout the dark shroud. Right-click a supply crate to collect 100 credits."],
 		["LOOKOUTS", "Approach a gold flag to capture a lookout and keep the area in sight. Radar marks contacts in fog. Only scouts and structures reveal land."],
 		["BUILD", "Choose a card or press 1–6. Use [ and ] for more cards. Build on explored ground. Hold Shift to repeat. U upgrades."],
 		["EXPAND", "Refineries near gold ore earn 55 extra credits per wave. Add power plants to expand. Upgrading HQ strengthens Vanguard."],

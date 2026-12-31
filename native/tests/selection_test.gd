@@ -29,6 +29,7 @@ func _initialize() -> void:
 		game = Mission.new({}, Mission.IDLE, no_rush)
 		camera = Camera.new()
 		orders = Orders.new(game, camera)
+		_ground_clicks()
 		_drag_selection()
 		_pan()
 	_upgrades()
@@ -81,6 +82,27 @@ func _move(at: Vector2) -> void:
 func _drag(a: Vector2, b: Vector2, shift := false) -> void:
 	_button(a, true, shift)
 	_button(b, false)
+
+
+func _ground_clicks() -> void:
+	var vanguard := camera.to_screen(game.tank.pos)
+	var ground := camera.to_screen(Vector2(1760, 1550))
+	_drag(vanguard, vanguard)
+	_check(orders.view.tank_selected, "Select Vanguard with a left click")
+	_drag(ground, ground)
+	_check(not orders.busy() and not game.tank.moving, "Left-click on terrain ordered Vanguard to move")
+	for point in [Terrain.SUPPLIES[0], Terrain.CAMPS[4]]:
+		var screen := camera.to_screen(point)
+		_drag(screen, screen)
+		_check(not game.tank.moving and not orders.busy(), "Left-click on a landmark dispatched Vanguard")
+	_drag(vanguard, vanguard)
+	_button(ground, true, false, MOUSE_BUTTON_RIGHT)
+	_button(ground, false, false, MOUSE_BUTTON_RIGHT)
+	_check(game.tank.moving and game.destination.is_equal_approx(Vector2(1760, 1550)), "Right-click must move Vanguard")
+	var destination := game.destination
+	var cache := camera.to_screen(Terrain.SUPPLIES[0])
+	_drag(cache, cache)
+	_check(not orders.busy() and game.tank.moving and game.destination == destination, "Deselect changed the current route")
 
 
 func _drag_selection() -> void:
@@ -199,6 +221,19 @@ func _formation() -> void:
 	var site := Vector2(1550,1440)
 	for kind in ["scout", "tank"]:
 		_check(game.army.spawn(kind,site,game.buildings,game.tank.pos,game.events), "Deploy a trained vehicle")
+	var trained := camera.to_screen(game.army.units[1].pos)
+	var ground := camera.to_screen(Vector2(1760, 1550))
+	_drag(trained, trained)
+	_check(orders.view.army == [-3], "Select the trained tank")
+	_drag(ground, ground)
+	_check(not orders.busy() and not game.army.units[1].moving, "A left-click moved the trained tank")
+	_drag(trained, trained)
+	_drag(trained, trained)
+	_check(not orders.busy(), "Clicking the selected tank again should deselect it")
+	_drag(Vector2(1200,850), Vector2(55,55))
+	_drag(ground, ground)
+	_check(not orders.busy() and not game.tank.moving and not game.army.units.any(func(u): return u.moving),
+			"Left-click issued a mixed formation order")
 	_drag(Vector2(1200,850), Vector2(55,55))
 	_check(orders.view.army == [-2,-3] and orders.view.tank_selected and orders.view.sites.is_empty(), "Vehicles take precedence over sites")
 	var vanguard := camera.to_screen(game.tank.pos)
