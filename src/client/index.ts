@@ -9,7 +9,7 @@ import { loadArt } from './assets.ts'
 import { createSession } from './session.ts'
 import { bindMovement } from './input/movement.ts'
 import { bindShortcuts } from './input/shortcuts.ts'
-import { Battlefield, Camera, drawSupplies, supplyAt } from './render/index.ts'
+import { Battlefield, Camera, drawSupplies } from './render/index.ts'
 import { createCommands } from './ui/commands.ts'
 import { createDialogs } from './ui/dialogs.ts'
 import { createNotifier, get, number } from './ui/dom.ts'
@@ -83,11 +83,9 @@ export async function mountGame(host: GameHost) {
           : 'not-allowed'
         : view.targeting
           ? 'crosshair'
-          : view.hover !== -1 || camera.tankHit(game, p) || supplyAt(p, game)
+          : view.hover !== -1 || camera.tankHit(game, p)
             ? 'pointer'
-            : view.tankSelected
-              ? 'crosshair'
-              : 'grab'
+            : 'grab'
       if (field.style.cursor !== cursor) field.style.cursor = cursor
     }
     const events = game.events.splice(0)

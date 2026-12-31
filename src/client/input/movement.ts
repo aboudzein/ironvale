@@ -3,7 +3,7 @@ import { WORLD, type Point } from '../../game/index.ts'
 
 type Contact = Point & { time: number; dragged: boolean; vx: number; vy: number }
 type Actions = {
-  tap: (at: Point, repeat: boolean) => void
+  tap: (at: Point, repeat: boolean, pointerType: string) => void
   alternate: (at: Point) => void
   paused: () => boolean
 }
@@ -104,7 +104,7 @@ export function bindMovement(
     const p = local(e)
     cursor = e.pointerType === 'mouse' ? p : null
     if (actions.paused()) return
-    if (!from.dragged) actions.tap(world(p), e.shiftKey)
+    if (!from.dragged) actions.tap(world(p), e.shiftKey, e.pointerType)
     else if (!contacts.size && e.timeStamp - from.time < 65) camera.endPan(from.vx, from.vy)
   }
   field.onpointercancel = reset

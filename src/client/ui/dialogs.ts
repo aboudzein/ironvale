@@ -54,7 +54,7 @@ export function createDialogs(session: Session, restart: () => void) {
         '<p><b>Explore ' +
         SCENARIO.title +
         '</b><br>Drag the terrain or use WASD and the arrow keys. Pinch or scroll to zoom. Tap the minimap to move the camera. Home returns to base.</p>' +
-        '<p><b>Command your tank</b><br>Select Vanguard, then tap open ground. On desktop you can also right-click to move it. The tank fires automatically. Take it to green supply crates for ' +
+        '<p><b>Command your tank</b><br>Select Vanguard, then right-click to move. Left-click empty ground to deselect. On touchscreens, tap to move. The tank fires automatically. Take it to green supply crates for ' +
         SUPPLY_VALUE +
         ' credits each.</p>' +
         '<p><b>Build anywhere clear</b><br>Pick a card, then place it on open ground. Hold Shift to repeat. Enemies route around structures. Keep a path to HQ from every side.</p>' +

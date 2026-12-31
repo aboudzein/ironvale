@@ -49,7 +49,7 @@ export function createCommands(session: Session, camera: Camera, art: Art, notif
         icon('target') +
         '<div class="info"><b>Vanguard · LV ' +
         game.buildings[0]!.level +
-        '</b><small>Tap terrain to move or a supply crate to collect it</small></div>'
+        '</b><small>Right-click to move · On touchscreens, tap a destination</small></div>'
     else if (targeting) contents = icon('target') + '<b>Airstrike</b> Select a target'
     else if (placing)
       contents =
@@ -147,7 +147,7 @@ export function createCommands(session: Session, camera: Camera, art: Art, notif
     refresh()
   }
 
-  function fieldTap(p: Point, repeat: boolean) {
+  function fieldTap(p: Point, repeat: boolean, pointerType: string) {
     const { game } = session
     if (view.targeting) {
       const error = game.strike(p)
@@ -169,7 +169,8 @@ export function createCommands(session: Session, camera: Camera, art: Art, notif
     if (camera.tankHit(game, p)) return view.tankSelected ? cancel() : selectTank()
     const i = camera.hitTest(game, p)
     if (i < 0) {
-      if (view.tankSelected || supplyAt(p, game)) return sendTank(p)
+      const direct = pointerType === 'touch' || pointerType === 'pen'
+      if (direct && (view.tankSelected || supplyAt(p, game))) return sendTank(p)
       return cancel()
     }
     if (i === view.selected) return cancel()
