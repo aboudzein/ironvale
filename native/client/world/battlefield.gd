@@ -1,5 +1,6 @@
 extends Node3D
 ## Geometry is persistent between frames. The simulation owns all positions and outcomes.
+const Detail = preload("res://client/terrain/detail.gd")
 const Camera = preload("res://client/input/camera.gd")
 const Terrain = preload("res://game/terrain.gd")
 const Streets = preload("res://client/terrain/streets.gd")
@@ -39,9 +40,7 @@ func setup(mission, camera: Camera) -> void:
 	add_child(_terrain)
 	add_child(_streets)
 	if mission.no_rush:
-		var cover := _terrain.get_children().filter(func(node):
-			return node is MultiMeshInstance3D and node.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
-		_streets.index_cover(cover)
+		_streets.index_cover(_terrain.ground_cover)
 		_streets.rebuild(mission.buildings)
 	for post in mission.outposts:
 		_terrain.set_claimed(post)
@@ -62,6 +61,9 @@ func setup(mission, camera: Camera) -> void:
 
 
 func _lighting() -> void:
+	if Detail.light:
+		get_viewport().msaa_3d = Viewport.MSAA_2X
+		RenderingServer.directional_shadow_atlas_set_size(2048, true)
 	var sky := WorldEnvironment.new()
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR

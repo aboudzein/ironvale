@@ -5,6 +5,7 @@ scipy and pillow available: `uv run --with numpy,scipy,pillow bake.py`.
 """
 import math
 import random
+from pathlib import Path
 
 import numpy as np
 from PIL import Image, ImageDraw
@@ -14,6 +15,17 @@ from scipy.spatial import cKDTree
 SIZE = 1024
 rng = np.random.default_rng(4177)
 random.seed(4177)
+
+
+def write_texture(image, target, **options):
+    # Keep the last complete texture available to Godot throughout compression.
+    path = Path(__file__).with_name(target)
+    temp = path.with_suffix(".webp.tmp")
+    try:
+        image.save(temp, format="WEBP", **options)
+        temp.replace(path)
+    finally:
+        temp.unlink(missing_ok=True)
 
 
 def fbm(n, beta, low=1.0, high=1e9):
@@ -191,14 +203,14 @@ def ground():
         cavity = np.clip(0.5 + (half - blur(half, 7)) * 1.9, 0, 1)
         nrm = np.stack([dx * inv * 0.5 + 0.5, dy * inv * 0.5 + 0.5, cavity], -1)
         normal.paste(Image.fromarray((nrm * 255).round().astype(np.uint8), "RGB"), (at[0] * SIZE // 2, at[1] * SIZE // 2))
-    albedo.save("ground.webp", quality=90, method=6, exact=True)
-    normal.save("ground_normal.webp", lossless=True, method=6)
+    write_texture(albedo, "ground.webp", quality=90, method=6, exact=True)
+    write_texture(normal, "ground_normal.webp", lossless=True, method=6)
 
 
 def macro():
     layers = [fbm(256, b, l) for b, l in ((2.6, 1), (2.2, 3), (1.6, 6), (2.9, 2))]
     out = np.stack(layers, -1) * 0.5 + 0.5
-    Image.fromarray((out * 255).round().astype(np.uint8), "RGBA").save("macro.webp", lossless=True, exact=True)
+    write_texture(Image.fromarray((out * 255).round().astype(np.uint8), "RGBA"), "macro.webp", lossless=True, exact=True)
 
 
 def ripple():
@@ -214,7 +226,7 @@ def ripple():
     sx, sy = np.fft.ifft2(spec * 1j * kx).real, np.fft.ifft2(spec * 1j * ky).real
     s = max(sx.std(), sy.std()) * 3
     out = np.clip(np.stack([sx / s, sy / s, h / (h.std() * 3)], -1), -1, 1) * 0.5 + 0.5
-    Image.fromarray((out * 255).round().astype(np.uint8), "RGB").save("ripple.webp", lossless=True)
+    write_texture(Image.fromarray((out * 255).round().astype(np.uint8), "RGB"), "ripple.webp", lossless=True)
 
 
 def needles(ink, a, b, length, step_px, palette, spread):
@@ -283,7 +295,7 @@ def foliage():
     sheet.paste(bough(spruce, 19, 0.84, 54, 0.08), (512, 0))
     sheet.paste(bough(pine, 13, 0.62, 84, 0.26), (0, 512))
     sheet.paste(bough(dead, 13, 0.80, 22, 0.12), (512, 512))
-    sheet.save("foliage.webp", lossless=True, exact=True, method=6)
+    write_texture(sheet, "foliage.webp", lossless=True, exact=True, method=6)
 
 
 if __name__ == "__main__":

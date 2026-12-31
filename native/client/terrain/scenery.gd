@@ -1,6 +1,7 @@
 extends RefCounted
 ## Scenery templates. Each mesh is built once and instanced across the map.
 ## Foliage meshes tag their surface in UV: sprays in 0..1, bark -1, blades -2.
+const Detail = preload("res://client/terrain/detail.gd")
 const BARK := Vector2(-1, 0)
 const BLADE := Vector2(-2, 0)
 var _tool := SurfaceTool.new()
@@ -146,6 +147,8 @@ func pine(material: Material, form := 0) -> ArrayMesh:
 	_limb(Vector3(0, -0.12, 0), top * 0.5, girth * 1.25, girth * 0.72, bark)
 	_limb(top * 0.5, top, girth * 0.72, 0.003, bark)
 	var whorls: int = [24, 21, 15, 12, 10][form]
+	if Detail.light:
+		whorls = [10, 9, 7, 7, 6][form]
 	var start: float = [0.10, 0.07, 0.04, 0.44, 0.22][form]
 	var spread: float = [0.215, 0.285, 0.30, 0.27, 0.16][form]
 	var tile: Vector2 = [Vector2(0, 0), Vector2(0.5, 0), Vector2(0, 0), Vector2(0, 0.5), Vector2(0.5, 0.5)][form]
@@ -157,6 +160,8 @@ func pine(material: Material, form := 0) -> ArrayMesh:
 		if form == 3:
 			fullness = sqrt(maxf(0.0, 1.0 - pow(t * 1.25 - 0.32, 2.0))) * 0.98
 		var count := 8 if form < 3 and t < 0.6 else 6
+		if Detail.light:
+			count -= 2
 		if form == 4:
 			count = 3
 		var phase := _rng.randf() * TAU
@@ -169,7 +174,7 @@ func pine(material: Material, form := 0) -> ArrayMesh:
 			pitch += _rng.randf_range(-0.12, 0.12)
 			var tone := Color.WHITE * _rng.randf_range(0.72, 1.36)
 			tone = tone.lerp(Color(1.42, 1.30, 0.88), t * 0.34)
-			var width := reach * (0.92 if form == 3 else 0.74)
+			var width := reach * (0.92 if form == 3 else 0.74) * (1.35 if Detail.light else 1.0)
 			_spray(top * (y / top.y), yaw, reach, width, reach * (pitch * 0.42 + 0.07), reach * pitch, tile, tone, 0.24 + 0.34 * t)
 	if form != 4:
 		for j in 3:
@@ -282,6 +287,8 @@ func _sphere(detail: int, points: PackedVector3Array, faces: PackedInt32Array) -
 func tuft(material: Material, kind := 0) -> ArrayMesh:
 	var tall: float = [1.0, 1.25, 2.3][kind]
 	var blades: int = [15, 13, 17][kind]
+	if Detail.light:
+		blades = 7
 	for i in blades:
 		var yaw: float = i * 2.4 + _rng.randf_range(-0.4, 0.4)
 		var out := Vector3(cos(yaw), 0, sin(yaw))

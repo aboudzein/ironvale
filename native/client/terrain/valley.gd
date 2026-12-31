@@ -1,5 +1,6 @@
 extends Node3D
 ## Twin Lakes in metres. Share all static geometry between skirmishes.
+const Detail = preload("res://client/terrain/detail.gd")
 const Land = preload("res://game/terrain.gd")
 const Relief = preload("res://client/terrain/relief.gd")
 const Scenery = preload("res://client/terrain/scenery.gd")
@@ -18,6 +19,7 @@ static var _ground: ArrayMesh
 static var _water: PlaneMesh
 static var _batches := {}
 static var _flags: Array[ArrayMesh] = []
+var ground_cover: Array[MultiMeshInstance3D] = []
 var _posts: Array[MeshInstance3D] = []
 var _rng := RandomNumberGenerator.new()
 var _placements := {}
@@ -43,6 +45,7 @@ func _ready() -> void:
 			cluster.multimesh = batch
 			if type.rstrip("0123456789") in LITTLE:
 				cluster.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				ground_cover.append(cluster)
 			add_child(cluster)
 	for i in Land.CAMPS.size():
 		var marker := MeshInstance3D.new()
@@ -91,7 +94,7 @@ func _generate() -> void:
 	leaf.set_shader_parameter("macro", MACRO)
 	var meshes := {
 		"Station": Scenery.new(927).station(),
-		"Ore": Scenery.new(901).rock(vein, 2),
+		"Ore": Scenery.new(901).rock(vein, 1 if Detail.light else 2),
 		"Grass": Scenery.new(412).tuft(leaf),
 		"Sward": Scenery.new(97).tuft(leaf, 1),
 		"Sedge": Scenery.new(55).tuft(leaf, 2),
@@ -101,7 +104,7 @@ func _generate() -> void:
 	for i in 5:
 		meshes["Pine%d" % i] = Scenery.new(621 + i).pine(leaf, i)
 	for i in 3:
-		meshes["Granite%d" % i] = Scenery.new(904 + i).rock(stone, 3)
+		meshes["Granite%d" % i] = Scenery.new(904 + i).rock(stone, 2 if Detail.light else 3)
 		meshes["Boulder%d" % i] = Scenery.new(944 + i).rock(stone, 2)
 	for i in 2:
 		meshes["Shale%d" % i] = Scenery.new(622 + i).rock(stone, 1)
@@ -112,8 +115,8 @@ func _generate() -> void:
 		for item in _placements[type]:
 			var p: Vector3 = item[0].origin
 			var tile := Vector2i.ZERO
-			if type not in ["Station", "Ore"]:
-				tile = Vector2i((p.x + 3.0) / 11.2, (p.z + 3.0) / 10.6)
+			if type != "Station":
+				tile = Vector2i((p.x + 3.0) / 5.6, (p.z + 3.0) / 5.3)
 			if not tiles.has(tile):
 				tiles[tile] = []
 			tiles[tile].append(item)
@@ -303,7 +306,7 @@ func _shoreline(relief: Relief, at: Vector2, radius: Vector2) -> void:
 
 
 func _grass(relief: Relief) -> void:
-	for i in 1700:
+	for i in (850 if Detail.light else 1700):
 		var at := Vector2(_rng.randf(), _rng.randf()) * Relief.REGION
 		if absf(relief.elevation(at)) > 0.01 or relief.worn(at) > 0.35:
 			continue
