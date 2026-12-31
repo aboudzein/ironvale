@@ -3,10 +3,11 @@
   "version": "0.1.0",
   "description": "Isometric real-time strategy and tower defense in Twin Lakes",
   "scripts": {
-    "test": "node --experimental-strip-types --test tests/*.test.mjs",
+    "test": "node --experimental-strip-types --test \"tests/**/*.test.mjs\"",
     "build": "node scripts/build.mjs",
-    "check": "tsc --noEmit",
-    "start": "npm run build && node scripts/open.mjs"
+    "check": "tsc --noEmit && tsc -p tsconfig.headless.json",
+    "start": "npm run build && node scripts/open.mjs",
+    "build:core": "node scripts/build.mjs --core"
   },
   "repository": {
     "type": "git",

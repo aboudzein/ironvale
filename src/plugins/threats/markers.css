@@ -1,0 +1,32 @@
+.signal {
+  position: absolute;
+  top: -18px;
+  left: -19px;
+  width: 38px;
+  height: 36px;
+  color: #ffd1ba;
+  pointer-events: auto;
+  background: linear-gradient(140deg, #8a352aeb, #451c1ceb);
+  border: 1.5px solid #ff9372;
+  border-radius: 4px;
+  box-shadow:
+    inset 0 0 7px #ff71342e,
+    0 2px 5px #05090a88;
+  font-size: 23px;
+}
+.signal.home {
+  color: #d8eeff;
+  background: #143976ed;
+  border-color: #73c5ff;
+}
+.signal span {
+  position: absolute;
+  display: flex;
+  transform: rotate(var(--angle)) translateX(28px);
+  font-size: 15px;
+  filter: drop-shadow(0 1px 1px #000);
+  color: #ff785d;
+}
+.signal.home span {
+  color: #a2d8ff;
+}

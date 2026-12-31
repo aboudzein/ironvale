@@ -1,0 +1,155 @@
+@font-face {
+  font-family: Barlow;
+  src: url('@fontsource/barlow/files/barlow-latin-600-normal.woff2');
+}
+@font-face {
+  font-family: Condensed;
+  src: url('@fontsource/barlow-condensed/files/barlow-condensed-latin-700-normal.woff2');
+  font-weight: 700;
+}
+@font-face {
+  font-family: Condensed;
+  src: url('@fontsource/barlow-condensed/files/barlow-condensed-latin-800-italic.woff2');
+  font-style: italic;
+  font-weight: 800;
+}
+:root {
+  --gold: #ffc344;
+  --green: #78e399;
+  --cyan: #65dced;
+  --muted: #a5b4c1;
+  --ink: #0b1015;
+  --rim: #56626a;
+  --hud: 1;
+  --bottom: 20px;
+  --top: 70px;
+  --deck: 174px;
+  --gutter: 22px;
+  color-scheme: dark;
+}
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+html,
+body {
+  margin: 0;
+  padding: 0;
+}
+[hidden] {
+  display: none !important;
+}
+#game {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  isolation: isolate;
+  background: #0a0f15;
+  font:
+    16px Barlow,
+    Arial,
+    sans-serif;
+  color: #f4f6f7;
+  user-select: none;
+  -webkit-user-select: none;
+  outline: none;
+}
+#field,
+.shade,
+#loading,
+#scrim {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+#field,
+#mini {
+  display: block;
+  touch-action: none;
+}
+.shade {
+  pointer-events: none;
+  background:
+    linear-gradient(
+      180deg,
+      #000b15a6,
+      #000c1821 14%,
+      transparent 26%,
+      transparent 68%,
+      #07131f24 76%,
+      #03091399
+    ),
+    radial-gradient(ellipse at 50% 45%, transparent 53%, #00101b38);
+}
+#loading,
+#scrim {
+  display: grid;
+  place-items: center;
+}
+#loading {
+  background: #111920;
+  letter-spacing: 3px;
+  font: 700 18px Condensed;
+  color: var(--gold);
+}
+button {
+  position: relative;
+  cursor: pointer;
+  background: none;
+  margin: 0;
+  padding: 0;
+  font: inherit;
+  letter-spacing: inherit;
+  color: inherit;
+  border: none;
+  touch-action: manipulation;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  transition:
+    filter 0.14s,
+    border-color 0.14s;
+}
+button:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+button:hover {
+  filter: brightness(1.2);
+}
+button:active {
+  filter: brightness(0.88);
+}
+button:disabled {
+  cursor: default;
+  filter: saturate(0.4);
+  color: #9ba5b1;
+}
+i[data-icon] {
+  display: inline-flex;
+}
+svg {
+  width: 1em;
+  height: 1em;
+  display: block;
+  flex: none;
+}
+#game b,
+#game strong,
+#game h2,
+#game h3 {
+  font-family: Condensed, 'Arial Narrow', sans-serif;
+  font-weight: 700;
+  text-transform: uppercase;
+  margin: 0;
+}
+#field {
+  cursor: grab;
+}
+#overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}

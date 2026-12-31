@@ -1,0 +1,142 @@
+#selection,
+#tooltip,
+#toast {
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--bottom) + var(--deck) + 14px);
+  transform: translateX(-50%) scale(var(--hud));
+  transform-origin: bottom;
+  background: linear-gradient(155deg, #22313bf7, #0c151df7);
+  color: white;
+  padding: 12px 16px;
+  border-radius: 4px;
+  box-shadow:
+    0 0 0 1px #070d10,
+    0 6px 14px #03071177;
+  border: 1px solid #627482;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  font-size: 16px;
+  white-space: nowrap;
+}
+#selection button {
+  font: 700 17px Condensed;
+  letter-spacing: 0.7px;
+  min-height: 37px;
+  text-transform: uppercase;
+  gap: 7px;
+}
+#selection .yellow svg {
+  font-size: 15px;
+}
+#selection .close {
+  width: 25px;
+  color: #a2afba;
+}
+#selection b,
+#tooltip b {
+  font-size: 19px;
+  letter-spacing: 0.65px;
+}
+#selection .info {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+#selection small,
+#tooltip small {
+  display: block;
+  color: #c1d1dc;
+  font-size: 14px;
+  letter-spacing: 0.21px;
+}
+#selection .level,
+#tooltip b {
+  color: var(--gold);
+}
+#tooltip {
+  pointer-events: none;
+  display: grid;
+  gap: 5px;
+  white-space: normal;
+  width: 270px;
+  z-index: 3;
+}
+#tooltip p {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.32;
+}
+#toast {
+  top: calc(var(--top) + 16px);
+  bottom: auto;
+  transform-origin: top;
+  pointer-events: none;
+  border-color: #465a67;
+  box-shadow: 0 3px 18px #08111a55;
+  border-left: 3px solid var(--gold);
+  animation: fadeIn 0.2s;
+}
+#toast.error {
+  border-left-color: #ff8055;
+}
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+#scrim {
+  background: #050e18a6;
+  backdrop-filter: blur(5px);
+  z-index: 5;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 16px;
+}
+#dialog {
+  position: relative;
+  width: min(445px, 100%);
+  padding: 26px;
+  display: flex;
+  align-items: stretch;
+  flex-direction: column;
+  gap: 15px;
+  color: #d4e0e7;
+}
+#dialog .tag {
+  color: var(--gold);
+}
+#dialog h2 {
+  font-size: 36px;
+  letter-spacing: 1px;
+  line-height: 1;
+  color: white;
+}
+#dialog .steel {
+  font: 700 17px Condensed;
+  text-transform: uppercase;
+  letter-spacing: 0.7px;
+  min-height: 42px;
+}
+#dialog p {
+  margin: 0;
+  line-height: 1.42;
+  font-size: 15px;
+}
+#dialog b {
+  color: white;
+  letter-spacing: 0.6px;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
+}
+.actions button {
+  flex: 1;
+  white-space: nowrap;
+}
