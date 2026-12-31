@@ -18,6 +18,10 @@ You lead **Vale Command**. Across the map, the **Cinder Union** has a headquarte
 4. **Choose your target.** Destroy the refinery to stop new income. Destroy the factory to stop production and HQ repairs. Vehicles already built can still fight. Destroy the HQ to win. If your own HQ falls, you lose.
 5. **Use support.** During war, press **Space** and click visible ground for an airstrike. It recharges in 60 seconds. Shield arrays recover one charge every 30 seconds.
 
+Hover over the scouted factory to see what it’s building and which vehicles are in reserve. In this match the line has stopped because all six spaces are full. Even if you knock out the factory now, those six vehicles can still roll out.
+
+![Vanguard scouting the Cinder Union factory, HQ and refinery during a ceasefire on Highland Reach](.github/cinder-union.jpg)
+
 **Pause → Save Game** keeps the ceasefire or active war, including both economies, orders and units. **New Game** starts a separate match. This first opponent follows a fixed production plan and uses role-specific vehicle tactics. Player vehicles do not yet take damage. Persistent worlds, multiple AI rivals and multiplayer are on the [roadmap](ROADMAP.md).
 
 ## Read an attack
