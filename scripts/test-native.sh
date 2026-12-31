@@ -16,7 +16,8 @@ run() {
 }
 
 run native --import
-for suite in simulation extensions army industry models city maps terrain selection client; do
+run native --script res://tests/maps_test.gd -- "$PWD"/examples/maps/*.json
+for suite in simulation extensions army industry models city terrain selection client; do
   run native --script "res://tests/${suite}_test.gd"
 done
 

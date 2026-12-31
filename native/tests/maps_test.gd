@@ -1,5 +1,6 @@
 extends SceneTree
 ## Exercise map files and map swaps without touching the player's maps folder.
+const City = preload("res://game/city.gd")
 const Maps = preload("res://kernel/maps.gd")
 const Terrain = preload("res://game/terrain.gd")
 const Mission = preload("res://game/mission.gd")
@@ -29,6 +30,8 @@ func _initialize() -> void:
 	_groves()
 	_switch(maps)
 	_validation()
+	for path in OS.get_cmdline_user_args():
+		_example(maps, path)
 	_install(maps, root_dir)
 	print("Maps: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
@@ -136,3 +139,25 @@ func _install(maps: Maps, root_dir: String) -> void:
 	_check(maps.errors.size() == 2 and maps.find("local-basin").origin == "Local", "Bad maps interfered with valid maps")
 	_check(maps.find(Maps.DEFAULT_ID).origin == "Bundled" and Terrain.current.digest == original.digest, "Discovery overrode the active map")
 	_check(maps.install("res://maps/twin-lakes.json") != "", "Bundled map id was overwritten")
+
+
+func _example(maps: Maps, path: String) -> void:
+	var error := maps.install(path)
+	_check(error.is_empty(), "Cannot import %s. %s" % [path, error])
+	if not error.is_empty():
+		return
+	var original := Terrain.current
+	var example := maps.find(maps.installed_id)
+	Terrain.use_map(example)
+	var sites: Array = example.starts.duplicate()
+	sites.append(Mission.IDLE)
+	for point: Vector2 in sites:
+		var game := Mission.new({}, point, true)
+		_check(game.deployment_error.is_empty(), "Invalid example start at %s" % point)
+		if not game.deployment_error.is_empty():
+			continue
+		_check(City.restore(City.capture(game), {}) != null, "Cannot restore %s at %s" % [example.name, point])
+		_check(game.start_wave() == "", "Cannot start a wave on %s" % example.name)
+		game.update(300)
+		_check(game.phase == "prep" and game.wave == 2, "Enemy convoy failed to arrive on %s" % example.name)
+	Terrain.use_map(original)

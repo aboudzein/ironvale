@@ -4,6 +4,8 @@ A battlefield is a single UTF-8 JSON file. The two shipped examples are [Twin La
 
 ## Play or import
 
+Try [Foundry Plains](examples/maps/foundry-plains.json) as a ready-to-import map example. Save the JSON file on your device, then choose **N → Import Map**. This 7680 × 5120 plain has three suggested sites, an ore-fed starting refinery and a wide open center.
+
 Press **N** to open New Skirmish. Use the arrows to change maps. **Next Start** cycles through the numbered HQ sites. You can also click another open location or keep the built-in outpost. Cancel to return to the current game.
 
 1. Copy either example outside the game. Change `id` and `name` before editing the layout.
