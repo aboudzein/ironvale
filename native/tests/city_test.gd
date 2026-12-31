@@ -20,6 +20,7 @@ func _check(ok: bool, reason: String) -> void:
 
 func _initialize() -> void:
 	_crowded_city()
+	_campaign()
 	var scratch := DirAccess.create_temp("ironvale_save")
 	var store := Store.new(scratch.get_current_dir().path_join("city.iv"))
 	var g := Mission.new({}, Mission.IDLE, true)
@@ -103,3 +104,57 @@ func _crowded_city() -> void:
 	g.update(120)
 	var shots := g.events.filter(func(e): return e.type == "shot" and e.site < -1)
 	_check(not shots.is_empty() and g.phase == "prep" and g.wave == 2, "The assembled army did not defend its city")
+
+
+# Earn every purchase through actual cycles, with no injected funds.
+func _campaign() -> void:
+	var g := Mission.new({}, Mission.IDLE, true)
+	var layout := [
+		["factory", WORKS], ["district", HOMES], ["refinery", Vector2(2400,1240)],
+		["power", Vector2(1760,1550)], ["missile", Vector2(1750,1170)],
+		["tesla", Vector2(2140,1270)], ["cannon", Vector2(1950,1420)],
+	]
+	for lot in layout:
+		_earn(g, g.catalog[lot[0]].cost)
+		_check(g.build(lot[0],lot[1]) == "", "Cannot afford planned building %s" % lot[0])
+		g.update(10)
+	for i in [3,8,5,5,6,6,0,0,1,2,1,2,9,10,11,9,10,11]:
+		_earn(g,g.upgrade_cost(i))
+		_check(g.upgrade(i) == "", "Upgrade failed in city campaign")
+	for kind in ["scout","tank","siege","siege"]:
+		g.update(12)
+		_check(g.train(5,kind) == "", "Vehicle Works could not fill the order")
+	g.update(12)
+	var ids := g.army.units.map(func(unit): return unit.id)
+	_check(ids.size() == 4 and g.command(ids, Vector2(1920,1100)) == "", "Mixed group never assembled")
+	g.update(20)
+	var saved := City.capture(g)
+	g = City.restore(saved,{})
+	if not g:
+		_check(false, "City was not playable after restoration")
+		return
+	for wave in 12:
+		_check(g.phase == "prep" and g.start_wave() == "", "No Rush wave did not wait for commander")
+		g.events.clear()
+		for batch in 120:
+			g.update(1)
+			if g.phase != "combat":
+				break
+		if g.phase != "prep":
+			break
+	_check(g.phase == "won" and g.hp > 0, "No Rush build order lost the valley")
+	var batched := Mission.new({}, Mission.IDLE, true)
+	var fine := Mission.new({}, Mission.IDLE, true)
+	batched.start_wave()
+	fine.start_wave()
+	batched.update(40.0)
+	for i in 160:
+		fine.update(0.25)
+	_check(batched.credits == fine.credits and batched.industry.snapshot() == fine.industry.snapshot(), "Wave clear lost production time at different frame rates")
+
+
+func _earn(g: Mission, price: int) -> void:
+	for cycle in 20:
+		if g.credits >= price:
+			return
+		g.update(10)

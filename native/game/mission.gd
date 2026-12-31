@@ -361,7 +361,9 @@ func _stage() -> void:
 	remaining = total
 	_deployed = 0
 	_spawn_delay = 0.45
-	_bank = 0.0
+	# A No Rush production cycle continues across the exact tick of a wave clear.
+	if not no_rush:
+		_bank = 0.0
 	_combat.reset()
 	for b: Dictionary in buildings:
 		b.cooldown = 0.0
