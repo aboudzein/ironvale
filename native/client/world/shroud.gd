@@ -18,17 +18,31 @@ func _ready() -> void:
 	_pixels.fill(255)
 
 
-func present(intel: Recon, camera) -> void:
-	if intel.revision != _revision:
-		_revision = intel.revision
+func _refresh(intel: Recon) -> void:
+	if intel.revision == _revision:
+		return
+	# A fast-forwarded frame can span several simulation revisions. Only
+	# the latest patch is available, so resync from authoritative coverage.
+	var full := texture == null or intel.full_refresh or intel.revision != _revision + 1
+	_revision = intel.revision
+	if full:
 		for i in intel.coverage.size():
 			_pixels[i * 4 + 3] = intel.coverage[i]
-		var bitmap := Image.create_from_data(_cells.x, _cells.y, false, Image.FORMAT_RGBA8, _pixels)
-		if texture == null:
-			texture = ImageTexture.create_from_image(bitmap)
-			material.set_shader_parameter("sight", texture)
-		else:
-			texture.update(bitmap)
+	elif intel.changed_cells.is_empty():
+		return
+	else:
+		for i in intel.changed_cells:
+			_pixels[i * 4 + 3] = intel.coverage[i]
+	var bitmap := Image.create_from_data(_cells.x, _cells.y, false, Image.FORMAT_RGBA8, _pixels)
+	if texture == null:
+		texture = ImageTexture.create_from_image(bitmap)
+		material.set_shader_parameter("sight", texture)
+	else:
+		texture.update(bitmap)
+
+
+func present(intel: Recon, camera) -> void:
+	_refresh(intel)
 	size = camera.field_rect().size
 	var origin: Vector2 = camera.to_world(Vector2.ZERO) / Terrain.WORLD
 	material.set_shader_parameter("origin", origin)

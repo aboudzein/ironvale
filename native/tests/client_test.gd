@@ -1,5 +1,7 @@
 extends SceneTree
 ## Exercise the real scene and input path without touching the player's preferences.
+const Shroud = preload("res://client/world/shroud.gd")
+const Recon = preload("res://game/recon.gd")
 const Maps = preload("res://kernel/maps.gd")
 const Store = preload("res://app/city_store.gd")
 const Main = preload("res://app/main.tscn")
@@ -73,8 +75,32 @@ func _initialize() -> void:
 	_run.call_deferred()
 
 
+func _fog_texture() -> void:
+	var fog := Shroud.new()
+	root.add_child(fog)
+	var intel := Recon.new()
+	var camera := Camera.new()
+	for step in 6:
+		var point := Vector2(450 + step * 150, 555)
+		if step == 0 or step == 5:
+			intel.rebuild([], [], point)
+		else:
+			intel.scout(point)
+		if step == 2:
+			continue  # Skip one frame like the client at triple speed.
+		fog.present(intel, camera)
+		var correct := true
+		for i in intel.coverage.size():
+			if fog._pixels[4 * i + 3] != intel.coverage[i]:
+				correct = false
+				break
+		_check(correct, "Fog texture diverged from sight at step %d" % step)
+	fog.free()
+
+
 func _run() -> void:
 	_camera()
+	_fog_texture()
 	var scratch := DirAccess.create_temp("ironvale_client")
 	if not scratch:
 		quit(1)
