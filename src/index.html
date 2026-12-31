@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
-    <title>Ironvale • River Pass</title>
+    <title>Ironvale • Twin Lakes</title>
     <link
       rel="icon"
       href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 40 40%22%3E%3Cpath fill=%22%23ffc344%22 d=%22M3 4L20 0l17 4v19L20 40 3 23z%22/%3E%3Cpath fill=%22%23162026%22 d=%22M10 9h5v5h10V9h5v12L20 32 10 21z%22/%3E%3C/svg%3E"
@@ -14,9 +14,10 @@
     <main id="game" aria-label="Ironvale tower defense" tabindex="-1">
       <canvas
         id="field"
-        aria-label="River Pass battlefield. Select a building or a plus sign to construct a new one."
+        aria-label="Twin Lakes battlefield. Select a card to build on open ground. Drag to explore."
       ></canvas>
       <div class="shade"></div>
+      <div id="signals"></div>
       <header>
         <div class="brand">
           <svg viewBox="0 0 68 46" aria-hidden="true">
@@ -60,8 +61,8 @@
       </header>
       <section id="map" class="panel">
         <div class="head">
-          <i data-icon="map"></i>River Pass<span class="rule"></span
-          ><button id="reset" title="Center battlefield" aria-label="Center battlefield">
+          <i data-icon="map"></i>Twin Lakes<span class="rule"></span
+          ><button id="reset" title="Return to HQ (Home)" aria-label="Return to HQ (Home)">
             <i data-icon="focus"></i>
           </button>
         </div>
@@ -81,7 +82,7 @@
       </section>
       <section id="deck" class="panel">
         <div class="head">
-          <i data-icon="tools"></i>Construction<span class="rule"></span><em class="hazard"></em>
+          <i data-icon="tools"></i>Field command<span class="rule"></span><em class="hazard"></em>
           <button id="help" title="Field manual (?)" aria-label="Field manual">
             <i data-icon="help"></i>
           </button>
@@ -110,7 +111,7 @@
           aria-labelledby="heading"
         ></section>
       </div>
-      <div id="loading">DEPLOYING TO RIVER PASS</div>
+      <div id="loading">DEPLOYING TO TWIN LAKES</div>
     </main>
     <!-- game -->
     <!-- notices -->

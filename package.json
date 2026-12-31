@@ -1,7 +1,7 @@
 {
   "name": "ironvale",
   "version": "0.1.0",
-  "description": "Isometric military tower defense in River Pass",
+  "description": "Isometric real-time strategy and tower defense in Twin Lakes",
   "scripts": {
     "test": "node --experimental-strip-types --test tests/*.test.mjs",
     "build": "node scripts/build.mjs",

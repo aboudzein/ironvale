@@ -1,13 +1,18 @@
-import valleyUrl from '../assets/river-pass.webp'
+import valleyUrl from '../assets/frontier.webp'
+import sceneryUrl from '../assets/scenery.webp'
+import { landscape, factionAtlas, drawSupplies, supplyAt } from './landscape.ts'
+import { oreBonus } from './terrain.ts'
+import { bindMovement } from './controls.ts'
+import { Signals } from './signals.ts'
 import structuresUrl from '../assets/buildings.webp'
 import columnUrl from '../assets/convoy.webp'
-import { MAX_HP, SITES, WAVES, WORLD } from './types.ts'
+import { MAX_HP, WAVES } from './types.ts'
 import type { Art, BuildKind, GameEvent, Kind, Point, View } from './types.ts'
 import { COST, Game, refund, stats, upgradeCost } from './simulation.ts'
 import { Battlefield } from './battlefield.ts'
 import { Soundscape } from './audio.ts'
 import { Camera } from './camera.ts'
-import { FRAMES } from './sprites.ts'
+import { FRAMES, VEHICLES } from './sprites.ts'
 import { icon, type Icon } from './icons.ts'
 import { checkpoint, restore } from './storage.ts'
 
@@ -28,16 +33,18 @@ const names: Record<Kind, string> = {
   refinery: 'Refinery',
 }
 const descriptions: Record<Kind, string> = {
-  hq: 'Upgrade to expand build territory, increase power and generate more credits.',
-  cannon: 'Rapid single-target fire. Cover a bend to keep vehicles in range longer.',
+  hq: 'Upgrade to improve the Vanguard tank, grid capacity and income.',
+  cannon: 'Rapid single-target fire. Protect a flank or guard a narrow gap.',
   missile: 'Long-range rockets deal splash damage to clustered armor.',
   tesla: 'Chain lightning hits up to three vehicles and slows their advance.',
   power: 'Increases grid capacity. Build one or upgrade an existing plant to power more defenses.',
-  refinery: 'Generates credits at the end of each wave. Build early to fund later upgrades.',
+  refinery: 'Build in a gold ore zone for an extra 55 credits every wave.',
 }
 const fmt = new Intl.NumberFormat('en-US')
 const number = (n: number) => String(n).padStart(2, '0')
 const view: View = {
+  tankSelected: false,
+  validPlacement: false,
   hover: -1,
   selected: -1,
   placing: null,
@@ -56,6 +63,10 @@ let game = restore()
 let art: Art
 let camera: Camera
 let scene: Battlefield
+let scenery: HTMLImageElement
+let signals: Signals
+let movement: ReturnType<typeof bindMovement>
+let tankButton: HTMLButtonElement
 let speed = 1
 let muted = false
 let popup = ''
@@ -82,6 +93,7 @@ function notify(message: string, error = false, duration = 2450) {
 }
 
 function clearSelection() {
+  view.tankSelected = false
   view.selected = -1
   view.placing = null
   view.targeting = false
@@ -90,11 +102,12 @@ function clearSelection() {
   field.style.cursor = 'default'
 }
 
-function describe(kind: Kind, level: number, preview: boolean) {
+function describe(kind: Kind, level: number, preview: boolean, at?: Point) {
   const s = stats(kind, level)
+  if (kind === 'refinery' && at) s.income += oreBonus(at)
   const power = s.power < 0 ? '+' + -s.power + ' power' : s.power + ' power used'
   if (s.damage) return s.damage + ' damage  ·  ' + s.range + ' range  ·  ' + power
-  if (kind === 'hq' && preview) return 'Unlock 3 sites  ·  +20 power  ·  +20 credits per wave'
+  if (kind === 'hq' && preview) return '+15 tank damage  ·  +20 power  ·  +20 credits per wave'
   return power + (s.income ? '  ·  +' + s.income + ' credits per wave' : '')
 }
 
@@ -106,23 +119,30 @@ function showSelection() {
     icon('close') +
     '</button>'
   let contents = ''
-  if (targeting) contents = icon('target') + '<b>Airstrike</b> Choose a target on the road'
+  if (view.tankSelected)
+    contents =
+      icon('target') +
+      '<div class="info"><b>Vanguard · LV ' +
+      game.buildings[0]!.level +
+      '</b><small>Tap terrain to move or a supply crate to collect it</small></div>'
+  else if (targeting) contents = icon('target') + '<b>Airstrike</b> Select a target'
   else if (placing)
     contents =
       '<div class="info"><b>' +
       names[placing] +
-      ' · Select a + site</b><small>' +
+      ' · Place on clear ground</b><small>' +
       describe(placing, 1, false) +
+      (placing === 'refinery' ? '  ·  +55 near gold ore' : '') +
       '</small></div>'
   else if (b) {
     const next = b.level < 3
     const info = '<b>' + names[b.kind] + ' <span class="level"> · LV ' + b.level + '</span></b>'
     const detail =
       '<small>' +
-      describe(b.kind, b.level, false) +
+      describe(b.kind, b.level, false, b) +
       '</small>' +
       (next
-        ? '<small>Next  ·  ' + describe(b.kind, b.level + 1, true) + '</small>'
+        ? '<small>Next  ·  ' + describe(b.kind, b.level + 1, true, b) + '</small>'
         : '<small>Maximum level</small>')
     contents = '<div class="info">' + info + detail + '</div>'
     if (next)
@@ -130,7 +150,7 @@ function showSelection() {
         '<button class="yellow" id="upgrade">Upgrade ' + icon('credits') + upgradeCost(b) + '</button>'
     if (b.kind !== 'hq')
       contents += '<button class="steel" id="sell">Sell ' + icon('credits') + refund(b) + '</button>'
-  } else if (selected >= 0) contents = icon('tools') + '<b>Site selected</b> Choose a structure below'
+  }
   selection.classList.toggle('instruction', !b)
   selection.hidden = !contents
   selection.innerHTML = contents ? contents + close : ''
@@ -142,7 +162,7 @@ function showSelection() {
       if (error) return notify(error, true)
       notify(
         b?.kind === 'hq'
-          ? 'Command center upgraded · 3 new sites unlocked'
+          ? 'Headquarters upgraded · Vanguard damage increased'
           : names[b!.kind] + ' upgraded to level ' + b!.level,
       )
       showSelection()
@@ -162,16 +182,26 @@ function cancel() {
   refresh()
 }
 
-function build(site: number, kind: BuildKind) {
-  const error = game.build(site, kind)
+function selectTank(focus = false) {
+  clearSelection()
+  view.tankSelected = true
+  if (focus) camera.reveal(game.tank)
+  audio.play('select')
+  showSelection()
+  refresh()
+}
+
+function sendTank(p: Point) {
+  const cache = supplyAt(p, game)
+  const error = game.order(cache ?? p)
   if (error) return notify(error, true)
-  get('toast').hidden = true
-  cancel()
+  audio.play('select')
+  checkpoint(game)
 }
 
 function choose(kind: BuildKind) {
   tooltip.hidden = true
-  if (view.selected >= 0 && !game.buildings[view.selected]) return build(view.selected, kind)
+
   if (view.placing === kind) return cancel()
   const reason =
     game.credits < COST[kind]
@@ -180,14 +210,6 @@ function choose(kind: BuildKind) {
         ? 'Add power capacity first'
         : ''
   if (reason) return notify(reason, true)
-  if (!SITES.some((_, i) => !game.canBuild(i, kind))) {
-    return notify(
-      game.buildings[0]!.level < 3
-        ? 'No suitable sites · Upgrade the command center'
-        : 'No suitable sites · Sell a structure to make room',
-      true,
-    )
-  }
   clearSelection()
   view.placing = kind
   audio.play('select')
@@ -195,15 +217,30 @@ function choose(kind: BuildKind) {
   refresh()
 }
 
-function fieldTap(p: Point) {
+function fieldTap(p: Point, repeat: boolean) {
   if (view.targeting) {
     const error = game.strike(p)
     if (error) return notify(error, true)
     return cancel()
   }
+  if (view.placing) {
+    const kind = view.placing
+    const error = game.build(p, kind)
+    if (error) return notify(error, true)
+    get('toast').hidden = true
+    if (kind === 'refinery' && oreBonus(p)) notify('Ore connected · +55 bonus credits per wave')
+    checkpoint(game)
+    if (!repeat || game.credits < COST[kind] || game.used + stats(kind, 1).power > game.capacity) cancel()
+    else refresh()
+    return
+  }
+  if (camera.tankHit(game, p)) return view.tankSelected ? cancel() : selectTank()
   const i = camera.hitTest(game, p)
-  if (i < 0 || view.selected === i) return cancel()
-  if (view.placing && !game.buildings[i]) return build(i, view.placing)
+  if (i < 0) {
+    if (view.tankSelected || supplyAt(p, game)) return sendTank(p)
+    return cancel()
+  }
+  if (i === view.selected) return cancel()
   clearSelection()
   view.selected = i
   audio.play('select')
@@ -253,6 +290,21 @@ function createCards() {
     c.imageSmoothingQuality = 'high'
     c.drawImage(art.structures, ...rect, (240 - w) / 2, 179 - h, w, h)
   })
+  tankButton = document.createElement('button')
+  tankButton.id = 'tank'
+  tankButton.className = 'card'
+  tankButton.setAttribute('aria-label', 'Select Vanguard tank (T)')
+  tankButton.innerHTML =
+    '<kbd>T</kbd><canvas width="240" height="182"></canvas><b>Vanguard</b><span class="price">' +
+    icon('target') +
+    'Select</span>'
+  const tc = tankButton.querySelector('canvas')!.getContext('2d')!
+  tc.translate(240, 0)
+  tc.scale(-1, 1)
+  tc.imageSmoothingQuality = 'high'
+  tc.drawImage(art.friendly, ...VEHICLES.tank[1], 13, 17, 214, 164)
+  tankButton.onclick = () => (view.tankSelected ? cancel() : selectTank(true))
+  get('cards').append(tankButton)
 }
 
 function refresh() {
@@ -271,6 +323,9 @@ function refresh() {
     card.classList.toggle('chosen', view.placing === kind)
     card.setAttribute('aria-pressed', String(view.placing === kind))
   })
+  tankButton.classList.toggle('chosen', view.tankSelected)
+  tankButton.setAttribute('aria-pressed', String(view.tankSelected))
+  tankButton.querySelector('.price')!.innerHTML = icon('target') + (view.tankSelected ? 'Ready' : 'Select')
   get('current').textContent = number(wave)
   get('pips').innerHTML = Array.from(
     { length: WAVES },
@@ -320,6 +375,12 @@ function eventFeedback(events: GameEvent[]) {
       if (e.kind === 'tesla' || e.kind === 'cannon' || e.kind === 'missile') audio.play(e.kind)
       continue
     }
+    if (e.type === 'pickup') {
+      audio.play('sell')
+      notify('Supplies recovered · +' + e.amount + ' credits')
+      dirty = true
+      continue
+    }
     audio.play(e.type)
     dirty = true
     if (e.type === 'clear') {
@@ -347,7 +408,7 @@ function modal(mode: string) {
   const btn = (id: string, label: string, gold = false) =>
     '<button id="' + id + '" class="' + (gold ? 'yellow' : 'steel') + '">' + label + '</button>'
   const header = (text: string) =>
-    '<div class="tag">River Pass &nbsp; / &nbsp; Wave ' +
+    '<div class="tag">Twin Lakes &nbsp; / &nbsp; Wave ' +
     number(game.wave) +
     '</div><h2 id="heading">' +
     text +
@@ -356,7 +417,7 @@ function modal(mode: string) {
   if (mode === 'pause') {
     dialog.innerHTML =
       header('Game paused') +
-      '<p>Defend the command center for all 12 waves. Upgrade the command center to open more building sites.</p>' +
+      '<p>Defend the command center for all 12 waves. Scout the valley with your tank and build defenses on any clear ground.</p>' +
       resume +
       '<div class="actions">' +
       btn('openGuide', 'Field manual') +
@@ -370,11 +431,12 @@ function modal(mode: string) {
   } else if (mode === 'help') {
     dialog.innerHTML =
       header('Field manual') +
-      '<p><b>Hold the pass</b><br>Keep the red convoy out of your command center for 12 waves. Each scout costs 1 HP, a tank 2, and siege armor 5.</p>' +
-      '<p><b>Build your line</b><br>Choose a card and a + site in either order. Cannons fire rapidly, missiles splash groups, and Tesla coils slow up to three vehicles.</p>' +
-      '<p><b>Grow your base</b><br>Refineries pay after each wave. Power plants increase capacity. Select a building to upgrade or sell it. Upgrading headquarters opens three more sites.</p>' +
-      '<p><b>Command combat</b><br>Start a wave, then use Airstrike and select a target once per wave. Drag to pan. Use the minimap to focus or the wheel to zoom.</p>' +
-      '<p>1–5 &nbsp; Build &nbsp; · &nbsp; Space &nbsp; Wave / strike &nbsp; · &nbsp; F &nbsp; Speed<br>P &nbsp; Pause &nbsp; · &nbsp; M &nbsp; Sound &nbsp; · &nbsp; Esc &nbsp; Cancel</p>' +
+      '<p><b>Explore Twin Lakes</b><br>Drag the terrain or use WASD and the arrow keys. Pinch or scroll to zoom. Tap the minimap or a red threat marker to move the camera. Home returns to base.</p>' +
+      '<p><b>Command your tank</b><br>Select Vanguard, then tap open ground. On desktop you can also right-click to move it. The tank fires automatically. Take it to green supply crates for 100 credits each.</p>' +
+      '<p><b>Build anywhere clear</b><br>Pick a card, then place it on open ground. Hold Shift to repeat. Enemies route around structures. Keep a path to HQ from every side.</p>' +
+      '<p><b>Grow your economy</b><br>Place a refinery near gold ore for 55 extra credits per wave. Power plants support more weapons. Select a building to sell or upgrade it. HQ upgrades strengthen Vanguard.</p>' +
+      '<p><b>Survive 12 waves</b><br>Watch the minimap for new attacks. Launch one targeted airstrike per wave. Scouts cost 1 HP, tanks 2 and heavy armor 5.</p>' +
+      '<p>1–5 &nbsp; Build &nbsp; · &nbsp; T &nbsp; Tank &nbsp; · &nbsp; Space &nbsp; Wave / strike<br>F &nbsp; Speed &nbsp; · &nbsp; P &nbsp; Pause &nbsp; · &nbsp; M &nbsp; Sound &nbsp; · &nbsp; Esc &nbsp; Cancel</p>' +
       btn('resume', fromPause ? 'Back' : 'Return to battle', true)
   } else if (mode === 'restart') {
     dialog.innerHTML =
@@ -386,7 +448,7 @@ function modal(mode: string) {
       '</div>'
   } else {
     dialog.innerHTML =
-      header(mode === 'victory' ? 'Pass secured' : 'Base overrun') +
+      header(mode === 'victory' ? 'Valley secured' : 'Base overrun') +
       '<p>' +
       game.kills +
       ' vehicles destroyed &nbsp; · &nbsp; ' +
@@ -394,8 +456,8 @@ function modal(mode: string) {
       ' / 20 HP remaining</p>' +
       '<p>' +
       (mode === 'victory'
-        ? 'All 12 convoys have been stopped. River Pass is secure.'
-        : 'The command center has fallen. Cover both bends and upgrade your power grid before the heavy armor arrives.') +
+        ? 'All 12 convoys have been stopped. Twin Lakes is secure.'
+        : 'The command center has fallen. Watch the red approaches on the minimap and place overlapping defenses around headquarters.') +
       '</p>' +
       btn('newGame', 'Play again', true)
   }
@@ -449,9 +511,13 @@ function controls() {
   get('zoomOut').onclick = () => camera.scale(0.8)
   primary.onclick = command
   root.addEventListener('pointerdown', () => audio.unlock(), true)
-  root.addEventListener('contextmenu', (e) => {
-    e.preventDefault()
-    if (!popup) cancel()
+  movement = bindMovement(field, mini, camera, {
+    paused: () => !!popup,
+    tap: fieldTap,
+    alternate(p) {
+      if (view.placing || view.targeting) return cancel()
+      sendTank(p)
+    },
   })
   document.addEventListener('visibilitychange', () => {
     if (document.hidden && game.phase === 'combat' && !popup) modal('pause')
@@ -481,64 +547,9 @@ function controls() {
     else if (/^[1-5]$/.test(key)) choose(types[Number(key) - 1])
     else if (key === '+' || key === '=') camera.scale(1.25)
     else if (key === '-') camera.scale(0.8)
-    else if (key === '0') camera.reset()
+    else if (key === '0' || key === 'home') camera.reset()
+    else if (key === 't') selectTank(true)
   })
-
-  let down: { x: number; y: number; dragged: boolean; id: number } | null = null
-  field.onpointerdown = (e) => {
-    if (e.button !== 0 || !e.isPrimary) return
-    down = { x: e.clientX, y: e.clientY, dragged: false, id: e.pointerId }
-    field.setPointerCapture(e.pointerId)
-  }
-  field.onpointermove = (e) => {
-    if (down && e.pointerId === down.id) {
-      const dx = e.clientX - down.x,
-        dy = e.clientY - down.y
-      if (!down.dragged && Math.hypot(dx, dy) < 5) return
-      camera.pan(dx, dy)
-      down = { x: e.clientX, y: e.clientY, dragged: true, id: e.pointerId }
-      field.style.cursor = 'grabbing'
-      view.hover = -1
-      return
-    }
-    view.pointer = camera.at(e)
-    view.hover = camera.hitTest(game, view.pointer)
-    field.style.cursor = view.targeting ? 'crosshair' : view.hover !== -1 ? 'pointer' : 'default'
-  }
-  field.onpointerup = (e) => {
-    if (e.pointerId !== down?.id) return
-    if (!down.dragged && !popup) fieldTap(camera.at(e))
-    field.style.cursor = view.targeting ? 'crosshair' : 'default'
-    down = null
-  }
-  field.onpointercancel = () => {
-    down = null
-  }
-  field.onpointerleave = () => {
-    view.hover = -1
-    view.pointer = null
-  }
-  field.onwheel = (e) => {
-    e.preventDefault()
-    camera.scale(Math.exp(-e.deltaY * 0.0015), camera.at(e))
-    view.pointer = camera.at(e)
-    view.hover = camera.hitTest(game, view.pointer)
-  }
-  const focusMap = (e: PointerEvent) => {
-    const r = mini.getBoundingClientRect()
-    if (camera.zoom === 1 && !root.classList.contains('compact')) camera.scale(1.6)
-    camera.focus({
-      x: ((e.clientX - r.left) * WORLD.width) / r.width,
-      y: ((e.clientY - r.top) * WORLD.height) / r.height,
-    })
-  }
-  mini.onpointerdown = (e) => {
-    mini.setPointerCapture(e.pointerId)
-    focusMap(e)
-  }
-  mini.onpointermove = (e) => {
-    if (mini.hasPointerCapture(e.pointerId)) focusMap(e)
-  }
 }
 
 let lastTime = 0
@@ -548,12 +559,33 @@ function frame(now: number) {
   lastTime = now
   view.dt = popup ? 0 : dt * (game.phase === 'combat' ? speed : 1)
   view.time += view.dt
+  const moving = game.tank.moving
   game.update(view.dt)
+  if (moving && !game.tank.moving) checkpoint(game)
+  const p = (view.pointer = movement(dt))
+  view.hover = p && !view.placing && !view.targeting ? camera.hitTest(game, p) : -1
+  view.validPlacement = !!(p && view.placing && !game.canBuild(p, view.placing))
+  if (p) {
+    const cursor = view.placing
+      ? view.validPlacement
+        ? 'crosshair'
+        : 'not-allowed'
+      : view.targeting
+        ? 'crosshair'
+        : view.hover !== -1 || camera.tankHit(game, p) || supplyAt(p, game)
+          ? 'pointer'
+          : view.tankSelected
+            ? 'crosshair'
+            : 'grab'
+    if (field.style.cursor !== cursor) field.style.cursor = cursor
+  }
   const events = game.events.splice(0)
   if (events.length) eventFeedback(events)
   camera.apply(ctx)
   scene.draw(ctx, game, view, events)
-  if (now - lastMap > 60) {
+  drawSupplies(ctx, scenery, game, view.time)
+  if (now - lastMap > 33) {
+    signals.draw(game)
     camera.map(mapCtx, game, view.selected)
     lastMap = now
   }
@@ -561,10 +593,15 @@ function frame(now: number) {
 }
 
 async function boot() {
-  const [valley, structures, column] = await Promise.all([valleyUrl, structuresUrl, columnUrl].map(load))
-  art = { valley, structures, column }
+  const [plate, structures, column, props] = await Promise.all(
+    [valleyUrl, structuresUrl, columnUrl, sceneryUrl].map(load),
+  )
+  scenery = props
+  const valley = landscape(plate, props)
+  art = { valley, structures, column, friendly: factionAtlas(column) }
   scene = new Battlefield(art)
   camera = new Camera(root, field, valley)
+  signals = new Signals(get('signals'), camera)
   controls()
   refresh()
   get('loading').hidden = true

@@ -1,4 +1,12 @@
-import { ASPECT, MISSILE_FLIGHT, SITES, STRIKE_RADIUS, type GameEvent, type Point } from './types.ts'
+import {
+  ASPECT,
+  MISSILE_FLIGHT,
+  STRIKE_RADIUS,
+  TANK_WIDTH,
+  WORLD,
+  type GameEvent,
+  type Point,
+} from './types.ts'
 import { WIDTH } from './sprites.ts'
 
 // All distances are map pixels and all times are seconds. Using the rendering
@@ -7,8 +15,42 @@ type Ctx = CanvasRenderingContext2D
 const tau = 2 * Math.PI
 const sprites = new Map<string, HTMLCanvasElement>()
 
+// Camera transforms include the device pixel ratio. Invert the scale and
+// translation once each frame so all culling happens in world coordinates.
+export class Bounds {
+  left: number
+  right: number
+  top: number
+  bottom: number
+
+  constructor(c: Ctx) {
+    const { a, d, e, f } = c.getTransform()
+    this.left = Math.max(0, Math.floor(-e / a) - 1)
+    this.top = Math.max(0, Math.floor(-f / d) - 1)
+    this.right = Math.min(WORLD.width, Math.ceil((c.canvas.width - e) / a) + 1)
+    this.bottom = Math.min(WORLD.height, Math.ceil((c.canvas.height - f) / d) + 1)
+  }
+
+  visible(p: Point, radius: number) {
+    return (
+      p.x + radius >= this.left &&
+      p.x - radius <= this.right &&
+      p.y + radius >= this.top &&
+      p.y - radius <= this.bottom
+    )
+  }
+}
+
 // Pool the soft sprites. A late-game firefight draws hundreds of these.
-export function bloom(c: Ctx, x: number, y: number, rx: number, ry: number, color: string, opacity: number) {
+export function bloom(
+  c: Ctx,
+  x: number,
+  y: number,
+  rx: number,
+  ry: number,
+  color: string,
+  opacity: number,
+) {
   if (opacity <= 0 || rx <= 0 || ry <= 0) return
   let sprite = sprites.get(color)
   if (!sprite) {
@@ -53,37 +95,25 @@ export function plume(c: Ctx, x: number, y: number, size: number, t: number, ste
   }
 }
 
-// Bright patches of white water above and below the bridge.
-const rapids = [[245, 88], [222, 123], [189, 210], [209, 268], [180, 495],
-  [149, 534], [170, 584], [177, 623], [142, 688], [146, 742], [169, 811], [126, 883]]
+const dust = Array.from({ length: 220 }, (_, i) => ({
+  x: noise(i) * WORLD.width,
+  y: noise(3 * i) * WORLD.height,
+  phase: noise(4 * i),
+}))
 
-export function atmosphere(c: Ctx, t: number) {
-  c.save()
-  c.globalCompositeOperation = 'lighter'
-  for (const [x, y] of rapids) {
-    for (let i = 0; i < 8; i++) {
-      const a = (t * (0.48 + noise(x + i) * 0.72) + noise(y + i)) % 1
-      const intensity = Math.sin(a * Math.PI) ** 4
-      const px = x + (noise(i * x + y) - 0.5) * 81 - 10 * a
-      const py = y - 13 + a * 30 + (noise(y * i) - 0.5) * 26
-      bloom(c, px, py, 2 + 7 * intensity, 1.7, '#c9f9ff', intensity * 0.6)
-      if (i % 3 === 0) bloom(c, px, py, 1.5, 4 + intensity * 3, '#e9ffff', intensity * 0.52)
-    }
-  }
-  c.restore()
-}
-
-export function motes(c: Ctx, t: number) {
-  for (let i = 1; i < 48; i++) {
-    const p = (t * 0.12 + noise(i * 4)) % 1
-    const x = noise(i) * 1672 + 78 * p
-    const y = 35 + noise(i * 3) * 790 - p * 51 + 12 * Math.sin(t * 1.8 + i)
+export function motes(c: Ctx, t: number, bounds: Bounds) {
+  for (const mote of dust) {
+    if (!bounds.visible(mote, 80)) continue
+    const p = (t * 0.12 + mote.phase) % 1
+    const x = mote.x + 78 * p
+    const y = mote.y - p * 51 + 12 * Math.sin(t * 1.8 + mote.phase * tau)
     bloom(c, x, y, 2.1, 2.1, '#fff6bc', Math.sin(p * Math.PI) * 0.85)
   }
 }
 
 export function arc(c: Ctx, from: Point, to: Point, seed: number, power = 1) {
-  const dx = to.x - from.x, dy = to.y - from.y
+  const dx = to.x - from.x,
+    dy = to.y - from.y
   const n = Math.max(4, Math.ceil(Math.hypot(dx, dy) / 10))
   const jitter = Math.min(17, n * 1.8) * power
   c.save()
@@ -91,12 +121,16 @@ export function arc(c: Ctx, from: Point, to: Point, seed: number, power = 1) {
   c.beginPath()
   c.moveTo(from.x, from.y)
   for (let i = 1; i < n; i++) {
-    const x = from.x + dx * i / n + jitter * (noise(i + seed) - 0.5)
-    const y = from.y + dy * i / n + jitter * (noise(i + 43 + seed) - 0.5)
+    const x = from.x + (dx * i) / n + jitter * (noise(i + seed) - 0.5)
+    const y = from.y + (dy * i) / n + jitter * (noise(i + 43 + seed) - 0.5)
     c.lineTo(x, y)
   }
   c.lineTo(to.x, to.y)
-  for (const [color, width] of [['#169cff66', 11], ['#2cdeffac', 5], ['#ebffff', 2.3]] as const) {
+  for (const [color, width] of [
+    ['#169cff66', 11],
+    ['#2cdeffac', 5],
+    ['#ebffff', 2.3],
+  ] as const) {
     c.lineWidth = width * power
     c.strokeStyle = color
     c.stroke()
@@ -104,7 +138,7 @@ export function arc(c: Ctx, from: Point, to: Point, seed: number, power = 1) {
   c.restore()
 }
 
-type Effect = { event: GameEvent; born: number; seed: number; life: number }
+type Effect = { event: Extract<GameEvent, { at: Point }>; born: number; seed: number; life: number }
 
 function burst(c: Ctx, pos: Point, age: number, seed: number, size: number) {
   if (age < 0 || age > 1) return
@@ -114,7 +148,8 @@ function burst(c: Ctx, pos: Point, age: number, seed: number, size: number) {
   bloom(c, x, y, size * 2.5, size * 1.7, '#ff6b0b', flash * 0.76)
   for (let i = 0; i < 12; i++) {
     const angle = i * 2.4 + seed
-    const dx = Math.sin(angle) * size, dy = Math.cos(angle) * size * 0.64
+    const dx = Math.sin(angle) * size,
+      dy = Math.cos(angle) * size * 0.64
     const px = x + dx * Math.sqrt(age) + size * age * 0.4
     const py = y + dy * Math.sqrt(age) - size * age * (1.3 + noise(seed + i))
     const r = size * (0.16 + age * 0.7 + noise(seed + 56 + i) * 0.19)
@@ -134,7 +169,8 @@ function burst(c: Ctx, pos: Point, age: number, seed: number, size: number) {
     const velocity = (3 + noise(seed + 25 + i) * 3) * size
     const vx = velocity * Math.cos(direction)
     const vy = velocity * (0.78 * Math.sin(direction) - 0.7)
-    const px = x + age * vx, py = y + vy * age + size * 6 * age * age
+    const px = x + age * vx,
+      py = y + vy * age + size * 6 * age * age
     c.beginPath()
     c.moveTo(px, py)
     c.lineTo(px - vx * 0.04, py - (vy + size * 12 * age) * 0.04)
@@ -160,12 +196,34 @@ function label(c: Ctx, p: Point, text: string, color: string, age: number) {
 }
 
 function weapon(c: Ctx, e: Extract<GameEvent, { type: 'shot' }>, age: number, seed: number) {
-  const site = SITES[e.site], width = WIDTH[e.kind]
+  const site = e.at,
+    width = WIDTH[e.kind]
   const first = e.targets[0]
   if (!first) return
   const sign = first.x > site.x ? 1 : -1
   const dest = { x: first.x, y: first.y - 14 }
-  if (e.kind === 'tesla') {
+  if (e.site < 0) {
+    const dx = first.x - site.x,
+      dy = first.y - site.y
+    const offset = Math.min(0.7, (TANK_WIDTH * 0.46) / Math.max(1, Math.hypot(dx, dy)))
+    const x = site.x + dx * offset,
+      y = site.y - 26 + dy * offset
+    const t = Math.min(1, age * 2.4)
+    const px = x + (dest.x - x) * t,
+      py = y + (dest.y - y) * t
+    if (age < 0.36) lamp(c, x, y, 37 * (1 - age / 0.36), '#ffa834')
+    if (t < 1) {
+      c.save()
+      c.beginPath()
+      c.moveTo(x, y)
+      c.lineTo(px, py)
+      c.lineWidth = 3
+      c.strokeStyle = '#ffcc66b3'
+      c.stroke()
+      lamp(c, px, py, 15, '#ff8a18')
+      c.restore()
+    } else burst(c, dest, (age * 2.4 - 1) / 1.4, seed, 20)
+  } else if (e.kind === 'tesla') {
     let from = { x: site.x, y: site.y - 0.86 * width }
     c.save()
     c.globalAlpha = Math.min(1, (1 - age) * 1.8)
@@ -198,10 +256,12 @@ function weapon(c: Ctx, e: Extract<GameEvent, { type: 'shot' }>, age: number, se
     // The first half of the missile effect tracks the flight. The second
     // half shows the impact at the same world point as the simulation.
     const progress = Math.min(1, age * 2)
-    const dx = dest.x - from.x, dy = dest.y - from.y
+    const dx = dest.x - from.x,
+      dy = dest.y - from.y
     for (let i = 0; i <= 17; i++) {
-      const t = progress * i / 17
-      const x = from.x + dx * t, y = from.y + dy * t - Math.sin(Math.PI * t) * 57
+      const t = (progress * i) / 17
+      const x = from.x + dx * t,
+        y = from.y + dy * t - Math.sin(Math.PI * t) * 57
       bloom(c, x, y, 10, 9, '#e7e2d7', (1 - age) * (0.18 + i / 27))
       if (i === 17 && progress < 1) lamp(c, x, y, 22, '#ff9f25')
     }
@@ -209,8 +269,13 @@ function weapon(c: Ctx, e: Extract<GameEvent, { type: 'shot' }>, age: number, se
   }
 }
 
-function construction(c: Ctx, e: Extract<GameEvent, {site: number; type: 'sell' | 'build' | 'upgrade'}>, p: number) {
-  const site = SITES[e.site], w = WIDTH[e.kind]
+function construction(
+  c: Ctx,
+  e: Extract<GameEvent, { site: number; type: 'sell' | 'build' | 'upgrade' }>,
+  p: number,
+) {
+  const site = e.at,
+    w = WIDTH[e.kind]
   c.save()
   c.globalAlpha *= 1 - p
   const r = (0.42 + 0.34 * p) * w
@@ -240,20 +305,33 @@ export class Effects {
   private sequence = 0
   update(events: GameEvent[], time: number) {
     for (const e of events) {
-      if (!('at' in e || 'site' in e)) continue
+      if (!('at' in e) || e.type === 'pickup') continue
       if (e.type === 'destroy' || e.type === 'strike') {
         this.scorch.push({ at: e.at, born: time, size: e.type === 'strike' ? 110 : 38 })
       }
-      const life = e.type === 'shot' ? (e.kind === 'cannon' ? 0.13 : e.kind === 'tesla' ? 0.23 : 2 * MISSILE_FLIGHT)
-        : e.type === 'strike' ? 1.1 : e.type === 'destroy' || e.type === 'breach' ? 0.86 : 0.58
+      const life =
+        e.type === 'shot'
+          ? e.site < 0
+            ? 0.32
+            : e.kind === 'cannon'
+              ? 0.13
+              : e.kind === 'tesla'
+                ? 0.23
+                : 2 * MISSILE_FLIGHT
+          : e.type === 'strike'
+            ? 1.1
+            : e.type === 'destroy' || e.type === 'breach'
+              ? 0.86
+              : 0.58
       this.active.push({ event: e, born: time, life, seed: ++this.sequence })
     }
-    this.active = this.active.filter(fx => time - fx.born < fx.life)
-    this.scorch = this.scorch.filter(fx => time - fx.born < 7)
+    this.active = this.active.filter((fx) => time - fx.born < fx.life)
+    this.scorch = this.scorch.filter((fx) => time - fx.born < 7)
   }
 
-  ground(c: Ctx, time: number) {
+  ground(c: Ctx, time: number, bounds: Bounds) {
     for (const { at, born, size } of this.scorch) {
+      if (!bounds.visible(at, size)) continue
       const fade = 1 - (time - born) / 7
       bloom(c, at.x, at.y, size, size * 0.62, '#34241c', fade * 0.76)
       for (let i = 0; i < 8; i++) {
@@ -265,8 +343,9 @@ export class Effects {
     }
   }
 
-  draw(c: Ctx, time: number) {
-    for (const {event: e, born, life, seed} of this.active) {
+  draw(c: Ctx, time: number, bounds: Bounds) {
+    for (const { event: e, born, life, seed } of this.active) {
+      if (!bounds.visible(e.at, e.type === 'shot' ? 720 : 300)) continue
       const p = (time - born) / life
       switch (e.type) {
         case 'shot':
@@ -295,11 +374,14 @@ export class Effects {
             burst(c, { x, y }, (p - i * 0.027) * 1.26, seed + i, 43)
           }
           break
-        case 'sell': case 'upgrade': case 'build':
+        case 'sell':
+        case 'upgrade':
+        case 'build':
           construction(c, e, p)
       }
     }
-    for (const {event: e, born, life} of this.active) {
+    for (const { event: e, born, life } of this.active) {
+      if (!bounds.visible(e.at, 125)) continue
       if (e.type === 'destroy') label(c, e.at, '+' + e.amount, '#ffdd61', (time - born) / life)
       if (e.type === 'breach') label(c, e.at, '−' + e.amount, '#ff8970', (time - born) / life)
     }
