@@ -47,6 +47,8 @@ var marker_positions := {}
 var extension_snapshot := {}
 var field_tips: Array = []
 var _portraits := Portraits.new()
+var _radar_title := ""
+var _radar_px := 19
 
 
 func _ready() -> void:
@@ -61,6 +63,8 @@ func setup(mission, controller, viewport, registry) -> void:
 	camera = viewport
 	view = orders.view
 	extensions = registry
+	_radar_px = fitted(Terrain.current.name.to_upper(), 86, 19, 15)
+	_radar_title = map_title(86, _radar_px)
 	kinds = game.catalog.keys()
 	kinds.erase("hq")
 	if game.no_rush:
@@ -93,6 +97,8 @@ func switch_page(index: int) -> void:
 
 
 func shortcut(slot: int) -> String:
+	if game.no_rush and CityDeck.vehicle(self):
+		return ""
 	if game.no_rush and CityDeck.factory(self):
 		return "train/" + CityDeck.CLASSES[slot] if slot < CityDeck.CLASSES.size() else ""
 	var index := page * per_page() + slot
@@ -121,7 +127,10 @@ func _draw() -> void:
 		area(Rect2(x-16,0,WIDTH,55), "block")
 		survey.draw(self)
 		return
-	map_rect = Rect2(x + 3, 59, INSIDE - 6, 186)
+	var slot := Rect2(x + 3, 59, INSIDE - 6, 186)
+	var fit := slot.size / Terrain.WORLD
+	var extent := Terrain.WORLD * minf(fit.x, fit.y)
+	map_rect = Rect2(slot.get_center() - extent * 0.5, extent)
 	Radar.draw(self, map_rect)
 	_map_controls(x)
 	_resources(x)
@@ -174,13 +183,22 @@ func _header(x: float) -> void:
 		draw_rect(Rect2(x+offset, 20, 4, 14), WHITE)
 
 
+func map_title(width: int, px: int) -> String:
+	var title: String = Terrain.current.name.to_upper()
+	if DISPLAY.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x <= width:
+		return title
+	while not title.is_empty() and DISPLAY.get_string_size(title + "…", HORIZONTAL_ALIGNMENT_LEFT, -1, px).x > width:
+		title = title.left(-1)
+	return title + "…"
+
+
 func _map_controls(x: float) -> void:
 	var c := Vector2(x+11, 265)
 	draw_arc(c, 7, 0, TAU, 24, CYAN, 1.5, true)
 	for direction in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
 		line(c + direction*4, c + direction*10, CYAN, 1.8)
 	draw_circle(c, 1.7, CYAN)
-	label("TWIN LAKES", x + 27, 265, 19)
+	label(_radar_title, x + 27, 265, _radar_px)
 	var flag := Vector2(x+119, 267)
 	line(flag + Vector2(0,4), flag - Vector2(0,9), WHITE, 1.6)
 	poly([flag - Vector2(0,9), flag + Vector2(10,-5), flag - Vector2(0,1)], GOLD)
@@ -297,17 +315,21 @@ func _card(r: Rect2, index: int, kind: String) -> void:
 
 
 func _selection(x: float, y: float) -> void:
+	if game.no_rush and CityDeck.vehicle(self):
+		return # Vehicle details already include orders and inspection.
 	var r := Rect2(x, y, INSIDE, 63)
 	var selected: int = view.selected
-	if selected >= 0 and selected < game.buildings.size():
+	if view.sites.size() > 1:
+		_structure_group(r)
+	elif selected >= 0 and selected < game.buildings.size():
 		_structure(r, selected)
 	elif not view.army.is_empty():
-		var count: int = view.army.size()
+		var count: int = view.army.size() + int(view.tank_selected)
 		var lead: Dictionary = game.army.get_unit(view.army[0])
-		var title: String = "%d VEHICLES" % count if count > 1 else lead.kind.to_upper()
+		var title := "%d VEHICLES" % count + ("  •  VANGUARD" if view.tank_selected else "")
 		plate(r, Color("3c4b4f"), Color("232c2f"), CYAN)
-		artwork(_portraits.get_icon("unit/" + lead.kind), Rect2(x+5, y+6, 67, 50))
-		label(title, x+75, y+19, 20, WHITE)
+		artwork(_portraits.get_vehicle(lead.kind, lead.level), Rect2(x+5, y+6, 67, 50))
+		label(title, x+75, y+19, fitted(title,161,20), WHITE, 161)
 		label("Right-click to move", x+75, y+43, 15, CYAN, 161, HORIZONTAL_ALIGNMENT_LEFT, BODY)
 		button("cancel", Rect2(x+243,y+15,33,33), "×", false, 24)
 	elif view.targeting or view.placing != "":
@@ -328,14 +350,41 @@ func _selection(x: float, y: float) -> void:
 		var rim := GOLD if chosen else (Color("b9c0c0") if hover else Color("0a0d0e"))
 		plate(r, Color("566064") if hover or chosen else STEEL, STEEL_LOW, rim)
 		glow(Rect2(x+2,y+2,96,58), Color(0.86,0.92,0.95,0.2))
-		artwork(_portraits.get_icon("vanguard"), Rect2(x+9,y+8,76,53), Color(0,0,0,0.5))
-		artwork(_portraits.get_icon("vanguard"), Rect2(x+7,y+5,76,53))
-		label("VANGUARD", x+91, y+20, 22, WHITE)
-		label("MOVING" if game.tank.moving else "SCOUT TANK", x+91, y+43, 15, CYAN)
-		keycap(Rect2(x+248,y+20,22,22), "T")
+		var tier: int = game.buildings[0].level
+		var icon := _portraits.get_vehicle("tank", tier)
+		artwork(icon, Rect2(x+9,y+8,76,53), Color(0,0,0,0.5))
+		artwork(icon, Rect2(x+7,y+5,76,53))
+		label("VANGUARD", x+88, y+20, 22, WHITE)
+		var state := "MOVING" if game.tank.moving else "HQ"
+		label("%s   /   MK %d" % [state,tier], x+88, y+43, 15, CYAN)
 		area(r, "tank")
 		if chosen:
-			button("cancel", Rect2(x+243, y+15, 33, 33), "×", false, 24)
+			inspect_button(Rect2(x+179,y+14,72,35))
+			button("cancel", Rect2(x+253, y+14, 28, 35), "×", false, 22)
+		else:
+			keycap(Rect2(x+248,y+20,22,22), "T")
+
+
+func inspect_button(r: Rect2) -> void:
+	button("inspect", r, "BACK  [I]" if camera.inspecting else "INSPECT  [I]", false, 15 if r.size.x < 94 else 17)
+
+
+func _structure_group(r: Rect2) -> void:
+	var plan: Dictionary = orders.upgrade_plan()
+	var x := r.position.x
+	var y := r.position.y
+	plate(r, STEEL, STEEL_LOW, GOLD)
+	label("%d BUILDINGS" % view.sites.size(), x+9, y+14, 18, GOLD)
+	var change := "%+d GRID" % -plan.power
+	if not plan.issue.is_empty() and not plan.sites.is_empty():
+		change = "LOW CREDITS" if game.credits < plan.credits else "LOW POWER"
+	if not plan.sites.is_empty():
+		label(change, x+113, y+14, 15, CYAN if plan.issue.is_empty() else RED, 125, HORIZONTAL_ALIGNMENT_RIGHT)
+	button("cancel", Rect2(x+250,y+3,31,22), "×", false, 19)
+	var caption := "UPGRADE %d   /   %d CREDITS    [U]" % [plan.sites.size(), plan.credits]
+	if plan.sites.is_empty():
+		caption = "ALL AT MAX LEVEL"
+	button("upgrade", Rect2(x+6,y+28,274,30), caption, plan.issue.is_empty(), fitted(caption,260,17), plan.sites.is_empty())
 
 
 func _structure(r: Rect2, site: int) -> void:
@@ -344,12 +393,13 @@ func _structure(r: Rect2, site: int) -> void:
 	var y := r.position.y
 	var title: String = game.catalog[b.kind].name.to_upper() + "    /    LV %d" % b.level
 	plate(r)
-	label(title, x+8, y+14, fitted(title, 224, 18), GOLD, 224)
+	label(title, x+8, y+14, fitted(title, 144, 18), GOLD, 144)
+	inspect_button(Rect2(x+155,y+3,91,23))
 	button("cancel", Rect2(x+250, y+3, 31, 22), "×", false, 19)
 	var width := 139 if site > 0 else 274
 	var full: bool = b.level >= 3
-	var caption := "MAX LEVEL" if full else "UPGRADE   %d" % game.upgrade_cost(site)
-	button("upgrade", Rect2(x+6, y+28, width, 30), caption, true, 17, full)
+	var caption := "MAX LEVEL" if full else "UPGRADE   %d   [U]" % game.upgrade_cost(site)
+	button("upgrade", Rect2(x+6, y+28, width, 30), caption, true, fitted(caption, width-8, 17), full)
 	if site > 0:
 		button("sell", Rect2(x+151, y+28, 129, 30), "SELL   %d" % game.refund(site), false, 17)
 
@@ -416,6 +466,17 @@ func _tooltip() -> void:
 	var x := size.x - WIDTH - 16
 	if Rect2(map_rect.position.x+111, 251, 49, 28).has_point(pointer):
 		key = "lookouts"
+	if key == "inspect":
+		var note := "Return to your previous view." if camera.inspecting else "Zoom in on this selection. Press I again to return."
+		card_tip(x, "INSPECT    /    I", "Q / R   ROTATE      •      HOME   RESET", note + " Pan or zoom at any time to take control.")
+		return
+	if key == "upgrade" and view.sites.size() > 1:
+		var plan: Dictionary = orders.upgrade_plan()
+		var stats := "%d CREDITS    /    %+d GRID CAPACITY" % [plan.credits, -plan.power]
+		var note: String = plan.issue if not plan.issue.is_empty() else "Upgrade each eligible building by one level. Buildings at maximum level stay unchanged."
+		var title := "UPGRADE 1 BUILDING" if plan.sites.size() == 1 else "UPGRADE %d BUILDINGS" % plan.sites.size()
+		card_tip(x, title, stats, note)
+		return
 	if game.no_rush and CityDeck.tooltip(self, key, x):
 		return
 	if HINTS.has(key):
@@ -442,9 +503,11 @@ func _tooltip() -> void:
 	elif key == "tank":
 		title = "VANGUARD"
 		stats = "LEVEL %d     /     %d OF %d LOOKOUTS" % [game.buildings[0].level, game.outposts.size(), Terrain.CAMPS.size()]
-		note = "Scout dark terrain, collect supply crates and capture lookouts. Vanguard fires automatically."
+		note = "Scout terrain, collect supplies and capture lookouts. Upgrade HQ to improve Vanguard’s gun."
 	elif key == "upgrade" or key == "sell":
 		var site: int = view.selected
+		if site < 0 or site >= game.buildings.size():
+			return
 		var b: Dictionary = game.buildings[site]
 		title = "%s    /    LV %d" % [game.catalog[b.kind].name.to_upper(), b.level]
 		stats = "%d DAMAGE     /     %d RANGE     /     %d POWER" % [b.stats.damage, b.stats.range, b.stats.power]

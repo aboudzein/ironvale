@@ -2,6 +2,7 @@ extends Node
 ## Composition root. A new battle takes a snapshot of each enabled pack.
 const CityStore = preload("res://app/city_store.gd")
 const Extensions = preload("res://kernel/extensions.gd")
+const Maps = preload("res://kernel/maps.gd")
 const Modules = preload("res://kernel/modules.gd")
 const Mission = preload("res://game/mission.gd")
 const Terrain = preload("res://game/terrain.gd")
@@ -13,6 +14,9 @@ const Hud = preload("res://client/ui/hud.gd")
 
 var cities := CityStore.new()
 var extensions := Extensions.new()
+var maps := Maps.new()
+var _live_map: Dictionary
+var _picker: FileDialog
 var modules := Modules.new()
 var hud := Hud.new()
 var controls := Controls.new()
@@ -44,6 +48,7 @@ func _start(site := Mission.IDLE, no_rush := true) -> void:
 func _activate(next: Mission) -> void:
 	if world:
 		world.free()
+	_live_map = Terrain.current
 	game = next
 	camera = Camera.new()
 	camera.headquarters = game.buildings[0].pos
@@ -55,6 +60,7 @@ func _activate(next: Mission) -> void:
 	add_child(world)
 	move_child(world, 0)
 	world.setup(game, camera)
+	orders.model_for_pick = world.model_for_pick
 	hud.size = camera.size
 	hud.setup(game, orders, camera, extensions)
 	hud.has_save = cities.exists()
@@ -64,6 +70,8 @@ func _activate(next: Mission) -> void:
 
 
 func _exit_tree() -> void:
+	if not _live_map.is_empty() and hud.menu == "survey":
+		Terrain.use_map(_live_map)
 	modules.shutdown()
 
 
@@ -74,6 +82,8 @@ func _notify(text: String, bad := false) -> void:
 
 
 func _input(event: InputEvent) -> void:
+	if _picker and _picker.visible:
+		return
 	controls.handle(event, self)
 
 
@@ -92,26 +102,29 @@ func _notification(what: int) -> void:
 
 func _process(dt: float) -> void:
 	var size := get_viewport().get_visible_rect().size
+	hud.size = size
+	# Preview owns the terrain binding while the current mission is suspended.
+	# Never tick the live camera, intelligence, orders or event queue on another map.
+	if hud.menu == "survey":
+		hud.survey.update(size, hud.pointer)
+		world.survey(hud.survey)
+		hud.queue_redraw()
+		return
 	var active := hud.menu.is_empty()
 	var elapsed := minf(dt, 0.1) if active else 0.0
 	camera.advance(elapsed, size, controls.direction(hud.pointer, camera) if active else Vector2.ZERO)
-	hud.size = size
 	hud.alert_time = maxf(0, hud.alert_time - elapsed)
 	var field := active and hud.hit(hud.pointer).is_empty()
-	orders.track(camera.to_world(hud.pointer) if field else Mission.IDLE)
 	var sim_dt := elapsed * (hud.speed if game.phase == "combat" or game.no_rush else 1)
 	if active:
 		game.update(sim_dt)
+	orders.track(camera.to_world(hud.pointer) if field else Mission.IDLE)
 	var events := game.events.duplicate()
 	game.events.clear()
 	if not events.is_empty():
 		_report(events)
 		modules.dispatch("combat", {"events": events})
-	if hud.menu == "survey":
-		hud.survey.update(size, hud.pointer)
-		world.survey(hud.survey)
-	else:
-		world.present(orders.view, events, sim_dt)
+	world.present(orders.view, events, sim_dt)
 	hud.fog_texture = world.shroud.texture
 	hud.queue_redraw()
 
@@ -141,11 +154,42 @@ func _open(page: String) -> void:
 	_pages.append(hud.menu)
 	hud.menu = page
 	if page == "survey":
-		hud.survey.reset(hud.size)
+		maps.discover()
+		_preview_map(_live_map)
 		hud.survey.no_rush = game.no_rush
 	if page == "extensions":
 		hud.pack_page = 0
 		extensions.discover()
+
+
+func _preview_map(item: Dictionary) -> void:
+	Terrain.use_map(item)
+	hud.survey.reset(hud.size)
+	hud.survey.count = maps.items.size()
+	hud.survey.index = maps.items.find_custom(func(entry): return entry.digest == item.digest)
+
+
+func _pick_map() -> void:
+	if not _picker:
+		_picker = FileDialog.new()
+		_picker.title = "Import Ironvale map"
+		_picker.access = FileDialog.ACCESS_FILESYSTEM
+		_picker.file_mode = FileDialog.FILE_MODE_OPEN_FILE
+		_picker.filters = PackedStringArray(["*.json ; Ironvale maps"])
+		_picker.exclusive = true
+		_picker.file_selected.connect(_import_map)
+		add_child(_picker)
+	_picker.popup_centered_ratio(0.75)
+
+
+func _import_map(path: String) -> void:
+	if hud.menu != "survey":
+		return
+	var result := maps.install(path)
+	if not result.is_empty():
+		hud.survey.message = result
+		return
+	_preview_map(maps.find(maps.installed_id))
 
 
 func map_point(at: Vector2) -> Vector2:
@@ -159,6 +203,12 @@ func action(key: String) -> void:
 	modules.dispatch("cue", {"name": "select"})
 	match key:
 		"pause", "restart", "help", "extensions", "survey": _open(key)
+		"map_prev", "map_next":
+			if not maps.items.is_empty():
+				var step := 1 if key == "map_next" else -1
+				_preview_map(maps.items[posmod(hud.survey.index + step, maps.items.size())])
+		"map_import": _pick_map()
+		"map_start": hud.survey.next_site()
 		"site": hud.survey.choose(hud.pointer)
 		"no_rush", "classic": hud.survey.no_rush = key == "no_rush"
 		"outpost": _start(Mission.IDLE, hud.survey.no_rush)
@@ -166,6 +216,8 @@ func action(key: String) -> void:
 			if hud.survey.ready():
 				_start(hud.survey.site, hud.survey.no_rush)
 		"back":
+			if hud.menu == "survey":
+				Terrain.use_map(_live_map)
 			if not _pages.is_empty():
 				hud.menu = _pages.pop_back()
 		"new": _start(Mission.IDLE, game.no_rush)
@@ -177,13 +229,13 @@ func action(key: String) -> void:
 		"overwrite_ok": _save_city()
 		"load": _open("restore")
 		"restore_ok":
-			var restored: Mission = cities.resume(extensions.structures())
+			var restored: Mission = cities.resume(extensions.structures(), maps)
 			if restored:
 				_activate(restored)
 				_notify("City restored    •    Wave %02d" % game.wave)
 			else:
 				_resume_play()
-				_notify("Could not load this city. Check enabled extensions and save version.", true)
+				_notify(cities.message, true)
 		"quit": get_tree().quit()
 		"speed": hud.speed = hud.speed % 3 + 1
 		"mute":
@@ -198,6 +250,8 @@ func action(key: String) -> void:
 		"army": orders.select_army()
 		"city", "defense": hud.switch_page(0 if key == "city" else 1)
 		"works": orders.factory()
+		"inspect": orders.inspect()
+		"refit": orders.refit()
 		"cancel_job": orders.produce("")
 		"economy": _open("economy")
 		"upgrade", "sell": orders.alter(key == "sell")

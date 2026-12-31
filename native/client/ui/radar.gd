@@ -2,23 +2,53 @@ extends RefCounted
 ## The radar is always north-up. The footprint follows all four corners of the
 ## playable area, including when the commander turns the camera.
 const Terrain = preload("res://game/terrain.gd")
-const PLATE = preload("res://assets/frontier.webp")
+static var _plate: ImageTexture
+static var _revision := -1
+const RESOLUTION := Vector2i(560, 372)
 const FRAME := Color("739095")
 const UNIT := Color("2b9dff")
 const HOSTILE := Color("ff6548")
 const SIGHT := Color("d8ffff")
 
 
+# Rasterize the actual map once, clipping coastal ellipses at the radar bezel.
+static func _patch(image: Image, shape: Vector4, color: Color) -> void:
+	var scale := Vector2(RESOLUTION) / Terrain.WORLD
+	var center := Vector2(shape.x, shape.y) * scale
+	var radii := Vector2(shape.z, shape.w) * scale
+	for y in range(maxi(0, ceili(center.y-radii.y)), mini(RESOLUTION.y, ceili(center.y+radii.y))):
+		var dy := (y - center.y) / radii.y
+		var span := radii.x * sqrt(maxf(0, 1.0 - dy*dy))
+		var x := maxi(0, floori(center.x - span))
+		var end := mini(RESOLUTION.x, ceili(center.x + span))
+		if end > x:
+			image.fill_rect(Rect2i(x, y, end-x, 1), color)
+
+
+static func _terrain() -> ImageTexture:
+	if _revision == Terrain.revision:
+		return _plate
+	var image := Image.create(RESOLUTION.x, RESOLUTION.y, false, Image.FORMAT_RGB8)
+	image.fill(Color("596541"))
+	for group in [Terrain.GROVES, Terrain.ROCKS]:
+		for s: Vector3 in group:
+			_patch(image, Vector4(s.x,s.y,s.z,s.z*Terrain.ASPECT), Color("314f32") if is_same(group, Terrain.GROVES) else Color("756d56"))
+	for i in Terrain.EDGES.size():
+		var e := Terrain.EDGES[i]
+		var water := i in Terrain.LAKES
+		_patch(image, e, Color("748973") if water else Color("7b7557"))
+		_patch(image, Vector4(e.x,e.y,e.z*0.94,e.w*0.94), Color("245870") if water else Color("524f43"))
+	_plate = ImageTexture.create_from_image(image)
+	_revision = Terrain.revision
+	return _plate
+
+
 static func draw(h, rect: Rect2) -> void:
 	var game = h.game
 	var scale := rect.size / Terrain.WORLD
 	h.box(rect.grow(4), h.INK, Color("425864"), 3)
-	h.draw_texture_rect(PLATE, rect, false, Color("9cb9bd"))
+	h.draw_texture_rect(_terrain(), rect, false)
 	h.draw_rect(rect, Color("0d36404a"))
-	for grove: Vector3 in Terrain.GROVES:
-		var p := rect.position + Vector2(grove.x, grove.y) * scale
-		if rect.grow(-grove.z * scale.x).has_point(p):
-			h.draw_circle(p, grove.z * scale.x, Color("15331e91"), true, -1, true)
 	if h.fog_texture:
 		h.draw_texture_rect(h.fog_texture, rect, false, Color("061822"))
 	for i in range(1, 12):
@@ -41,11 +71,12 @@ static func draw(h, rect: Rect2) -> void:
 		if game.intel.known(Terrain.CAMPS[i]):
 			var p: Vector2 = rect.position + Terrain.CAMPS[i] * scale
 			_flag(h, p, UNIT if game.outposts.has(i) else h.GOLD)
-	for building in game.buildings:
+	for index in game.buildings.size():
+		var building: Dictionary = game.buildings[index]
 		var p: Vector2 = rect.position + building.pos * scale
 		var half := 4.5 if building.kind == "hq" else 3.0
 		var block := Rect2(p - Vector2.ONE * half, Vector2.ONE * half * 2)
-		h.draw_rect(block, UNIT)
+		h.draw_rect(block, UNIT if index not in h.view.sites else h.GOLD)
 		h.draw_rect(block, h.WHITE, false, 1.0)
 	for ally in game.army.units:
 		var p: Vector2 = rect.position + ally.pos * scale
@@ -56,7 +87,7 @@ static func draw(h, rect: Rect2) -> void:
 			h.draw_circle(rect.position + enemy.pos * scale, 3.1, HOSTILE, true, -1, true)
 	var tank: Vector2 = rect.position + game.tank.pos * scale
 	h.draw_circle(tank, 4.3, h.INK, true, -1, true)
-	h.draw_circle(tank, 3.4, h.CYAN, true, -1, true)
+	h.draw_circle(tank, 3.4, h.GREEN if h.view.tank_selected else h.CYAN, true, -1, true)
 	if game.tank.moving:
 		var end: Vector2 = rect.position + game.destination * scale
 		h.draw_dashed_line(tank, end, h.CYAN, 1.5, 3.5, true, true)

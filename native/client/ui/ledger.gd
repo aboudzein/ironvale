@@ -48,7 +48,7 @@ static func draw(h) -> void:
 	var data := report(game)
 	var p: Vector2 = (h.size - SIZE) / 2
 	h.panel(Rect2(p, SIZE))
-	h.label("TWIN LAKES    /    NO RUSH", p.x+32, p.y+32, 18, h.GOLD)
+	h.label(Terrain.current.name.to_upper().left(32) + "    /    NO RUSH", p.x+32, p.y+32, 18, h.GOLD)
 	h.label("CITY LEDGER", p.x+32, p.y+75, 42)
 	var progress: float = game.industry.cycle_progress()
 	var seconds := (1.0 - progress) * Industry.CYCLE_SECONDS

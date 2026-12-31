@@ -11,10 +11,14 @@ var site := NONE
 var preview := NONE
 var message := ""
 var problem := ""
+var count := 0
+var index := 0
+var _start := -1
 
 
 func reset(size: Vector2) -> void:
 	site = NONE
+	_start = -1
 	message = ""
 	update(size, NONE)
 
@@ -25,12 +29,25 @@ func update(size: Vector2, pointer: Vector2) -> void:
 	camera.center = Terrain.WORLD / 2.0
 	preview = site
 	if camera.field_rect().has_point(pointer):
-		preview = camera.to_world(pointer)
+		preview = _location(pointer)
 	problem = Deployment.problem(preview)
 
 
+func _location(point: Vector2) -> Vector2:
+	for start: Vector2 in Terrain.current.starts:
+		if camera.to_screen(start).distance_to(point) <= 15:
+			return start
+	return camera.to_world(point)
+
+
+func next_site() -> void:
+	if not Terrain.current.starts.is_empty():
+		_start = (_start + 1) % Terrain.current.starts.size()
+		choose(camera.to_screen(Terrain.current.starts[_start]))
+
+
 func choose(point: Vector2) -> void:
-	var location := camera.to_world(point)
+	var location := _location(point)
 	message = Deployment.problem(location)
 	if message.is_empty():
 		site = location
@@ -58,26 +75,38 @@ func draw(h) -> void:
 		var p := camera.to_screen(point)
 		h.line(p + Vector2(0,4), p - Vector2(0,14), h.WHITE, 2)
 		h.poly([p - Vector2(0,14), p + Vector2(13,-10), p - Vector2(0,5)], h.CYAN)
+	for i in Terrain.current.starts.size():
+		var p := camera.to_screen(Terrain.current.starts[i])
+		h.draw_circle(p, 14, h.INK, true, -1, true)
+		h.draw_arc(p, 14, 0, TAU, 32, h.GREEN if site == Terrain.current.starts[i] else h.WHITE, 2, true)
+		h.label(str(i + 1), p.x-14, p.y, 17, h.WHITE, 28, HORIZONTAL_ALIGNMENT_CENTER)
 	if ready():
-		Ink.ellipse(h, camera.to_screen(site), 59, Terrain.ASPECT, h.CYAN, 3)
+		Ink.ellipse(h, camera.to_screen(site), 33, Terrain.ASPECT, h.CYAN, 3)
 	if Terrain.inside(preview):
 		var col: Color = h.GREEN if problem == "" else h.RED
 		Ink.ellipse(h, camera.to_screen(preview), 124 * camera.zoom, Terrain.ASPECT, col, 2)
 	var x := field.end.x + 16
-	h.label("NEW SKIRMISH", x, 96, 32)
-	h.label("TWIN LAKES     /     DEPLOYMENT", x, 132, 17, h.GOLD)
-	h.button("no_rush", Rect2(x, 166, 135, 41), "NO RUSH", no_rush, 19)
-	h.button("classic", Rect2(x+142, 166, 142, 41), "CLASSIC", not no_rush, 19)
+	h.label("NEW SKIRMISH", x, 86, 29)
+	h.label("%d / %d" % [index + 1, count] if index >= 0 else "LIVE", x + 198, 87, 18, h.MUTED, 84, HORIZONTAL_ALIGNMENT_RIGHT)
+	h.button("map_prev", Rect2(x, 117, 38, 43), "<", false, 23, count < 2)
+	h.button("map_next", Rect2(x+246, 117, 38, 43), ">", false, 23, count < 2)
+	var font_size := 21 if Terrain.current.name.length() <= 15 else 17
+	h.label(h.map_title(200, font_size), x+40, 138, font_size, h.GOLD, 204, HORIZONTAL_ALIGNMENT_CENTER)
+	var starts: int = Terrain.current.starts.size()
+	h.label("%d × %d    /    %d %s" % [Terrain.WORLD.x, Terrain.WORLD.y, starts, "START" if starts == 1 else "STARTS"], x, 182, 17, h.MUTED, 284, HORIZONTAL_ALIGNMENT_CENTER)
+	h.button("map_import", Rect2(x, 204, 139, 39), "IMPORT MAP", false, 17)
+	h.button("map_start", Rect2(x+145, 204, 139, 39), "NEXT START", false, 17, Terrain.current.starts.is_empty())
+	h.rule(x, 263, 284)
+	h.button("no_rush", Rect2(x, 282, 139, 41), "NO RUSH", no_rush, 19)
+	h.button("classic", Rect2(x+145, 282, 139, 41), "CLASSIC", not no_rush, 19)
 	var rules := "Grow a city and train an army. Collect income every 10 seconds. Start combat whenever you like." if no_rush else "Build towers and defend HQ with Vanguard. Collect income after each wave."
-	h.paragraph(rules, x, 220, 282, 4, h.WHITE, 17)
-	h.rule(x, 319, 275)
+	h.paragraph(rules, x, 337, 282, 4, h.WHITE, 17)
 	for i in 3:
-		var y := 351 + i * 39
-		h.draw_circle(Vector2(x+9,y), 5, [h.RED,h.GOLD,h.CYAN][i], true, -1, true)
-		h.label(["Enemy approach", "Ore deposit", "Lookout post"][i], x+28, y, 19, h.WHITE, -1, HORIZONTAL_ALIGNMENT_LEFT, h.BODY)
-	h.rule(x, 467, 275)
-	h.label("STARTING FORCES", x, 499, 18, h.GOLD)
-	h.paragraph("Choose clear ground to deploy HQ with Vanguard and %d credits. Or keep the original outpost and 850 credits." % Deployment.funds(), x, 522, 281, 5, h.WHITE, 17)
+		var row := 437 + i * 31
+		h.draw_circle(Vector2(x+9,row), 5, [h.RED,h.GOLD,h.CYAN][i], true, -1, true)
+		h.label(["Enemy approach", "Ore deposit", "Lookout post"][i], x+28, row, 17, h.WHITE, -1, HORIZONTAL_ALIGNMENT_LEFT, h.BODY)
+	h.rule(x, 528, 284)
+	h.paragraph("Click any open site or a numbered start for HQ, Vanguard and %d credits. The outpost includes a base and 850 credits." % Deployment.funds(), x, 542, 281, 4, h.WHITE, 16)
 	var y: float = h.size.y - 268
 	var status := message
 	if status.is_empty():

@@ -93,20 +93,30 @@ func _selection() -> void:
 				_zone(pos, spec.range, tint)
 			_zone(pos, spec.radius + 5, tint, false)
 		return
+	if _camera.inspecting:
+		# Keep selection rings and tinted range discs off the close-up model.
+		return
 	for id in _view.army:
 		var unit: Dictionary = _game.army.get_unit(id)
 		if unit.is_empty():
 			continue
 		_zone(unit.pos, 55, CYAN, false)
-		if _view.army.size() == 1:
+		if _view.army.size() == 1 and not _view.tank_selected:
 			_zone(unit.pos, unit.range, CYAN)
 		if unit.moving:
 			var dest := _camera.to_screen(unit.destination)
 			draw_dashed_line(_camera.to_screen(unit.pos), dest, Color(CYAN, 0.65), 1.6, 8, true, true)
 			Ink.ellipse(self, dest, 9, Terrain.ASPECT, CYAN, 2)
 	if _view.tank_selected:
-		_zone(_game.tank.pos, Combat.TANK_RANGE, CYAN)
+		if _view.army.is_empty():
+			_zone(_game.tank.pos, Combat.TANK_RANGE, CYAN)
 		_zone(_game.tank.pos, 57, CYAN, false)
+	if _view.selected < 0 and not _view.get("sites", []).is_empty():
+		for index: int in _view.sites:
+			if index >= 0 and index < _game.buildings.size():
+				var chosen: Dictionary = _game.buildings[index]
+				_zone(chosen.pos, chosen.radius + 8, GOLD, false)
+		return
 	var site: int = _view.selected if _view.selected >= 0 else _view.hover
 	if site >= 0 and site < _game.buildings.size():
 		var b: Dictionary = _game.buildings[site]
@@ -146,7 +156,12 @@ func _markers() -> void:
 			_health(_camera.to_screen(unit.pos, 0.72), float(unit.hp) / unit.max_hp, 37, BLOCKED)
 	if _game.hp < 20 or _view.selected == 0:
 		_health(_camera.to_screen(_game.buildings[0].pos, 2.20), _game.hp / 20.0, 82, CLEAR if _game.hp > 5 else BLOCKED)
+	for unit: Dictionary in _game.army.units:
+		if unit.refitting and not _camera.inspecting:
+			_health(_camera.to_screen(unit.pos, 0.93), unit.refit_progress, 59, GOLD)
 	for b: Dictionary in _game.buildings:
+		if _camera.inspecting:
+			continue
 		if b.kind == "factory" and not _game.industry.queue_for(b.pos).is_empty():
 			var waiting: bool = _game.industry.blocked(b.pos)
 			var top := _camera.to_screen(b.pos, 0.97 + b.level * 0.3)

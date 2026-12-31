@@ -16,13 +16,13 @@ run() {
 }
 
 run native --import
-for suite in simulation extensions army industry models city client; do
+for suite in simulation extensions army industry models city maps terrain selection client; do
   run native --script "res://tests/${suite}_test.gd"
 done
 
 # Import from scratch with both optional directories physically absent.
 echo "Checking a fresh copy without source modules or content packs"
 mkdir "$scratch/core"
-cp -R native/{app,assets,client,game,kernel,tests,project.godot} "$scratch/core/"
+cp -R native/{app,assets,client,game,kernel,maps,tests,project.godot} "$scratch/core/"
 run "$scratch/core" --import
 run "$scratch/core" --script res://tests/client_test.gd

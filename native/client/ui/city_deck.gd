@@ -12,6 +12,10 @@ static func factory(h) -> bool:
 	return i >= 0 and i < h.game.buildings.size() and h.game.buildings[i].kind == "factory"
 
 
+static func vehicle(h) -> bool:
+	return h.view.army.size() == 1 and not h.view.tank_selected
+
+
 ## True until the city can field vehicles. Only softens the wave button.
 static func settling(g) -> bool:
 	if not g.no_rush or g.phase != "prep" or g.wave > 1 or not g.army.units.is_empty():
@@ -60,9 +64,10 @@ static func draw(h, x: float) -> void:
 	h.keycap(Rect2(x+258,378,20,20), "G", massed)
 
 	var producing := factory(h)
-	var multi: bool = h.kinds.size() > 8 and h.page > 0 and not producing
-	h.tab("city",Rect2(x,418,69,30),"CITY",h.page == 0 and not producing)
-	h.tab("defense",Rect2(x+73,418,91,30),"DEFENSE",h.page > 0 and not producing)
+	var building := not producing and not vehicle(h)
+	var multi: bool = h.kinds.size() > 8 and h.page > 0 and building
+	h.tab("city",Rect2(x,418,69,30),"CITY",h.page == 0 and building)
+	h.tab("defense",Rect2(x+73,418,91,30),"DEFENSE",h.page > 0 and building)
 	if multi:
 		h.button("prev",Rect2(x+168,418,32,30),"<")
 		h.label("%d/%d" % [h.page, h.page_count()-1],x+200,433,17,h.MUTED,54,HORIZONTAL_ALIGNMENT_CENTER)
@@ -71,11 +76,83 @@ static func draw(h, x: float) -> void:
 		h.tab("works",Rect2(x+168,418,118,30),"WORKS   [B]",producing)
 	if producing:
 		_production(h, x, g.buildings[h.view.selected])
+	elif vehicle(h):
+		_vehicle(h, x, g.army.get_unit(h.view.army[0]))
 	else:
 		var height: float = (h.size.y - 223 - ROW) * 0.5
 		for i in mini(4, h.kinds.size() - h.page * 4):
 			var p := Vector2(x + (i%2)*146, ROW + floori(i/2.0)*height)
 			h._card(Rect2(p, Vector2(140,height-6)), i, h.kinds[h.page*4+i])
+
+
+## A single vehicle occupies the catalog and selection strip. The tabs above
+## still switch directly to construction or factory orders.
+static func _vehicle(h, x: float, unit: Dictionary) -> void:
+	var bottom: float = h.size.y - 159
+	var frame := Rect2(x, ROW, 286, bottom - ROW)
+	h.plate(frame, h.STEEL, h.STEEL_LOW)
+	h.label(unit.kind.to_upper(), x+10, ROW+17, 23)
+	h.keycap(Rect2(x+77,ROW+7,44,22), "MK %d" % unit.level, true)
+	var status := "REFITTING" if unit.refitting else ("MOVING" if unit.moving else "READY")
+	h.label(status, x+126, ROW+17, 16, h.CYAN if unit.refitting or unit.moving else h.GREEN, 113, HORIZONTAL_ALIGNMENT_RIGHT)
+	h.button("cancel", Rect2(x+250,ROW+5,30,25), "×", false, 21)
+
+	var stage := Rect2(x+6, ROW+36, 274, bottom - ROW - 176)
+	h.well(stage)
+	h.glow(stage.grow(-2), Color(0.77,0.88,0.96,0.35))
+	var art := stage.grow(-3)
+	var texture: Texture2D = h._portraits.get_vehicle(unit.kind, unit.level)
+	h.artwork(texture, Rect2(art.position+Vector2(2,3), art.size), Color(0,0,0,0.6))
+	h.artwork(texture, art)
+	var full: bool = unit.level >= Army.MAX_LEVEL
+	var next := Army.stats(unit.kind, unit.level + 1) if not full else {}
+	var stats := [["damage","DAMAGE"], ["range","RANGE"], ["speed","SPEED"]]
+	for i in stats.size():
+		var at: float = x + 7 + i * 91
+		var key: String = stats[i][0]
+		var current := roundi(unit[key])
+		var delta := roundi(next[key]) - current if not full else 0
+		if i > 0:
+			h.line(Vector2(at,bottom-132), Vector2(at,bottom-95), h.INK)
+		h.label(stats[i][1], at, bottom-126, 14, h.MUTED, 91, HORIZONTAL_ALIGNMENT_CENTER)
+		if delta > 0:
+			h.label(str(current), at, bottom-106, 21, h.WHITE, 46, HORIZONTAL_ALIGNMENT_RIGHT)
+			h.label("+%d" % delta, at+51, bottom-106, 16, h.GREEN)
+		else:
+			h.label(str(current), at, bottom-106, 21, h.WHITE, 91, HORIZONTAL_ALIGNMENT_CENTER)
+
+	var cost: Dictionary = h.game.refit_cost(unit.id)
+	var issue: String = h.game.refit_problem(unit.id)
+	var caption := "UPGRADE TO MK %d   [U]" % (unit.level + 1)
+	h.well(Rect2(x+6, bottom-86, 274, 33))
+	if unit.refitting:
+		var left: float = (1.0 - unit.refit_progress) * cost.seconds
+		h.label("FITTING MK %d" % (unit.level + 1), x+15, bottom-75, 15, h.CYAN)
+		h.label("%.1f s" % left, x+187, bottom-75, 15, h.WHITE, 84, HORIZONTAL_ALIGNMENT_RIGHT)
+		h.meter(Rect2(x+15,bottom-63,256,5), unit.refit_progress, h.CYAN)
+		caption = "UPGRADING   %d%%" % floori(unit.refit_progress * 100)
+	elif full:
+		h.label("Right-click to move", x, bottom-70, 16, h.MUTED, 286, HORIZONTAL_ALIGNMENT_CENTER, h.BODY)
+		caption = "MAXIMUM TIER"
+	else:
+		h.bullion(Vector2(x+23,bottom-69), 0.52)
+		h.label(str(cost.credits), x+38, bottom-70, 19, h.GOLD if h.game.credits >= cost.credits else h.RED)
+		h.label("%d alloy" % cost.alloy, x+95, bottom-70, 16, h.WHITE if h.game.industry.alloy >= cost.alloy else h.RED, 96, HORIZONTAL_ALIGNMENT_CENTER, h.BODY)
+		h.label("%d s" % cost.seconds, x+199, bottom-70, 16, h.MUTED, 67, HORIZONTAL_ALIGNMENT_RIGHT, h.BODY)
+	h.button("refit", Rect2(x+6,bottom-47,169,41), caption, issue.is_empty(), 17, unit.refitting or full)
+	h.inspect_button(Rect2(x+180,bottom-47,100,41))
+
+
+static func assembly_stage(progress: float) -> String:
+	if progress < 0.25:
+		return "CHASSIS"
+	if progress < 0.55:
+		return "HULL"
+	if progress < 0.8:
+		return "TURRET"
+	if progress < 0.96:
+		return "FINISHING"
+	return "ROLLOUT"
 
 
 static func _production(h, x: float, b: Dictionary) -> void:
@@ -130,12 +207,15 @@ static func _production(h, x: float, b: Dictionary) -> void:
 		return
 	var blocked: bool = plant.blocked(b.pos)
 	var tint: Color = h.RED if blocked else h.CYAN
-	h.label("EXIT BLOCKED" if blocked else queue[0].to_upper(),x+8,line+10,16,tint)
+	var progress: float = plant.progress(b.pos)
+	var stage := "EXIT BLOCKED" if blocked else assembly_stage(progress)
+	var caption := "%s   /   %s" % [queue[0].to_upper(), stage]
+	h.label(caption,x+8,line+10,h.fitted(caption,171 if blocked else 125,16),tint)
 	if not blocked:
-		h.label("%.1f s" % plant.seconds_left(b),x+68,line+10,16,h.WHITE,56,HORIZONTAL_ALIGNMENT_RIGHT)
-	h.label("%d / %d" % [queue.size(),Industry.MAX_QUEUE],x+130,line+10,15,h.MUTED,50,HORIZONTAL_ALIGNMENT_RIGHT)
-	h.meter(Rect2(x+8,line+42,171,3),plant.progress(b.pos),tint)
-	h.button("cancel_job",Rect2(x+190,line+5,90,38),"UNDO LAST",false,16)
+		h.label("%.1f s" % plant.seconds_left(b),x+134,line+10,15,h.WHITE,45,HORIZONTAL_ALIGNMENT_RIGHT)
+	h.meter(Rect2(x+8,line+42,171,3),progress,tint)
+	h.label("%d / %d QUEUED" % [queue.size(),Industry.MAX_QUEUE],x+190,line+10,14,h.MUTED,90,HORIZONTAL_ALIGNMENT_CENTER)
+	h.button("cancel_job",Rect2(x+190,line+18,90,27),"UNDO LAST",false,15)
 
 
 static func tooltip(h, key: String, x: float) -> bool:
@@ -143,7 +223,15 @@ static func tooltip(h, key: String, x: float) -> bool:
 	var stats := ""
 	var note := ""
 	var g = h.game
-	if key.begins_with("train/") and factory(h):
+	if key == "refit" and vehicle(h):
+		var unit: Dictionary = g.army.get_unit(h.view.army[0])
+		var cost: Dictionary = g.refit_cost(unit.id)
+		title = "%s    /    MK %d UPGRADE" % [unit.kind.to_upper(), unit.level+1]
+		stats = "%d CREDITS     /     %d ALLOY     /     %d s" % [cost.credits,cost.alloy,cost.seconds]
+		note = g.refit_problem(unit.id)
+		if note.is_empty():
+			note = "The green numbers show gains in damage and range. The vehicle stops moving and firing during the refit."
+	elif key.begins_with("train/") and factory(h):
 		var kind := key.trim_prefix("train/")
 		var unit: Dictionary = Industry.UNITS[kind]
 		var arms: Dictionary = Army.TYPES[kind]

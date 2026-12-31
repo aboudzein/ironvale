@@ -2,6 +2,7 @@ extends RefCounted
 ## Modal pages share the same hit regions as the battlefield toolbar.
 const Ledger = preload("res://client/ui/ledger.gd")
 const PAGE_SIZE := 3
+const SELECT_HINT := "Left-drag a box to select vehicles or buildings. Vehicles take priority. Shift-drag adds to the group. Shift-click toggles one member."
 const CONFIRMATIONS := {
 	"restart": ["RESTART MISSION?", "Your current base will be lost. Enabled extensions will apply to the new skirmish.", "new", "RESTART"],
 	"overwrite": ["REPLACE SAVED CITY?", "Saving this city will replace the city in your only save slot. You cannot undo this.", "overwrite_ok", "REPLACE SAVE"],
@@ -30,7 +31,7 @@ static func _panel(h, size: Vector2) -> Vector2:
 	var p: Vector2 = (h.size - size) / 2
 	h.panel(Rect2(p, size))
 	var mode := "NO RUSH" if h.game.no_rush else "CLASSIC"
-	h.label("TWIN LAKES     /     %s     /     WAVE %02d" % [mode, h.game.wave], p.x+32, p.y+36, 18, h.GOLD)
+	h.label("%s     /     %s     /     WAVE %02d" % [h.map_title(255,18), mode, h.game.wave], p.x+32, p.y+36, 18, h.GOLD)
 	return p
 
 
@@ -78,50 +79,52 @@ static func _results(h) -> void:
 
 
 static func _city_manual(h) -> void:
-	var p: Vector2 = h.size / 2 - Vector2(470, 389)
-	h.panel(Rect2(p, Vector2(940,778)))
+	var p: Vector2 = h.size / 2 - Vector2(470, 412)
+	h.panel(Rect2(p, Vector2(940,824)))
 	h.label("NO RUSH    /    FIELD MANUAL", p.x+32, p.y+36, 20, h.GOLD)
 	h.label("Build until you’re ready", p.x+32, p.y+82, 40)
+	h.paragraph(SELECT_HINT, p.x+32, p.y+108, 876, 2, h.WHITE, 18)
 	var topics := [
 		["CITY INCOME", "Earn credits and alloy every 10 seconds. C opens the ledger. F changes speed even between waves."],
-		["CAMERA", "Use WASD, middle-drag or Alt-drag to pan. Scroll or pinch to zoom. Q and R rotate. Home returns to HQ."],
+		["CAMERA", "WASD, middle-drag or Alt-drag to pan. Scroll to zoom. Q/R rotate. I inspects a selection or returns. Home resets."],
 		["BUILDING", "Build Housing for crew and power plants for the grid. Place refineries near gold ore for bonus credits and alloy."],
 		["SCOUTING", "Press T for Vanguard. Right-click to explore. Collect supply crates and capture gold flags for permanent vision."],
-		["VEHICLE WORKS", "B cycles through factories. Train scouts at level 1. Upgrade to level 2 for tanks and level 3 for siege vehicles."],
-		["ARMY ORDERS", "After training a vehicle, click it or left-drag a selection box. G selects the army. Right-click to move."],
+		["VEHICLE WORKS", "B cycles through factories. Train scouts at level 1. Press U to upgrade buildings. Level 2 adds tanks, level 3 siege."],
+		["ARMY ORDERS", "Right-click to move the group. G selects all trained vehicles. U refits one vehicle or upgrades a building group."],
 		["DEFENSE", "Press Space to start each wave. During combat, press Space and click a target for one airstrike per wave."],
 		["SAVES & MODES", "Press P to save or load a city. Save between waves. Press N to start a new skirmish or switch to Classic."],
 	]
 	for i in topics.size():
-		var a := p + Vector2(32 + (i%2)*450, 124 + floori(i/2.0)*121)
+		var a := p + Vector2(32 + (i%2)*450, 170 + floori(i/2.0)*121)
 		h.line(a, a + Vector2(426,0), h.EDGE)
 		h.label(topics[i][0], a.x, a.y+22, 20, h.CYAN)
 		h.paragraph(topics[i][1], a.x, a.y+40, 425, 3, h.WHITE, 18)
 	var tip: String = h.field_tips[(h.game.wave-1) % h.field_tips.size()] if h.field_tips.size() else "Select any building to upgrade it. Hold Shift to place several of the same type."
-	h.paragraph(tip, p.x+32, p.y+624, 876, 2, h.GOLD, 18)
-	h.button("back", Rect2(p+Vector2(32,695), Vector2(876,51)), "BACK", true, 22)
+	h.paragraph(tip, p.x+32, p.y+670, 876, 2, h.GOLD, 18)
+	h.button("back", Rect2(p+Vector2(32,741), Vector2(876,51)), "BACK", true, 22)
 
 
 static func _classic_manual(h) -> void:
-	var p: Vector2 = h.size/2 - Vector2(392,368)
-	h.panel(Rect2(p, Vector2(784,736)))
-	h.label("TWIN LAKES    /    FIELD MANUAL", p.x+32, p.y+38, 20, h.GOLD)
+	var p: Vector2 = h.size/2 - Vector2(392,399)
+	h.panel(Rect2(p, Vector2(784,798)))
+	h.label("%s    /    FIELD MANUAL" % h.map_title(445,20), p.x+32, p.y+38, 20, h.GOLD)
 	h.label("Hold the valley for 12 waves", p.x+32, p.y+86, 40)
+	h.paragraph(SELECT_HINT, p.x+32, p.y+120, 720, 2, h.WHITE, 18)
 	var rows := [
-		["CAMERA", "Drag, use WASD or move to an edge. Scroll or pinch to zoom. Q and R rotate. Home resets. Press N to choose a new base site."],
+		["CAMERA", "WASD, middle-drag or Alt-drag to pan. Scroll or pinch to zoom. Q/R rotate. I inspects one selection. Home resets. N picks a new site."],
 		["SCOUT", "Press T to select Vanguard. Right-click the ground or radar to scout the dark shroud. Click a supply crate to collect 100 credits."],
 		["LOOKOUTS", "Approach a gold flag to capture a lookout and keep the area in sight. Enemy units disappear in fog, but scouted land stays mapped."],
-		["BUILD", "Select a card or press 1–6. Place on clear, explored ground. Hold Shift to repeat. Select a building to upgrade or sell."],
+		["BUILD", "Choose a card or press 1–6. Place on clear, explored ground. Hold Shift to repeat. Press U to upgrade selected buildings."],
 		["EXPAND", "Refineries near gold ore earn 55 extra credits per wave. Add power plants to expand. Upgrading HQ strengthens Vanguard."],
 		["DEFEND", "Space starts a wave or arms one airstrike per wave. Click the ground to strike. F changes combat speed. Esc cancels or pauses."],
 	]
 	for i in rows.size():
-		var y: float = p.y + 144 + i * 73
+		var y: float = p.y + 206 + i * 73
 		h.label(rows[i][0], p.x+32, y, 21, h.CYAN)
 		h.paragraph(rows[i][1], p.x+170, y-13, 580, 3, h.WHITE, 18)
 	var tip: String = h.field_tips[(h.game.wave-1) % h.field_tips.size()] if h.field_tips.size() else "Use E to manage community extensions. F11 toggles fullscreen."
-	h.paragraph(tip, p.x+32, p.y+574, 720, 3, h.GOLD, 18)
-	h.button("back", Rect2(p+Vector2(32,657), Vector2(720,51)), "BACK", true, 22)
+	h.paragraph(tip, p.x+32, p.y+636, 720, 3, h.GOLD, 18)
+	h.button("back", Rect2(p+Vector2(32,719), Vector2(720,51)), "BACK", true, 22)
 
 
 static func _extensions(h) -> void:

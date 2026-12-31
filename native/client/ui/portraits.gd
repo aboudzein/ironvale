@@ -35,6 +35,18 @@ func get_icon(key: String) -> Texture2D:
 	return _icons[key].viewport.get_texture()
 
 
+func get_vehicle(kind: String, level: int) -> Texture2D:
+	if level == 1:
+		return get_icon("vanguard" if kind == "tank" else "unit/" + kind)
+	# Only generate upper-tier portraits once a player has actually seen them.
+	var key := "unit/%s/%d" % [kind, level]
+	if not _icons.has(key):
+		var model := Arsenal.vehicle(kind, true, level)
+		model.rotation.y = PI
+		_render(key, "", model)
+	return get_icon(key)
+
+
 func _render(key: String, color: String, model: Node3D) -> void:
 	var port := SubViewport.new()
 	port.size = SIZE

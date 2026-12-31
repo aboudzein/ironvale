@@ -20,7 +20,7 @@ cat > "$apps/ironvale.desktop" <<DESKTOP
 [Desktop Entry]
 Type=Application
 Name=Ironvale
-Comment=Build an outpost and defend Twin Lakes
+Comment=Build a city, train vehicles and defend your headquarters
 Exec="$base/Ironvale.x86_64"
 Icon=$base/icon.svg
 Terminal=false

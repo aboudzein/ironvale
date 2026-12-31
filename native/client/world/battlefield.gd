@@ -3,6 +3,8 @@ extends Node3D
 const Detail = preload("res://client/terrain/detail.gd")
 const Camera = preload("res://client/input/camera.gd")
 const Terrain = preload("res://game/terrain.gd")
+const Workshop = preload("res://client/world/workshop.gd")
+const Trails = preload("res://client/world/trails.gd")
 const Streets = preload("res://client/terrain/streets.gd")
 const Valley = preload("res://client/terrain/valley.gd")
 const Arsenal = preload("res://client/models/arsenal.gd")
@@ -17,6 +19,7 @@ var _game
 var _camera: Camera
 var _terrain := Valley.new()
 var _streets := Streets.new()
+var _trails := Trails.new()
 var _overlay := Indicators.new()
 var _models := {}
 var _cargo: Array[Node3D] = []
@@ -26,6 +29,13 @@ var _valid := StandardMaterial3D.new()
 var _invalid := StandardMaterial3D.new()
 var _time := 0.0
 var _planning := false
+var _survey_land: Valley
+var _survey_cover: Streets
+var _survey_revision := -1
+
+
+func model_for_pick(key) -> Node3D:
+	return _models[key].node if _models.has(key) else null
 
 
 func setup(mission, camera: Camera) -> void:
@@ -39,9 +49,9 @@ func setup(mission, camera: Camera) -> void:
 	lens.make_current()
 	add_child(_terrain)
 	add_child(_streets)
-	if mission.no_rush:
-		_streets.index_cover(_terrain.ground_cover)
-		_streets.rebuild(mission.buildings)
+	add_child(_trails)
+	_streets.index_cover(_terrain.ground_cover)
+	_streets.rebuild(mission.buildings, mission.no_rush)
 	for post in mission.outposts:
 		_terrain.set_claimed(post)
 	for pos in Terrain.SUPPLIES:
@@ -97,13 +107,28 @@ func _lighting() -> void:
 func survey(plan) -> void:
 	if not _planning:
 		_planning = true
+		_terrain.visible = false
 		_streets.visible = false
+		_trails.visible = false
 		for entry in _models.values():
 			entry.node.visible = false
 		for crate in _cargo:
-			crate.visible = true
+			crate.visible = false
 		shroud.visible = false
 		_overlay.visible = false
+	if _survey_revision != Terrain.revision:
+		_survey_revision = Terrain.revision
+		if _survey_land:
+			_survey_land.free()
+		_survey_land = Valley.new()
+		add_child(_survey_land)
+		_survey_cover = Streets.new()
+		_survey_land.add_child(_survey_cover)
+		_survey_cover.index_cover(_survey_land.ground_cover)
+		for pos in Terrain.SUPPLIES:
+			var crate := Cargo.create_box()
+			crate.position = Camera.ground(pos)
+			_survey_land.add_child(crate)
 	plan.camera.apply_to(lens)
 	_ghost({"placing": "hq", "pointer": plan.preview, "valid": plan.problem == ""})
 
@@ -111,17 +136,28 @@ func survey(plan) -> void:
 func present(view: Dictionary, events: Array, dt: float) -> void:
 	if _planning:
 		_planning = false
+		_survey_land.free()
+		_survey_revision = -1
+		_terrain.visible = true
 		_streets.visible = true
+		_trails.visible = true
 		for entry in _models.values():
 			entry.node.visible = true
 		shroud.visible = true
 		_overlay.visible = true
 	_time += dt
 	_camera.apply_to(lens)
+	_trails.update(_game, dt)
 	var alive := {}
+	var builds := {}
+	var releases := {}
+	for event: Dictionary in events:
+		match event.type:
+			"build", "upgrade": builds[event.pos] = event
+			"trained": releases[event.id] = event.site
 	for b: Dictionary in _game.buildings:
 		alive[b.pos] = true
-		if _models.has(b.pos) and _models[b.pos].level != b.level:
+		if _models.has(b.pos) and (_models[b.pos].level != b.level or builds.has(b.pos)):
 			_remove(b.pos)
 		if not _models.has(b.pos):
 			var tint := Color.from_string(_game.catalog[b.kind].color, Color.WHITE)
@@ -130,16 +166,17 @@ func present(view: Dictionary, events: Array, dt: float) -> void:
 			Details.ground(mesh, b.radius / Camera.UNITS, b.sprite)
 			_attach(b.pos, mesh, b.level)
 			_models[b.pos].vents = Details.vents(mesh, b.sprite, b.level)
-		var working: bool = b.kind == "factory" and not _game.industry.queue_for(b.pos).is_empty()
-		for emitter in _models[b.pos].vents:
-			emitter.emitting = b.kind != "factory" or working
-			emitter.speed_scale = 1.0 if dt > 0 else 0.0
-		Arsenal.animate(_models[b.pos].node, _time, working)
+			if builds.has(b.pos):
+				var old: Node3D
+				if builds[b.pos].type == "upgrade" and b.level > 1:
+					old = Arsenal.building(b.sprite, b.level - 1, tint)
+				Workshop.construction(_models[b.pos], b, old, _time)
+		Workshop.present(_models[b.pos], b, _game.industry, _time, dt)
 	alive[-1] = true
 	_vehicle(-1, "tank", _game.tank, dt)
 	for unit: Dictionary in _game.army.units:
 		alive[unit.id] = true
-		_vehicle(unit.id, unit.kind, unit, dt)
+		_vehicle(unit.id, unit.kind, unit, dt, releases.get(unit.id))
 	for unit: Dictionary in _game.enemies:
 		if _game.intel.visible(unit.pos):
 			alive[unit.id] = true
@@ -149,24 +186,16 @@ func present(view: Dictionary, events: Array, dt: float) -> void:
 			_remove(key)
 	for i in _cargo.size():
 		_cargo[i].visible = i not in _game.claimed and _game.intel.known(Terrain.SUPPLIES[i])
-	if _game.no_rush and events.any(func(e): return e.type == "build" or e.type == "sell"):
-		_streets.rebuild(_game.buildings)
+	if events.any(func(e): return e.type == "build" or e.type == "sell"):
+		_streets.rebuild(_game.buildings, _game.no_rush)
 	for event: Dictionary in events:
 		match event.type:
 			"capture": _terrain.set_claimed(event.site)
 			"shot": _aim(event)
-			"build":
-				if _models.has(event.pos):
-					_models[event.pos].built = _time
 	for actor in _models.values():
 		if actor.turret:
 			var turn := 1.0 - exp(-29 * dt)
 			actor.turret.rotation.y = lerp_angle(actor.turret.rotation.y, actor.aim, turn)
-		if actor.has("built"):
-			var t := clampf((_time - actor.built) / 0.38, 0.0, 1.0)
-			actor.node.position.y = -1.4 * (1.0 - t) * (1.0 - t)
-			if t >= 1:
-				actor.erase("built")
 	_ghost(view)
 	shroud.present(_game.intel, _camera)
 	_overlay.present(view, events, _time)
@@ -183,21 +212,43 @@ func _remove(key) -> void:
 	_models.erase(key)
 
 
-func _vehicle(id: int, kind: String, unit: Dictionary, dt: float) -> void:
+func _vehicle(id: int, kind: String, unit: Dictionary, dt: float, works = null) -> void:
 	var heading := -atan2(sin(unit.angle) / Terrain.ASPECT, cos(unit.angle))
+	var level: int = _game.buildings[0].level if id == -1 else unit.get("level", 1)
+	var refitting: bool = unit.get("refitting", false)
+	var destination := Camera.ground(unit.pos)
+	if _models.has(id) and _models[id].level != level:
+		heading = _models[id].node.rotation.y
+		_remove(id)
 	if not _models.has(id):
-		var model := Arsenal.vehicle(kind, id < 0)
+		var model := Arsenal.vehicle(kind, id < 0, level)
 		model.rotation.y = heading
+		model.position = destination
 		Details.ground(model, 0.48 if kind == "siege" else 0.40, "vehicle")
-		_attach(id, model)
+		_attach(id, model, level)
+		if works is Vector2 and not unit.moving and Terrain.distance(works, unit.pos) < 200.0:
+			_models[id].gate = Camera.ground(works)
+			_models[id].released = _time
 	var actor: Dictionary = _models[id]
 	var body: Node3D = actor.node
-	body.position = Camera.ground(unit.pos)
-	if id > 0 or unit.moving:
-		body.rotation.y = lerp_angle(body.rotation.y, heading, 1.0 - exp(-18.0 * dt))
-	if id < 0 and unit.moving and _time - actor.get("shot", -1.0) > 0.65:
+	var previous := body.position
+	if actor.has("gate") and not unit.moving and not refitting:
+		Workshop.rollout(actor, destination, _time)
+	else:
+		if actor.has("gate"):
+			actor.erase("gate")
+			body.scale = Vector3.ONE
+		body.position = destination
+		if id > 0 or unit.moving:
+			body.rotation.y = lerp_angle(body.rotation.y, heading, 1.0 - exp(-18.0 * dt))
+	if refitting:
+		Workshop.field_service(actor, unit, _time)
+	var age: float = _time - actor.get("shot", -1.0)
+	if id < 0 and unit.moving and age > 0.65:
 		actor.aim = 0.0
-	Arsenal.animate(body, _time)
+	var travel := minf(previous.distance_to(body.position), dt * 5.0)
+	actor.distance = actor.get("distance", 0.0) + travel
+	Arsenal.drive(body, actor.distance, travel / dt if dt > 0 else 0.0, 1.0 - smoothstep(0.0,0.20,age), _time)
 
 
 func _aim(event: Dictionary) -> void:
@@ -220,11 +271,15 @@ func _ghost(view: Dictionary) -> void:
 		if not _preview_kind.is_empty():
 			_preview = Arsenal.building(_game.catalog[_preview_kind].sprite)
 			add_child(_preview)
+	var cover := _survey_cover if _planning else _streets
 	if not _preview:
+		cover.preview()
 		return
 	_preview.visible = Terrain.inside(view.pointer) and (_planning or _game.intel.known(view.pointer))
 	if not _preview.visible:
+		cover.preview()
 		return
+	cover.preview(view.pointer, _game.catalog[_preview_kind].radius)
 	_preview.position = Camera.ground(view.pointer, 0.04)
 	var material := _valid if view.valid else _invalid
 	if _preview.has_meta("paint") and _preview.get_meta("paint") == material:
