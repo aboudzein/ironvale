@@ -5,6 +5,7 @@ const CityDeck = preload("res://client/ui/city_deck.gd")
 const Terrain = preload("res://game/terrain.gd")
 const Portraits = preload("res://client/ui/portraits.gd")
 const Screens = preload("res://client/ui/screens.gd")
+const SkirmishDeck = preload("res://client/ui/skirmish_deck.gd")
 const Survey = preload("res://client/ui/survey.gd")
 const Radar = preload("res://client/ui/radar.gd")
 const WIDTH := preload("res://client/input/camera.gd").SIDEBAR
@@ -158,7 +159,10 @@ func _draw() -> void:
 		_deck(x)
 	_selection(x, size.y - 222)
 	_controls(x, size.y - 151)
-	_wave(x, size.y - 109)
+	if game.factions:
+		SkirmishDeck.draw(self, x, size.y - 109)
+	else:
+		_wave(x, size.y - 109)
 	Radar.markers(self)
 	if menu != "":
 		regions.clear()
@@ -368,12 +372,12 @@ func _selection(x: float, y: float) -> void:
 		plate(r, Color("3c4b4f"), Color("232c2f"), CYAN)
 		artwork(_portraits.get_vehicle(lead.kind, lead.level), Rect2(x+5, y+6, 67, 50))
 		label(title, x+75, y+19, fitted(title,161,20), WHITE, 161)
-		label("Right-click to move", x+75, y+43, 15, CYAN, 161, HORIZONTAL_ALIGNMENT_LEFT, BODY)
+		label("Right-click to attack" if game.factions and game.phase == "combat" else "Right-click to move", x+75, y+43, 15, CYAN, 161, HORIZONTAL_ALIGNMENT_LEFT, BODY)
 		button("cancel", Rect2(x+243,y+15,33,33), "×", false, 24)
 	elif view.targeting or view.placing != "":
 		var striking: bool = view.targeting
 		var title: String = "AIRSTRIKE" if striking else game.catalog[view.placing].name.to_upper()
-		var hint := "Click the ground to strike" if striking else "Place on explored ground"
+		var hint := ("Strike visible ground" if game.factions else "Click the ground to strike") if striking else "Place on explored ground"
 		if view.placing == "refinery":
 			hint = "Shorter trips earn more" if game.no_rush else "Ore grants +55 credits per wave"
 		if view.placing == "factory":
@@ -481,7 +485,7 @@ func _wave(x: float, y: float) -> void:
 		label("WAVE %02d" % game.wave, x, y+10, 23)
 		label("/ 12", x+83, y+11, 19, MUTED)
 	if prep and (game.wave == 1 or game.no_rush):
-		button("survey", Rect2(x+137,y-3,149,26), "NEW SKIRMISH" if game.no_rush else "CHOOSE HQ SITE", false, 16)
+		button("survey", Rect2(x+137,y-3,149,26), "NEW GAME" if game.no_rush else "CHOOSE HQ SITE", false, 16)
 	else:
 		var status := "%d HOSTILES" % game.remaining
 		var status_w := DISPLAY.get_string_size(status, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x
@@ -514,6 +518,8 @@ func _tooltip() -> void:
 	var x := size.x - WIDTH - 16
 	if Rect2(map_rect.position.x+111, 251, 49, 28).has_point(pointer):
 		key = "lookouts"
+	if game.factions and SkirmishDeck.tooltip(self, key, x):
+		return
 	if key == "directives":
 		var d: Dictionary = game.directives.report(game)
 		var status := "ON" if d.enabled else "OFF"
@@ -581,7 +587,7 @@ func _tooltip() -> void:
 			var next: Dictionary = game.stats(b.kind, b.level + 1)
 			note = "Range %d → %d." % [b.stats.range, next.range]
 			if b.sprite == "shield":
-				note += " Charges per wave %d → %d." % [b.stats.shield, next.shield]
+				note += " Charges %d → %d." % [b.stats.shield, next.shield]
 		if key == "sell" and game.no_rush and b.sprite == "refinery":
 			note = "Recover %d credits. This removes the refinery, its harvester and any undelivered ore." % game.refund(site)
 	else:

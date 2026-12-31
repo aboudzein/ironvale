@@ -1,12 +1,16 @@
 extends RefCounted
 ## Full-map deployment preview. Choosing a site is reversible until Deploy.
 const Terrain = preload("res://game/terrain.gd")
+const Sides = preload("res://game/factions/sides.gd")
+const Base = preload("res://game/factions/rival_base.gd")
 const Deployment = preload("res://game/deployment.gd")
 const Camera = preload("res://client/input/camera.gd")
 const Ink = preload("res://client/world/ink.gd")
 const NONE := Vector2(-1, -1)
 var camera := Camera.new()
 var no_rush := true
+var skirmish := false
+var rival_hq := NONE
 var site := NONE
 var preview := NONE
 var message := ""
@@ -21,6 +25,7 @@ func reset(size: Vector2) -> void:
 	_start = -1
 	message = ""
 	update(size, NONE)
+	preview_rival()
 
 
 func update(size: Vector2, pointer: Vector2) -> void:
@@ -30,7 +35,7 @@ func update(size: Vector2, pointer: Vector2) -> void:
 	preview = site
 	if camera.field_rect().has_point(pointer):
 		preview = _location(pointer)
-	problem = Deployment.problem(preview)
+	problem = Deployment.problem(preview, skirmish)
 
 
 func _location(point: Vector2) -> Vector2:
@@ -48,11 +53,32 @@ func next_site() -> void:
 
 func choose(point: Vector2) -> void:
 	var location := _location(point)
-	message = Deployment.problem(location)
+	message = Deployment.problem(location, skirmish)
 	if message.is_empty():
 		site = location
 	else:
 		site = NONE
+	preview_rival()
+
+
+func change_mode(mode: String) -> void:
+	skirmish = mode == "skirmish"
+	no_rush = mode != "classic"
+	message = "" if site == NONE else Deployment.problem(site, skirmish)
+	preview_rival()
+
+
+# Resolve the base only on a committed choice. Hovering over the map should
+# never trigger pathfinding. With no selection this previews the outpost.
+func preview_rival() -> void:
+	rival_hq = NONE
+	if not skirmish:
+		return
+	var base := Base.locate(site if site != NONE else Terrain.START[0])
+	if not base.is_empty():
+		rival_hq = base.sites[0].pos
+	elif message.is_empty():
+		message = "No reachable rival base. Try another start."
 
 
 func ready() -> bool:
@@ -63,11 +89,12 @@ func draw(h) -> void:
 	var field := camera.field_rect()
 	h.area(field, "site")
 	# Label terrain on the actual 3D map rather than displaying a second static map.
-	for approach in Terrain.FRONTS:
-		var p := camera.to_screen(approach)
-		Ink.ellipse(h, p, Deployment.FRONT_BUFFER * camera.zoom, Terrain.ASPECT, Color("df493422"))
-		Ink.ellipse(h, p, Deployment.FRONT_BUFFER * camera.zoom, Terrain.ASPECT, Color("ff8b6388"), 1.2)
-		h.poly([p + Vector2(0,-10), p + Vector2(10,8), p + Vector2(-10,8)], h.RED)
+	if not skirmish:
+		for approach in Terrain.FRONTS:
+			var p := camera.to_screen(approach)
+			Ink.ellipse(h, p, Deployment.FRONT_BUFFER * camera.zoom, Terrain.ASPECT, Color("df493422"))
+			Ink.ellipse(h, p, Deployment.FRONT_BUFFER * camera.zoom, Terrain.ASPECT, Color("ff8b6388"), 1.2)
+			h.poly([p + Vector2(0,-10), p + Vector2(10,8), p + Vector2(-10,8)], h.RED)
 	for point in Terrain.ORE:
 		var p := camera.to_screen(point)
 		h.poly([p + Vector2(0,-7), p + Vector2(7,0), p + Vector2(0,7), p + Vector2(-7,0)], h.GOLD)
@@ -80,6 +107,16 @@ func draw(h) -> void:
 		h.draw_circle(p, 14, h.INK, true, -1, true)
 		h.draw_arc(p, 14, 0, TAU, 32, h.GREEN if site == Terrain.current.starts[i] else h.WHITE, 2, true)
 		h.label(str(i + 1), p.x-14, p.y, 17, h.WHITE, 28, HORIZONTAL_ALIGNMENT_CENTER)
+	if rival_hq != NONE:
+		var center := camera.to_screen(rival_hq)
+		var diamond := PackedVector2Array([center+Vector2.UP*24, center+Vector2.RIGHT*24,
+			center+Vector2.DOWN*24, center+Vector2.LEFT*24, center+Vector2.UP*24])
+		h.draw_polyline(diamond, h.INK, 5.5, true)
+		h.draw_polyline(diamond, h.RED, 3, true)
+		var left := clampf(center.x-68, 6, field.end.x-142)
+		var top := center.y-57 if center.y > 62 else center.y+32
+		h.box(Rect2(left, top, 136, 24), h.INK, h.RED, 3)
+		h.label("CINDER UNION HQ", left, top+12, 15, h.WHITE, 136, HORIZONTAL_ALIGNMENT_CENTER)
 	if ready():
 		Ink.ellipse(h, camera.to_screen(site), 33, Terrain.ASPECT, h.CYAN, 3)
 	if Terrain.inside(preview):
@@ -97,14 +134,17 @@ func draw(h) -> void:
 	h.button("map_import", Rect2(x, 204, 139, 39), "IMPORT MAP", false, 17)
 	h.button("map_start", Rect2(x+145, 204, 139, 39), "NEXT START", false, 17, Terrain.current.starts.is_empty())
 	h.rule(x, 263, 284)
-	h.button("no_rush", Rect2(x, 282, 139, 41), "NO RUSH", no_rush, 19)
-	h.button("classic", Rect2(x+145, 282, 139, 41), "CLASSIC", not no_rush, 19)
-	var rules := "Grow a city and train an army. Collect income every 10 seconds. Start combat whenever you like." if no_rush else "Build towers and defend HQ with Vanguard. Collect income after each wave."
+	h.tab("skirmish", Rect2(x, 282, 98, 41), "SKIRMISH", skirmish)
+	h.tab("no_rush", Rect2(x+102, 282, 92, 41), "NO RUSH", no_rush and not skirmish)
+	h.tab("classic", Rect2(x+198, 282, 86, 41), "CLASSIC", not no_rush)
+	var rules := "Build a city, train an army and start each of 12 waves when ready. Earn income every 10 seconds." if no_rush else "Build towers and defend HQ with Vanguard. Collect income after each wave."
+	if skirmish:
+		rules = "Lead %s against the %s. Build in peace, declare war and destroy their HQ." % [Sides.NAMES[Sides.PLAYER], Sides.NAMES[Sides.RIVAL]]
 	h.paragraph(rules, x, 337, 282, 4, h.WHITE, 17)
 	for i in 3:
 		var row := 437 + i * 31
 		h.draw_circle(Vector2(x+9,row), 5, [h.RED,h.GOLD,h.CYAN][i], true, -1, true)
-		h.label(["Enemy approach", "Ore deposit", "Lookout post"][i], x+28, row, 17, h.WHITE, -1, HORIZONTAL_ALIGNMENT_LEFT, h.BODY)
+		h.label(["Rival HQ for this start" if skirmish else "Enemy approach", "Ore deposit", "Lookout post"][i], x+28, row, 17, h.WHITE, -1, HORIZONTAL_ALIGNMENT_LEFT, h.BODY)
 	h.rule(x, 528, 284)
 	h.paragraph("Click any open site or a numbered start for HQ, Vanguard and %d credits. The outpost includes a base and 850 credits." % Deployment.funds(), x, 542, 281, 4, h.WHITE, 16)
 	var y: float = h.size.y - 268

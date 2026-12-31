@@ -4,6 +4,7 @@ const CityStore = preload("res://app/city_store.gd")
 const Extensions = preload("res://kernel/extensions.gd")
 const Maps = preload("res://kernel/maps.gd")
 const Modules = preload("res://kernel/modules.gd")
+const Sides = preload("res://game/factions/sides.gd")
 const Mission = preload("res://game/mission.gd")
 const Terrain = preload("res://game/terrain.gd")
 const Battlefield = preload("res://client/world/battlefield.gd")
@@ -50,8 +51,8 @@ func _main_menu() -> void:
 	game.update(3.35)
 
 
-func _start(site := Mission.IDLE, no_rush := true) -> void:
-	var next := Mission.new(extensions.structures(), site, no_rush)
+func _start(site := Mission.IDLE, no_rush := true, skirmish := false) -> void:
+	var next := Mission.new(extensions.structures(), site, no_rush, skirmish)
 	if next.deployment_error != "":
 		hud.survey.message = next.deployment_error
 		return
@@ -80,7 +81,7 @@ func _activate(next: Mission) -> void:
 	hud.save_error = ""
 	controls.reset()
 	_pages.clear()
-	modules.dispatch("start", {"wave": game.wave})
+	modules.dispatch("start", {"mode": "skirmish"} if game.factions else {"wave": game.wave})
 
 
 func _exit_tree() -> void:
@@ -162,6 +163,12 @@ func _report(events: Array) -> void:
 			"capture": _notify("Lookout secured    •    Permanent radar coverage")
 			"pickup": _notify("Supply cache recovered    +%d credits" % event.amount)
 			"breach": _notify("Headquarters hit    −%d HP" % event.amount, true)
+			"war": _notify("War declared    •    Destroy the %s HQ" % Sides.NAMES[Sides.RIVAL])
+			"rival_destroyed":
+				if event.kind == "factory":
+					_notify("Rival factory destroyed    •    Production and HQ repairs stopped")
+				elif event.kind == "refinery":
+					_notify("Rival refinery destroyed    •    Income cut off")
 			"clear":
 				orders.cancel()
 				if game.no_rush:
@@ -183,8 +190,9 @@ func _open(page: String) -> void:
 		_refresh_slots()
 	if page == "survey":
 		maps.discover()
+		hud.survey.skirmish = hud.at_title or game.factions != null
+		hud.survey.no_rush = hud.survey.skirmish or game.no_rush
 		_preview_map(_live_map)
-		hud.survey.no_rush = game.no_rush
 	if page == "extensions":
 		hud.pack_page = 0
 		extensions.discover()
@@ -251,17 +259,19 @@ func action(key: String) -> void:
 		"map_import": _pick_map()
 		"map_start": hud.survey.next_site()
 		"site": hud.survey.choose(hud.pointer)
-		"no_rush", "classic": hud.survey.no_rush = key == "no_rush"
-		"outpost": _start(Mission.IDLE, hud.survey.no_rush)
+		"skirmish", "no_rush", "classic": hud.survey.change_mode(key)
+		"outpost": _start(Mission.IDLE, hud.survey.no_rush, hud.survey.skirmish)
 		"deploy":
 			if hud.survey.ready():
-				_start(hud.survey.site, hud.survey.no_rush)
+				_start(hud.survey.site, hud.survey.no_rush, hud.survey.skirmish)
 		"back":
 			if hud.menu == "survey":
 				Terrain.use_map(_live_map)
 			if not _pages.is_empty():
 				hud.menu = _pages.pop_back()
-		"new": _start(Mission.IDLE, game.no_rush)
+		"new":
+			var site: Vector2 = game.buildings[0].pos if game.factions and not game.factions.outpost_start else Mission.IDLE
+			_start(site, game.no_rush, game.factions != null)
 		"save", "load": _open(key)
 		"continue":
 			_open("load")
@@ -287,6 +297,9 @@ func action(key: String) -> void:
 			hud.muted = not hud.muted
 			modules.dispatch("mute", {"muted": hud.muted})
 		"home": camera.home()
+		"rival":
+			if game.factions:
+				camera.focus(game.factions.rival.sites[0].pos)
 		"in", "out": camera.zoom_by(1.22 if key == "in" else 1 / 1.22, camera.anchor())
 		"prev", "next":
 			hud.switch_page(hud.page + (1 if key == "next" else -1))
@@ -359,10 +372,16 @@ func _choose_slot(index: int) -> void:
 			_open("restore")
 
 
+func _progress() -> String:
+	if game.factions:
+		return "Skirmish · Ceasefire" if game.phase == "prep" else "Skirmish · At war"
+	return "Wave %02d" % game.wave
+
+
 func _save_game() -> void:
 	if cities.save(game, hud.chosen_slot):
 		_resume_play()
-		_notify("Game saved    •    Slot %d    •    Wave %02d" % [hud.chosen_slot + 1, game.wave])
+		_notify("Game saved    •    Slot %d    •    %s" % [hud.chosen_slot + 1, _progress()])
 	else:
 		_slot_error()
 
@@ -371,7 +390,7 @@ func _load_game() -> void:
 	var restored := cities.resume(extensions.structures(), maps, hud.chosen_slot)
 	if restored:
 		_activate(restored)
-		_notify("Game loaded    •    Slot %d    •    Wave %02d" % [hud.chosen_slot + 1, game.wave])
+		_notify("Game loaded    •    Slot %d    •    %s" % [hud.chosen_slot + 1, _progress()])
 	else:
 		_slot_error()
 

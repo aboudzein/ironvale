@@ -290,7 +290,8 @@ static func tooltip(h, key: String, x: float) -> bool:
 			"factory":
 				note = "Unlock %s. Production speed rises from %d%% to %d%%. Current orders keep their progress." % ["tanks" if b.level == 1 else "siege vehicles", 100*Industry.speed(b.level), 100*Industry.speed(next.level)]
 			"shield":
-				note = "Charges per wave %d → %d. Coverage %d → %d. Recharges between waves." % [b.stats.shield, next.stats.shield, b.stats.range, next.stats.range]
+				note = "Charges %d → %d. Coverage %d → %d. " % [b.stats.shield, next.stats.shield, b.stats.range, next.stats.range]
+				note += "Restores one charge every 30 seconds." if g.factions else "Recharges between waves."
 			"radar":
 				note = "Detection range %d → %d. Contacts guide mortar fire through fog." % [b.stats.range, next.stats.range]
 			"power":

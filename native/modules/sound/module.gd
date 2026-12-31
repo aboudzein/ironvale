@@ -75,8 +75,8 @@ func on_event(event: String, payload: Dictionary) -> void:
 			for change in payload.events:
 				match change.type:
 					"build", "upgrade", "refit", "refitted", "trained", "pickup", "clear", "victory": _play("build")
-					"wave": _play("wave")
+					"wave", "war": _play("wave")
 					"sell": _play("select")
 					"shot": _play("tesla" if change.kind == "tesla" else "shot", -10.0)
-					"destroy", "breach": _play("destroy")
+					"destroy", "breach", "rival_destroyed": _play("destroy")
 					"strike", "defeat": _play("strike", -2.0)

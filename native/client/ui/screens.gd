@@ -40,8 +40,8 @@ static func draw(h) -> void:
 static func _panel(h, size: Vector2) -> Vector2:
 	var p: Vector2 = (h.size - size) / 2
 	h.panel(Rect2(p, size))
-	var mode := "NO RUSH" if h.game.no_rush else "CLASSIC"
-	h.label("%s     /     %s     /     WAVE %02d" % [h.map_title(255,18), mode, h.game.wave], p.x+32, p.y+36, 18, h.GOLD)
+	var heading := GameMenu.mission_label(h)
+	h.label(heading, p.x+32, p.y+36, h.fitted(heading, 502, 18), h.GOLD)
 	return p
 
 
@@ -66,8 +66,9 @@ static func _results(h) -> void:
 static func _city_manual(h) -> void:
 	var p: Vector2 = h.size / 2 - Vector2(470, 412)
 	h.panel(Rect2(p, Vector2(940,824)))
-	h.label("NO RUSH    /    FIELD MANUAL", p.x+32, p.y+36, 20, h.GOLD)
-	h.label("Build until you’re ready", p.x+32, p.y+82, 40)
+	var war: bool = h.game.factions != null
+	h.label("SKIRMISH    /    FIELD MANUAL" if war else "NO RUSH    /    FIELD MANUAL", p.x+32, p.y+36, 20, h.GOLD)
+	h.label("Destroy the Cinder Union HQ" if war else "Build until you’re ready", p.x+32, p.y+82, 40)
 	h.paragraph(SELECT_HINT, p.x+32, p.y+108, 876, 2, h.WHITE, 18)
 	var topics := [
 		["CITY INCOME", "Earn credits and alloy every 10 seconds and on each ore delivery. C opens the ledger. F changes speed."],
@@ -79,12 +80,16 @@ static func _city_manual(h) -> void:
 		["DEFENSE", "Use [ and ] to page through defenses. Space launches the wave. Press it again and click to call an airstrike."],
 		["STANDING ORDERS", "O sets budgets, rally points, army and upgrade targets. P opens Save Game. N opens New Game."],
 	]
+	if war:
+		topics[6] = ["WAR", "Space ends the ceasefire. Select vehicles, locate the rival HQ and right-click the red diamond to attack."]
 	for i in topics.size():
 		var a := p + Vector2(32 + (i%2)*450, 170 + floori(i/2.0)*121)
 		h.line(a, a + Vector2(426,0), h.EDGE)
 		h.label(topics[i][0], a.x, a.y+22, 20, h.CYAN)
 		h.paragraph(topics[i][1], a.x, a.y+40, 425, 3, h.WHITE, 18)
 	var tip: String = h.field_tips[(h.game.wave-1) % h.field_tips.size()] if h.field_tips.size() else "Select any building to upgrade it. Hold Shift to place several of the same type."
+	if war:
+		tip = "Scout their base. Destroy the refinery to stop income or the factory to stop production and HQ repairs. At war, press Space and click visible ground for an airstrike every 60 seconds."
 	h.paragraph(tip, p.x+32, p.y+670, 876, 2, h.GOLD, 18)
 	h.button("back", Rect2(p+Vector2(32,741), Vector2(876,51)), "BACK", true, 22)
 

@@ -33,6 +33,8 @@ static func title(h) -> void:
 			var note := ""
 			if items[i][0] == "continue" and not latest.is_empty():
 				note = "%s    •    Wave %02d" % [latest.get("map", ""), latest.get("wave", 1)]
+				if latest.get("mode") == "Skirmish":
+					note = "%s    •    Skirmish" % latest.get("map", "")
 			h.button(items[i][0], r, "", true)
 			h.label(items[i][1], x+20, r.get_center().y - (12 if note else 1), 29, h.INK)
 			if note:
@@ -47,12 +49,19 @@ static func title(h) -> void:
 	h.label(version, x, h.size.y-36, 16, h.MUTED, -1, HORIZONTAL_ALIGNMENT_LEFT, h.BODY)
 
 
+static func mission_label(h) -> String:
+	if h.game.factions:
+		return "%s     /     SKIRMISH     /     %s" % [h.map_title(220,18), "CEASEFIRE" if h.game.phase == "prep" else "AT WAR"]
+	var mode := "NO RUSH" if h.game.no_rush else "CLASSIC"
+	return "%s     /     %s     /     WAVE %02d" % [h.map_title(255,18), mode, h.game.wave]
+
+
 static func pause(h) -> void:
 	var extent := Vector2(590, 568)
 	var p: Vector2 = ((h.size - extent) / 2).round()
 	h.panel(Rect2(p, extent))
-	var mode := "NO RUSH" if h.game.no_rush else "CLASSIC"
-	h.label("%s     /     %s     /     WAVE %02d" % [h.map_title(255,18), mode, h.game.wave], p.x+32, p.y+36, 18, h.GOLD)
+	var heading := mission_label(h)
+	h.label(heading, p.x+32, p.y+36, h.fitted(heading, 502, 18), h.GOLD)
 	h.label("GAME PAUSED", p.x+32, p.y+82, 46)
 	h.button("back", Rect2(p+Vector2(32,124), Vector2(526,58)), "RESUME", true, 26)
 	_buttons(h, p+Vector2(32,194), 54, 23, [["save", "SAVE GAME"], ["load", "LOAD GAME"]])
@@ -133,9 +142,13 @@ static func _slot(h, r: Rect2, index: int, entry: Dictionary, saving: bool, newe
 	var fighting: bool = entry.get("phase", "prep") == "combat"
 	var mode := str(entry.get("mode", "")).replace("_", " ").capitalize()
 	var detail := "%s    •    Wave %02d    •    " % [mode, entry.get("wave", 1)]
+	var state := "In combat" if fighting else "Between waves"
+	if mode == "Skirmish":
+		detail = "Skirmish    •    "
+		state = "At war" if fighting else "Ceasefire"
 	h.label(detail, left, y+65, 17, Color("c9cfcd"), -1, HORIZONTAL_ALIGNMENT_LEFT, h.BODY)
 	var offset: float = h.BODY.get_string_size(detail, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x
-	h.label("In combat" if fighting else "Between waves", left+offset, y+65, 17, h.RED if fighting else h.GREEN, -1, HORIZONTAL_ALIGNMENT_LEFT, h.BODY)
+	h.label(state, left+offset, y+65, 17, h.RED if fighting else h.GREEN, -1, HORIZONTAL_ALIGNMENT_LEFT, h.BODY)
 	_stamp(h, entry, r, y+31, true)
 	# Credits and base size share the lower right, ahead of the action.
 	var count: int = entry.get("buildings", 0)

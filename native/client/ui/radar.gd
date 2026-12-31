@@ -96,6 +96,18 @@ static func draw(h, rect: Rect2) -> void:
 		var p: Vector2 = rect.position + ally.pos * scale
 		h.draw_circle(p, 3.8, h.INK, true, -1, true)
 		h.draw_circle(p, 3.0, h.GREEN if ally.id in h.view.army else h.CYAN, true, -1, true)
+	if game.factions:
+		for site: Dictionary in game.factions.rival.sites:
+			if site.hp <= 0 or (site.id != "hq" and not game.intel.visible(site.pos)):
+				continue
+			var p: Vector2 = rect.position + site.pos * scale
+			var radius := 7.0 if site.id == "hq" else 3.5
+			var diamond := PackedVector2Array([p+Vector2.UP*radius, p+Vector2.RIGHT*radius,
+				p+Vector2.DOWN*radius, p+Vector2.LEFT*radius, p+Vector2.UP*radius])
+			h.draw_colored_polygon(diamond.slice(0, 4), h.INK)
+			h.draw_polyline(diamond, HOSTILE, 2.4, true)
+			if site.id == "hq":
+				h.draw_circle(p, 2, h.WHITE, true, -1, true)
 	for enemy in game.enemies:
 		if game.intel.visible(enemy.pos):
 			h.draw_circle(rect.position + enemy.pos * scale, 3.1, HOSTILE, true, -1, true)

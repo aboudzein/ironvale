@@ -24,7 +24,7 @@ const RULES := [
 	[254, 0, "Upgrades existing buildings only"],
 	[254, 1, "Builds only the sites you mark"],
 	[524, 0, "Never spends your reserves"],
-	[524, 1, "Paid jobs finish. Waves wait for you."],
+	[524, 1, "Paid jobs finish even when off."],
 ]
 
 
