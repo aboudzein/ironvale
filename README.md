@@ -1,6 +1,6 @@
 # Ironvale
 
-[**Play Ironvale in your browser**](https://aboudzein.github.io/ironvale/) · [Field controls](#controls) · [Contribute](CONTRIBUTING.md)
+[**Play Ironvale in your browser**](https://aboudzein.github.io/ironvale/) · [Field controls](#controls) · [Engine architecture](ARCHITECTURE.md) · [Contribute](CONTRIBUTING.md)
 
 ![Twin Lakes with the blue Vanguard tank at headquarters and supplies to the west](.github/twin-lakes.png)
 
@@ -42,9 +42,15 @@ The first install needs network access unless the packages are cached. `npm star
 | Cancel a selection or pause | `Esc` |
 | Open the field manual | `?` |
 
+## Engine
+
+Ironvale runs a custom TypeScript simulation at 60 fixed ticks per second. The browser client uses Canvas 2D. A small plugin kernel connects Web Audio, checkpoint storage and offscreen threat markers. The [architecture guide](ARCHITECTURE.md) maps each system to its folder and explains how to add a feature.
+
+Run `npm run build:core` to create `dist/ironvale-core.html` with every optional plugin removed. The game rules and mission are identical to the regular build.
+
 ## Contributing
 
-Run `npm run check` for TypeScript checks and `npm test` for camera, simulation and checkpoint tests. See [Contributing](CONTRIBUTING.md) for playtesting and commit guidelines.
+Run `npm run check` for TypeScript checks and `npm test` for architecture, kernel, game, camera and plugin tests. See [Contributing](CONTRIBUTING.md) for playtesting and commit guidelines.
 
 ## License
 
