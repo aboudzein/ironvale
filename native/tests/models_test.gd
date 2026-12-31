@@ -35,15 +35,28 @@ func _inspect(model: Node3D, other: Node3D) -> float:
 
 func _factory(model: Node3D, other: Node3D, tier: int) -> void:
 	var trolley := model.get_node("Carrier") as MeshInstance3D
-	Arsenal.animate(model, 0.0, true)
-	_check(trolley.visible and not model.get_node("Shutter").visible, "Open the production bay")
+	var product := Arsenal.vehicle("tank", true)
+	model.add_child(product)
+	var gate := model.get_node("Shutter")
+	var roof := model.get_node("RoofC")
+	var parked: Transform3D = roof.transform
+	Arsenal.production(model, 0.12, "tank", 1.0, product)
+	_check(trolley.visible and not gate.visible, "Open the production bay")
+	_check(not roof.transform.is_equal_approx(parked), "Roof never retracted over the assembly line")
 	var initial := trolley.position
-	Arsenal.animate(model, 0.52, true)
-	_check(trolley.position.distance_to(initial) > 0.1, "A working factory advances its production line")
+	Arsenal.production(model, 0.62, "tank", 3.0, product)
+	var suspended: Vector3 = product.get_node("Turret").position
+	var tool: Transform3D = model.get_node("Upper0").transform
+	Arsenal.production(model, 0.62, "tank", 3.0, product)
+	_check(model.get_node("Upper0").transform == tool, "Paused robot arm drifted")
+	Arsenal.production(model, 1.0, "tank", 6.0, product)
+	_check(product.visible and product.get_node("Turret").visible, "Finished workpiece hidden")
+	_check(not product.get_node("Turret").position.is_equal_approx(suspended), "Turret never settled onto its mount")
+	_check(trolley.position.distance_to(initial) > 0.4, "A working factory advances its production line")
 	_check(not other.get_node("Carrier").visible, "Another factory should still be idle")
 	_check(model.has_node("Hoist") == (tier > 1), "Upgraded workshops need a gantry")
-	Arsenal.animate(model, 1.0)
-	_check(not trolley.visible and model.get_node("Shutter").visible, "Idle factories close the bay")
+	Arsenal.production(model, 0.0, "", 7.5, null)
+	_check(not trolley.visible and gate.visible and roof.transform.is_equal_approx(parked), "Idle factories close the bay")
 
 
 func _initialize() -> void:

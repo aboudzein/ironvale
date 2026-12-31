@@ -19,19 +19,23 @@ static func building(kind: String, level: int = 1, tint: Color = Color.WHITE) ->
 	var key := "structure/%s/%d/%s" % [kind, level, team.to_html(false)]
 	if not _cache.has(key):
 		_cache[key] = _structure(kind, level, team)
-	return _spawn(kind, _cache[key])
+	var model := _spawn(kind, _cache[key])
+	if kind == "factory":
+		production(model, 0.0, "", 0.0, null)
+	return model
 
 
-static func vehicle(kind: String, friendly: bool = false) -> Node3D:
+static func vehicle(kind: String, friendly: bool = false, level := 1) -> Node3D:
 	var team := Forge.BLUE if friendly else Forge.CRIMSON
-	var key := "vehicle/%s/%s" % [kind, friendly]
+	var key := "vehicle/%s/%s/%d" % [kind, friendly, level]
 	if not _cache.has(key):
-		var chassis := Vehicle.new(team)
+		var chassis := Vehicle.new(team, level)
 		chassis.chassis(kind, friendly)
-		var turret := Vehicle.new(team)
+		var turret := Vehicle.new(team, level)
 		turret.turret(kind, friendly)
 		var mount := Vector3(-0.02, 0.361 if kind == "scout" else 0.327, 0)
 		_cache[key] = [_part("Body", chassis), _part("Turret", turret, mount)]
+		_cache[key].append_array(Vehicle.parts(kind, friendly, level))
 	return _spawn(kind, _cache[key])
 
 
@@ -57,6 +61,7 @@ static func _structure(kind: String, level: int, team: Color) -> Array:
 			var hoist := Works.new(team, level)
 			hoist.hoist()
 			parts.append(_part("Hoist", hoist, ZERO, YAW))
+		parts.append_array(Works.parts(team, level))
 		return parts
 	if kind in ["hq", "power", "refinery"]:
 		var shell := Industry.new(team, level)
@@ -108,19 +113,8 @@ static func _spawn(kind: String, parts: Array) -> Node3D:
 	return model
 
 
-static func animate(model: Node3D, sim_time: float, active: bool = false) -> void:
+static func animate(model: Node3D, sim_time: float) -> void:
 	if model.get_child_count() == 1:
-		return
-	var gate := model.get_node_or_null("Shutter") as Node3D
-	if gate:
-		var carrier := model.get_node("Carrier") as Node3D
-		var hoist := model.get_node_or_null("Hoist") as Node3D
-		var travel := sin(sim_time * 2.14) if active else 0.0
-		gate.visible = not active
-		carrier.visible = active
-		carrier.position = carrier.basis.z * (0.441 + travel * 0.225)
-		if hoist:
-			hoist.position = hoist.basis.z * (-0.099 + travel * 0.305)
 		return
 	var fan := model.get_node_or_null("FanLeft") as Node3D
 	if fan:
@@ -134,3 +128,11 @@ static func animate(model: Node3D, sim_time: float, active: bool = false) -> voi
 	var crane := model.get_node_or_null("Crane") as Node3D
 	if crane:
 		crane.rotation.y = YAW + 0.29 * sin(sim_time * 0.66)
+
+
+static func production(model: Node3D, progress: float, kind: String, time: float, product: Node3D) -> void:
+	Works.assemble(model, progress, kind, time, product)
+
+
+static func drive(model: Node3D, distance: float, speed: float, recoil: float, time: float) -> void:
+	Vehicle.drive(model, distance, speed, recoil, time)

@@ -6,13 +6,12 @@ const Combat = preload("res://game/combat.gd")
 const FONT = preload("res://assets/fonts/BarlowCondensed-Bold.ttf")
 const LIFE := {
 	"shot": 0.22, "destroy": 1.1, "breach": 1.1, "pickup": 1.25,
-	"build": 0.6, "sell": 0.5, "upgrade": 1.25, "strike": 1.18, "trained": 1.3, "income": 1.6,
+	"build": 0.6, "sell": 0.5, "upgrade": 1.25, "strike": 1.18, "trained": 1.3, "refitted": 1.3, "income": 1.6,
 }
 
 var camera
 var _active: Array[Dictionary] = []
 var _scars: Array[Dictionary] = []
-var _tracks: Array[Dictionary] = []
 
 
 func advance(events: Array, game, t: float) -> void:
@@ -21,10 +20,6 @@ func advance(events: Array, game, t: float) -> void:
 			_active.remove_at(i)
 	while not _scars.is_empty() and t - _scars.front().start > 12:
 		_scars.pop_front()
-	while not _tracks.is_empty() and t - _tracks.front().start > 5:
-		_tracks.pop_front()
-	if game.tank.moving and (_tracks.is_empty() or game.tank.pos.distance_squared_to(_tracks.back().pos) > 56):
-		_tracks.append({"pos": game.tank.pos, "angle": game.tank.angle, "start": t})
 	for event: Dictionary in events:
 		if not LIFE.has(event.type) or (event.type == "destroy" and not game.intel.visible(event.pos)):
 			continue
@@ -58,13 +53,6 @@ func ground(c: CanvasItem, t: float) -> void:
 		for i in 8:
 			var offset := Vector2.from_angle(i * 2.4) * size * (0.37 + sin(i * 12.1) * 0.29)
 			Ink.haze(c, at + offset, size * 0.36, Color(0.09, 0.09, 0.075, fade * 0.34))
-	for track in _tracks:
-		if t - track.start < 0.16:
-			continue
-		var side := (Vector2.from_angle(track.angle) / Vector2(1,0.72)).normalized().orthogonal() * Vector2(1,0.72)
-		var tint := Color(0.16, 0.10, 0.05, 0.43 * (1.0 - (t - track.start) / 5))
-		for sign_ in [-1, 1]:
-			c.draw_line(camera.to_screen(track.pos + side * 15 * sign_), camera.to_screen(track.pos + side * 25 * sign_), tint, 4.3 * camera.zoom, true)
 
 
 func draw(c: CanvasItem, t: float) -> void:
@@ -91,6 +79,8 @@ func draw(c: CanvasItem, t: float) -> void:
 				_label(c, pos, u, "+" + str(fx.amount), Color("90ffa4"))
 			"income":
 				_label(c, pos - Vector2(0,75 * camera.zoom), u, "+%d   •   +%d alloy" % [fx.amount, fx.alloy], Color("ffdf79"))
+			"refitted":
+				_label(c, pos, u, "Mk %d fitted" % fx.level, Color("ffdf79"))
 			"trained":
 				_ring(c, pos, u, 74, Color("67f9fa"))
 				_label(c, pos, u, fx.kind.capitalize() + " ready", Color("98eeff"))

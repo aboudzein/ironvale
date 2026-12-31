@@ -18,6 +18,7 @@ static func ground(model: Node3D, radius: float, kind: String) -> void:
 		pad.material = shader
 		_pads[shape] = pad
 	var contact := MeshInstance3D.new()
+	contact.name = "Contact"
 	contact.mesh = _pads[shape]
 	contact.position.y = 0.009 if vehicle else 0.005
 	contact.scale = Vector3(1.55, 1.0, 1.07) * radius if vehicle else Vector3.ONE * radius * 1.72
