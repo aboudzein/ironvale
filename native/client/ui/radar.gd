@@ -43,10 +43,12 @@ static func _terrain() -> ImageTexture:
 	return _plate
 
 
-static func draw(h, rect: Rect2) -> void:
+## The bay keeps its size for every map, so nothing below it ever shifts.
+static func draw(h, bay: Rect2, rect: Rect2) -> void:
 	var game = h.game
 	var scale := rect.size / Terrain.WORLD
-	h.box(rect.grow(4), h.INK, Color("425864"), 3)
+	h.plate(bay.grow(5), Color("5a6468"), Color("262c2f"), Color("07090a"), 4)
+	h.draw_rect(bay.grow(2), Color("05090b"))
 	h.draw_texture_rect(_terrain(), rect, false)
 	h.draw_rect(rect, Color("0d36404a"))
 	if h.fog_texture:
@@ -97,17 +99,10 @@ static func draw(h, rect: Rect2) -> void:
 		h.draw_circle(p, 3.8, h.INK, true, -1, true)
 		h.draw_circle(p, 3.0, h.GREEN if ally.id in h.view.army else h.CYAN, true, -1, true)
 	if game.factions:
+		# The enemy HQ is a known objective. Its other sites have to be scouted.
 		for site: Dictionary in game.factions.rival.sites:
-			if site.hp <= 0 or (site.id != "hq" and not game.intel.visible(site.pos)):
-				continue
-			var p: Vector2 = rect.position + site.pos * scale
-			var radius := 7.0 if site.id == "hq" else 3.5
-			var diamond := PackedVector2Array([p+Vector2.UP*radius, p+Vector2.RIGHT*radius,
-				p+Vector2.DOWN*radius, p+Vector2.LEFT*radius, p+Vector2.UP*radius])
-			h.draw_colored_polygon(diamond.slice(0, 4), h.INK)
-			h.draw_polyline(diamond, HOSTILE, 2.4, true)
-			if site.id == "hq":
-				h.draw_circle(p, 2, h.WHITE, true, -1, true)
+			if site.hp > 0 and (site.id == "hq" or game.intel.visible(site.pos)):
+				rival(h, rect.position + site.pos * scale, 7.0 if site.id == "hq" else 3.5)
 	for enemy in game.enemies:
 		if game.intel.visible(enemy.pos):
 			h.draw_circle(rect.position + enemy.pos * scale, 3.1, HOSTILE, true, -1, true)
@@ -145,6 +140,16 @@ static func _footprint(h, rect: Rect2, scale: Vector2) -> void:
 	if rect.grow(-7).has_point(front):
 		var across := footprint[0].direction_to(footprint[1])
 		h.poly([front - across*4, front + across.orthogonal()*6, front + across*4], SIGHT)
+
+
+## An enemy site. Only a headquarters is large enough to carry the white dot.
+static func rival(h, p: Vector2, radius: float) -> void:
+	var diamond := PackedVector2Array([p+Vector2.UP*radius, p+Vector2.RIGHT*radius,
+		p+Vector2.DOWN*radius, p+Vector2.LEFT*radius, p+Vector2.UP*radius])
+	h.draw_colored_polygon(diamond.slice(0, 4), h.INK)
+	h.draw_polyline(diamond, HOSTILE, 2.4, true)
+	if radius > 5:
+		h.draw_circle(p, 2, h.WHITE, true, -1, true)
 
 
 static func _flag(h, p: Vector2, tint: Color) -> void:

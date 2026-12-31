@@ -14,7 +14,7 @@ You lead **Vale Command**. Across the map, the **Cinder Union** has a headquarte
 
 1. **Build during the ceasefire.** There is no timer. Place Vehicle Works, upgrade it once and train two tanks. Defend your HQ before moving out. The Union earns credits and alloy and can park six completed vehicles.
 2. **Declare war** on the right or press **Space**. The rival sends its reserves first, then vehicles it can afford to manufacture. A lull gives you time to regroup. The war continues until a headquarters falls.
-3. **Go on the offensive.** Select units with a drag box, **T** for Vanguard or **G** for the trained army. Click **Locate HQ**, then right-click the red diamond. The group finds firing positions. A new target becomes the priority for friendly vehicles in range.
+3. **Go on the offensive.** Select units with a drag box, **T** for Vanguard or **G** for the trained army. Click **Rival HQ**, then right-click the red diamond. The group finds firing positions. A new target becomes the priority for friendly vehicles in range.
 4. **Choose your target.** Destroy the refinery to stop new income. Destroy the factory to stop production and HQ repairs. Vehicles already built can still fight. Destroy the HQ to win. If your own HQ falls, you lose.
 5. **Use support.** During war, press **Space** and click visible ground for an airstrike. It recharges in 60 seconds. Shield arrays recover one charge every 30 seconds.
 
@@ -123,7 +123,7 @@ To reduce scenery and shadow detail, launch with `-- --detail=low`. For example,
 | Inspect | Select one vehicle or building, then press `I` to move close. Press `I` again or `Esc` to return. |
 | Upgrade or sell | `U` upgrades the selected buildings together or refits one trained vehicle. Improve Vanguard by upgrading HQ. Sell buildings individually. |
 | Engage | Press `Space` to declare war in Skirmish or launch the next wave in No Rush and Classic. |
-| Attack a base | Select vehicles and right-click the rival HQ or a scouted structure. Use **Locate HQ** to find the objective. |
+| Attack a base | Select vehicles and right-click the rival HQ or a scouted structure. Use **Rival HQ** to find the objective. |
 | Call an airstrike | Press `Space` in combat, then click the target. Skirmish requires direct sight and recharges in 60 seconds. Other modes grant one strike per wave. |
 | Cycle game speed · mute · pause | `F` · `M` · `P` |
 | Cancel a selection or pause | `Esc` |

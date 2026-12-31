@@ -36,15 +36,19 @@ func _drawn() -> void:
 	await process_frame
 
 
-func _press(key: String) -> void:
-	var found := false
+func _control(key: String) -> Rect2:
 	for pair in app.hud.regions:
 		if pair[1] == key:
-			var center: Vector2 = pair[0].get_center()
-			found = app.hud.hit(center) == key
-			_click(center)
-			break
+			return pair[0]
+	return Rect2()
+
+
+func _press(key: String) -> void:
+	var r := _control(key)
+	var found: bool = r.has_area() and app.hud.hit(r.get_center()) == key
 	_check(found, "Missing or obstructed control " + key)
+	if found:
+		_click(r.get_center())
 	await _drawn()
 
 
@@ -69,12 +73,26 @@ func _run() -> void:
 	_check(g.factions != null and g.phase == "prep" and g.buildings[0].pos == chosen, "Start as a faction at selected HQ")
 	var home: Vector2 = g.factions.rival.sites[0].pos
 	_check(not g.intel.visible(home) and preview == home, "Rival base preview or initial scouting incorrect")
+	var command := _control("primary")
+	var speed := _control("speed")
+	_check(not command.intersects(speed) and command.position.x >= app.camera.field_rect().end.x,
+			"Skirmish controls overlap or cover the map")
+	await _press("speed")
+	_check(app.hud.speed == 2 and g.phase == "prep", "Changing speed triggered war")
+	await _press("speed")
+	await _press("speed")
+	_check(app.hud.speed == 1, "Speed cycle failed")
 	await _press("rival")
 	for i in 45:
 		app.camera.advance(1.0/30, app.hud.size, Vector2.ZERO)
 	_check(app.camera.field_rect().has_point(app.camera.to_screen(home)), "Locate HQ missed the target")
 	await _press("primary")
 	_check(g.phase == "combat" and g.strike_ready and g.enemies.is_empty(), "Declaration immediately generated a convoy")
+	_check(_control("primary") == command and _control("speed") == speed, "Commands moved on declaration")
+	await _press("primary")
+	_check(app.orders.view.targeting, "Airstrike did not arm")
+	await _press("primary")
+	_check(not app.orders.view.targeting and g.strike_ready, "Cancelling a strike used its charge")
 	await _press("tank")
 	_click(app.camera.to_screen(home), MOUSE_BUTTON_RIGHT)
 	_check(g.factions.focus == "hq" and g.tank.moving, "Right-click objective did not launch an assault")
@@ -102,6 +120,11 @@ func _run() -> void:
 	_click(app.camera.to_screen(home))
 	await _drawn()
 	_check(not g.strike_ready and g.factions.strike_ticks > 0, "Aimed strike not spent")
+	_check(app.hud.hit(command.get_center()) == "block" and _control("speed") == speed,
+			"Recharging strike still responds or moved the speed button")
+	_click(command.get_center())
+	await _drawn()
+	_check(not app.orders.view.targeting and not g.strike_ready, "Spent strike rearmed")
 	g.update(240)
 	await _drawn()
 	_check(app.hud.menu in ["won", "lost"], "Battle did not open the results screen")

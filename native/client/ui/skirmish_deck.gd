@@ -1,33 +1,5 @@
 extends RefCounted
-## Right sidebar and objective marker. A known HQ location conveys no sight.
-const Roster = preload("res://game/factions/roster.gd")
-
-
-static func draw(h, x: float, y: float) -> void:
-	var g = h.game
-	var hq: Dictionary = g.factions.rival.sites[0]
-	var peace: bool = g.phase == "prep"
-	var sight: bool = g.intel.visible(hq.pos)
-	var status := "CEASEFIRE" if peace else "AT WAR"
-	h.label(status, x, y+9, 20, h.GREEN if peace else h.RED)
-	var detail := "CINDER UNION"
-	if sight and not peace:
-		detail = "HQ   %d / %d" % [hq.hp, hq.max_hp]
-	h.label(detail, x, y+28, 15, h.MUTED)
-	h.button("rival", Rect2(x+145,y-1,141,36), "LOCATE HQ", false, 17)
-	var rect := Rect2(x,y+43,286,53)
-	if peace:
-		h.button("primary", rect, "", true)
-		h.label("DECLARE WAR", x, y+60, 24, h.INK, 286, HORIZONTAL_ALIGNMENT_CENTER)
-		h.label("Build until you’re ready", x, y+82, 15, Color("3a2708"), 286, HORIZONTAL_ALIGNMENT_CENTER, h.BODY)
-	elif g.strike_ready:
-		h.button("primary", rect, "CANCEL STRIKE" if h.view.targeting else "AIRSTRIKE", true, 23)
-	else:
-		var ticks: int = g.factions.strike_ticks
-		h.button("primary", rect, "AIRSTRIKE    %ds" % ceili(ticks / 60.0), false, 21, true)
-		h.meter(Rect2(x+3,y+89,280,4), 1.0 - float(ticks) / Roster.STRIKE_DELAY, h.GOLD)
-	if not sight and h.menu == "":
-		_objective(h, hq.pos)
+## Fog-safe objective marker and help text for the Skirmish controls.
 
 
 static func _objective(h, pos: Vector2) -> void:
