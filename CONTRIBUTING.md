@@ -29,7 +29,7 @@ Use the same editor, machine and power settings across revisions. Run the test s
 godot --headless --path native --script "$PWD/scripts/benchmark-native.gd"
 ```
 
-The first line of results covers up to 3,600 ticks of wave 12 on Highland Reach with no extra orders. The CSV rows give median microseconds for 15 timed samples after two warmups. At each size, the march moves one mixed hostile column. The sight tests update one scout or every friendly vehicle by one cell. The two combat tests run an equal number of friendly and hostile vehicles on distant fronts or in close combat with weapons ready. Setup and resetting the close fight happen outside the timers.
+The first line of results covers up to 3,600 ticks of wave 12 on Highland Reach with no extra orders. The CSV rows give median microseconds for 15 timed samples after two warmups. At each size, the march moves one mixed hostile column. The sight tests update one scout or every friendly vehicle by one cell, then time a full visibility rebuild separately. The two combat tests run an equal number of friendly and hostile vehicles on distant fronts or in close combat with weapons ready. Setup and resetting the close fight happen outside the timers.
 
 Treat each column as a separate workload. These timings exclude rendering, input and route planning. Use the correctness suites to compare results. Machine-specific timing thresholds do not gate a change.
 

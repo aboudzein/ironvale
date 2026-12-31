@@ -17,6 +17,7 @@ var full_refresh := true
 var changed_cells := PackedInt32Array()
 var _remembered := PackedByteArray()
 var _observers := PackedInt32Array()
+var _batching := false
 var _previous := PackedByteArray()
 # Slot 0 is Vanguard. Other slots follow army order and hold the exact
 # positions last drawn, never references to mutable vehicle dictionaries.
@@ -57,6 +58,10 @@ func visible(pos: Vector2) -> bool:
 # Permanent sources change only when the base changes or a lookout is captured.
 func rebuild(buildings: Array, outposts: Array, tank: Vector2, units: Array = []) -> void:
 	_clear_live()
+	# A standard observer covers about 1,400 to 3,300 cells. Once the
+	# footprints cover a grid's worth of work, accumulate span endpoints
+	# and count overlapping sources in a single pass over the grid.
+	_batching = (buildings.size() + outposts.size() + units.size() + 1) * 1024 >= coverage.size()
 	for b: Dictionary in buildings:
 		var reach := 450.0 if b.sprite in ["radar", "mortar", "shield"] else maxf(450, b.stats.range + 110)
 		if b.kind == "hq":
@@ -65,6 +70,19 @@ func rebuild(buildings: Array, outposts: Array, tank: Vector2, units: Array = []
 	for i in outposts:
 		_change(Terrain.CAMPS[i], POST_RADIUS)
 	scout(tank, units)
+	if _batching:
+		_finish_rebuild()
+		_batching = false
+
+
+func _finish_rebuild() -> void:
+	var count := 0
+	for i in _observers.size():
+		count += _observers[i]
+		_observers[i] = count
+		if count > 0:
+			coverage[i] = 0
+			_remembered[i] = MEMORY
 
 
 func scout(pos: Vector2, units: Array = []) -> void:
@@ -134,6 +152,16 @@ func _change(pos: Vector2, radius: float, old := Vector2.ZERO, reach := -1.0) ->
 	var r := radius / CELL
 	var y0 := maxi(0, ceili(mid.y - r * Terrain.ASPECT)) if radius >= 0 else height
 	var y1 := mini(height - 1, floori(mid.y + r * Terrain.ASPECT)) if radius >= 0 else -1
+	if _batching:
+		# Rebuild starts empty. A half-open span ends at the first
+		# excluded cell, possibly on the next row or past the grid.
+		for y in range(y0, y1 + 1):
+			var span := _span(mid, r, y)
+			if span.x < span.y:
+				_observers[span.x] += 1
+				if span.y < _observers.size():
+					_observers[span.y] -= 1
+		return
 	var prev := old / CELL - Vector2(0.5, 0.5)
 	var s := reach / CELL
 	var prev_y0 := maxi(0, ceili(prev.y - s * Terrain.ASPECT)) if reach >= 0 else height
@@ -173,7 +201,8 @@ func _add(start: int, end: int) -> void:
 	for i in range(start, end):
 		_observers[i] += 1
 		if _observers[i] == 1:
-			_mark(i)
+			if not full_refresh:
+				_mark(i)
 			coverage[i] = 0
 			_remembered[i] = MEMORY
 
@@ -181,7 +210,7 @@ func _add(start: int, end: int) -> void:
 # During a handoff, a cell can lose its last observer and regain one in
 # the same update. Compare with its value before the first transition.
 func _mark(i: int) -> void:
-	if not full_refresh and _previous[i] == UNTOUCHED:
+	if _previous[i] == UNTOUCHED:
 		_previous[i] = coverage[i]
 		changed_cells.append(i)
 

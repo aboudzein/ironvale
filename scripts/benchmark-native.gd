@@ -17,7 +17,7 @@ func _initialize() -> void:
 	Terrain.use_map(Terrain.decode(Map.data))
 	print("Godot ", Engine.get_version_info().string, " / ", OS.get_processor_name())
 	_wave()
-	print("N,march_us,scout_us,distant_us,engaged_us,all_scout_us")
+	print("N,march_us,scout_us,distant_us,engaged_us,all_scout_us,rebuild_us")
 	for n in [22, 100, 250, 500, 1000]:
 		_measure(n)
 	quit()
@@ -71,6 +71,7 @@ func _measure(n: int) -> void:
 	var group_sight := Recon.new()
 	group_sight.rebuild([], [], Terrain.TANK_START, moving)
 	var all_scout := []
+	var rebuild := []
 	var march := []
 	var scout := []
 	var misses := []
@@ -96,6 +97,8 @@ func _measure(n: int) -> void:
 		var crossing := Time.get_ticks_usec()
 		group_sight.scout(Terrain.TANK_START, moving)
 		var refreshed := Time.get_ticks_usec()
+		group_sight.rebuild([], [], Terrain.TANK_START, moving)
+		var rebuilt := Time.get_ticks_usec()
 		if sample < WARMUP:
 			continue
 		march.append(moved - start)
@@ -103,5 +106,6 @@ func _measure(n: int) -> void:
 		misses.append(searched - revealed)
 		hits.append(fired - searched)
 		all_scout.append(refreshed - crossing)
-	print("%d,%d,%d,%d,%d,%d" % [
-		n, _median(march), _median(scout), _median(misses), _median(hits), _median(all_scout)])
+		rebuild.append(rebuilt - refreshed)
+	print("%d,%d,%d,%d,%d,%d,%d" % [
+		n, _median(march), _median(scout), _median(misses), _median(hits), _median(all_scout), _median(rebuild)])

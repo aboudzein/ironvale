@@ -16,6 +16,7 @@ func _initialize() -> void:
 	_random_walk()
 	Terrain.use_map(Terrain.decode(HIGHLAND.data))
 	_mass_overlap()
+	_large_rebuild()
 	print("Vision: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
 
@@ -178,3 +179,26 @@ func _mass_overlap() -> void:
 	_verify(intel, tank, units, "Overlapping observers still present")
 	intel.scout(tank)
 	_verify(intel, tank, [], "Final observer removed")
+
+
+func _large_rebuild() -> void:
+	var intel := _fresh()
+	var tank := Terrain.TANK_START
+	var units := []
+	var post := {"sprite": "radar", "kind": "radar", "pos": Vector2(1250, 1850)}
+	var stations := [{"pos": post.pos, "sight": 450.0}, {"pos": Terrain.CAMPS[0], "sight": Recon.POST_RADIUS}]
+	# Dense mixed sources with ranges clipped against all four borders,
+	# including spans ending exactly one cell past the map.
+	for i in 256:
+		var pos := Vector2(i % 16, i / 16) * Terrain.WORLD / 15.0
+		units.append({"pos": pos, "sight": [500.0, 580.0, 760.0][i % 3]})
+	intel.rebuild([post], [0], tank, units)
+	_verify(intel, tank, units, "Mixed full map rebuild", true, stations)
+	units[0].pos = tank
+	units[255].pos = tank
+	intel.scout(tank, units)
+	_verify(intel, tank, units, "Movement after batched rebuild", false, stations)
+	intel.scout(tank, [])
+	_verify(intel, tank, [], "Stations after all mobile observers leave", false, stations)
+	intel.rebuild([], [], tank)
+	_verify(intel, tank, [], "Return to a small rebuild", true)
