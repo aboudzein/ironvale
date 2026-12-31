@@ -5,12 +5,13 @@ const Terrain = preload("res://game/terrain.gd")
 const TANK_RADIUS := 40.0
 const UNIT_RADIUS := 28.0
 const CELL := Vector2(32.0, 32.0 * Terrain.ASPECT)
-const BOUNDS := Rect2i(0, 0, 120, 112)
 const INVALID := Vector2i(-1, -1)
 
 # Cache the static obstacle cells once per vehicle radius. Each planning pass
 # gets its own building mask so a rejected placement never changes live routes.
 static var _land: Dictionary = {}
+static var _revision := -1
+var _bounds := Rect2i(Vector2i.ZERO, Vector2i((Terrain.WORLD / CELL).ceil()))
 var _grid: AStarGrid2D
 var _obstacles: Array[Vector3] = []
 var _radius: float
@@ -24,17 +25,20 @@ func _init(buildings: Array, radius: float) -> void:
 
 func _prepare_grid() -> void:
 	_grid = AStarGrid2D.new()
-	_grid.region = BOUNDS
+	_grid.region = _bounds
 	_grid.cell_size = CELL
 	_grid.offset = CELL * 0.5
 	_grid.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
 	_grid.default_compute_heuristic = AStarGrid2D.HEURISTIC_OCTILE
 	_grid.default_estimate_heuristic = AStarGrid2D.HEURISTIC_OCTILE
 	_grid.update()
+	if _revision != Terrain.revision:
+		_land.clear()
+		_revision = Terrain.revision
 	if not _land.has(_radius):
 		var solid: Array[Vector2i] = []
-		for y in BOUNDS.size.y:
-			for x in BOUNDS.size.x:
+		for y in _bounds.size.y:
+			for x in _bounds.size.x:
 				var id := Vector2i(x, y)
 				if Terrain.blocked(_grid.get_point_position(id), _radius + 5.0):
 					solid.append(id)
@@ -45,7 +49,7 @@ func _prepare_grid() -> void:
 		var center := Vector2(b.x, b.y)
 		var pad := Vector2(b.z + 5.0, (b.z + 5.0) * Terrain.ASPECT)
 		var lo := Vector2i((center - pad) / CELL).max(Vector2i.ZERO)
-		var hi := Vector2i((center + pad) / CELL).min(BOUNDS.size - Vector2i.ONE)
+		var hi := Vector2i((center + pad) / CELL).min(_bounds.size - Vector2i.ONE)
 		for y in range(lo.y, hi.y + 1):
 			for x in range(lo.x, hi.x + 1):
 				var id := Vector2i(x, y)
@@ -84,7 +88,7 @@ func _anchor(p: Vector2) -> Vector2i:
 	for y in range(cell.y - 2, cell.y + 3):
 		for x in range(cell.x - 2, cell.x + 3):
 			var id := Vector2i(x, y)
-			if not BOUNDS.has_point(id) or _grid.is_point_solid(id):
+			if not _bounds.has_point(id) or _grid.is_point_solid(id):
 				continue
 			var candidate := _grid.get_point_position(id)
 			var length := Terrain.distance(p, candidate)

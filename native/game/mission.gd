@@ -1,5 +1,5 @@
 extends RefCounted
-## Twin Lakes mission. Commands return an empty string on success or a reason
+## Skirmish simulation. Commands return an empty string on success or a reason
 ## for failure. Callers decide how to present the simulation's event queue.
 
 const Terrain = preload("res://game/terrain.gd")

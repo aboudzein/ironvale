@@ -245,7 +245,8 @@ func _campaign(batch: float) -> Array:
 
 func _reconnaissance() -> void:
 	var g := Mission.new()
-	var remote := Vector2(2160,625)
+	# This route stays outside lookout capture range even when trees are passable.
+	var remote := Vector2(1310,730)
 	_check(g.intel.visible(Terrain.START[0]), "HQ should be visible")
 	_check(not g.intel.known(remote) and not g.intel.known(Vector2(-1,0)), "Outer terrain starts uncharted")
 	_check(g.build("cannon", remote).contains("Scout") and g.credits == 850, "Blind construction cost money")

@@ -2,13 +2,13 @@ extends RefCounted
 ## Visibility belongs to the mission. Cells never return to uncharted after discovery.
 const Terrain = preload("res://game/terrain.gd")
 const CELL := 20
-const WIDTH := 192
-const HEIGHT := 128
 const UNKNOWN := 244
 const MEMORY := 105
 const SCOUT_RADIUS := 710.0
 const POST_RADIUS := 760.0
 
+var width := ceili(Terrain.WORLD.x / CELL)
+var height := ceili(Terrain.WORLD.y / CELL)
 var revision := 0
 var coverage := PackedByteArray()
 var _remembered := PackedByteArray()
@@ -18,14 +18,14 @@ var _army_cells: Array[Vector2i] = []
 
 
 func _init() -> void:
-	_remembered.resize(WIDTH * HEIGHT)
+	_remembered.resize(width * height)
 	_remembered.fill(UNKNOWN)
 	coverage = _remembered
 	_stations = _remembered
 
 
 func _index(pos: Vector2) -> int:
-	return mini(floori(pos.y / CELL), HEIGHT - 1) * WIDTH + mini(floori(pos.x / CELL), WIDTH - 1)
+	return mini(floori(pos.y / CELL), height - 1) * width + mini(floori(pos.x / CELL), width - 1)
 
 
 func known(pos: Vector2) -> bool:
@@ -75,7 +75,7 @@ func explored() -> PackedByteArray:
 
 
 func restore(data: PackedByteArray) -> bool:
-	if data.size() != WIDTH * HEIGHT:
+	if data.size() != width * height:
 		return false
 	for value in data:
 		if value != UNKNOWN and value != MEMORY:
@@ -89,13 +89,13 @@ func _reveal(layer: PackedByteArray, pos: Vector2, radius: float, mobile := fals
 	var mid := pos / CELL - Vector2(0.5, 0.5)
 	var r := radius / CELL
 	var y0 := maxi(0, ceili(mid.y - r * Terrain.ASPECT))
-	var y1 := mini(HEIGHT - 1, floori(mid.y + r * Terrain.ASPECT))
+	var y1 := mini(height - 1, floori(mid.y + r * Terrain.ASPECT))
 	for y in range(y0, y1 + 1):
 		var dy := (y - mid.y) / Terrain.ASPECT
 		var half := sqrt(maxf(0, r * r - dy * dy))
 		var left := maxi(0, ceili(mid.x - half))
-		var right := mini(WIDTH - 1, floori(mid.x + half))
-		for i in range(y * WIDTH + left, y * WIDTH + right + 1):
+		var right := mini(width - 1, floori(mid.x + half))
+		for i in range(y * width + left, y * width + right + 1):
 			layer[i] = 0
 			if _remembered[i] == UNKNOWN:
 				_remembered[i] = MEMORY

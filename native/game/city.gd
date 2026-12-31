@@ -15,6 +15,7 @@ static func capture(g: Mission) -> Dictionary:
 	for b: Dictionary in g.buildings:
 		layout.append([b.kind, b.pos, b.level])
 	return {
+		"map_id": Terrain.current.id, "map_digest": Terrain.current.digest,
 		"version": VERSION, "layout": layout, "wave": g.wave, "hp": g.hp,
 		"credits": g.credits, "kills": g.kills, "claimed": g.claimed.duplicate(),
 		"outposts": g.outposts.duplicate(), "explored": g.intel.explored(),
@@ -59,6 +60,12 @@ static func _layout(g: Mission, layout: Array) -> bool:
 
 
 static func restore(data: Dictionary, extras: Dictionary) -> Mission:
+	# Pre-map saves were all played on the bundled Twin Lakes.
+	if data.has("map_id") or data.has("map_digest"):
+		if data.get("map_id") != Terrain.current.id or data.get("map_digest") != Terrain.current.digest:
+			return null
+	elif Terrain.current.id != "twin-lakes":
+		return null
 	if data.get("version") != VERSION or not data.get("layout") is Array:
 		return null
 	if not data.get("industry") is Dictionary or not data.get("army") is Array or not data.get("explored") is PackedByteArray:

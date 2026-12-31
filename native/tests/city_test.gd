@@ -25,6 +25,12 @@ func _initialize() -> void:
 	var store := Store.new(scratch.get_current_dir().path_join("city.iv"))
 	_field_refits(Store.new(scratch.get_current_dir().path_join("refit.iv")))
 	var g := Mission.new({}, Mission.IDLE, true)
+	var legacy := City.capture(g)
+	legacy.erase("map_id")
+	legacy.erase("map_digest")
+	_check(City.restore(legacy, {}) != null, "Pre-map Twin Lakes city no longer loads")
+	legacy.map_id = "twin-lakes"
+	_check(City.restore(legacy, {}) == null, "Partial map identity accepted")
 	_check(g.no_rush and g.enemies.is_empty() and g.credits == 850, "Unexpected city start")
 	_check(not store.exists() and store.resume({}) == null, "Unexpected existing city")
 	g.update(60)
