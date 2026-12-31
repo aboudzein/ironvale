@@ -66,6 +66,18 @@ func _open(p: Vector2) -> bool:
 	return true
 
 
+# Saved routes keep their exact waypoints. Validate the swept segments too,
+# since clear endpoints alone could cut through a factory or a lake.
+func valid_path(origin: Vector2, path: Array) -> bool:
+	if not _open(origin):
+		return false
+	for point in path:
+		if not point is Vector2 or not _open(point) or not _visible(origin, point):
+			return false
+		origin = point
+	return true
+
+
 func _visible(a: Vector2, b: Vector2) -> bool:
 	var start := a * Terrain.GROUND
 	var end := b * Terrain.GROUND
