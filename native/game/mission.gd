@@ -1,0 +1,388 @@
+extends RefCounted
+## Twin Lakes mission. Commands return an empty string on success or a reason
+## for failure. Callers decide how to present the simulation's event queue.
+
+const Terrain = preload("res://game/terrain.gd")
+const Catalog = preload("res://game/catalog.gd")
+const Routes = preload("res://game/navigation.gd")
+const Waves = preload("res://game/waves.gd")
+const Combat = preload("res://game/combat.gd")
+
+const TICK := 1.0 / 60.0
+const MAX_HP := 20
+const WAVE_COUNT := 12
+const TANK_SPEED := 230.0
+const IDLE := Vector2(-1, -1)
+
+var catalog: Dictionary
+var buildings: Array = []
+var enemies: Array = []
+var events: Array = []
+var claimed: Array = []
+var tank := {"pos": Terrain.TANK_START, "angle": 2.5, "moving": false}
+var destination := IDLE
+var credits := 850
+var hp := MAX_HP
+var wave := 1
+var phase := "prep"
+var remaining := 0
+var total := 0
+var kills := 0
+var strike_ready := false
+
+var _combat := Combat.new()
+var _tank_path: Array[Vector2] = []
+var _launches: Array = []
+var _deployed := 0
+var _next_id := 1
+var _spawn_delay := 0.0
+var _bank := 0.0
+
+
+func _init(extras: Dictionary = {}) -> void:
+	catalog = Catalog.create(extras)
+	for i in Catalog.STARTING.size():
+		var id: String = Catalog.STARTING[i]
+		buildings.append(Catalog.structure(catalog[id], id, Terrain.START[i]))
+	if not _reroute(buildings):
+		push_error("Initial layout has no route to headquarters")
+		return
+	_stage()
+
+
+func _finished() -> bool:
+	return phase == "lost" or phase == "won"
+
+
+func fronts() -> Array[Vector2]:
+	var result: Array[Vector2] = []
+	for index in Waves.DATA[wave - 1].entrances:
+		result.append(Terrain.FRONTS[index])
+	return result
+
+
+func stats(kind: String, level: int) -> Dictionary:
+	return Catalog.stats(catalog[kind], level) if catalog.has(kind) else {}
+
+
+func ore_bonus(pos: Vector2) -> int:
+	return Terrain.ore_bonus(pos)
+
+
+func income() -> int:
+	var value := 0
+	for b: Dictionary in buildings:
+		value += b.stats.income
+		if b.sprite == "refinery":
+			value += ore_bonus(b.pos)
+	return value
+
+
+func capacity() -> int:
+	var value := 0
+	for b: Dictionary in buildings:
+		value += maxi(0, -b.stats.power)
+	return value
+
+
+func used() -> int:
+	var value := 0
+	for b: Dictionary in buildings:
+		value += maxi(0, b.stats.power)
+	return value
+
+
+func _valid(site: int) -> bool:
+	return site >= 0 and site < buildings.size()
+
+
+func upgrade_cost(site: int) -> int:
+	if not _valid(site) or buildings[site].level >= 3:
+		return 0
+	var b: Dictionary = buildings[site]
+	if b.kind == "hq":
+		return 375 if b.level == 1 else 550
+	return roundi(catalog[b.kind].cost * (0.8 if b.level == 1 else 1.2))
+
+
+func refund(site: int) -> int:
+	if not _valid(site) or site == 0:
+		return 0
+	return floori(buildings[site].spent * 0.75)
+
+
+func can_build(kind: String, pos: Vector2) -> String:
+	if _finished():
+		return "Mission complete"
+	if not catalog.has(kind) or kind == "hq":
+		return "Invalid structure"
+	var spec: Dictionary = catalog[kind]
+	var radius: float = spec.radius
+	if Terrain.blocked(pos, radius):
+		return "Terrain obstructed"
+	for entrance: Vector2 in Terrain.FRONTS:
+		if Terrain.distance(pos, entrance) < radius + 100:
+			return "Enemy staging area"
+	for i in Terrain.SUPPLIES.size():
+		if i not in claimed and Terrain.distance(pos, Terrain.SUPPLIES[i]) < radius + Routes.TANK_RADIUS:
+			return "Collect supplies first"
+	for b: Dictionary in buildings:
+		if Terrain.distance(pos, b.pos) < radius + b.radius + 8:
+			return "Site occupied"
+	if Terrain.distance(tank.pos, pos) < radius + Routes.TANK_RADIUS:
+		return "Move your tank first"
+	for unit: Dictionary in enemies:
+		if Terrain.distance(unit.pos, pos) < radius + Routes.UNIT_RADIUS:
+			return "Vehicle in the way"
+	if credits < spec.cost:
+		return "Insufficient credits"
+	if used() + spec.power > capacity():
+		return "Insufficient power"
+	return ""
+
+
+func build(kind: String, pos: Vector2) -> String:
+	var error := can_build(kind, pos)
+	if error != "":
+		return error
+	var candidate := buildings.duplicate()
+	candidate.append(Catalog.structure(catalog[kind], kind, pos))
+	if not _reroute(candidate):
+		return "Keep a route to headquarters open"
+	buildings = candidate
+	credits -= catalog[kind].cost
+	events.append({"type": "build", "pos": pos, "site": buildings.size() - 1, "kind": kind})
+	return ""
+
+
+func can_upgrade(site: int) -> String:
+	if _finished():
+		return "Mission complete"
+	if not _valid(site):
+		return "No structure"
+	var b: Dictionary = buildings[site]
+	if b.level >= 3:
+		return "Maximum level"
+	if credits < upgrade_cost(site):
+		return "Insufficient credits"
+	if used() - b.stats.power + stats(b.kind, b.level + 1).power > capacity():
+		return "Insufficient power"
+	return ""
+
+
+func upgrade(site: int) -> String:
+	var error := can_upgrade(site)
+	if error != "":
+		return error
+	var b: Dictionary = buildings[site]
+	var cost := upgrade_cost(site)
+	credits -= cost
+	b.spent += cost
+	b.level += 1
+	b.stats = stats(b.kind, b.level)
+	events.append({"type": "upgrade", "pos": b.pos, "site": site, "kind": b.kind})
+	return ""
+
+
+func can_sell(site: int) -> String:
+	if _finished():
+		return "Mission complete"
+	if not _valid(site):
+		return "No structure"
+	if site == 0:
+		return "Command center required"
+	if used() - buildings[site].stats.power > capacity():
+		return "Power plant required"
+	return ""
+
+
+func sell(site: int) -> String:
+	var error := can_sell(site)
+	if error != "":
+		return error
+	var b: Dictionary = buildings[site]
+	credits += refund(site)
+	buildings.remove_at(site)
+	_reroute(buildings)
+	events.append({"type": "sell", "pos": b.pos, "site": site, "kind": b.kind})
+	return ""
+
+
+# Plan every route first. Only commit a construction if every current unit
+# and every future entrance can still reach headquarters.
+func _reroute(layout: Array) -> bool:
+	var planner := Routes.new(layout.slice(1), Routes.UNIT_RADIUS)
+	var hq: Vector2 = layout[0].pos
+	var launches := []
+	for entrance: Vector2 in Terrain.FRONTS:
+		var path := planner.route(entrance, hq)
+		if path.is_empty():
+			return false
+		launches.append(path)
+	var paths := []
+	for unit: Dictionary in enemies:
+		var path := planner.route(unit.pos, hq)
+		if path.is_empty():
+			return false
+		paths.append(path)
+	_launches = launches
+	for i in enemies.size():
+		var unit: Dictionary = enemies[i]
+		unit.path = paths[i]
+		unit.distance = Routes.length_from(unit.pos, unit.path)
+	if tank.moving:
+		_tank_path = Routes.new(layout, Routes.TANK_RADIUS).route(tank.pos, destination)
+		if _tank_path.is_empty():
+			tank.moving = false
+			destination = IDLE
+	return true
+
+
+func tank_route() -> Array[Vector2]:
+	return _tank_path.duplicate()
+
+
+func order(pos: Vector2) -> String:
+	if _finished():
+		return "Mission complete"
+	var route := Routes.new(buildings, Routes.TANK_RADIUS).route(tank.pos, pos)
+	if route.is_empty():
+		return "Tank cannot reach that position"
+	_tank_path = route
+	destination = pos
+	tank.moving = true
+	return ""
+
+
+func _move_tank() -> void:
+	Routes.advance(tank, _tank_path, TANK_SPEED * TICK)
+	for i in Terrain.SUPPLIES.size():
+		var cache: Vector2 = Terrain.SUPPLIES[i]
+		if i not in claimed and Terrain.distance(tank.pos, cache) <= 60:
+			claimed.append(i)
+			credits += Terrain.SUPPLY_VALUE
+			events.append({"type": "pickup", "pos": cache, "amount": Terrain.SUPPLY_VALUE})
+	if _tank_path.is_empty():
+		tank.moving = false
+		destination = IDLE
+
+
+func _stage() -> void:
+	phase = "prep"
+	strike_ready = false
+	total = Waves.DATA[wave - 1].column.length()
+	remaining = total
+	_deployed = 0
+	_spawn_delay = 0.45
+	_bank = 0.0
+	_combat.reset()
+	for b: Dictionary in buildings:
+		b.cooldown = 0.0
+	var lanes := fronts().size()
+	var count := maxi(3, lanes)
+	for i in count:
+		_deploy(115.0 + floorf(float(count - 1 - i) / lanes) * 106.0)
+
+
+func _deploy(progress: float) -> void:
+	var entrance := Waves.entrance(wave, _deployed)
+	var data: Dictionary = Waves.DATA[wave - 1]
+	var path: Array = _launches[entrance].duplicate()
+	var origin: Vector2 = Terrain.FRONTS[entrance]
+	var unit: Dictionary = Waves.UNITS[data.column[_deployed]].duplicate()
+	var health := roundi(data.health * unit.armor)
+	unit.merge({
+		"pos": origin, "angle": origin.angle_to_point(path[0]), "path": path, "id": _next_id,
+		"hp": health, "max_hp": health, "distance": Routes.length_from(origin, path) - progress,
+		"slow": 0.0,
+	})
+	Routes.advance(unit, path, progress)
+	enemies.append(unit)
+	_next_id += 1
+	_deployed += 1
+
+
+func start_wave() -> String:
+	if phase != "prep":
+		return "Wave unavailable"
+	phase = "combat"
+	strike_ready = true
+	events.append({"type": "wave", "wave": wave})
+	return ""
+
+
+func strike(pos: Vector2) -> String:
+	if phase != "combat" or not strike_ready:
+		return "Airstrike unavailable"
+	if not Terrain.inside(pos):
+		return "Invalid target"
+	strike_ready = false
+	events.append({"type": "strike", "pos": pos})
+	for unit: Dictionary in enemies:
+		if Terrain.distance(unit.pos, pos) <= Combat.STRIKE_RADIUS:
+			unit.hp -= 220 + 55 * wave
+	_resolve()
+	return ""
+
+
+# Both preparation orders and combat advance in fixed simulation increments.
+func update(dt: float) -> void:
+	if _finished() or not is_finite(dt) or dt <= 0:
+		return
+	if phase == "prep" and not tank.moving:
+		return
+	_bank += dt
+	while _bank + 1e-10 >= TICK and not _finished():
+		_bank -= TICK
+		if tank.moving:
+			_move_tank()
+		if phase == "combat":
+			Routes.march(enemies, TICK)
+			_spawn_delay -= TICK
+			if _deployed < total and _spawn_delay <= 0:
+				_reinforce()
+			_combat.step(TICK, tank, buildings, enemies, events)
+			_resolve()
+		elif not tank.moving:
+			_bank = 0.0
+
+
+func _reinforce() -> void:
+	var origin: Vector2 = Terrain.FRONTS[Waves.entrance(wave, _deployed)]
+	for unit: Dictionary in enemies:
+		if Terrain.distance(unit.pos, origin) < 105.0:
+			return
+	_deploy(0.0)
+	_spawn_delay = 0.48
+
+
+func _resolve() -> void:
+	var hq: Dictionary = buildings[0]
+	for i in range(enemies.size() - 1, -1, -1):
+		var unit: Dictionary = enemies[i]
+		if unit.hp <= 0:
+			kills += 1
+			credits += unit.bounty
+			events.append({"type": "destroy", "pos": unit.pos, "amount": unit.bounty})
+		elif Terrain.distance(unit.pos, hq.pos) <= hq.radius:
+			hp = maxi(0, hp - unit.damage)
+			events.append({"type": "breach", "pos": unit.pos, "amount": unit.damage})
+		else:
+			continue
+		remaining -= 1
+		enemies.remove_at(i)
+	if hp == 0:
+		phase = "lost"
+		strike_ready = false
+		events.append({"type": "defeat"})
+	elif remaining == 0:
+		var earnings := income()
+		credits += earnings
+		if wave == WAVE_COUNT:
+			phase = "won"
+			strike_ready = false
+			events.append({"type": "victory", "amount": earnings})
+		else:
+			events.append({"type": "clear", "amount": earnings, "wave": wave})
+			wave += 1
+			_stage()
