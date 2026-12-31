@@ -144,8 +144,8 @@ func _status(g, census: Census) -> String:
 	if not force.is_empty():
 		return force
 	if targets.values().max() == 0 and levels.values().max() == 1:
-		return "Set targets or mark a site to give your city work."
-	return "All current targets met. Standing by for new sites."
+		return "Set targets or mark a building site."
+	return "Targets met. Ready for new sites."
 
 
 func report(g) -> Dictionary:

@@ -52,6 +52,25 @@ func _press(key: String) -> void:
 	await _drawn()
 
 
+func _switch_to_waves(mode: String) -> void:
+	await _press("survey")
+	await _press(mode)
+	await _press("outpost")
+	var g = app.game
+	_check(g.factions == null and g.no_rush == (mode == "no_rush") and not _control("rival").has_area(),
+			mode + " retained Skirmish controls or started in the wrong mode")
+	var command := _control("primary")
+	await _press("primary")
+	_check(g.phase == "combat" and g.strike_ready, mode + " did not start the first wave")
+	for step in 320:
+		g.update(0.5)
+		if g.phase != "combat":
+			break
+	await _drawn()
+	_check(g.phase == "prep" and g.wave == 2 and _control("primary") == command
+			and app.hud.hit(command.get_center()) == "primary", mode + " did not restore Start Wave")
+
+
 func _run() -> void:
 	var scratch := DirAccess.create_temp("ironvale_skirmish_client")
 	var path := scratch.get_current_dir()
@@ -131,6 +150,8 @@ func _run() -> void:
 	await _press("new")
 	_check(app.game.factions != null and app.game.phase == "prep" and app.game.buildings[0].pos == chosen, "Restart lost start or mode")
 	_check(app.game.factions.rival.produced == 0 and app.game.hp == app.game.MAX_HP, "Restart carried over the old war")
+	await _switch_to_waves("no_rush")
+	await _switch_to_waves("classic")
 	app.free()
 	print("Skirmish client: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)

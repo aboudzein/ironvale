@@ -201,10 +201,10 @@ static func _card(h, r: Rect2, kind: String, letter: String, fit: Dictionary) ->
 		Sidebar.title(h, title, p.x+6, foot.position.y+11, r.size.x-11, tint, 14, 11)
 		h.bullion(Vector2(p.x+13, foot.position.y+28.5), 0.38)
 		var w := Sidebar.figure(h, watts, r.end.x-7, foot.position.y+28, 14, grid)
-		h.bolt(Vector2(r.end.x-14-w, foot.position.y+28), 5.4, grid)
+		h.bolt(Vector2(r.end.x-15-w, foot.position.y+28), 5.4, grid)
 		var cost := str(spec.cost)
 		var px := 15
-		while px > 11 and Sidebar.span(cost, px, Sidebar.figures()) > r.size.x-45-w:
+		while px > 11 and Sidebar.span(cost, px, Sidebar.figures()) > r.size.x-46-w:
 			px -= 1
 		h.label(cost, p.x+23, foot.position.y+28, px, price, -1, LEFT, Sidebar.figures())
 	if letter != "":
@@ -374,7 +374,7 @@ static func _hint(h, r: Rect2, text: String, tint: Color) -> void:
 
 ## The rival's buildings can only be targeted once a war is on.
 static func _drive(g) -> String:
-	return "Right-click to move or attack" if g.factions and g.phase == "combat" else "Right-click to move"
+	return "Right-click to move or fire" if g.factions and g.phase == "combat" else "Right-click to move"
 
 
 static func _blueprint(h, r: Rect2, kind: String) -> void:
@@ -616,7 +616,7 @@ static func _vanguard(h, r: Rect2) -> void:
 	h.label("VANGUARD", x+130, y+45, 22)
 	Sidebar.lamp(h, Vector2(x+136, y+66), h.CYAN if g.tank.moving else h.GREEN)
 	h.label("MOVING" if g.tank.moving else "HOLDING", x+147, y+65.5, 14, h.CYAN if g.tank.moving else h.GREEN)
-	Sidebar.sentence(h, _drive(g) if chosen else "Your scout and escort gun", x+130, y+85, 154, h.WHITE if chosen else h.MUTED)
+	Sidebar.sentence(h, _drive(g) if chosen else "Your scout and escort gun", x+130, y+85, r.size.x-138, h.WHITE if chosen else h.MUTED)
 	if chosen:
 		h.inspect_button(Rect2(x+180, y+5, 74, 23))
 		h.button("cancel", Rect2(x+257, y+5, 24, 23), "×", false, 21)
