@@ -8,7 +8,7 @@ static var _mist: QuadMesh
 
 static func ground(model: Node3D, radius: float, kind: String) -> void:
 	var vehicle := kind == "vehicle"
-	var shape := "vehicle" if vehicle else ("pad" if kind in ["power", "hq", "refinery"] else "round")
+	var shape := "vehicle" if vehicle else ("pad" if kind in ["power", "hq", "refinery", "district", "factory"] else "round")
 	if not _pads.has(shape):
 		var pad := PlaneMesh.new()
 		var shader := ShaderMaterial.new()
@@ -28,7 +28,7 @@ static func ground(model: Node3D, radius: float, kind: String) -> void:
 
 static func vents(model: Node3D, kind: String, level: int) -> Array[CPUParticles3D]:
 	var emitters: Array[CPUParticles3D] = []
-	if kind not in ["power", "refinery"]:
+	if kind not in ["power", "refinery", "factory"]:
 		return emitters
 	if _mist == null:
 		var cloud := GradientTexture2D.new()
@@ -50,7 +50,8 @@ static func vents(model: Node3D, kind: String, level: int) -> Array[CPUParticles
 		_mist = QuadMesh.new()
 		_mist.material = material
 	var steam := kind == "power"
-	for i in 2:
+	var stacks := 1 if kind == "factory" and level == 1 else 2
+	for i in stacks:
 		var emitter := CPUParticles3D.new()
 		emitter.mesh = _mist
 		emitter.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -72,6 +73,9 @@ static func vents(model: Node3D, kind: String, level: int) -> Array[CPUParticles
 		emitter.color_ramp.offsets = PackedFloat32Array([0.0,0.22,1.0])
 		emitter.color_ramp.colors = PackedColorArray([Color(color,0.08),Color(color,0.25),Color(color,0)])
 		var stack := Vector3((i * 2 - 1) * 0.269, 1.04, -0.105) if steam else Vector3(-0.052 + i * 0.323, 1.14 - i * 0.213 + level * 0.04, -0.38)
+		if kind == "factory":
+			stack = Vector3(0.593, 0.94 + 0.211 * (level-1) - 0.084 * i, -0.464 + 0.241 * i)
+			emitter.emitting = false
 		emitter.position = stack.rotated(Vector3.UP, Arsenal.YAW)
 		model.add_child(emitter)
 		emitters.append(emitter)

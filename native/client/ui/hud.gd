@@ -1,6 +1,7 @@
 extends "res://client/ui/skin.gd"
 ## The entire command console occupies one continuous strip at the right.
 ## All hit regions use the same logical pixels as the viewport and camera.
+const CityDeck = preload("res://client/ui/city_deck.gd")
 const Terrain = preload("res://game/terrain.gd")
 const Portraits = preload("res://client/ui/portraits.gd")
 const Screens = preload("res://client/ui/screens.gd")
@@ -10,13 +11,20 @@ const WIDTH := preload("res://client/input/camera.gd").SIDEBAR
 const INSIDE := 286
 const PER_PAGE := 6
 const HINTS := {
+	"economy": "City ledger with income, crew, power and an optional next step    C",
+	"army": "Select all trained vehicles    G",
+	"city": "Build housing, power, refineries and factories",
+	"defense": "Defensive towers and installed weapons",
+	"works": "Select the next Vehicle Works or build your first    B",
+	"cancel_job": "Cancel the last order and recover its credits and alloy",
 	"help": "Field manual    H", "pause": "Pause game    P", "extensions": "Manage extensions    E",
 	"in": "Zoom in    +", "out": "Zoom out    −", "home": "Center on HQ and reset the view    Home",
-	"speed": "Cycle combat speed    F", "mute": "Toggle sound    M", "prev": "Previous page    [",
+	"speed": "Change game speed    F", "mute": "Toggle sound    M", "prev": "Previous page    [",
 	"lookouts": "Scout gold flags with Vanguard to secure permanent vision.",
 	"survey": "Start at a new location with HQ and a scout    N",
 	"next": "Next page    ]", "cancel": "Cancel selection    Esc"
 }
+var has_save := false
 var game
 var orders
 var camera
@@ -55,6 +63,10 @@ func setup(mission, controller, viewport, registry) -> void:
 	extensions = registry
 	kinds = game.catalog.keys()
 	kinds.erase("hq")
+	if game.no_rush:
+		for key in CityDeck.CITY:
+			kinds.erase(key)
+		kinds = CityDeck.CITY + kinds
 	page = 0
 	menu = ""
 	speed = 1
@@ -65,8 +77,30 @@ func setup(mission, controller, viewport, registry) -> void:
 	queue_redraw()
 
 
+func per_page() -> int:
+	return 4 if game.no_rush else PER_PAGE
+
+
+func page_count() -> int:
+	return maxi(1, ceili(float(kinds.size()) / per_page()))
+
+
+func switch_page(index: int) -> void:
+	if game.no_rush:
+		orders.cancel()
+	page = posmod(index, page_count())
+	prepare_page()
+
+
+func shortcut(slot: int) -> String:
+	if game.no_rush and CityDeck.factory(self):
+		return "train/" + CityDeck.CLASSES[slot] if slot < CityDeck.CLASSES.size() else ""
+	var index := page * per_page() + slot
+	return "build/" + kinds[index] if slot < per_page() and index < kinds.size() else ""
+
+
 func prepare_page() -> void:
-	_portraits.prepare(kinds.slice(page * PER_PAGE, (page + 1) * PER_PAGE), game.catalog)
+	_portraits.prepare(kinds.slice(page * per_page(), (page + 1) * per_page()), game.catalog)
 
 
 func notify(text: String, bad := false) -> void:
@@ -91,7 +125,10 @@ func _draw() -> void:
 	Radar.draw(self, map_rect)
 	_map_controls(x)
 	_resources(x)
-	_deck(x)
+	if game.no_rush:
+		CityDeck.draw(self,x)
+	else:
+		_deck(x)
 	_selection(x, size.y - 222)
 	_controls(x, size.y - 151)
 	_wave(x, size.y - 109)
@@ -104,19 +141,26 @@ func _draw() -> void:
 	if alert_time > 0:
 		var w := minf(790.0, BODY.get_string_size(alert, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x + 54)
 		var left: float = camera.field_rect().get_center().x - w * 0.5
-		box(Rect2(left, 21, w, 44), INK, RED if bad_alert else GREEN, 4, 5)
+		box(Rect2(left, 21, w, 44), Color("14181af2"), RED if bad_alert else GREEN, 3, 6)
 		label(alert, left, 42, 20, RED if bad_alert else GREEN, w, HORIZONTAL_ALIGNMENT_CENTER, BODY)
 
 
 func _console(x: float) -> void:
 	var frame := Rect2(x, 0, WIDTH, size.y)
 	area(frame, "block")
-	gradient(frame, Color("24333e"), Color("101920"))
-	draw_rect(Rect2(x, 0, 4, size.y), Color("080f15"))
-	draw_rect(Rect2(x+4, 0, 2, size.y), Color("72838a"))
-	draw_rect(Rect2(x+6, 0, 2, size.y), Color("344755"))
-	draw_rect(Rect2(x+4, 0, 3, 53), GOLD)
-	draw_rect(Rect2(x+4, size.y-72, 3, 72), GOLD)
+	gradient(frame, Color("343a3d"), Color("1a1e20"))
+	brushed(frame, 0.9)
+	# A machined bevel separates the console from the battlefield.
+	for i in 4:
+		draw_rect(Rect2(x-8+i*2, 0, 8-i*2, size.y), Color(0,0,0,0.13))
+	draw_rect(Rect2(x, 0, 3, size.y), Color("080a0b"))
+	draw_rect(Rect2(x+3, 0, 1, size.y), Color("8a9395"))
+	draw_rect(Rect2(x+4, 0, 3, size.y), Color("4a5255"))
+	draw_rect(Rect2(x+7, 0, 1, size.y), Color("0d1012"))
+	gradient(Rect2(x+8, 0, WIDTH-8, 53), Color("454c4f"), Color("272c2f"))
+	brushed(Rect2(x+8, 0, WIDTH-8, 53))
+	draw_rect(Rect2(x+8, 52, WIDTH-8, 1), Color("0b0e0f"))
+	draw_rect(Rect2(x+8, 53, WIDTH-8, 1), Color(1,1,1,0.12))
 
 
 func _header(x: float) -> void:
@@ -147,36 +191,45 @@ func _map_controls(x: float) -> void:
 
 
 func _resources(x: float) -> void:
-	box(Rect2(x, 287, INSIDE, 73), INK, Color("41515c"), 3)
 	var hp_tint := GREEN if game.hp > 6 else RED
 	var energy: int = game.used()
 	var capacity: int = game.capacity()
-	var credits := str(game.credits)
+	var load := float(energy) / maxf(1.0, capacity)
+	var power_tint := CYAN if load < 0.85 else (GOLD if energy < capacity else RED)
 	var power := "%d / %d" % [energy, capacity]
-	var power_tint := CYAN if energy < capacity else GOLD
+	var credits := str(game.credits)
+	if game.no_rush:
+		# Income and stock share one instrument that opens the ledger.
+		well(Rect2(x, 287, 193, 124), GOLD if hit(pointer) == "economy" else Color("07090a"))
+		bullion(Vector2(x+16, 299), 0.5)
+		label("CREDITS", x+30, 298, 14, MUTED)
+		label(credits, x+8, 319, fitted(credits, 88, 30), GOLD, 88)
+		bolt(Vector2(x+110, 298), 7.5, power_tint)
+		label("POWER", x+121, 298, 14, MUTED)
+		label(power, x+104, 316, fitted(power, 82, 22), WHITE, 82)
+		meter(Rect2(x+104, 330, 80, 4), load, power_tint)
+		well(Rect2(x+197, 287, 89, 72))
+		shield(Vector2(x+211, 299), 7.5, hp_tint)
+		label("BASE HP", x+223, 298, 14, MUTED)
+		label("%d / 20" % game.hp, x+197, 321, 22, WHITE, 89, HORIZONTAL_ALIGNMENT_CENTER)
+		meter(Rect2(x+206, 341, 71, 5), game.hp / 20.0, hp_tint)
+		return
+	well(Rect2(x, 287, INSIDE, 73))
 	for offset in [94, 192]:
-		line(Vector2(x+offset,298), Vector2(x+offset,350), Color("344652"))
-	bullion(Vector2(x+17, 303), 0.59)
+		line(Vector2(x+offset,298), Vector2(x+offset,350), Color("333b3e"))
+	bullion(Vector2(x+17, 303), 0.55)
 	label("CREDITS", x+32, 302, 15, MUTED)
-	bolt(Vector2(x+113, 303), 8.5)
+	bolt(Vector2(x+113, 303), 8.5, power_tint)
 	label("POWER", x+126, 302, 15, MUTED)
 	shield(Vector2(x+209, 303), 8.2, hp_tint)
 	label("BASE HP", x+224, 302, 15, MUTED)
 	label(credits, x+6, 325, fitted(credits, 82, 29), GOLD, 82, HORIZONTAL_ALIGNMENT_CENTER)
 	label(power, x+98, 326, fitted(power, 90, 24), WHITE, 90, HORIZONTAL_ALIGNMENT_CENTER)
 	label("%d / 20" % game.hp, x+195, 326, 24, WHITE, 88, HORIZONTAL_ALIGNMENT_CENTER)
-	label("+%d / WAVE" % game.income(), x+2, 347, 14, GREEN, 90, HORIZONTAL_ALIGNMENT_CENTER)
-	_gauge(x+105, 344, float(energy) / maxf(1.0, capacity), power_tint)
-	_gauge(x+203, 344, game.hp / 20.0, hp_tint)
-
-
-func _gauge(x: float, y: float, ratio: float, color: Color) -> void:
-	for i in 10:
-		var segment := Rect2(x + i*7.4, y, 5.7, 5)
-		draw_rect(segment, Color("354651"))
-		segment.size.x *= clampf(ratio * 10.0 - i, 0, 1)
-		if segment.size.x > 0:
-			draw_rect(segment, color)
+	var rate := "+%d / WAVE" % game.income()
+	label(rate, x+2, 347, fitted(rate,90,14), GREEN, 90, HORIZONTAL_ALIGNMENT_CENTER)
+	meter(Rect2(x+104, 345, 78, 5), load, power_tint)
+	meter(Rect2(x+202, 345, 74, 5), game.hp / 20.0, hp_tint)
 
 
 func _deck(x: float) -> void:
@@ -198,29 +251,46 @@ func _deck(x: float) -> void:
 func _card(r: Rect2, index: int, kind: String) -> void:
 	var spec: Dictionary = game.catalog[kind]
 	var selected: bool = view.placing == kind
-	var affordable: bool = game.credits >= spec.cost and game.used() + spec.power <= game.capacity()
+	var funded: bool = game.credits >= spec.cost
+	var powered: bool = game.used() + spec.power <= game.capacity()
+	var ready := funded and powered
 	var hover := menu == "" and r.has_point(pointer)
-	var rim := GOLD if selected else (WHITE if hover else Color("586c77"))
 	var p := r.position
-	var face := Color("425d70") if hover else Color("364c5b")
+	var rim := Color("07090a")
 	if selected:
-		face = Color("685430")
-	box(r, INK, rim, 3, 2)
-	gradient(Rect2(p+Vector2(2,2), r.size-Vector2(4,25)), face, Color("192731"))
-	var art := Rect2(p+Vector2(20,3), Vector2(100, r.size.y-27))
+		rim = GOLD
+	elif hover:
+		rim = Color("b9c0c0")
+	box(r, Color("15191b"), rim, 3, 3)
+	var stage := Rect2(p + Vector2(2,2), r.size - Vector2(4,27))
+	gradient(stage, Color("4d5659") if hover else Color("3d4548"), Color("171b1d"))
+	brushed(stage, 0.8)
+	var light := Rect2(stage.get_center() - Vector2(58,stage.size.y*0.5), Vector2(116,stage.size.y))
+	glow(light, Color(1.0,0.82,0.5,0.34) if selected else Color(0.86,0.92,0.95,0.26 if hover else 0.17))
+	var art := Rect2(p + Vector2(14,6), Vector2(r.size.x-28, stage.size.y-5))
 	var texture := _portraits.get_icon(kind)
-	artwork(texture, Rect2(art.position+Vector2(1,3), art.size), Color("02091190"))
-	artwork(texture, art, Color.WHITE if affordable else Color("9199a0"))
-	box(Rect2(p+Vector2(5,5), Vector2(18,19)), GOLD if selected else Color("0b1823c8"), Color.TRANSPARENT, 2)
-	label(str(index+1), p.x + 5, p.y + 14, 15, INK if selected else MUTED, 18, HORIZONTAL_ALIGNMENT_CENTER)
+	artwork(texture, Rect2(art.position + Vector2(2,4), art.size), Color(0,0,0,0.5))
+	artwork(texture, art, Color.WHITE if ready else Color("8a8f90"))
+	# Caption plate: name on the left, grid load on the right.
+	var foot := Rect2(p.x+2, r.end.y-25, r.size.x-4, 23)
+	gradient(foot, Color("343b3e"), Color("22282a"))
+	draw_rect(Rect2(foot.position, Vector2(foot.size.x,1)), Color(1,1,1,0.16))
+	var caption := foot.get_center().y - 0.5
+	var draw := str(spec.power) if spec.power >= 0 else "+%d" % -spec.power
+	var draw_w := DISPLAY.get_string_size(draw, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
+	var energy := RED if not powered else (GREEN if spec.power < 0 else CYAN)
+	label(draw, r.end.x-draw_w-7, caption, 15, energy)
+	bolt(Vector2(r.end.x-draw_w-14, caption), 6, energy)
+	var room := r.size.x - draw_w - 32
 	var title: String = spec.name.to_upper()
+	label(title, p.x+7, caption, fitted(title, room, 17), WHITE if ready else MUTED, room)
 	var cost := str(spec.cost)
 	var cost_w := DISPLAY.get_string_size(cost, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x
-	var caption := r.end.y - 12
-	var room := r.size.x - cost_w - 30
-	label(title, p.x+7, caption, fitted(title, room, 16), WHITE if affordable else MUTED, room)
-	bullion(Vector2(r.end.x-cost_w-16, caption+0.4), 0.46)
-	label(cost, r.end.x-cost_w-6, caption, 17, GOLD if affordable else RED)
+	var tag := Rect2(r.end.x-cost_w-31, p.y+4, cost_w+27, 20)
+	box(tag, Color("0b0e10d8"), Color.TRANSPARENT, 2)
+	bullion(Vector2(tag.position.x+11, tag.get_center().y+0.5), 0.42)
+	label(cost, tag.position.x+22, tag.get_center().y-0.5, 17, GOLD if funded else RED)
+	keycap(Rect2(p + Vector2(5,5), Vector2(18,18)), str(index+1), selected)
 	if selected:
 		draw_rect(r.grow(-1), GOLD, false, 2)
 	area(r, "build/" + kind)
@@ -231,26 +301,38 @@ func _selection(x: float, y: float) -> void:
 	var selected: int = view.selected
 	if selected >= 0 and selected < game.buildings.size():
 		_structure(r, selected)
+	elif not view.army.is_empty():
+		var count: int = view.army.size()
+		var lead: Dictionary = game.army.get_unit(view.army[0])
+		var title: String = "%d VEHICLES" % count if count > 1 else lead.kind.to_upper()
+		plate(r, Color("3c4b4f"), Color("232c2f"), CYAN)
+		artwork(_portraits.get_icon("unit/" + lead.kind), Rect2(x+5, y+6, 67, 50))
+		label(title, x+75, y+19, 20, WHITE)
+		label("Right-click to move", x+75, y+43, 15, CYAN, 161, HORIZONTAL_ALIGNMENT_LEFT, BODY)
+		button("cancel", Rect2(x+243,y+15,33,33), "×", false, 24)
 	elif view.targeting or view.placing != "":
 		var striking: bool = view.targeting
 		var title: String = "AIRSTRIKE" if striking else game.catalog[view.placing].name.to_upper()
 		var hint := "Click the ground to strike" if striking else "Place on explored ground"
 		if view.placing == "refinery":
-			hint = "Ore grants +55 credits per wave"
-		box(r, Color("2a2b28"), GOLD, 3)
+			hint = "Ore adds 55 credits and 2 alloy" if game.no_rush else "Ore grants +55 credits per wave"
+		if view.placing == "factory":
+			hint = "Leave room for vehicles to exit"
+		plate(r, Color("4a4537"), Color("2a2822"), GOLD)
 		label(title, x+12, y+18, 20, GOLD, 224)
 		label(hint, x+12, y+42, 15, WHITE, 226, HORIZONTAL_ALIGNMENT_LEFT, BODY)
 		button("cancel", Rect2(x+243, y+15, 33, 33), "×", false, 24)
 	else:
 		var chosen: bool = view.tank_selected
 		var hover := menu == "" and r.has_point(pointer)
-		var border := GOLD if chosen else (WHITE if hover else Color("42718a"))
-		box(r, Color("233f50") if hover or chosen else Color("173242"), border, 3, 2)
+		var rim := GOLD if chosen else (Color("b9c0c0") if hover else Color("0a0d0e"))
+		plate(r, Color("566064") if hover or chosen else STEEL, STEEL_LOW, rim)
+		glow(Rect2(x+2,y+2,96,58), Color(0.86,0.92,0.95,0.2))
+		artwork(_portraits.get_icon("vanguard"), Rect2(x+9,y+8,76,53), Color(0,0,0,0.5))
 		artwork(_portraits.get_icon("vanguard"), Rect2(x+7,y+5,76,53))
 		label("VANGUARD", x+91, y+20, 22, WHITE)
 		label("MOVING" if game.tank.moving else "SCOUT TANK", x+91, y+43, 15, CYAN)
-		box(Rect2(x+246,y+18,26,26), INK, EDGE, 3)
-		label("T", x+246, y+30, 17, WHITE, 26, HORIZONTAL_ALIGNMENT_CENTER)
+		keycap(Rect2(x+248,y+20,22,22), "T")
 		area(r, "tank")
 		if chosen:
 			button("cancel", Rect2(x+243, y+15, 33, 33), "×", false, 24)
@@ -261,7 +343,7 @@ func _structure(r: Rect2, site: int) -> void:
 	var x := r.position.x
 	var y := r.position.y
 	var title: String = game.catalog[b.kind].name.to_upper() + "    /    LV %d" % b.level
-	box(r, INK, EDGE, 3)
+	plate(r)
 	label(title, x+8, y+14, fitted(title, 224, 18), GOLD, 224)
 	button("cancel", Rect2(x+250, y+3, 31, 22), "×", false, 19)
 	var width := 139 if site > 0 else 274
@@ -294,23 +376,39 @@ func _controls(x: float, y: float) -> void:
 func _wave(x: float, y: float) -> void:
 	var prep: bool = game.phase == "prep"
 	var spent: bool = not prep and not game.strike_ready
-	label("WAVE %02d" % game.wave, x, y+10, 23)
-	label("/ 12", x+83, y+11, 19, MUTED)
-	if prep and game.wave == 1:
-		button("survey", Rect2(x+137,y-3,149,26), "CHOOSE HQ SITE", false, 16)
+	var building := CityDeck.settling(game)
+	if game.no_rush and prep:
+		label("NO RUSH", x, y+10, 22, GREEN)
+	else:
+		label("WAVE %02d" % game.wave, x, y+10, 23)
+		label("/ 12", x+83, y+11, 19, MUTED)
+	if prep and (game.wave == 1 or game.no_rush):
+		button("survey", Rect2(x+137,y-3,149,26), "NEW SKIRMISH" if game.no_rush else "CHOOSE HQ SITE", false, 16)
 	else:
 		var status := "%d HOSTILES" % game.remaining
 		var status_w := DISPLAY.get_string_size(status, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x
 		draw_circle(Vector2(x+INSIDE-status_w-12,y+11), 3.5, GREEN if prep else RED, true, -1, true)
 		label(status, x, y+10, 17, MUTED, INSIDE, HORIZONTAL_ALIGNMENT_RIGHT)
 	for i in 12:
-		draw_rect(Rect2(x+i*24, y+28, 22, 5), GOLD if i+1 == game.wave else (GREEN if i+1 < game.wave else EDGE))
+		var pip := Rect2(x+i*24, y+29, 22, 4)
+		draw_rect(pip.grow(1), Color("07090a"))
+		draw_rect(pip, GOLD if i+1 == game.wave else (GREEN if i+1 < game.wave else EDGE))
+	var r := Rect2(x, y+43, INSIDE, 53)
 	var text := "START WAVE" if prep else ("CANCEL STRIKE" if view.targeting else "AIRSTRIKE")
-	button("primary", Rect2(x, y+43, INSIDE, 53), "STRIKE USED" if spent else text, true, 25, spent)
+	if game.no_rush and prep:
+		text = "START WAVE %02d" % game.wave
+	# Combat only becomes the loudest control once the city can field vehicles.
+	if game.no_rush and prep:
+		button("primary", r, "", not building)
+		label(text, x, y+60, 24, WHITE if building else INK, INSIDE, HORIZONTAL_ALIGNMENT_CENTER)
+		var note := "No timer. Build at your pace." if building else "Start when you’re ready"
+		label(note, x, y+82, 15, MUTED if building else Color("3a2708"), INSIDE, HORIZONTAL_ALIGNMENT_CENTER, BODY)
+	else:
+		button("primary", r, "STRIKE USED" if spent else text, true, 25, spent)
 	if not spent:
 		for dx in [0, 8]:
 			var c := Vector2(x+249+dx,y+68)
-			draw_polyline([c+Vector2(-3,-7), c+Vector2(3,0), c+Vector2(-3,7)], INK, 3.5, true)
+			draw_polyline([c+Vector2(-3,-7), c+Vector2(3,0), c+Vector2(-3,7)], MUTED if building else INK, 3.5, true)
 
 
 func _tooltip() -> void:
@@ -318,11 +416,13 @@ func _tooltip() -> void:
 	var x := size.x - WIDTH - 16
 	if Rect2(map_rect.position.x+111, 251, 49, 28).has_point(pointer):
 		key = "lookouts"
+	if game.no_rush and CityDeck.tooltip(self, key, x):
+		return
 	if HINTS.has(key):
 		var text: String = HINTS[key]
 		var width := BODY.get_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,-1,16).x+30
 		var y := clampf(pointer.y, 28, size.y-28)
-		box(Rect2(x-width,y-20,width,40), INK, EDGE, 3, 4)
+		box(Rect2(x-width,y-20,width,40), Color("14181af5"), Color("626b6e"), 3, 6)
 		label(text, x-width+15, y, 16, WHITE, -1, HORIZONTAL_ALIGNMENT_LEFT, BODY)
 		return
 	var title := ""
@@ -335,8 +435,10 @@ func _tooltip() -> void:
 		if spec.damage > 0:
 			stats += "     /     %d DAMAGE     /     %d RANGE" % [spec.damage, spec.range]
 		if spec.income > 0:
-			stats += "     /     +%d CREDITS PER WAVE" % spec.income
+			stats += "     /     +%d CREDITS PER %s" % [spec.income, "10s" if game.no_rush else "WAVE"]
 		note = spec.description
+		if game.no_rush and spec.sprite == "refinery":
+			note = "Produce 3 alloy per cycle. Build near ore for 55 more credits and 2 extra alloy."
 	elif key == "tank":
 		title = "VANGUARD"
 		stats = "LEVEL %d     /     %d OF %d LOOKOUTS" % [game.buildings[0].level, game.outposts.size(), Terrain.CAMPS.size()]
@@ -348,12 +450,19 @@ func _tooltip() -> void:
 		stats = "%d DAMAGE     /     %d RANGE     /     %d POWER" % [b.stats.damage, b.stats.range, b.stats.power]
 		if b.stats.damage == 0:
 			var income: int = b.stats.income + (game.ore_bonus(b.pos) if b.kind == "refinery" else 0)
-			stats = "%+d GRID CAPACITY     /     +%d CREDITS PER WAVE" % [-b.stats.power, income]
+			stats = "%+d GRID CAPACITY     /     +%d CREDITS PER %s" % [-b.stats.power, income, "10s" if game.no_rush else "WAVE"]
 		note = "Recover %d credits and free the site." % game.refund(site) if key == "sell" else game.catalog[b.kind].description
 	else:
 		return
-	var y := clampf(pointer.y-73, 16, size.y-170)
-	box(Rect2(x-350, y, 350, 152), INK, EDGE, 4, 6)
-	label(title, x-333, y+22, 21, GOLD)
-	label(stats, x-333, y+50, 16, CYAN, 320)
-	paragraph(note, x-333, y+70, 316, 4, WHITE, 16)
+	card_tip(x, title, stats, note)
+
+
+func card_tip(x: float, title: String, stats: String, note: String) -> void:
+	var r := Rect2(x-350, clampf(pointer.y-73, 16, size.y-170), 350, 152)
+	box(r, Color("14181af5"), Color("626b6e"), 3, 8)
+	gradient(Rect2(r.position + Vector2(1,1), Vector2(348,37)), Color("3a4246"), Color("262c2f"))
+	brushed(Rect2(r.position + Vector2(1,1), Vector2(348,37)))
+	draw_rect(Rect2(r.position + Vector2(1,38), Vector2(348,1)), Color("07090a"))
+	label(title, x-333, r.position.y+20, 21, GOLD)
+	label(stats, x-333, r.position.y+57, 16, CYAN, 320)
+	paragraph(note, x-333, r.position.y+74, 316, 3, WHITE, 16)

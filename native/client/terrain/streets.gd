@@ -49,6 +49,8 @@ void fragment() {
 static var _pavement: ShaderMaterial
 var _surface := MeshInstance3D.new()
 var _links := {}
+var _cover := {}
+var _trimmed := {}
 
 
 func _init() -> void:
@@ -62,7 +64,47 @@ func _init() -> void:
 	add_child(_surface)
 
 
+## Index the tufts once. Only the handful under a new road or lot change.
+## Never edit the shared batches used to start the next skirmish.
+func index_cover(clusters: Array) -> void:
+	# The dummy renderer doesn't retain MultiMesh instance buffers.
+	if DisplayServer.get_name() == "headless":
+		return
+	for cluster: MultiMeshInstance3D in clusters:
+		var plants: MultiMesh = cluster.multimesh.duplicate()
+		cluster.multimesh = plants
+		for i in plants.instance_count:
+			var pose := plants.get_instance_transform(i)
+			var p := Vector2(pose.origin.x, pose.origin.z)
+			var cell := Vector2i(p.floor())
+			if not _cover.has(cell):
+				_cover[cell] = []
+			_cover[cell].append([plants, i, pose, p])
+
+
+func _clear_segment(a: Vector3, b: Vector3, radius: float) -> void:
+	var start := Vector2(a.x, a.z)
+	var stop := Vector2(b.x, b.z)
+	var rect := Rect2(start, Vector2.ZERO).expand(stop).grow(radius)
+	for y in range(floori(rect.position.y), ceili(rect.end.y)):
+		for x in range(floori(rect.position.x), ceili(rect.end.x)):
+			for item: Array in _cover.get(Vector2i(x,y), []):
+				var p: Vector2 = item[3]
+				var near := start if start == stop else Geometry2D.get_closest_point_to_segment(p, start, stop)
+				if p.distance_squared_to(near) < radius * radius:
+					var buried: Transform3D = item[2]
+					buried.origin.y -= 1.0
+					item[0].set_instance_transform(item[1], buried)
+					_trimmed[p] = item
+
+
 func rebuild(buildings: Array) -> void:
+	for item: Array in _trimmed.values():
+		item[0].set_instance_transform(item[1], item[2])
+	_trimmed.clear()
+	for building in buildings:
+		var lot := Camera.ground(building.pos)
+		_clear_segment(lot, lot, building.radius / Camera.UNITS)
 	# Shortest links first, with at most one path between any pair of lots.
 	# Remote clusters stay separate until development fills the gap.
 	var sites := buildings.filter(func(b): return b.sprite in SITES)
@@ -146,6 +188,7 @@ func _ribbon(tool: SurfaceTool, route: Array[Vector2], height: float) -> void:
 		if i > 0:
 			var start := points[i - 1]
 			var end := points[i]
+			_clear_segment(start, end, HALF_WIDTH + 0.05)
 			var length := start.distance_to(end)
 			_vertex(tool, start - previous, -HALF_WIDTH, distance)
 			_vertex(tool, end - side, -HALF_WIDTH, distance + length)

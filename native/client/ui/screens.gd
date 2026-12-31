@@ -1,42 +1,108 @@
 extends RefCounted
 ## Modal pages share the same hit regions as the battlefield toolbar.
+const Ledger = preload("res://client/ui/ledger.gd")
 const PAGE_SIZE := 3
+const CONFIRMATIONS := {
+	"restart": ["RESTART MISSION?", "Your current base will be lost. Enabled extensions will apply to the new skirmish.", "new", "RESTART"],
+	"overwrite": ["REPLACE SAVED CITY?", "Saving this city will replace the city in your only save slot. You cannot undo this.", "overwrite_ok", "REPLACE SAVE"],
+	"restore": ["LOAD SAVED CITY?", "Return to your saved No Rush city. You will lose unsaved progress in the current skirmish.", "restore_ok", "LOAD CITY"],
+}
+
 
 static func draw(h) -> void:
-	h.draw_rect(Rect2(Vector2.ZERO,h.size),Color("030a11ad"))
-	h.area(Rect2(Vector2.ZERO,h.size),"block")
-	if h.menu=="extensions":
-		_extensions(h)
-		return
-	if h.menu=="help":
-		_help(h)
-		return
-	var size := Vector2(566,452 if h.menu=="pause" else 309)
-	var p: Vector2 = (h.size-size)/2
-	h.panel(Rect2(p,size))
-	h.label("TWIN LAKES     /     WAVE %02d" % h.game.wave,p.x+32,p.y+36,18,h.GOLD)
-	if h.menu=="pause":
-		h.label("GAME PAUSED",p.x+32,p.y+87,44)
-		h.button("back",Rect2(p+Vector2(32,134),Vector2(502,58)),"RESUME",true,24)
-		h.button("help",Rect2(p+Vector2(32,204),Vector2(246,50)),"FIELD MANUAL")
-		h.button("extensions",Rect2(p+Vector2(288,204),Vector2(246,50)),"EXTENSIONS")
-		h.button("restart",Rect2(p+Vector2(32,267),Vector2(246,50)),"RESTART MISSION")
-		h.button("quit",Rect2(p+Vector2(288,267),Vector2(246,50)),"QUIT TO DESKTOP")
-		h.button("survey",Rect2(p+Vector2(32,330),Vector2(502,48)),"NEW SKIRMISH   /   CHOOSE HQ SITE")
-		h.label("Godot Engine   •   godotengine.org/license",p.x+32,p.y+409,16,h.MUTED,-1,HORIZONTAL_ALIGNMENT_LEFT,h.BODY)
-	elif h.menu=="restart":
-		h.label("RESTART MISSION?",p.x+32,p.y+88,43)
-		h.paragraph("Your current base will be lost. Enabled extensions will be applied to the new skirmish.",p.x+32,p.y+131,502,3)
-		h.button("back",Rect2(p+Vector2(32,219),Vector2(219,57)),"CANCEL")
-		h.button("new",Rect2(p+Vector2(264,219),Vector2(270,57)),"RESTART",true,23)
-	else:
-		var won: bool = h.menu=="won"
-		h.label("VALLEY SECURED" if won else "BASE OVERRUN",p.x+32,p.y+90,45,h.GREEN if won else h.RED)
-		h.label("%d vehicles destroyed    •    %d / 20 HP remaining" % [h.game.kills,h.game.hp],p.x+32,p.y+151,21,h.WHITE,-1,HORIZONTAL_ALIGNMENT_LEFT,h.BODY)
-		h.button("extensions",Rect2(p+Vector2(32,217),Vector2(219,58)),"EXTENSIONS")
-		h.button("new",Rect2(p+Vector2(264,217),Vector2(270,58)),"PLAY AGAIN",true,23)
+	var screen := Rect2(Vector2.ZERO, h.size)
+	h.draw_rect(screen, Color("030a11ad"))
+	h.area(screen, "block")
+	match h.menu:
+		"economy": Ledger.draw(h)
+		"extensions": _extensions(h)
+		"help":
+			if h.game.no_rush:
+				_city_manual(h)
+			else:
+				_classic_manual(h)
+		"pause": _pause(h)
+		"restart", "overwrite", "restore": _confirm(h, CONFIRMATIONS[h.menu])
+		"won", "lost": _results(h)
 
-static func _help(h) -> void:
+
+static func _panel(h, size: Vector2) -> Vector2:
+	var p: Vector2 = (h.size - size) / 2
+	h.panel(Rect2(p, size))
+	var mode := "NO RUSH" if h.game.no_rush else "CLASSIC"
+	h.label("TWIN LAKES     /     %s     /     WAVE %02d" % [mode, h.game.wave], p.x+32, p.y+36, 18, h.GOLD)
+	return p
+
+
+static func _pause(h) -> void:
+	var p := _panel(h, Vector2(590, 586))
+	h.label("GAME PAUSED", p.x+32, p.y+86, 44)
+	h.button("back", Rect2(p+Vector2(32,128), Vector2(526,56)), "RESUME", true, 24)
+	var can_save: bool = h.game.no_rush and h.game.phase == "prep"
+	var note := "Ready to load" if h.has_save else "Empty"
+	if not h.game.no_rush:
+		note = "Saving is available in No Rush"
+	elif h.game.phase != "prep":
+		note = "Save between waves"
+	h.box(Rect2(p+Vector2(32,202), Vector2(526,112)), h.INK, h.EDGE, 5)
+	h.label("1 MANUAL SLOT", p.x+46, p.y+226, 17, h.CYAN)
+	h.label(note, p.x+171, p.y+226, 17, h.MUTED, 371, HORIZONTAL_ALIGNMENT_RIGHT, h.BODY)
+	h.button("save", Rect2(p+Vector2(46,251), Vector2(244,48)), "SAVE CITY", false, 20, not can_save)
+	h.button("load", Rect2(p+Vector2(300,251), Vector2(244,48)), "LOAD CITY", false, 20, not h.has_save)
+	var half := Vector2(257,48)
+	h.button("help", Rect2(p+Vector2(32,335), half if h.game.no_rush else Vector2(526,48)), "FIELD MANUAL")
+	if h.game.no_rush:
+		h.button("economy", Rect2(p+Vector2(301,335), half), "CITY LEDGER")
+	h.button("extensions", Rect2(p+Vector2(32,395), half), "EXTENSIONS")
+	h.button("survey", Rect2(p+Vector2(301,395), half), "NEW SKIRMISH")
+	h.button("restart", Rect2(p+Vector2(32,455), half), "RESTART MISSION")
+	h.button("quit", Rect2(p+Vector2(301,455), half), "QUIT TO DESKTOP")
+	h.label("Godot Engine   •   godotengine.org/license", p.x+32, p.y+546, 16, h.MUTED, -1, HORIZONTAL_ALIGNMENT_LEFT, h.BODY)
+
+
+static func _confirm(h, request: Array) -> void:
+	var p := _panel(h, Vector2(566, 309))
+	h.label(request[0], p.x+32, p.y+88, 43)
+	h.paragraph(request[1], p.x+32, p.y+128, 502, 3)
+	h.button("back", Rect2(p+Vector2(32,219), Vector2(219,57)), "CANCEL")
+	h.button(request[2], Rect2(p+Vector2(264,219), Vector2(270,57)), request[3], true, 23)
+
+
+static func _results(h) -> void:
+	var p := _panel(h, Vector2(566, 309))
+	var won: bool = h.menu == "won"
+	h.label("VALLEY SECURED" if won else "BASE OVERRUN", p.x+32, p.y+90, 45, h.GREEN if won else h.RED)
+	h.label("%d vehicles destroyed    •    %d / 20 HP remaining" % [h.game.kills,h.game.hp], p.x+32, p.y+151, 21, h.WHITE, -1, HORIZONTAL_ALIGNMENT_LEFT, h.BODY)
+	h.button("extensions", Rect2(p+Vector2(32,217), Vector2(219,58)), "EXTENSIONS")
+	h.button("new", Rect2(p+Vector2(264,217), Vector2(270,58)), "PLAY AGAIN", true, 23)
+
+
+static func _city_manual(h) -> void:
+	var p: Vector2 = h.size / 2 - Vector2(470, 389)
+	h.panel(Rect2(p, Vector2(940,778)))
+	h.label("NO RUSH    /    FIELD MANUAL", p.x+32, p.y+36, 20, h.GOLD)
+	h.label("Build until you’re ready", p.x+32, p.y+82, 40)
+	var topics := [
+		["CITY INCOME", "Earn credits and alloy every 10 seconds. C opens the ledger. F changes speed even between waves."],
+		["CAMERA", "Use WASD, middle-drag or Alt-drag to pan. Scroll or pinch to zoom. Q and R rotate. Home returns to HQ."],
+		["BUILDING", "Build Housing for crew and power plants for the grid. Place refineries near gold ore for bonus credits and alloy."],
+		["SCOUTING", "Press T for Vanguard. Right-click to explore. Collect supply crates and capture gold flags for permanent vision."],
+		["VEHICLE WORKS", "B cycles through factories. Train scouts at level 1. Upgrade to level 2 for tanks and level 3 for siege vehicles."],
+		["ARMY ORDERS", "After training a vehicle, click it or left-drag a selection box. G selects the army. Right-click to move."],
+		["DEFENSE", "Press Space to start each wave. During combat, press Space and click a target for one airstrike per wave."],
+		["SAVES & MODES", "Press P to save or load a city. Save between waves. Press N to start a new skirmish or switch to Classic."],
+	]
+	for i in topics.size():
+		var a := p + Vector2(32 + (i%2)*450, 124 + floori(i/2.0)*121)
+		h.line(a, a + Vector2(426,0), h.EDGE)
+		h.label(topics[i][0], a.x, a.y+22, 20, h.CYAN)
+		h.paragraph(topics[i][1], a.x, a.y+40, 425, 3, h.WHITE, 18)
+	var tip: String = h.field_tips[(h.game.wave-1) % h.field_tips.size()] if h.field_tips.size() else "Select any building to upgrade it. Hold Shift to place several of the same type."
+	h.paragraph(tip, p.x+32, p.y+624, 876, 2, h.GOLD, 18)
+	h.button("back", Rect2(p+Vector2(32,695), Vector2(876,51)), "BACK", true, 22)
+
+
+static func _classic_manual(h) -> void:
 	var p: Vector2 = h.size/2 - Vector2(392,368)
 	h.panel(Rect2(p, Vector2(784,736)))
 	h.label("TWIN LAKES    /    FIELD MANUAL", p.x+32, p.y+38, 20, h.GOLD)

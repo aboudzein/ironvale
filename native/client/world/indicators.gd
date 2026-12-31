@@ -39,6 +39,9 @@ func _draw() -> void:
 	_selection()
 	_markers()
 	_effects.draw(self, _time)
+	if _view.marquee.has_area():
+		draw_rect(_view.marquee, Color(CYAN, 0.12))
+		draw_rect(_view.marquee, CYAN, false, 1.75)
 
 
 func _zone(pos: Vector2, radius: float, tint: Color, fill := true) -> void:
@@ -90,6 +93,17 @@ func _selection() -> void:
 				_zone(pos, spec.range, tint)
 			_zone(pos, spec.radius + 5, tint, false)
 		return
+	for id in _view.army:
+		var unit: Dictionary = _game.army.get_unit(id)
+		if unit.is_empty():
+			continue
+		_zone(unit.pos, 55, CYAN, false)
+		if _view.army.size() == 1:
+			_zone(unit.pos, unit.range, CYAN)
+		if unit.moving:
+			var dest := _camera.to_screen(unit.destination)
+			draw_dashed_line(_camera.to_screen(unit.pos), dest, Color(CYAN, 0.65), 1.6, 8, true, true)
+			Ink.ellipse(self, dest, 9, Terrain.ASPECT, CYAN, 2)
 	if _view.tank_selected:
 		_zone(_game.tank.pos, Combat.TANK_RANGE, CYAN)
 		_zone(_game.tank.pos, 57, CYAN, false)
@@ -133,6 +147,10 @@ func _markers() -> void:
 	if _game.hp < 20 or _view.selected == 0:
 		_health(_camera.to_screen(_game.buildings[0].pos, 2.20), _game.hp / 20.0, 82, CLEAR if _game.hp > 5 else BLOCKED)
 	for b: Dictionary in _game.buildings:
+		if b.kind == "factory" and not _game.industry.queue_for(b.pos).is_empty():
+			var waiting: bool = _game.industry.blocked(b.pos)
+			var top := _camera.to_screen(b.pos, 0.97 + b.level * 0.3)
+			_health(top, _game.industry.progress(b.pos), 78, BLOCKED if waiting else CYAN)
 		if b.level > 1:
 			var at := _camera.to_screen(b.pos) + Vector2(b.radius * _camera.zoom * 0.80, 0)
 			draw_circle(at, 11, DARK, true, -1, true)

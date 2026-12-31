@@ -6,6 +6,7 @@ const Camera = preload("res://client/input/camera.gd")
 const Ink = preload("res://client/world/ink.gd")
 const NONE := Vector2(-1, -1)
 var camera := Camera.new()
+var no_rush := true
 var site := NONE
 var preview := NONE
 var message := ""
@@ -65,20 +66,24 @@ func draw(h) -> void:
 	var x := field.end.x + 16
 	h.label("NEW SKIRMISH", x, 96, 32)
 	h.label("TWIN LAKES     /     DEPLOYMENT", x, 132, 17, h.GOLD)
-	h.paragraph("Click clear ground on the map to choose your headquarters. All eight attack routes will adapt to your base.", x, 166, 275, 6, h.WHITE, 19)
-	h.rule(x, 318, 275)
+	h.button("no_rush", Rect2(x, 166, 135, 41), "NO RUSH", no_rush, 19)
+	h.button("classic", Rect2(x+142, 166, 142, 41), "CLASSIC", not no_rush, 19)
+	var rules := "Grow a city and train an army. Collect income every 10 seconds. Start combat whenever you like." if no_rush else "Build towers and defend HQ with Vanguard. Collect income after each wave."
+	h.paragraph(rules, x, 220, 282, 4, h.WHITE, 17)
+	h.rule(x, 319, 275)
 	for i in 3:
 		var y := 351 + i * 39
 		h.draw_circle(Vector2(x+9,y), 5, [h.RED,h.GOLD,h.CYAN][i], true, -1, true)
 		h.label(["Enemy approach", "Ore deposit", "Lookout post"][i], x+28, y, 19, h.WHITE, -1, HORIZONTAL_ALIGNMENT_LEFT, h.BODY)
 	h.rule(x, 467, 275)
 	h.label("STARTING FORCES", x, 499, 18, h.GOLD)
-	h.paragraph("HQ, Vanguard and %d credits. Build your defenses before launching the first wave." % Deployment.funds(), x, 525, 273, 5, h.WHITE, 18)
+	h.paragraph("Choose clear ground to deploy HQ with Vanguard and %d credits. Or keep the original outpost and 850 credits." % Deployment.funds(), x, 522, 281, 5, h.WHITE, 17)
 	var y: float = h.size.y - 268
 	var status := message
 	if status.is_empty():
 		status = "HQ site selected." if ready() else "Choose a site to continue."
 	h.paragraph(status, x, y, 276, 2, h.GREEN if ready() else (h.MUTED if message == "" else h.RED), 18)
-	h.paragraph("Deploying replaces your current skirmish.", x, y+57, 275, 2, h.MUTED, 17)
-	h.button("deploy", Rect2(x,y+122,284,58), "DEPLOY HQ", true, 24, not ready())
-	h.button("back", Rect2(x,y+192,284,49), "CANCEL", false, 21)
+	h.paragraph("Starting a new game replaces the current skirmish.", x, y+43, 282, 2, h.MUTED, 16)
+	h.button("deploy", Rect2(x,y+95,284,52), "DEPLOY HQ", true, 23, not ready())
+	h.button("outpost", Rect2(x,y+157,284,44), "START WITH OUTPOST", false, 19)
+	h.button("back", Rect2(x,y+211,284,40), "CANCEL", false, 19)

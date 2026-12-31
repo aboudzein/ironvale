@@ -16,7 +16,7 @@ run() {
 }
 
 run native --import
-for suite in simulation extensions client; do
+for suite in simulation extensions army industry models city client; do
   run native --script "res://tests/${suite}_test.gd"
 done
 

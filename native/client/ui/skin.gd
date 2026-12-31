@@ -3,18 +3,23 @@ extends Control
 const DISPLAY = preload("res://assets/fonts/BarlowCondensed-Bold.ttf")
 const BRAND = preload("res://assets/fonts/BarlowCondensed-ExtraBoldItalic.ttf")
 const BODY = preload("res://assets/fonts/Barlow-SemiBold.ttf")
-const WHITE := Color("edf3f5")
-const MUTED := Color("acbec8")
-const GOLD := Color("ffc447")
-const INK := Color("0c171f")
-const CYAN := Color("63dcf2")
-const GREEN := Color("7af2aa")
-const RED := Color("ff9075")
-const EDGE := Color("445864")
-const PANEL := Color("15222bf7")
+const WHITE := Color("eceeea")
+const MUTED := Color("a9b0b0")
+const GOLD := Color("efb84a")
+const INK := Color("0d1113")
+const CYAN := Color("86cbd8")
+const GREEN := Color("93d49b")
+const RED := Color("f58a6e")
+const EDGE := Color("4b5458")
+const PANEL := Color("1c2124f7")
+const STEEL := Color("465054")
+const STEEL_LOW := Color("2b3235")
+const GRAIN := Vector2i(512, 256)
 var pointer := Vector2(-1,-1)
 var regions: Array = []
 var _styles: Dictionary = {}
+static var _grain: ImageTexture
+static var _glow: GradientTexture2D
 
 func hit(at: Vector2) -> String:
 	for i in range(regions.size() - 1, -1, -1):
@@ -34,16 +39,77 @@ func box(r: Rect2, color: Color, edge := Color.TRANSPARENT, radius := 5, shadow 
 		s.set_border_width_all(1 if edge.a > 0 else 0)
 		s.set_corner_radius_all(radius)
 		s.shadow_size = shadow
-		s.shadow_color = Color(0,0.025,0.04,0.64)
+		s.shadow_color = Color(0,0,0,0.55)
 		s.shadow_offset = Vector2(0, 3)
 		_styles[key] = s
 	draw_style_box(_styles[key],r)
 
 func panel(r: Rect2) -> void:
-	box(r.grow(2),Color("061016de"),Color("09131b"),8,8)
-	box(r,PANEL,Color("52636c"),6)
-	draw_line(r.position + Vector2(6,1),r.position + Vector2(r.size.x-6,1),Color("70818b77"),1)
+	box(r.grow(3),Color("070909e6"),Color("000000"),7,10)
+	box(r,PANEL,Color("626b6e"),5)
+	brushed(r.grow(-2),0.5)
+	draw_line(r.position + Vector2(6,1),r.position + Vector2(r.size.x-6,1),Color("aab2b355"),1)
 	area(r,"block")
+
+
+## Horizontal brushing, generated once. Stretching a few random columns gives
+## long streaks, and matching the outer columns hides the seam when it tiles.
+func brushed(r: Rect2, strength := 1.0) -> void:
+	if not _grain:
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 1207
+		var image := Image.create(10, GRAIN.y, false, Image.FORMAT_LA8)
+		for y in GRAIN.y:
+			var row := rng.randf_range(-0.06, 0.06)
+			for x in 10:
+				var tone := row + rng.randf_range(-0.06, 0.06)
+				image.set_pixel(x, y, Color(1,1,1,tone) if tone > 0 else Color(0,0,0,-tone * 1.6))
+			image.set_pixel(9, y, image.get_pixel(0, y))
+		image.resize(GRAIN.x, GRAIN.y, Image.INTERPOLATE_BILINEAR)
+		_grain = ImageTexture.create_from_image(image)
+	draw_texture_rect(_grain, r, true, Color(1,1,1,strength * 0.65))
+
+
+## A raised steel plate, lit from above.
+func plate(r: Rect2, top := STEEL, bottom := STEEL_LOW, rim := Color("0a0d0e"), radius := 3) -> void:
+	box(r, bottom, rim, radius, 2)
+	var face := r.grow(-1.5)
+	gradient(face, top, bottom)
+	brushed(face)
+	draw_rect(Rect2(face.position, Vector2(face.size.x, 1)), Color(1,1,1,0.2))
+	draw_rect(Rect2(face.position.x, face.end.y-1, face.size.x, 1), Color(0,0,0,0.35))
+
+
+## A recessed instrument window. Its lower lip catches the light.
+func well(r: Rect2, rim := Color("07090a")) -> void:
+	draw_rect(Rect2(r.position.x+2, r.end.y, r.size.x-4, 1), Color(1,1,1,0.13))
+	box(r, Color("12171a"), rim, 3)
+	gradient(Rect2(r.position + Vector2(1,1), Vector2(r.size.x-2, 9)), Color(0,0,0,0.5), Color(0,0,0,0))
+
+
+## Soft pool of light behind a building or vehicle portrait.
+func glow(r: Rect2, color: Color) -> void:
+	if not _glow:
+		var ramp := Gradient.new()
+		ramp.set_color(0, Color.WHITE)
+		ramp.set_color(1, Color(1,1,1,0))
+		_glow = GradientTexture2D.new()
+		_glow.gradient = ramp
+		_glow.width = 128
+		_glow.height = 128
+		_glow.fill = GradientTexture2D.FILL_RADIAL
+		_glow.fill_from = Vector2(0.5,0.5)
+		_glow.fill_to = Vector2(1.0,0.5)
+	draw_texture_rect(_glow, r, false, color)
+
+
+func meter(r: Rect2, ratio: float, color: Color) -> void:
+	draw_rect(r.grow(1), Color("050708"))
+	draw_rect(r, Color("2b3336"))
+	var fill := Rect2(r.position, Vector2(r.size.x * clampf(ratio,0,1), r.size.y))
+	if fill.size.x > 0:
+		draw_rect(fill, color)
+		draw_rect(Rect2(fill.position, Vector2(fill.size.x, 1)), Color(1,1,1,0.35))
 
 func line(a: Vector2, b: Vector2, color: Color, width := 1.0) -> void:
 	draw_line(a,b,color,width,true)
@@ -57,19 +123,31 @@ func paragraph(text: String, x: float, y: float, w: float, lines := 2, col := MU
 
 func button(key: String, r: Rect2, text: String, accent := false, px := 20, disabled := false) -> void:
 	var hover := r.has_point(pointer) and not disabled
-	var face := Color("334855") if hover else Color("22333e")
-	var rim := Color("84979c") if hover else EDGE
-	if accent:
-		face = Color("ffdc70") if hover else GOLD
-		rim = Color("ffe18a")
 	if disabled:
-		face = Color("1a2932")
-		rim = Color("35434a")
-	box(r,face,rim,4,2)
-	if accent and not disabled:
-		draw_rect(Rect2(r.position + Vector2(2,r.size.y-4),Vector2(r.size.x-4,3)),Color("df8f1b"))
-	label(text, r.position.x, r.get_center().y-1, px, MUTED if disabled else (INK if accent else WHITE), r.size.x,HORIZONTAL_ALIGNMENT_CENTER)
+		box(r,Color("1b2022"),Color("343b3e"),3)
+	elif accent:
+		plate(r, Color("ffd879") if hover else Color("f6c65e"), Color("dc9f35") if hover else Color("c98a25"))
+	else:
+		plate(r, Color("566064") if hover else STEEL, Color("363e41") if hover else STEEL_LOW)
+	var tint := Color("7c8485") if disabled else (INK if accent else WHITE)
+	label(text, r.position.x, r.get_center().y-1, px, tint, r.size.x,HORIZONTAL_ALIGNMENT_CENTER)
 	area(r,"block" if disabled else key)
+
+
+## Tabs use an amber edge so the solid amber face stays unique to key actions.
+func tab(key: String, r: Rect2, text: String, active: bool, px := 17) -> void:
+	if active:
+		plate(r, Color("5c6569"), Color("3b4447"))
+		draw_rect(Rect2(r.position.x+2, r.end.y-4, r.size.x-4, 3), GOLD)
+		label(text, r.position.x, r.get_center().y-2, px, WHITE, r.size.x, HORIZONTAL_ALIGNMENT_CENTER)
+		area(r, key)
+	else:
+		button(key, r, text, false, px)
+
+
+func keycap(r: Rect2, text: String, active := false) -> void:
+	box(r, GOLD if active else Color("0b0e10d8"), Color("00000000") if active else Color("5b6568"), 2)
+	label(text, r.position.x, r.get_center().y-0.5, 14, INK if active else WHITE, r.size.x, HORIZONTAL_ALIGNMENT_CENTER)
 
 func poly(points: Array, col: Color) -> void:
 	draw_colored_polygon(PackedVector2Array(points),col)
@@ -90,8 +168,8 @@ func bullion(at: Vector2, s := 1.0) -> void:
 	draw_set_transform(at,0,Vector2.ONE*s)
 	for p in [Vector2(-8,4),Vector2(8,4),Vector2(0,-7)]:
 		poly([p+Vector2(-8,6),p+Vector2(-5,-4),p+Vector2(5,-4),p+Vector2(8,6)],GOLD)
-		line(p+Vector2(-5,-3),p+Vector2(5,-3),Color("fff1af"),2)
-		line(p+Vector2(3,-1),p+Vector2(4,4),Color("af6518"),2)
+		line(p+Vector2(-5,-3),p+Vector2(5,-3),Color("fbe3a4"),2)
+		line(p+Vector2(3,-1),p+Vector2(4,4),Color("8f5b1c"),2)
 	draw_set_transform(Vector2.ZERO)
 
 func artwork(texture: Texture2D, r: Rect2, tint := Color.WHITE) -> void:
@@ -100,7 +178,7 @@ func artwork(texture: Texture2D, r: Rect2, tint := Color.WHITE) -> void:
 	draw_texture_rect(texture,Rect2(r.get_center()-scaled/2.0,scaled),false,tint)
 
 func rule(x: float, y: float, width: float) -> void:
-	line(Vector2(x,y),Vector2(x+width,y),Color("354650"))
+	line(Vector2(x,y),Vector2(x+width,y),Color("4b5458"))
 	for i in 5:
 		var at := Vector2(x+width-8-i*10,y)
 		line(at+Vector2(-2,5),at+Vector2(3,-5),EDGE,5)
@@ -120,14 +198,14 @@ func fitted(text: String, w: float, max_px: int, min_px := 13) -> int:
 	return px
 
 
-func bolt(p: Vector2, r: float) -> void:
+func bolt(p: Vector2, r: float, color := CYAN) -> void:
 	var shape := PackedVector2Array([
 		Vector2(-0.1,-1), Vector2(0.8,-1), Vector2(0.12,-0.2), Vector2(0.7,-0.2),
 		Vector2(-0.65,1), Vector2(-0.23,0.13), Vector2(-0.8,0.13)
 	])
 	for i in shape.size():
 		shape[i] = p + shape[i] * r
-	draw_colored_polygon(shape, CYAN)
+	draw_colored_polygon(shape, color)
 
 
 func shield(p: Vector2, r: float, color: Color) -> void:

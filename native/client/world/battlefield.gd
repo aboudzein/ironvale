@@ -2,6 +2,7 @@ extends Node3D
 ## Geometry is persistent between frames. The simulation owns all positions and outcomes.
 const Camera = preload("res://client/input/camera.gd")
 const Terrain = preload("res://game/terrain.gd")
+const Streets = preload("res://client/terrain/streets.gd")
 const Valley = preload("res://client/terrain/valley.gd")
 const Arsenal = preload("res://client/models/arsenal.gd")
 const Details = preload("res://client/world/details.gd")
@@ -14,6 +15,7 @@ var shroud := Shroud.new()
 var _game
 var _camera: Camera
 var _terrain := Valley.new()
+var _streets := Streets.new()
 var _overlay := Indicators.new()
 var _models := {}
 var _cargo: Array[Node3D] = []
@@ -35,6 +37,14 @@ func setup(mission, camera: Camera) -> void:
 	add_child(lens)
 	lens.make_current()
 	add_child(_terrain)
+	add_child(_streets)
+	if mission.no_rush:
+		var cover := _terrain.get_children().filter(func(node):
+			return node is MultiMeshInstance3D and node.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
+		_streets.index_cover(cover)
+		_streets.rebuild(mission.buildings)
+	for post in mission.outposts:
+		_terrain.set_claimed(post)
 	for pos in Terrain.SUPPLIES:
 		var crate := Cargo.create_box()
 		crate.position = Camera.ground(pos)
@@ -57,14 +67,23 @@ func _lighting() -> void:
 	env.background_mode = Environment.BG_COLOR
 	env.background_color = Color("0d222b")
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color("cedfff")
-	env.ambient_light_energy = 0.68
+	env.ambient_light_color = Color("c2daff")
+	env.ambient_light_energy = 0.62
+	# Keep the horizon off the tactical board, but let it reflect in metal.
+	var dome := ProceduralSkyMaterial.new()
+	dome.sky_top_color = Color("6491b4")
+	dome.sky_horizon_color = Color("d3d8d4")
+	dome.ground_bottom_color = Color("393d32")
+	dome.ground_horizon_color = Color("8e987a")
+	env.sky = Sky.new()
+	env.sky.sky_material = dome
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	sky.environment = env
 	add_child(sky)
 	var sun := DirectionalLight3D.new()
-	sun.light_color = Color("fff1d1")
+	sun.light_color = Color("ffedcb")
 	sun.light_energy = 1.15
-	sun.rotation_degrees = Vector3(-52, -35, 0)
+	sun.rotation_degrees = Vector3(-46, -35, 0)
 	sun.shadow_enabled = true
 	sun.shadow_bias = 0.06
 	sun.shadow_normal_bias = 1.3
@@ -76,6 +95,7 @@ func _lighting() -> void:
 func survey(plan) -> void:
 	if not _planning:
 		_planning = true
+		_streets.visible = false
 		for entry in _models.values():
 			entry.node.visible = false
 		for crate in _cargo:
@@ -89,6 +109,7 @@ func survey(plan) -> void:
 func present(view: Dictionary, events: Array, dt: float) -> void:
 	if _planning:
 		_planning = false
+		_streets.visible = true
 		for entry in _models.values():
 			entry.node.visible = true
 		shroud.visible = true
@@ -107,11 +128,16 @@ func present(view: Dictionary, events: Array, dt: float) -> void:
 			Details.ground(mesh, b.radius / Camera.UNITS, b.sprite)
 			_attach(b.pos, mesh, b.level)
 			_models[b.pos].vents = Details.vents(mesh, b.sprite, b.level)
+		var working: bool = b.kind == "factory" and not _game.industry.queue_for(b.pos).is_empty()
 		for emitter in _models[b.pos].vents:
+			emitter.emitting = b.kind != "factory" or working
 			emitter.speed_scale = 1.0 if dt > 0 else 0.0
-		Arsenal.animate(_models[b.pos].node, _time)
+		Arsenal.animate(_models[b.pos].node, _time, working)
 	alive[-1] = true
 	_vehicle(-1, "tank", _game.tank, dt)
+	for unit: Dictionary in _game.army.units:
+		alive[unit.id] = true
+		_vehicle(unit.id, unit.kind, unit, dt)
 	for unit: Dictionary in _game.enemies:
 		if _game.intel.visible(unit.pos):
 			alive[unit.id] = true
@@ -121,6 +147,8 @@ func present(view: Dictionary, events: Array, dt: float) -> void:
 			_remove(key)
 	for i in _cargo.size():
 		_cargo[i].visible = i not in _game.claimed and _game.intel.known(Terrain.SUPPLIES[i])
+	if _game.no_rush and events.any(func(e): return e.type == "build" or e.type == "sell"):
+		_streets.rebuild(_game.buildings)
 	for event: Dictionary in events:
 		match event.type:
 			"capture": _terrain.set_claimed(event.site)
@@ -156,22 +184,22 @@ func _remove(key) -> void:
 func _vehicle(id: int, kind: String, unit: Dictionary, dt: float) -> void:
 	var heading := -atan2(sin(unit.angle) / Terrain.ASPECT, cos(unit.angle))
 	if not _models.has(id):
-		var model := Arsenal.vehicle(kind, id == -1)
+		var model := Arsenal.vehicle(kind, id < 0)
 		model.rotation.y = heading
 		Details.ground(model, 0.48 if kind == "siege" else 0.40, "vehicle")
 		_attach(id, model)
 	var actor: Dictionary = _models[id]
 	var body: Node3D = actor.node
 	body.position = Camera.ground(unit.pos)
-	if id != -1 or unit.moving:
+	if id > 0 or unit.moving:
 		body.rotation.y = lerp_angle(body.rotation.y, heading, 1.0 - exp(-18.0 * dt))
-	if id == -1 and unit.moving and _time - actor.get("shot", -1.0) > 0.65:
+	if id < 0 and unit.moving and _time - actor.get("shot", -1.0) > 0.65:
 		actor.aim = 0.0
 	Arsenal.animate(body, _time)
 
 
 func _aim(event: Dictionary) -> void:
-	var key: Variant = -1 if event.site == -1 else event.from
+	var key: Variant = event.site if event.site < 0 else event.from
 	if not _models.has(key):
 		return
 	var actor: Dictionary = _models[key]

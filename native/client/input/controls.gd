@@ -5,6 +5,7 @@ var _button := 0
 var _pressed := ""
 var _origin := Vector2.ZERO
 var _dragging := false
+var _selecting := false
 var _velocity := Vector2.ZERO
 var _last_motion := 0
 
@@ -12,6 +13,7 @@ var _last_motion := 0
 func reset() -> void:
 	_button = 0
 	_dragging = false
+	_selecting = false
 	_pressed = ""
 	_velocity = Vector2.ZERO
 
@@ -71,6 +73,10 @@ func _motion(event: InputEventMouseMotion, app) -> void:
 	elif _pressed == "":
 		if not _dragging and _origin.distance_to(event.position) < DRAG_DISTANCE:
 			return
+		if _selecting:
+			_dragging = true
+			app.orders.view.marquee = Rect2(_origin, event.position - _origin).abs().intersection(app.camera.field_rect())
+			return
 		app.camera.drag(event.relative if _dragging else event.position - _origin)
 		_dragging = true
 		_velocity = event.velocity
@@ -101,11 +107,16 @@ func _click(event: InputEventMouseButton, app) -> void:
 				_button = button
 				_pressed = key
 				_origin = at
+				_selecting = (active and key == "" and button == MOUSE_BUTTON_LEFT and app.game.no_rush
+					and not app.game.army.units.is_empty() and not event.alt_pressed
+					and app.orders.view.placing.is_empty() and not app.orders.view.targeting)
 				if active and key == "minimap":
 					app.camera.focus(app.map_point(at))
 	elif button == _button:
 		if _dragging:
-			if Time.get_ticks_msec() - _last_motion < 65:
+			if _selecting:
+				app.orders.select_area(event.shift_pressed)
+			elif Time.get_ticks_msec() - _last_motion < 65:
 				app.camera.release(_velocity)
 		elif button == MOUSE_BUTTON_LEFT and key == _pressed:
 			if key == "" and active:
@@ -122,7 +133,7 @@ func _key(event: InputEventKey, app) -> void:
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if full else DisplayServer.WINDOW_MODE_FULLSCREEN)
 		return
 	if app.hud.menu != "":
-		if key == KEY_ESCAPE or (key == KEY_P and app.hud.menu == "pause") or (key == KEY_E and app.hud.menu == "extensions"):
+		if key == KEY_ESCAPE or (key == KEY_P and app.hud.menu == "pause") or (key == KEY_E and app.hud.menu == "extensions") or (key == KEY_C and app.hud.menu == "economy"):
 			app.action("back")
 		return
 	match key:
@@ -138,12 +149,15 @@ func _key(event: InputEventKey, app) -> void:
 		KEY_PLUS, KEY_EQUAL, KEY_KP_ADD: app.action("in")
 		KEY_MINUS, KEY_KP_SUBTRACT: app.action("out")
 		KEY_T: app.action("tank")
+		KEY_G: app.action("army")
+		KEY_B: app.action("works")
+		KEY_C:
+			if app.game.no_rush:
+				app.action("economy")
 		KEY_Q: app.camera.orbit(-1)
 		KEY_R: app.camera.orbit(1)
 		KEY_BRACKETLEFT: app.action("prev")
 		KEY_BRACKETRIGHT: app.action("next")
 		_:
 			if key >= KEY_1 and key <= KEY_6:
-				var index: int = app.hud.page * app.hud.PER_PAGE + key - KEY_1
-				if index < app.hud.kinds.size():
-					app.action("build/" + app.hud.kinds[index])
+				app.action(app.hud.shortcut(key - KEY_1))

@@ -6,7 +6,7 @@ const Combat = preload("res://game/combat.gd")
 const FONT = preload("res://assets/fonts/BarlowCondensed-Bold.ttf")
 const LIFE := {
 	"shot": 0.22, "destroy": 1.1, "breach": 1.1, "pickup": 1.25,
-	"build": 0.6, "sell": 0.5, "upgrade": 0.8, "strike": 1.18,
+	"build": 0.6, "sell": 0.5, "upgrade": 1.25, "strike": 1.18, "trained": 1.3, "income": 1.6,
 }
 
 var camera
@@ -32,6 +32,10 @@ func advance(events: Array, game, t: float) -> void:
 		fx.start = t
 		fx.life = LIFE[event.type]
 		match event.type:
+			"income":
+				fx.pos = game.buildings[0].pos
+			"upgrade":
+				fx.tier = game.buildings[event.site].level if event.site < game.buildings.size() else 0
 			"destroy", "breach", "strike":
 				_scars.append({"pos": event.pos, "start": t, "size": 138 if event.type == "strike" else 51})
 			"shot":
@@ -85,16 +89,23 @@ func draw(c: CanvasItem, t: float) -> void:
 			"pickup":
 				_ring(c, pos, u, 65, Color("83ffae"))
 				_label(c, pos, u, "+" + str(fx.amount), Color("90ffa4"))
+			"income":
+				_label(c, pos - Vector2(0,75 * camera.zoom), u, "+%d   •   +%d alloy" % [fx.amount, fx.alloy], Color("ffdf79"))
+			"trained":
+				_ring(c, pos, u, 74, Color("67f9fa"))
+				_label(c, pos, u, fx.kind.capitalize() + " ready", Color("98eeff"))
 			"build", "upgrade", "sell":
+				if fx.type == "upgrade" and fx.tier > 0:
+					_label(c, pos - Vector2(0, 50 * camera.zoom), u, "Level %d" % fx.tier, Color("ffdf79"))
 				var tint := Color("ffd56b") if fx.type == "upgrade" else Color("98eeff")
 				_ring(c, pos, u, 121, tint)
 
 
 static func _label(c: CanvasItem, p: Vector2, u: float, text: String, color: Color) -> void:
-	var baseline := p - Vector2(60, 42 + 65 * sqrt(u))
+	var baseline := p - Vector2(103, 42 + 65 * sqrt(u))
 	var alpha := minf(1, 3.0 * (1.0 - u))
-	c.draw_string_outline(FONT, baseline, text, HORIZONTAL_ALIGNMENT_CENTER, 120, 24, 5, Color(0.07, 0.1, 0.13, alpha))
-	c.draw_string(FONT, baseline, text, HORIZONTAL_ALIGNMENT_CENTER, 120, 24, Color(color, alpha))
+	c.draw_string_outline(FONT, baseline, text, HORIZONTAL_ALIGNMENT_CENTER, 206, 24, 5, Color(0.07, 0.1, 0.13, alpha))
+	c.draw_string(FONT, baseline, text, HORIZONTAL_ALIGNMENT_CENTER, 206, 24, Color(color, alpha))
 
 
 static func _ring(c: CanvasItem, p: Vector2, u: float, size: float, color: Color) -> void:

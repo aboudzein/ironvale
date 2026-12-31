@@ -47,6 +47,10 @@ static func draw(h, rect: Rect2) -> void:
 		var block := Rect2(p - Vector2.ONE * half, Vector2.ONE * half * 2)
 		h.draw_rect(block, UNIT)
 		h.draw_rect(block, h.WHITE, false, 1.0)
+	for ally in game.army.units:
+		var p: Vector2 = rect.position + ally.pos * scale
+		h.draw_circle(p, 3.8, h.INK, true, -1, true)
+		h.draw_circle(p, 3.0, h.GREEN if ally.id in h.view.army else h.CYAN, true, -1, true)
 	for enemy in game.enemies:
 		if game.intel.visible(enemy.pos):
 			h.draw_circle(rect.position + enemy.pos * scale, 3.1, HOSTILE, true, -1, true)

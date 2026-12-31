@@ -1,5 +1,6 @@
 extends SceneTree
 ## Exercise the real scene and input path without touching the player's preferences.
+const Store = preload("res://app/city_store.gd")
 const Main = preload("res://app/main.tscn")
 const Extensions = preload("res://kernel/extensions.gd")
 const Terrain = preload("res://game/terrain.gd")
@@ -78,6 +79,7 @@ func _run() -> void:
 		return
 	var path := scratch.get_current_dir()
 	app = Main.instantiate()
+	app.cities = Store.new(path.path_join("test-city.iv"))
 	app.extensions = Extensions.new("res://extensions", path.path_join("packs"), path.path_join("prefs.json"))
 	root.add_child(app)
 	await process_frame
@@ -94,6 +96,7 @@ func _run() -> void:
 	_check(app.world.shroud.texture != null and hud.fog_texture == app.world.shroud.texture, "World and radar do not share sight data")
 	_check(app.controls.edge_motion(Vector2(1,300),app.camera.field_rect(),hud.size) == Vector2.LEFT, "Left edge did not scroll")
 	_check(app.controls.edge_motion(hud.map_rect.get_center(),app.camera.field_rect(),hud.size) == Vector2.ZERO, "Radar should block edge motion")
+	await _city(hud)
 	_key(KEY_Q)
 	for i in 12:
 		app._process(0.08)
@@ -200,3 +203,83 @@ func _run() -> void:
 	_check(not has_group("ironvale_audio") and not has_group("ironvale_markers"), "Left module nodes attached")
 	print("Ironvale client: %d passed, %d failed" % [_passes, _failures])
 	quit(1 if _failures else 0)
+
+
+func _drawn() -> void:
+	await process_frame
+	await process_frame
+
+
+func _click_action(key: String) -> void:
+	for area in app.hud.regions:
+		if area[1] == key:
+			_click(area[0].get_center())
+			return
+	_check(false, "Missing button " + key)
+
+
+func _city(hud) -> void:
+	_check(app.game.no_rush and app.game.enemies.is_empty(), "No Rush did not get a peaceful start")
+	_check(hud.kinds.slice(0,4) == ["power","refinery","district","factory"], "Missing city buildings")
+	_click_action("build/factory")
+	_click(app.camera.to_screen(Vector2(1550,1440)))
+	await _drawn()
+	_check(app.game.buildings.size() == 6 and app.orders.view.selected == 5, "Clicking Works did not open its production line")
+	_click_action("train/scout")
+	_key(KEY_1)
+	_check(app.game.industry.queue_for(Vector2(1550,1440)).size() == 2, "Production shortcuts did not queue")
+	await _drawn()
+	_click_action("cancel_job")
+	_check(app.game.credits == 360, "Undo last failed to refund the newest vehicle")
+	_key(KEY_C)
+	await _drawn()
+	var progress: float = app.game.industry.progress(Vector2(1550,1440))
+	app._process(0.1)
+	_check(hud.menu == "economy" and progress == app.game.industry.progress(Vector2(1550,1440)), "Ledger did not pause the line")
+	_key(KEY_C)
+	_key(KEY_P)
+	await _drawn()
+	_click_action("save")
+	_check(app.cities.exists() and hud.menu == "", "Save city did not resume gameplay")
+	await _drawn()
+	app.game.update(6)
+	app._process(0.015)
+	_check(app.game.army.units.size() == 1, "Factory did not deploy scout")
+	_key(KEY_G)
+	_check(app.orders.view.army == [-2], "Select army failed")
+	_click(app.camera.to_screen(Vector2(1760,1550)), MOUSE_BUTTON_RIGHT)
+	_check(app.game.army.units[0].moving, "Right-click did not issue a squad order")
+	_key(KEY_ESCAPE)
+	var center: Vector2 = app.camera.to_screen(app.game.army.units[0].pos)
+	_click(center)
+	_check(app.orders.view.army == [-2], "Couldn't select vehicle on the field")
+	_key(KEY_ESCAPE)
+	_button(center-Vector2(75,75),true)
+	var box := InputEventMouseMotion.new()
+	box.position = center+Vector2(75,75)
+	box.relative = Vector2(150,150)
+	app._input(box)
+	_button(box.position,false)
+	_check(app.orders.view.army == [-2] and not app.orders.view.marquee.has_area(), "Box selection failed")
+	_key(KEY_P)
+	await _drawn()
+	_click_action("load")
+	await _drawn()
+	_click_action("restore_ok")
+	await _drawn()
+	_check(app.game.army.units.is_empty() and app.game.industry.queue_for(Vector2(1550,1440)).size() == 1, "Loading city lost the active factory job")
+	_key(KEY_B)
+	_check(app.orders.view.selected == 5, "Works shortcut did not find the saved factory")
+	_key(KEY_P)
+	await _drawn()
+	_click_action("save")
+	await _drawn()
+	_check(hud.menu == "overwrite", "Save replaced existing progress without confirmation")
+	_key(KEY_ESCAPE)
+	_key(KEY_ESCAPE)
+	_key(KEY_N)
+	await _drawn()
+	_click_action("classic")
+	_click_action("outpost")
+	await _drawn()
+	_check(not app.game.no_rush and app.game.credits == 850 and not app.game.catalog.has("factory"), "Classic starting preset failed")

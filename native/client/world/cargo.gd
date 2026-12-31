@@ -11,7 +11,7 @@ static func _block(parent: Node3D, size: Vector3, pos: Vector3, color: String) -
 		_parts[size] = box
 	if not _paints.has(color):
 		var finish := StandardMaterial3D.new()
-		finish.albedo_color = Color(color)
+		finish.albedo_color = Color(color).darkened(0.18)
 		finish.roughness = 0.65
 		finish.metallic = 0.17
 		_paints[color] = finish

@@ -7,7 +7,7 @@ var _icons := {}
 
 func prepare(kinds: Array, catalog: Dictionary) -> void:
 	for key in _icons.keys():
-		if key != "vanguard" and (key not in kinds or _icons[key].color != catalog[key].color):
+		if key != "vanguard" and not key.begins_with("unit/") and (key not in kinds or _icons[key].color != catalog[key].color):
 			_icons[key].viewport.free()
 			_icons.erase(key)
 	for key in kinds:
@@ -19,6 +19,12 @@ func prepare(kinds: Array, catalog: Dictionary) -> void:
 		if turret:
 			turret.rotation.y = PI
 		_render(key, spec.color, model)
+	if catalog.has("factory"):
+		for id in ["scout", "tank", "siege"]:
+			if not _icons.has("unit/" + id):
+				var vehicle := Arsenal.vehicle(id, true)
+				vehicle.rotation.y = PI
+				_render("unit/" + id, "", vehicle)
 	if not _icons.has("vanguard"):
 		var tank := Arsenal.vehicle("tank", true)
 		tank.rotation.y = PI
