@@ -6,6 +6,8 @@ const VOICES := 10
 const GAPS := {"flyby": 1100, "flak": 130, "bomb": 90, "siren": 3000, "rotors": 400, "bell": 3000, "horn": 1500, "engines": 1500, "sonar": 900, "torpedo": 150, "ramp": 500}
 ## Everything else plays at -6 dB, and a shot at -10.
 const LOUD := {"strike": -2.0, "impact": -3.0, "meltdown": -3.0}
+## The loudest the two blasts ever get, out of 32767.
+const CEILING := 28500.0
 var _clips := {}
 var _voices: Array[AudioStreamPlayer] = []
 var _next := 0
@@ -196,8 +198,10 @@ func _blast(duration: float, reactor: bool) -> AudioStreamWAV:
 			wave += air * (1.4 * early + 5.5 * exp(-age * 0.95) * minf(1.0, age * 5.0) * (0.65 + 0.35 * sin(age * 11.0 + sin(age * 4.3) * 2.0)))
 			if reactor:
 				wave += sin(age * (2400.0 - 300.0 * age)) * exp(-age * 3.5) * 0.28
-			wave *= minf(1.0, age * 900.0) * minf(1.0, (size - i) / (0.9 * rate))
-		pcm.encode_s16(i * 2, clampi(int(wave * 10500), -32768, 32767))
+			wave *= minf(1.0, age * 900.0) * minf(1.0, (size - 1 - i) / (0.9 * rate))
+		# The first blow is more than a sample can hold. Round it off, because cutting it
+		# flat would crackle.
+		pcm.encode_s16(i * 2, int(CEILING * tanh(wave * 12500.0 / CEILING)))
 	var sample := AudioStreamWAV.new()
 	sample.mix_rate = rate
 	sample.format = AudioStreamWAV.FORMAT_16_BITS

@@ -61,7 +61,7 @@ func _run() -> void:
 			_check(audio._next == voices, "Repeated launches drown out other sounds")
 			modules.dispatch("start", {"mode": "skirmish", "wave": 1})
 			_check(audio._last.is_empty() and audio._voices.all(func(v): return not v.playing), "A launch outlasted the match")
-		for key in ["bell", "siren", "horn", "engines", "founder", "sonar", "torpedo", "ramp"]:
+		for key in ["bell", "siren", "horn", "engines", "founder", "sonar", "torpedo", "ramp", "impact", "meltdown"]:
 			var data: PackedByteArray = audio._clips[key].data
 			_check(data.decode_s16(0) == 0 and data.decode_s16(data.size() - 2) == 0, "%s cuts into or out of silence" % key)
 		for key: String in audio._clips:
