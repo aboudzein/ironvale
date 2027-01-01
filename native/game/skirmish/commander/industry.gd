@@ -93,6 +93,8 @@ static func _build(s, state: Dictionary, by_kind: Dictionary, occupied: Dictiona
 		return
 	if air.get("field") and _expand(s, state, by_kind, occupied, spare, reserve, ["radar", "airfield"]):
 		return
+	if by_kind.has("airfield") and not by_kind.has("district") and _expand(s, state, by_kind, occupied, spare, reserve, ["district"]):
+		return
 	# More tax and crew first, then speed up the first ore run and unlock
 	# heavy armor. Alternate growth and upgrades so neither starves.
 	for step in [["hq", 2], ["refinery", 2], ["hq", 3], ["factory", 2],
@@ -245,6 +247,11 @@ static func step(s, state: Dictionary) -> void:
 	if state.style == "shadow" and not small:
 		goals.scout = 2
 		goals.engineer = 1
+	if small and s.game.time >= 1080 and s.crew_total >= 18:
+		# Housing bought for signals or air can support a real battery.
+		goals.siege = 5
+		if state.get("air", {}).get("losses"):
+			goals.scout = 1
 	if state.counter:
 		goals.siege += 3
 		goals.tank = 0 if small else 1

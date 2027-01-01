@@ -507,11 +507,14 @@ func _field(g, s) -> void:
 		state.initial = 0
 		# Give a small garrison time to regroup after repeated losses.
 		# Sending each pair straight back pins both armies at the same gun.
-		state.rest = g.tick + (10800 if state.limit == 8 and state.sortie >= 2 else 1800)
+		state.rest = g.tick + (5400 if state.limit == 8 and state.sortie >= 2 else 1800)
 		state.raid.clear()
 	if state.limit > 8 and g.time >= 720 and s.crew_total - s.crew_used < 3 and siege.size() >= 4 and not s.builders_used \
 			and not s.buildings.any(func(b): return "siege" in b.queue):
 		state.need = mini(state.need, siege.size())
+	if state.limit == 8 and g.time >= 1080 and not state.has("countdown") and remaining == NOTICE:
+		var room: int = (s.crew_total - s.crew_used) / 3
+		state.need = clampi(siege.size() + room, 2, 4)
 	var late := Siege.active(s, state)
 	if late:
 		state.need = Siege.strength(s, state, siege.size())
@@ -667,7 +670,7 @@ func _fight(g, s, scouts: Array) -> void:
 	if not state.forming and not state.commit and not state.messengers:
 		var goal: Vector2 = s.scouted[state.target].pos
 		for u in s.units:
-			if u.id in state.wave and not u.moving and u.order.type in ["hold", "guard"] \
+			if u.id in state.wave and u.kind != "flaktrack" and not u.moving and u.order.type in ["hold", "guard"] \
 					and g.tick >= state.get("route_retry", {}).get(u.id, 0) \
 					and Terrain.distance(u.pos, goal) > u.range:
 				_send([u.id], state.target, goal)
