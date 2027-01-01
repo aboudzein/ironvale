@@ -1,0 +1,130 @@
+extends SceneTree
+## Headless, command-only sparring. See scripts/union-matches.sh.
+const Game = preload("res://game/skirmish/skirmish.gd")
+const Commander = preload("res://game/skirmish/commander/commander.gd")
+const Terrain = preload("res://game/terrain.gd")
+var previous := {}
+var attacks := {}
+var rush := false
+
+
+class Timed:
+	var ai
+	var cost := 0
+	var peak := 0
+	var expensive := 0
+
+	func _init(brain) -> void:
+		ai = brain
+
+	func tick(g, s) -> void:
+		var start := Time.get_ticks_usec()
+		ai.tick(g, s)
+		var elapsed := Time.get_ticks_usec() - start
+		cost += elapsed
+		peak = maxi(peak, elapsed)
+		if elapsed > 1000:
+			expensive += 1
+
+
+func _initialize() -> void:
+	var args := OS.get_cmdline_user_args()
+	var map := Terrain.parse(FileAccess.get_file_as_string(args[0]))
+	Terrain.use_map(map)
+	var size := args[1]
+	var seed := int(args[2])
+	var style := args[3]
+	var player := args[4]
+	if size not in ["small", "medium", "large"] or style not in Commander.STYLES or \
+			player not in Commander.STYLES + ["idle", "rush", "builder"]:
+		quit(2)
+		return
+	var g := Game.new({"seed": seed, "rival_size": size, "style": style})
+	g.rival.commander = Timed.new(g.rival.commander)
+	if player in Commander.STYLES:
+		g.player.commander = Timed.new(Commander.new(player, size))
+	elif player == "builder":
+		g.player.commander = Timed.new(Commander.new("armor", "medium"))
+	elif player == "rush":
+		g.player.move([g.player.vanguard], g.find(g.rival.vanguard).pos)
+	else:
+		g.player.declare_war()
+	print("BEGIN ", args)
+	for second in 2400:
+		if player == "rush":
+			_opening(g)
+		elif second == (300 if player == "builder" else 540) and g.phase == "prep":
+			g.player.declare_war()
+		g.update(1)
+		_log(g, second)
+		g.events.clear()
+		if g.finished():
+			break
+	var timer = g.rival.commander
+	print("RESULT %s %s %d %s %s %s %.2f mean=%.2fus peak=%dus over1ms=%d ticks=%d" % [
+		map.id, size, seed, style, player, g.phase, g.time, float(timer.cost) / g.tick,
+		timer.peak, timer.expensive, g.tick])
+	var ok := g.phase in ["won", "lost"] and (not g.find(g.player.hq) or not g.find(g.rival.hq))
+	if player in Commander.STYLES:
+		ok = ok and g.time >= 720 and g.time <= 2400
+	if player in ["idle", "rush"]:
+		ok = ok and g.phase == "lost" and (player != "rush" or rush)
+	quit(0 if ok else 1)
+
+
+func _opening(g) -> void:
+	var p = g.player
+	var ids := []
+	var works := {}
+	for b in p.buildings:
+		if b.kind == "factory":
+			works = b
+	if not works:
+		p.place("factory", Terrain.START[0] + Vector2(121, 210))
+		return
+	if works.level < 2:
+		p.upgrade(works.id)
+		return
+	for u in p.units:
+		if u.kind == "tank":
+			ids.append(u.id)
+	if rush:
+		return
+	if ids.size() + works.queue.size() < 2:
+		p.train(works.id, "tank")
+	if ids.size() == 2:
+		p.declare_war()
+		ids.append(p.vanguard)
+		for b in p.scouted.values():
+			if b.kind == "hq":
+				rush = p.attack(ids, b.id) == ""
+				if rush:
+					print("RUSH ", g.time)
+
+
+func _log(g, second: int) -> void:
+	var stamp := "%02d:%02d " % [floori(g.time / 60), int(g.time) % 60]
+	for e in g.events:
+		if e.type in ["built", "trained", "entered", "refitted", "taken", "collapse", "destroy", "blocked", "truck_lost", "war"]:
+			print(stamp, e.side, " ", e.type, " ", e.get("kind", ""), " #", e.get("id", 0), " L", e.get("level", 1))
+	for s in g.sides:
+		if not s.commander:
+			continue
+		var ai = s.commander.ai
+		var st: Dictionary = ai.state
+		if st.wave and not attacks.has(s.id):
+			attacks[s.id] = st.wave.duplicate()
+			print(stamp, s.id, " attack ", st.sortie, " with ", st.initial, " on ",
+				s.scouted.get(st.target, {}).get("kind", "?"), " #", st.target)
+		if attacks.has(s.id) and (not st.wave or g.finished()):
+			var left: int = attacks[s.id].filter(func(id): return not g.find(id).is_empty()).size()
+			print(stamp, s.id, " attack ended, ", left, " survivors, ", g.phase if g.finished() else ai.intent())
+			attacks.erase(s.id)
+		var action := "%s %s #%d" % [ai.intent(), st.wave.size(), st.target]
+		if previous.get(s.id) != action:
+			print(stamp, s.id, " ", action)
+			previous[s.id] = action
+		if second % 60 == 59:
+			print(stamp, s.id, " sites ", s.size, " credits ", s.credits, " alloy ", s.alloy,
+				" crew ", s.crew_used, "/", s.crew_total, " power ", s.supply - s.demand,
+				" HQ ", g.find(s.hq).get("hp", 0), " goal ", st.goal, " need ", st.need)

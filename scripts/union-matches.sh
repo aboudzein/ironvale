@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Single match: scripts/union-matches.sh highland-reach medium 3 shadow rush
+# No arguments: ten ranked games per map plus three player openings per size.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+if [[ $# -gt 0 ]]; then
+  map="native/maps/$1.json"
+  [[ -f "$map" ]] || map="examples/maps/$1.json"
+  [[ -f "$map" && $# == 5 ]] || { echo 'Expected map size seed Union-style player-policy' >&2; exit 2; }
+  shift
+  exec "${GODOT:-godot}" --headless --path native --script res://tests/union_match.gd -- "$PWD/$map" "$@"
+fi
+logs="${LOGS:-$(mktemp -d)}"
+mkdir -p "$logs"
+echo "Match logs in $logs"
+# Run both sides of every style pairing. Rotate size and opponent so
+# seeds six apart never repeat the same matchup on the same map.
+styles=(armor air shadow)
+opponents=(air shadow air shadow armor armor shadow armor armor air)
+matches=()
+for map in highland-reach twin-lakes foundry-plains; do
+  for seed in {1..10}; do
+    union=${styles[$(((seed-1)%3))]}
+    opponent=${opponents[$((seed-1))]}
+    size=medium
+    if ((seed % 2 == 0)); then size=large; fi
+    matches+=("$map $size $seed $union $opponent")
+  done
+done
+for size in small medium large; do
+  for opening in idle rush builder; do
+    matches+=("highland-reach $size 42 armor $opening")
+  done
+done
+export logs
+printf '%s\n' "${matches[@]}" | xargs -P "${JOBS:-4}" -n 5 bash -c '
+  file="$logs/$1-$2-$3-$4-$5.log"
+  scripts/union-matches.sh "$@" > "$file" 2>&1
+  result=$?
+  grep "^RESULT" "$file" || result=1
+  if grep -q "ERROR:" "$file"; then result=1; fi
+  if ((result)); then echo "Check $file" >&2; fi
+  exit "$result"
+' _
