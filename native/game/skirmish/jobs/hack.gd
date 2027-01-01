@@ -1,6 +1,7 @@
 extends RefCounted
 ## Hackers share the match counter but have no footprint. Only the Bureau
 ## or the operator appears in the field index and can be attacked.
+const RETRY := 60
 const Gate = preload("gate.gd")
 const Veil = preload("veil.gd")
 const Operations = preload("res://game/catalogs/operations.gd")
@@ -70,6 +71,8 @@ static func problem(g, s, h: Dictionary, op: String, id: int) -> String:
 	if not spec:
 		return "Unknown operation"
 	if h.rest:
+		if h.state == "idle":
+			return "Wait a second before another break-in"
 		return "Cut off for %d more seconds" % ceili(h.rest / 60.0)
 	if not spec.peace and g.phase != "combat":
 		return "Only after war is declared"
@@ -121,7 +124,10 @@ static func start(g, s, h: Dictionary, op: String, id: int) -> String:
 static func stop(g, h: Dictionary) -> String:
 	if not h or g.finished() or not h.op:
 		return "Choose an active hacker"
+	var cancelled: bool = h.state == "breaking"
 	_leave(g, h, "")
+	if cancelled:
+		h.rest = RETRY
 	sync(g)
 	return ""
 

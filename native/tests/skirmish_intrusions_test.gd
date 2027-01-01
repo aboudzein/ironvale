@@ -64,6 +64,7 @@ func _veil(owner: String) -> void:
 	g.refresh(s, true)
 	check(s.sees(u.pos) and s.contacts().any(func(c): return c.id == u.id), "Sight penetrates the veil")
 	s.unhack(h)
+	g.update(1)
 	s.researched.append("ghost")
 	s.hack(h, "investigate", f.plant.id)
 	g.update(32)

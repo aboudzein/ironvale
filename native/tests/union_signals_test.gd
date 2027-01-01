@@ -239,6 +239,7 @@ func _support() -> void:
 			s.unhack(h.id)
 			for site in g.player.buildings:
 				Fog.remember(s, site)
+		g.update(1) # Allow a cancelled break-in to clear.
 		state.counter = "cannon"
 		Signals.step(s, state)
 		_check(h.op == "blackout", "Cut power after being repelled by guns")

@@ -250,7 +250,8 @@ static func _hacker(g, s, h: Dictionary) -> bool:
 	elif "hack" not in origin.get("can", []):
 		return false
 	if h.get("state") in ["idle", "cut"]:
-		return not h.op and not h.target and not h.held and not h.work and (h.state == "cut") == (h.rest > 0)
+		return not h.op and not h.target and not h.held and not h.work \
+				and (h.rest > 0 if h.state == "cut" else h.rest <= Hack.RETRY)
 	if h.get("state") not in ["breaking", "connected"] or h.rest or h.trace >= 1:
 		return false
 	if (h.seat and not origin.working) or (h.unit and (origin.moving or origin.inside)):

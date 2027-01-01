@@ -26,6 +26,7 @@ func _initialize() -> void:
 		_operator(owner)
 		_training(owner)
 		_losses(owner)
+		_repeat(owner)
 	print("Skirmish signals: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
 
@@ -142,7 +143,9 @@ func _connections(owner: String) -> void:
 	check(s.hack(b.id, "investigate", f.plant.id) != "", "No stacking")
 	s.declare_war()
 	check(s.hackable(b.id, "blackout") == "" and s.hackable(b.id, "lock", f.plant.id) != "", "Preview operation and target")
-	check(s.unhack(a.id) == "" and s.hack(a.id, "blackout", f.plant.id) == "", "Change assignment")
+	check(s.unhack(a.id) == "", "Leave the first assignment")
+	g.update(1)
+	check(s.hack(a.id, "blackout", f.plant.id) == "", "Change assignment")
 	check(s.hack(b.id, "lock", f.factory.id) == "", "Lock a production line")
 	f.bureau.raising = 2
 	g.finish_site(f.bureau)
@@ -304,3 +307,25 @@ func _losses(owner: String) -> void:
 	Weapon.hit(g, f.bureau, f.bureau.hp, v.hq)
 	Weapon.resolve(g)
 	check(not s.hackers and not s.crew_used and not f.mine.breaches and not f.factory.breaches, "Lose every seat and free crew")
+
+
+func _repeat(owner: String) -> void:
+	var f := _field(owner)
+	var s = f.s
+	var g: Game = f.g
+	s.recruit(f.bureau.id)
+	s.recruit(f.bureau.id)
+	var h: Dictionary = s.hackers.front()
+	g.events.clear()
+	for i in 50:
+		s.hack(h.id, "investigate", f.plant.id)
+		s.unhack(h.id)
+	check(g.events.filter(func(e): return e.type == "alert" and e.kind == "breach").size() == 1, "One warning per attempt")
+	var copy := Save.restore(Save.capture(g))
+	check(copy != null and copy.side(owner).hack(h.id, "investigate", f.plant.id) != "", "Save the retry pause")
+	g.update(1)
+	s.declare_war()
+	g.events.clear()
+	check(s.hack(h.id, "investigate", f.plant.id) == "" and s.hack(s.hackers.back().id, "blackout", f.plant.id) == "",
+			"After the pause, two operations may share the target")
+	check(g.events.filter(func(e): return e.type == "alert" and e.kind == "breach").size() == 1, "One warning per affected building")
