@@ -67,6 +67,21 @@ static func _rows(h, body: Rect2, least: float, count: int, paint: Callable, res
 		paint.call(row, i)
 
 
+## When only one row is left, everything stands side by side: a picture, a word
+## below it, and the last place counts the rest.
+static func _tiles(h, body: Rect2, count: int, paint: Callable) -> void:
+	var shown := mini(6, count)
+	var w := body.size.x / shown
+	for i in shown:
+		var cell := Rect2(body.position + Vector2(i * w, 0), Vector2(w, body.size.y))
+		if i > 0:
+			h.draw_rect(Rect2(cell.position.x, cell.position.y+4, 1, cell.size.y-8), Sidebar.HAIRLINE)
+		if i == shown - 1 and count > shown:
+			h.label("+%d" % (count - i), cell.position.x, cell.get_center().y, 15, h.MUTED, w, Sidebar.CENTER)
+			return
+		paint.call(cell, i)
+
+
 static func _hover(h, r: Rect2, key: String) -> void:
 	if r.has_point(h.pointer):
 		h.box(r.grow(-1), Color("2b3437"), Color.TRANSPARENT, 2)
@@ -92,6 +107,17 @@ static func _trucks(c, r: Rect2) -> void:
 	var body := _lid(h, r, "TRUCKS", note, h.RED if stuck > 0 else h.GREEN)
 	if trucks.is_empty():
 		_empty(h, body, "NO TRUCKS", "A %s sends one to the ore" % _named("truck"))
+		return
+	if body.size.y < THIN * 3 and trucks.size() > 2:
+		_tiles(h, body, trucks.size(), func(cell: Rect2, i: int) -> void:
+			var t: Dictionary = trucks[i]
+			var state: String = c.truck_state(t)
+			var halted := state in ["idle", "blocked", "paused"]
+			_hover(h, cell, "site/%d" % t.home)
+			Sidebar.truck(h, Vector2(cell.get_center().x, cell.position.y+12), h.RED if halted else h.WHITE)
+			h.meter(Rect2(cell.get_center().x-16, cell.position.y+22, 32, 3), t.cargo, Sidebar.ALLOY if Freight.drives(t) else h.GOLD)
+			var word: String = Freight.WORDS.get(state, "") if Freight.drives(t) else words.get(state, state.to_upper())
+			h.label(word, cell.position.x, cell.end.y-8, h.fitted(word, cell.size.x-4, 12, 9), h.RED if halted else h.CYAN, cell.size.x, Sidebar.CENTER))
 		return
 	_rows(h, body, THIN, trucks.size(), func(row: Rect2, i: int) -> void:
 		var t: Dictionary = trucks[i]
@@ -119,6 +145,18 @@ static func _lines(c, r: Rect2) -> void:
 	var body := _lid(h, r, "PRODUCTION", note, h.CYAN if busy > 0 else h.GOLD)
 	if list.is_empty():
 		_empty(h, body, "NOTHING TRAINS UNITS YET", "Build a %s" % _named("produce"))
+		return
+	if body.size.y < ROW * 2 and list.size() > 1:
+		_tiles(h, body, list.size(), func(cell: Rect2, i: int) -> void:
+			var b: Dictionary = list[i]
+			_hover(h, cell, "site/%d" % b.id)
+			Cards.structure(h, Rect2(cell.position.x+3, cell.position.y+1, cell.size.x-6, cell.size.y-15), b.kind, Color.WHITE, b.level)
+			var word := "IDLE"
+			if not b.working:
+				word = "DARK" if b.on else "OFF"
+			elif not b.queue.is_empty():
+				word = "%d%%" % floori(100 * (b.progress[0] if not b.progress.is_empty() else 0.0))
+			h.label(word, cell.position.x, cell.end.y-8, 13, h.RED if not b.working else (h.GOLD if b.queue.is_empty() else h.CYAN), cell.size.x, Sidebar.CENTER))
 		return
 	_rows(h, body, ROW, list.size(), func(row: Rect2, i: int) -> void:
 		var b: Dictionary = list[i]

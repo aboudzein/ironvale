@@ -8,8 +8,12 @@ const Cards = preload("res://client/skirmish/console/cards.gd")
 const Selection = preload("res://client/skirmish/console/selection.gd")
 const Squad = preload("res://client/skirmish/console/squad.gd")
 const Keys = preload("res://client/skirmish/console/keys.gd")
+const Hacks = preload("res://client/skirmish/console/hacks.gd")
+const Freight = preload("res://client/skirmish/console/freight.gd")
 const WIDTH := 356.0
 const PAD := 16.0
+## Right of the buttons that belong to an alert.
+const BESIDE := 422.0
 const ORDERS := {
 	"hold": "Stay put and fire at anything in range.",
 	"guard": "Pick a place. The units go there, fight whatever they meet and hold it.",
@@ -24,12 +28,15 @@ const LINES := {
 	"help": "Field manual    H", "pause": "Pause    P", "extensions": "Manage extensions    E",
 	"survey": "Start a new game    N", "cancel": "Clear the selection    Esc",
 	"lookouts": "Lookouts you hold. Send Vanguard to a gold flag for permanent sight.",
-	"army": "Select every unit    G", "city": "Power, money, crew and repairs", "military": "Production, radar and research",
-	"defense": "Guns, shields, bunkers and walls", "cancel_job": "Cancel the last order and get everything back",
+	"army": "Select every unit    G", "city": "Power, money, crew, repairs and freight", "military": "Production, radar, hackers and research",
+	"defense": "Guns, shields, veils, bunkers and walls", "cancel_job": "Cancel the last order and get everything back",
 	"switch": "Switch it off to save power. Production and orders wait.",
 	"rally": "Pick the place new units go to when they are ready",
 	"leave": "Send everyone inside back out",
 	"halt": "Call off the work and get back the part that isn’t built",
+	"abandon": "Stop the project and get back the part that isn’t done",
+	"unhack": "Leave now. Nobody finds out, and the trace fades.",
+	"dismiss": "Send this hacker away. The crew is free again, the credits are not.",
 }
 
 
@@ -47,6 +54,18 @@ static func draw(c) -> void:
 		"producer": _producer(c, parts[1])
 		"site", "alert":
 			_line(h, "Go there" + ("    Backspace for the newest" if parts[0] == "alert" else ""), parts[0] == "alert")
+		"recruit": _hire(c)
+		"hacker": _hacker(c, parts[1].to_int())
+		"op": _operation(c, parts[1])
+		"project": _project(c, parts[1])
+		"trade": _trade(c, parts[1])
+		"unhack", "dismiss": _line(h, LINES[parts[0]], h.pointer.x < h.size.x - h.WIDTH)
+		"shut":
+			_line(h, "Without power there is nothing to hack. They are out at once." if c.zone_at(h.pointer) == "shut" else "Give it power again", true, BESIDE)
+		"defend":
+			var why: String = c.defenseless()
+			_line(h, why if why != "" else "Break-ins take twice as long, and intruders are found twice as fast", true, BESIDE)
+		"incoming": _line(h, "Go to where they will strike", true)
 		"rebuild": _line(h, "Rebuild it on the same spot with an Engineering Yard crew", true)
 		"page": _line(h, "Page %s of %s" % [parts[2], parts[1].capitalize()])
 		"upgrade": _upgrade(c)
@@ -79,6 +98,8 @@ static func card(h, title: String, blocks: Array, tag := "", tint := Color.TRANS
 		total += _height(h, block, inner)
 	total += 10
 	var x: float = h.size.x - h.WIDTH - 14 - WIDTH
+	if h.pointer.x < x:
+		x = h.pointer.x + 24
 	var r := Rect2(x, clampf(h.pointer.y - 60, 14, maxf(14, h.size.y - total - 14)), WIDTH, total)
 	h.box(r, Color("14181af8"), Color("626b6e"), 3, 8)
 	h.gradient(Rect2(r.position + Vector2.ONE, Vector2(WIDTH-2, 33)), Color("3a4246"), Color("262c2f"))
@@ -132,13 +153,13 @@ static func _pairs(h, items: Array, x: float, y: float, w: float) -> void:
 		at += value_w + 15
 
 
-static func _line(h, text: String, left := false) -> void:
+static func _line(h, text: String, left := false, clear := 0.0) -> void:
 	var w := Sidebar.span(text, 15, h.BODY) + 28
 	var y := clampf(h.pointer.y, 28, h.size.y-28)
 	var x: float = h.size.x - h.WIDTH - 14 - w
 	if left:
-		x = h.pointer.x + 22
-		y = clampf(h.pointer.y + 34, 28, h.size.y-28)
+		x = maxf(h.pointer.x + 22, clear)
+		y = clampf(h.pointer.y + (34 if clear == 0 else 0), 28, h.size.y-28)
 	h.box(Rect2(x, y-18, w, 36), Color("14181af5"), Color("626b6e"), 3, 6)
 	h.label(text, x+14, y, 15, h.WHITE, -1, Sidebar.LEFT, h.BODY)
 
@@ -203,6 +224,8 @@ static func _unit(c, kind: String) -> void:
 		["row", [["HEALTH", str(spec.health), h.WHITE], ["DAMAGE", str(spec.damage) if spec.damage > 0 else "–", h.WHITE],
 			["RANGE", str(roundi(spec.range)) if spec.range > 0 else "–", h.WHITE], ["SPEED", str(roundi(spec.speed)), h.WHITE]]],
 	]
+	if spec.get("hack_reach", 0) > 0:
+		blocks.append(["row", [["HACKS WITHIN", str(roundi(spec.hack_reach)), h.CYAN]]])
 	var trouble := ""
 	if not line.is_empty() and line.level < spec.level:
 		trouble = "Upgrade the %s to level %d first." % [Rulebook.name(line.kind), spec.level]
@@ -215,6 +238,100 @@ static func _unit(c, kind: String) -> void:
 	if trouble != "":
 		blocks.append(["note", trouble, h.GOLD])
 	card(h, spec.name.to_upper(), blocks, "MK 1", h.CYAN)
+
+
+# --- Hackers, research and freight -----------------------------------------------
+
+static func _hire(c) -> void:
+	var h = c.h
+	var price: int = Rulebook.Operations.PRICE
+	var blocks := [["row", [["COST", str(price), h.GOLD if c.side.credits >= price else h.RED], ["CREW", "1", h.WHITE if c.side.crew_used < c.side.crew_total else h.RED]]],
+		["text", "Sits down at once. Then pick an operation and click a building you have scouted, or let them defend your base."]]
+	if c.side.crew_used >= c.side.crew_total:
+		blocks.append(["note", "No crew left. Build or upgrade Housing.", h.GOLD])
+	card(h, "HIRE A HACKER", blocks)
+
+
+static func _hacker(c, id: int) -> void:
+	var h = c.h
+	for each: Dictionary in c.hackers():
+		if each.id != id:
+			continue
+		var now := Hacks.status(c, each)
+		var text := "Free. Pick an operation, then click a building you have scouted."
+		var note := "The trace fades when nobody is connected."
+		match each.state:
+			"breaking":
+				text = "Breaking into their %s. Inside in %s." % [now.where, Rulebook.seconds(now.left)]
+				note = "%s starts then, and so does the trace." % Hacks.operation(each.op).capitalize()
+			"connected":
+				text = "Guards your base. Break-ins take twice as long and are traced twice as fast."
+				note = "Nobody traces a defender."
+				if each.target:
+					text = "Inside their %s. Traced in %s." % [now.where, Rulebook.seconds(now.left)]
+					note = "Leave before that and nothing happens. Too late, and they see %s." % ("the operator" if each.unit else "your Bureau")
+			"cut":
+				text = "They traced the connection. Back in %s." % Rulebook.seconds(now.left)
+				note = "They know where it came from."
+		card(h, Hacks.callsign(c, id), [["text", text], ["note", note, h.MUTED]], now.title, now.tint)
+
+
+static func _operation(c, op: String) -> void:
+	var h = c.h
+	var rules: Dictionary = Rulebook.Operations.spec(op)
+	var blocks := []
+	if rules.trace > 0:
+		blocks.append(["row", [["BREAKS IN", Rulebook.seconds(rules.break_in), h.WHITE], ["TRACED AFTER", Rulebook.seconds(Hacks.safe(c, op)), h.GOLD]]])
+	blocks.append(["text", rules.text])
+	blocks.append(["level", "ON", "Your own base" if rules.break_in <= 0 else ("Any building you have scouted" if rules.on.is_empty() else Rulebook.prey(op).left(1).to_upper() + Rulebook.prey(op).substr(1)), "", h.CYAN])
+	if rules.trace > 0:
+		blocks.append(["note", "A full trace cuts the hacker off for %d seconds and shows them where you sit." % Rulebook.Operations.REST, h.MUTED])
+	var running: bool = c.hacker().get("op", "") == op
+	var reason: String = "" if running else c.refusal(op)
+	if reason != "":
+		blocks.append(["note", reason + ".", h.GOLD])
+	card(h, "%s    /    %d" % [rules.name.to_upper(), Rulebook.Operations.ids().find(op) + 1], blocks, "RUNNING" if running else ("" if reason == "" else "NOT NOW"), h.CYAN if running else h.RED)
+
+
+static func _project(c, id: String) -> void:
+	var h = c.h
+	var b: Dictionary = c.line()
+	if b.is_empty():
+		return
+	var rules: Dictionary = Rulebook.Projects.spec(id)
+	var blocks := [["row", [["COST", Sidebar.grouped(rules.price), h.GOLD if c.side.credits >= rules.price else h.RED], ["TIME", Rulebook.seconds(Rulebook.Projects.seconds(id)), h.WHITE], ["LAB", "LEVEL %d" % rules.level, h.WHITE]]],
+		["text", rules.text]]
+	var tag := ""
+	if id in c.side.researched:
+		tag = "DONE"
+		blocks.append(["note", "It stays, even if the Lab falls.", h.MUTED])
+	elif b.project == id:
+		tag = "RUNNING"
+		blocks.append(["note", "The work is lost if the Lab falls before it is done.", h.MUTED])
+	else:
+		var reason: String = c.side.researchable(b.id, id)
+		if reason == "Takes a second Lab":
+			reason = "This Lab has made its choice at this level. A second Lab can take the other one"
+		blocks.append(["note", "One of the two at each level. A second Lab can take the other." if reason == "" else reason + ".", h.MUTED if reason == "" else h.GOLD])
+	card(h, rules.name.to_upper(), blocks, tag, h.GREEN if tag == "DONE" else h.CYAN)
+
+
+static func _trade(c, mode: String) -> void:
+	var h = c.h
+	var b: Dictionary = c.line()
+	if b.is_empty():
+		return
+	var stock: Array = c.brief().stock
+	var text: String = {
+		"hold": "The trucks finish their trip and stay home.",
+		"sell": "Each trip takes %d alloy and brings %d credits when the truck reaches the edge of the map." % [b.stats.lot, b.stats.sell],
+		"buy": "Each trip costs %d credits and brings %d alloy when the truck is back." % [b.stats.buy, b.stats.lot],
+		"auto": "Buys below %d alloy and sells above %d. Standing orders set both numbers." % [stock[0], stock[1]],
+	}[mode]
+	var blocks := [["text", text]]
+	if mode != "hold":
+		blocks.append(["note", "Whoever destroys the truck on the road destroys the goods.", h.MUTED])
+	card(h, "%s    /    %d" % [mode.to_upper(), Freight.MODES.find(mode) + 1], blocks, "NOW" if b.trade == mode else "", h.GOLD)
 
 
 static func _producer(c, kind: String) -> void:

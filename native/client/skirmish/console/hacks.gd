@@ -78,6 +78,11 @@ static func operation(op: String) -> String:
 	return str(Rulebook.Operations.spec(op).get("name", op)).to_upper()
 
 
+## Seconds inside a building until the trace is full, with what the Lab has found.
+static func safe(c, op: String) -> float:
+	return Rulebook.Operations.spec(op).trace / c.side.boost("ghost")
+
+
 static func article(title: String) -> String:
 	return ("an " if title.left(1) in Rulebook.VOWELS else "a ") + title
 
@@ -134,7 +139,7 @@ static func keys(c) -> Array:
 static func face(c) -> Array:
 	var each: Dictionary = c.hacker()
 	var list := [c.building().get("id", 0), c.building().get("level", 0), each.get("id", 0), c.parting(), c.h.view.get("hack", {}), c.h.view.get("aim", ""),
-		c.side.credits >= Rulebook.Operations.PRICE, c.side.crew_used < c.side.crew_total]
+		c.side.credits >= Rulebook.Operations.PRICE, c.side.crew_used < c.side.crew_total, c.side.boost("ghost")]
 	for seat: Dictionary in c.seated():
 		list.append([seat.hash(), c.manned(seat), c.side.due(seat.id)])
 	for op in Rulebook.Operations.ids():
@@ -174,7 +179,7 @@ static func draw(c, r: Rect2) -> void:
 		var title := "HIRE A HACKER TO USE THESE"
 		if each.get("seat", 0) and not c.manned(each):
 			title = "NO POWER AT THE BUREAU"
-		elif each.get("op", "") != "":
+		elif each.get("seat", 0) and each.op != "":
 			title = "%s IS BUSY. LEAVE FIRST" % callsign(c, each.id)
 		elif not each.is_empty():
 			title = "%s HAS TO STAND STILL" % callsign(c, each.id) if each.unit else "OPERATIONS FOR %s" % callsign(c, each.id)
@@ -279,7 +284,7 @@ static func _operation(c, r: Rect2, op: String, slot: int, each: Dictionary) -> 
 		h.draw_rect(r.grow(-1), h.GOLD if armed else h.CYAN, false, 1.5)
 	h.area(r, "op/" + op)
 	var tint: Color = Sidebar.QUIET if reason != "" else (h.GOLD if armed else (h.CYAN if running else h.WHITE))
-	var limit := Rulebook.seconds(rules.trace) if rules.trace > 0 else "NEVER"
+	var limit := Rulebook.seconds(safe(c, op)) if rules.trace > 0 else "NEVER"
 	var title: String = rules.name.to_upper()
 	if r.size.x < 100:
 		var top := r.position.y + minf(9, r.size.y * 0.29)

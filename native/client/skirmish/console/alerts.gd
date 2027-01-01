@@ -205,7 +205,9 @@ static func _detail(c, event: Dictionary) -> String:
 			return "Construction finished" if thing.has("stats") else "Waiting for orders"
 		"shut": return "The intruders are out"
 		"traced":
-			return "They know this %s now" % Rulebook.name(thing.kind) if thing.get("owner") == c.side.id else "A hacker sat here. Click to go there."
+			if thing.get("owner") != c.side.id:
+				return "Their hacker sat here"
+			return "They know this building now" if thing.has("stats") and thing.has("ready") else "They can see this squad now"
 	return ""
 
 

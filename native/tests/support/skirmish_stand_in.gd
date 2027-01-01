@@ -272,6 +272,9 @@ class Party extends RefCounted:
 		return {"kind": b.kind, "level": b.level, "hp": b.hp, "max_hp": b.max_hp, "working": b.working, "why": b.why, "queue": b.queue, "progress": b.progress,
 			"credits": foe.credits, "alloy": foe.alloy, "supply": foe.supply, "demand": foe.demand, "attack": intercept}
 
+	func boost(project: String) -> float:
+		return Projects.spec(project).factor if project in researched else 1.0
+
 	func researchable(lab: int, project: String) -> String:
 		var b: Dictionary = game.find(lab)
 		var rules: Dictionary = Projects.spec(project)

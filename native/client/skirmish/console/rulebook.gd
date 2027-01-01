@@ -10,6 +10,7 @@ const Projects = preload("res://game/catalogs/projects.gd")
 const TABS := ["city", "military", "defense"]
 const LEVELS := 3
 const VOWELS := "AEIOU"
+const ALIKE := {"weapon": "powered gun", "produce": "building that trains units", "power": "plant"}
 static var structures = Buildings:
 	set(book):
 		structures = book
@@ -117,12 +118,15 @@ static func desk(kind: String) -> String:
 	return "produce" if not trained(kind).is_empty() else ""
 
 
-## The names of everything an operation works on, as "Refinery or Freight Terminal".
+## What an operation works on, as "Refinery or Freight Terminal". More than two
+## kinds go by what they have in common.
 static func prey(op: String) -> String:
-	return _keep("prey/" + op, func():
-		var on: Array = Operations.spec(op).on
-		return structures.ids().filter(func(kind): return kind != "hq" and on.any(func(job): return spec(kind).jobs.has(job))).map(func(kind): return name(kind))
-	).slice(0, 2).reduce(func(sum, each): return sum + " or " + each)
+	var on: Array = Operations.spec(op).on
+	var found := _keep("prey/" + op, func():
+		return structures.ids().filter(func(kind): return kind != "hq" and on.any(func(job): return spec(kind).jobs.has(job))).map(func(kind): return name(kind)))
+	if found.size() > 2:
+		return ALIKE.get(on[0], "%s or %s" % [found[0], found[1]])
+	return " or ".join(found)
 
 
 ## Every unit a building can train, in the order of the buildings.
