@@ -12,6 +12,7 @@ extends SceneTree
 ##
 ##   select=army    with every unit selected, or the kind of one building
 ##   tab=military   with another tab open
+##   hackers=1      with hackers inside buildings of both sides and the Bureau open
 const Camera = preload("res://client/input/camera.gd")
 const Commands = preload("res://client/skirmish/commands.gd")
 const Field = preload("res://client/skirmish/field.gd")
@@ -21,7 +22,7 @@ const THREATS := "res://modules/threats/module.gd"
 const TICK := 1.0 / 60.0
 const WARM := 60
 const FRAMES := 240
-var _options := {"select": "", "tab": "city"}
+var _options := {"select": "", "tab": "city", "hackers": "0"}
 
 
 class Packs extends RefCounted:
@@ -97,11 +98,31 @@ func _run() -> void:
 	quit()
 
 
+## Three desks of each side at work on the nearest buildings they can use.
+func _break_in(game) -> void:
+	for s in game.sides:
+		var foe = game.enemy(s.id)
+		for b in foe.buildings:
+			s.scouted[b.id] = b.duplicate(true)
+		var bureau: Dictionary = s.buildings.filter(func(b): return b.kind == "bureau")[0]
+		for op in ["investigate", "siphon", "lock"]:
+			# The crews of both armies are full, and nobody has to pay here.
+			game.Hack.create(game, s, bureau.id, 0)
+			for id in s.scouted:
+				if s.hack(s.hackers.back().id, op, id) == "":
+					break
+
+
 func _measure(war: bool) -> void:
 	var stage := Stage.new("highland-reach", Vector2(2140, 1450))
 	stage.battlefield()
+	if _options.hackers == "1":
+		stage.put("player", "bureau", -700, 860, 3)
+		stage.put("rival", "bureau", 700, 860, 3)
 	stage.open(war)
 	var game := stage.game
+	if _options.hackers == "1":
+		_break_in(game)
 	var camera := Camera.new()
 	camera.size = Vector2(1600, 900)
 	camera.center = stage.middle - Vector2(900, 0)
@@ -117,6 +138,8 @@ func _measure(war: bool) -> void:
 	hud.console.open(_options.tab)
 	if _options.select == "army":
 		orders.view.army = game.player.units.map(func(u): return u.id)
+	elif _options.hackers == "1":
+		orders.view.sites = [game.player.buildings.filter(func(b): return b.kind == "bureau")[0].id]
 	elif _options.select != "":
 		orders.view.sites = [game.player.buildings.filter(func(b): return b.kind == _options.select)[0].id]
 	var frames := []

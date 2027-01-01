@@ -7,8 +7,9 @@ extends SceneTree
 ##     --detail=high scene=match select=barracks out=/tmp/barracks.png
 ##
 ##   scene    match, a real base under attack in the real battlefield, or a scene
-##            of the stand-in: opening, base, blackout, poor
-##   later    1 adds the buildings and units planned after 0.11, stand-in only
+##            of the stand-in: opening, base, blackout, poor, signals with hackers
+##            on both sides, a Lab and a Terminal
+##   later    1 adds the buildings and units planned after 0.12, stand-in only
 ##   tab      city, military or defense      page    page of that tab
 ##   select   kind of the building or unit to select, `army` for every unit
 ##   placing  kind in hand                   menu    directives, economy, help, pause, won, survey
