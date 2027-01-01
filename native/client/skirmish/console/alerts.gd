@@ -44,7 +44,6 @@ func tick(c) -> void:
 	_beat = (_beat + 1) % BEAT
 	if _beat == 0 or _rows.is_empty():
 		_watch(c)
-	_settle(c)
 	var now := Time.get_ticks_msec()
 	if c.h.menu == "" and _last > 0:
 		advance(minf((now - _last) / 1000.0, 0.1))
@@ -135,8 +134,8 @@ func hear(c, events: Array) -> void:
 		if event.kind == "breach" and c.game.find(id).get("breaches", []).is_empty():
 			continue
 		_add(c, event)
-	_watch(c)
-	_settle(c)
+		if event.kind == "breach":
+			_watch(c)
 
 
 func _add(c, event: Dictionary) -> void:
@@ -226,6 +225,8 @@ func point(positions: Dictionary) -> void:
 ## A row moves while it slides in and changes while it fades. In between it only
 ## matters which rows there are and what they offer.
 func face(c) -> Array:
+	# The tray has been looked at by now, so its height is the one of this frame.
+	_settle(c)
 	var list := [c.h.menu]
 	for note: Dictionary in notes:
 		var old := age(note)

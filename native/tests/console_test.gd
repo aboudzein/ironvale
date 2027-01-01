@@ -110,6 +110,11 @@ func _run() -> void:
 		for complete in [false, true]:
 			await _states(height, complete)
 			await _reach(height, complete)
+		await _signals(height)
+	await _hints()
+	await _hackers()
+	await _workplaces()
+	await _break_ins()
 	await _newcomer()
 	await _card_states()
 	await _wall_job()
@@ -122,6 +127,7 @@ func _run() -> void:
 	_table()
 	await _new_game()
 	await _real_match()
+	await _real_signals()
 	await _wave_modes()
 	hud.free()
 	Rulebook.structures = Rulebook.Buildings
@@ -310,6 +316,374 @@ func _states(height: int, complete: bool) -> void:
 		_clean("%s on page %s" % [name, page])
 		_check("back" in _keys() or page in ["won", "lost"], "Page %s has no way back" % page)
 	hud.menu = ""
+
+
+# --- Hackers, research and freight -------------------------------------------------
+
+## Words may be left out for want of room, but never cut in the middle.
+func _whole(what: String) -> void:
+	var cut: Array = hud.texts.filter(func(item): return "…" in item[0]).map(func(item): return item[0])
+	_check(cut.is_empty(), "%s shortens %s" % [what, ", ".join(cut)])
+
+
+## Every state a Bureau, an operator, a Lab, a Terminal or a break-in can be in.
+func _scenes() -> Dictionary:
+	var desk := func(g, view): view.sites = [g.of("bureau").id]
+	var lab := func(g, view): view.sites = [g.of("lab").id]
+	var yard := func(g, view): view.sites = [g.of("freight").id]
+	var team := func(g, view): view.army = [g.of("operator").id]
+	var all := func(g, change: Dictionary): for each in g.player.hackers: each.merge(change, true)
+	return {
+		"a busy Bureau": desk,
+		"a new Bureau": func(g, view):
+			desk.call(g, view)
+			g.of("bureau").merge({"level": 1, "stats": g.book.stats("bureau", 1)}, true)
+			g.player.hackers.clear(),
+		"a Bureau without a hacker or the money for one": func(g, view):
+			desk.call(g, view)
+			g.player.hackers.clear()
+			g.player.credits = 40
+			g.player.crew_used = g.player.crew_total,
+		"a Bureau in a ceasefire": func(g, view):
+			desk.call(g, view)
+			g.phase = "prep"
+			all.call(g, {"op": "", "target": 0, "state": "idle", "trace": 0.4}),
+		"a dark Bureau": func(g, view):
+			desk.call(g, view)
+			all.call(g, {"op": "", "target": 0, "state": "idle"})
+			g.of("bureau").merge({"working": false, "powered": false, "why": "Low power"}, true),
+		"a Bureau in training": func(g, view):
+			desk.call(g, view)
+			g.of("bureau").merge({"queue": ["operator", "operator"], "progress": [0.4]}, true),
+		"a Bureau far from everything": func(g, view):
+			desk.call(g, view)
+			g.reachable = false
+			all.call(g, {"op": "", "target": 0, "state": "idle", "trace": 0.0}),
+		"a Bureau that knows nothing": func(g, view):
+			desk.call(g, view)
+			g.scouted.clear()
+			all.call(g, {"op": "", "target": 0, "state": "idle", "trace": 0.0}),
+		"a Bureau at the last second": func(g, view):
+			desk.call(g, view)
+			all.call(g, {"op": "investigate", "target": g.of("factory", "rival").id, "state": "connected", "work": 1.0, "trace": 0.99}),
+		"a hacker on defense": func(g, view):
+			desk.call(g, view)
+			g.player.hackers[0].merge({"op": "defend", "target": 0, "state": "connected", "trace": 0.0}, true),
+		"a second thought": func(g, view):
+			desk.call(g, view)
+			g.player.hackers[0].merge({"op": "", "target": 0, "state": "idle"}, true)
+			hud.console.act("dismiss/%d" % g.player.hackers[0].id),
+		"a free operator": team,
+		"a moving operator": func(g, view):
+			team.call(g, view)
+			g.of("operator").moving = true,
+		"a connected operator": func(g, view):
+			team.call(g, view)
+			g.player.hackers.back().merge({"op": "siphon", "target": g.of("refinery", "rival").id, "state": "connected", "trace": 0.6}, true),
+		"four operators": func(g, view):
+			for i in 3:
+				g.hacker(g.player, 0, g.spawn(g.player, "operator", Terrain.START[0]).id)
+			view.army = g.units.filter(func(u): return u.kind == "operator").map(func(u): return u.id),
+		"a busy Lab": lab,
+		"a new Lab": func(g, view):
+			lab.call(g, view)
+			g.player.researched = []
+			g.of("lab").merge({"level": 1, "project": "", "research": 0.0, "finished": []}, true),
+		"a Lab without money": func(g, view):
+			lab.call(g, view)
+			g.player.credits = 99
+			g.of("lab").merge({"level": 3, "project": "", "research": 0.0}, true),
+		"a dark Lab": func(g, view):
+			lab.call(g, view)
+			g.of("lab").merge({"working": false, "why": "Low power"}, true),
+		"a second Lab": func(g, view): view.sites = [g.build(g.player, "lab", 3, Terrain.START[0]).id],
+		"a Lab that is done": func(g, view):
+			lab.call(g, view)
+			g.player.researched = Rulebook.Projects.ids()
+			g.of("lab").merge({"level": 3, "project": "", "finished": ["mining", "loaders", "grid"]}, true),
+		"a selling Terminal": yard,
+		"a Terminal with a history": func(g, view):
+			yard.call(g, view)
+			for i in 8:
+				hud.console.hear([{"type": "trade", "side": "player", "id": g.of("freight").id, "way": ["sell", "buy"][i % 2], "amount": 140, "alloy": 10, "pos": Vector2.ZERO}])
+				g.time += 700,
+		"a Terminal on AUTO with one truck": func(g, view):
+			yard.call(g, view)
+			g.of("freight").trade = "auto"
+			g.player.orders.state.stock = [490, 500]
+			g.trucks.pop_back(),
+		"a Terminal with its trucks blocked": func(g, view):
+			yard.call(g, view)
+			g.player.credits = 5
+			g.player.alloy = 3
+			for t in g.trucks:
+				t.state = "blocked",
+		"an armed operation": func(g, view):
+			desk.call(g, view)
+			view.aim = "hack"
+			view.hack = {"hacker": g.hacker(g.player, g.of("bureau").id).id, "op": "takeover"},
+		"a refused target": func(g, view):
+			desk.call(g, view)
+			view.aim = "hack"
+			view.hack = {"hacker": g.hacker(g.player, g.of("bureau").id).id, "op": "investigate"}
+			view.site_issue = "Leave the current operation first",
+		"a hacked plant": func(g, view): view.sites = [g.of("power").id],
+		"a hacked gun": func(g, view):
+			g.breach(g.of("cannon"), "takeover", 0.5)
+			g.breach(g.of("cannon"), "investigate", 0.1)
+			view.sites = [g.of("cannon").id],
+		"twelve hackers and five break-ins": func(g, _view):
+			for i in 9:
+				g.hacker(g.player, g.of("bureau").id, 0, {"op": "investigate", "target": g.of(["hq", "barracks", "refinery"][i % 3], "rival").id, "state": "connected", "work": 1.0, "trace": i * 0.11})
+			for kind in ["factory", "radar", "hq", "yard", "depot"]:
+				g.breach(g.of(kind), "siphon", 0.5),
+		"no attack in sight": func(g, _view): g.player.intercept = {},
+		"an attack without a time": func(g, _view): g.player.intercept = {"size": 1, "target": 0, "pos": Vector2.ZERO, "in": -1},
+		"a trace in both directions": func(g, _view):
+			g.player.hackers[0].merge({"op": "", "target": 0, "state": "cut", "rest": 3600}, true)
+			g.events.append_array([
+				{"type": "hack", "side": "player", "id": g.player.hackers[0].id, "op": "investigate", "target": 0, "pos": Vector2.ZERO, "state": "cut", "why": "Connection traced"},
+				{"type": "hack", "side": "player", "id": g.player.hackers[1].id, "op": "investigate", "target": 0, "pos": Vector2.ZERO, "state": "left", "why": "Nothing answers there"},
+				{"type": "alert", "side": "player", "kind": "traced", "id": g.of("bureau").id, "pos": g.of("bureau").pos},
+				{"type": "alert", "side": "player", "kind": "traced", "id": g.of("operator").id, "pos": g.of("operator").pos},
+				{"type": "alert", "side": "player", "kind": "traced", "id": g.of("hq", "rival").id, "pos": Vector2(9000, 1700)}]),
+	}
+
+
+func _signals(height: int) -> void:
+	for state: String in _scenes():
+		var g := StandIn.new("signals")
+		var c := _open(g, height)
+		c.look()
+		_scenes()[state].call(g, hud.view)
+		c.hear(g.events)
+		g.events.clear()
+		c.alerts.advance(1.0)
+		await _drawn()
+		_clean("%s at %d" % [state, height])
+		_whole("%s at %d" % [state, height])
+	var g := StandIn.new("signals")
+	var c := _open(g, height)
+	for tab in Rulebook.TABS:
+		c.open(tab)
+		await _drawn()
+		_clean("The %s tab of a base with a Bureau at %d" % [tab, height])
+	g.player.flows = {"siphoned": 128450, "stolen": 128450, "sold": 128450, "bought": 128450}
+	for orders in [{}, {"hackers": 12, "siphon": 5000, "stock": [490, 500], "projects": Rulebook.Projects.ids()}, {"hackers": 0, "siphon": 0, "stock": [0, 10], "watch": false, "guard": false, "projects": []}]:
+		g.player.orders.state.merge(orders, true)
+		for page in ["directives", "economy", "help"]:
+			hud.menu = page
+			await _drawn()
+			_clean("Page %s with a Bureau at %d" % [page, height])
+			if page != "economy":
+				_whole("Page %s with a Bureau at %d" % [page, height])
+	hud.menu = ""
+
+
+## Everything new explains itself, in the sidebar and on the field.
+func _hints() -> void:
+	for pair in [["bureau", ["op/", "hacker/", "recruit/", "unhack/", "dismiss/", "train/operator", "incoming", "shut/", "defend"]], ["lab", ["research/", "project/", "abandon"]], ["freight", ["trade/"]], ["operator", ["op/"]]]:
+		for height in [720, 900, 1200]:
+			var g := StandIn.new("signals")
+			var c := _open(g, height)
+			c.look()
+			if pair[0] == "operator":
+				hud.view.army = [g.of("operator").id]
+			else:
+				hud.view.sites = [g.of(pair[0]).id]
+				g.player.hackers[2].merge({"state": "idle", "rest": 0}, true)
+			c.alerts.advance(1.0)
+			await _drawn()
+			var places: Array = hud.regions.filter(func(region): return pair[1].any(func(key): return region[1].begins_with(key)))
+			for part in c.stack._parts:
+				places.append_array(part.hints.filter(func(hint): return hint[1].begins_with("project/")))
+			for place in places:
+				hud.pointer = place[0].get_center()
+				await _drawn()
+				_check(not c.stack.get_node("hint").drawn == 0 and hud.texts.size() > 0, "Nothing explains " + place[1])
+				var said: int = hud.texts.size()
+				# The hint lies over the rest, so only look at its own words.
+				hud.texts = hud.texts.slice(maxi(0, said - 12))
+				_check(hud.clipped.is_empty(), "The hint of %s at %d cuts off %s" % [place[1], height, hud.clipped])
+				_check(hud.texts.all(func(item): return item[1].end.y < height and item[1].position.x > 0), "The hint of %s leaves a %d pixel window" % [place[1], height])
+			hud.pointer = Vector2(-1, -1)
+
+
+func _hackers() -> void:
+	var g := StandIn.new("signals")
+	var c := _open(g)
+	var bureau := g.of("bureau")
+	var team: Array = g.player.hackers
+	hud.view.sites = [bureau.id]
+	await _drawn()
+	_check(c.desk() == "hack" and _says("SIGNALS BUREAU") and _says("HIRE A HACKER"), "A Bureau should show its desks")
+	_check(range(7).all(func(i): return c.card(i) == "op/" + Rulebook.Operations.ids()[i]), "Number keys should choose operations")
+	_check(c.card(7) == "unhack/%d" % team[0].id and c.card(8) == "train/operator", "Eight leaves and nine trains")
+	_check(c.hacker().id == team[0].id and c.refusal("siphon") == "Leave the current operation first", "Without a free hacker the first one is in hand")
+	# The next free hacker takes over until somebody is picked.
+	g.player.recruit(bureau.id)
+	c.look()
+	var fresh: int = g.player.hackers.back().id
+	_check(c.hacker().id == fresh and c.refusal("siphon") == "" and c.card(7) == "", "A free hacker should be next")
+	_check(c.act("hacker/%d" % team[1].id) and c.hacker().id == team[1].id, "A picked hacker should stay in hand")
+	g.player.unhack(team[1].id)
+	c.look()
+	_check(c.hacker().id == team[1].id or c.hacker().op == "", "Whoever is in hand can work")
+	c.act("hacker/%d" % fresh)
+	_check(g.player.hack(fresh, "takeover", g.of("cannon", "rival").id) == "", "Take a gun")
+	c.look()
+	_check(c.hacker().id == team[1].id, "With something to do, the next free hacker comes in hand")
+	await _drawn()
+	_check(_says("TAKE OVER") and _says("Cannon") and _says("15 s"), "A row should say what, where and how long")
+	_check(c.refusal("blackout") == "" and c.refusal("open") == "Scout a Gate first", "Name what has to be scouted: " + c.refusal("open"))
+	g.reachable = false
+	c.look()
+	_check(c.refusal("lock") == "Out of reach", "Say what is too far away")
+	g.phase = "prep"
+	c.look()
+	_check(c.refusal("lock") == "Only after war is declared" and c.refusal("investigate") == "Out of reach" and c.refusal("defend") == "", "A ceasefire limits hackers")
+	await _drawn()
+	_check(_says("WAR ONLY") and _says("TOO FAR"), "A dark button should say why")
+	# Sending somebody away takes two presses in a row.
+	g.phase = "combat"
+	var gone: int = team[1].id
+	_check(c.act("dismiss/%d" % gone) and c.parting() == gone, "The first press should only ask")
+	await _drawn()
+	_check(_says("NO REFUND. SURE?"), "The button should ask")
+	c.act("city")
+	_check(c.act("dismiss/%d" % gone) and not c.act("dismiss/%d" % gone), "Another key in between forgets the question")
+	var desk := _region("hacker/%d" % gone)
+	hud.view.sites = [bureau.id]
+	c.act("hacker/%d" % gone)
+	await _drawn()
+	desk = _region("hacker/%d" % gone)
+	g.player.dismiss(gone)
+	_check(hud.hit(desk.get_center()) == "block", "A hacker who is gone can still be clicked")
+	# Browsing puts the desks away, and asking for a hacker brings them back.
+	c.open("city")
+	_check(c.desk() == "" and c.card(0) == "build/power", "Cards should push the desks aside")
+	_check(c.act("hacker/%d" % fresh) and c.desk() == "hack", "A hacker should bring the desks back")
+	hud.view.sites = []
+	c.look()
+	_check(not c.act("hacker/%d" % fresh) and c.desk() == "", "Without its Bureau in hand, somebody has to select it")
+	# An operator has the same controls.
+	var squad := g.of("operator")
+	hud.view.army = [squad.id]
+	c.look()
+	_check(c.desk() == "hack" and c.card(1) == "op/siphon" and c.card(8) == "" and c.hacker().unit == squad.id, "An operator should hack like a desk")
+	squad.moving = true
+	c.look()
+	_check(c.refusal("investigate") == "Stand still to connect", "An operator has to stand still")
+	await _drawn()
+	_check(_says("HAS TO STAND STILL"), "The panel should say so")
+	hud.view.army = [squad.id, g.of("tank").id]
+	c.look()
+	_check(c.desk() == "" and c.card(0).begins_with("build/"), "A mixed group keeps the build cards")
+	# The same hacker has the same name everywhere, and nobody shares it.
+	var names := {}
+	for i in 60:
+		names[Console.Hacks.callsign(c, g.hacker(g.player, bureau.id).id)] = true
+	_check(names.size() == 60, "Two hackers answer to one name")
+
+
+func _workplaces() -> void:
+	var g := StandIn.new("signals")
+	var c := _open(g)
+	var lab := g.of("lab")
+	hud.view.sites = [lab.id]
+	await _drawn()
+	_check(c.card(0) == "research/mining" and c.card(5) == "research/barrels" and c.card(6) == "", "Number keys should choose projects")
+	_check("abandon" in _keys() and "research/loaders" not in _keys(), "A running project can only be stopped")
+	_check("research/ghost" in _keys() and _says("ONE AT A TIME") and _says("LEVEL 3") and _says("NEEDS A SECOND LAB"), "The others should say what they wait for")
+	_check(_says("1,500") == false and _says("19 s left"), "A busy Lab should count down")
+	g.player.abandon(lab.id)
+	await _drawn()
+	_check(_says("1,500") and _says("50 s") and _says("OR"), "A free Lab should offer a choice with price and time")
+	g.player.credits = 200
+	_check(c.card(3) == "research/ghost", "A project keeps its key without the money")
+	var yard := g.of("freight")
+	hud.view.sites = [yard.id]
+	await _drawn()
+	_check(c.card(0) == "trade/hold" and c.card(3) == "trade/auto" and _says("SELLING") and _says("OUTBOUND"), "A Terminal should show its trade and its trucks")
+	_check(_says("+120") and _says("−160") and _says("Buy < 40") and _says("Sell > 200"), "A Terminal should show its prices and limits")
+	c.hear([{"type": "trade", "side": "player", "id": yard.id, "way": "sell", "amount": 140, "alloy": 10, "pos": yard.pos}])
+	await _drawn()
+	_check(_says("SOLD") and _says("+140") and _says("Just now"), "A Terminal should show what a trip brought")
+	# The ledger tells what hackers and freight moved.
+	hud.view.sites = []
+	hud.menu = "economy"
+	await _drawn()
+	for text in ["SIPHONED", "+1,260", "STOLEN", "−420", "ALLOY SOLD", "ALLOY BOUGHT", "HACKERS", "Somebody is inside your Power Plant"]:
+		_check(_says(text), "The ledger leaves out " + text)
+	hud.menu = ""
+
+
+func _break_ins() -> void:
+	var g := StandIn.new("signals")
+	# A loaded game brings no events, and the intruders are in there all the same.
+	g.events.clear()
+	var c := _open(g)
+	c.look()
+	await _drawn()
+	var plant := g.of("power")
+	var coil := g.of("tesla")
+	_check(c.alerts.notes.size() == 2 and _says("Break-in at Power Plant") and _says("The plant gives no power.") and _says("Found in 11 s"), "A break-in should say where, what and how long")
+	_check(_says("Break-in at Tesla Coil") and _says("Inside in 9 s"), "So should one that is still going on")
+	for key in ["shut/%d" % plant.id, "shut/%d" % coil.id, "defend"]:
+		_check(hud.hit(_region(key).get_center()) == key, "No button for " + key)
+	c.alerts.advance(60)
+	for i in 9:
+		g.alert("ready", {"id": 5000 + i, "pos": Vector2(i, i)})
+	c.hear(g.events)
+	_check(c.alerts.notes.size() == c.alerts.MOST + 2 and c.alerts.notes[0].kind == "breach" and c.alerts.notes[1].kind == "breach", "A break-in should stay on top until it is over")
+	coil.breaches.clear()
+	await _frames(8)
+	_check(c.alerts.notes.filter(func(note): return note.kind == "breach").size() == 1, "When they leave, the alert should go")
+	# Pulling the plug throws them out. Don't forget to put it back.
+	plant.merge({"on": false, "breaches": [], "spell": {}}, true)
+	await _frames(8)
+	c.alerts.advance(1.0)
+	await _drawn()
+	_check(_says("Power Plant is off") and _says("SWITCH ON") and "shut/%d" % plant.id in _keys(), "What was switched off should be offered back")
+	# The headquarters can't be switched off, and Defend knows who is free.
+	g.breach(g.of("hq"), "investigate", 0.5)
+	c.hear([{"type": "alert", "side": "player", "kind": "breach", "id": g.player.hq, "pos": Vector2.ZERO}])
+	c.alerts.advance(1.0)
+	await _drawn()
+	_check("shut/%d" % g.player.hq not in _keys() and "defend" in _keys(), "The headquarters has no switch")
+	_check(c.defenseless() == "" and c.spare().unit == g.of("operator").id, "The operator is free")
+	g.of("operator").moving = true
+	_check(c.spare().is_empty() and c.defenseless() == "Every hacker is busy", "Nobody is free: " + c.defenseless())
+	g.player.hackers[0].merge({"op": "defend", "target": 0, "state": "connected"}, true)
+	await _frames(8)
+	await _drawn()
+	_check(_says("DEFENDING") and "defend" not in _keys(), "One defender is enough")
+	g.player.hackers.clear()
+	_check(c.defenseless() == "Hire a hacker at the Signals Bureau", "Say where to get one")
+	g.structures.erase(g.of("bureau"))
+	c.look()
+	_check(c.defenseless() == "Build a Signals Bureau and hire a hacker", "Say what to build")
+	# Everybody at work has a line, whatever is selected.
+	g = StandIn.new("signals")
+	c = _open(g)
+	hud.view.sites = [g.of("refinery").id]
+	await _drawn()
+	for each in g.player.hackers.slice(0, 2):
+		_check(hud.hit(_region("unhack/%d" % each.id).get_center()) == "unhack/%d" % each.id, "No way out for a hacker at work")
+	_check(_says("READING THE ENEMY") and _says("12 units to Radar Station") and _says("1:24") and _says("3,420"), "An investigator should say what it reads")
+	_check(c.place_of("incoming") == g.of("radar").pos, "The attack should lead to its target")
+	g.player.unhack(g.player.hackers[0].id)
+	await _drawn()
+	_check(not _says("READING THE ENEMY") and c.place_of("incoming") == Console.NOWHERE, "The reading should end with the connection")
+	c.hear([{"type": "hack", "side": "player", "id": g.player.hackers[1].id, "op": "blackout", "target": 0, "pos": Vector2.ZERO, "state": "left", "why": "Nothing answers there"}])
+	await _drawn()
+	_check(_says("Nothing answers there"), "A connection that ends by itself should say why")
+
+
+func _frames(count: int) -> void:
+	for i in count:
+		hud.queue_redraw()
+		await process_frame
 
 
 # --- Every card in two clicks ------------------------------------------------------
@@ -770,6 +1144,104 @@ func _real_match() -> void:
 			_check(pair[0].has(key), "The stand-in invents " + key)
 	for key in ["id", "name", "hq", "credits", "alloy", "supply", "demand", "dark", "crew_used", "crew_total", "builders_used", "builders_total", "earned", "per_minute", "size", "orders", "strike_ticks"]:
 		_check(key in g.player and key in twin.player, "Both sides of the stand-in need " + key)
+
+
+## Hackers on both sides under the rules the game ships with.
+func _real_signals() -> void:
+	var home := Terrain.START[0]
+	var g := Skirmish.new({"commander": false, "seed": 5}, home)
+	var side := g.player
+	var c := _open(g)
+	side.credits = 60000
+	g.rival.credits = 60000
+	var put := func(owner, kind: String) -> Dictionary:
+		for i in 400:
+			var at: Vector2 = home + Vector2.from_angle(i * 2.4) * (240 + i * 4)
+			if side.problem(kind, at) in ["", "Requires Radar Station", "Requires Vehicle Works"]:
+				return g.structure(owner, kind, at)
+		return {}
+	for kind in ["power", "power", "power", "power", "district", "factory", "radar", "bureau", "lab", "freight"]:
+		put.call(side, kind)
+		g.refresh(side, true)
+	var bureau: Dictionary = side.buildings.filter(func(b): return b.kind == "bureau")[0]
+	# The Union gets its own Bureau and a plant within reach.
+	for kind in ["power", "power", "bureau"]:
+		put.call(g.rival, kind)
+		g.refresh(g.rival, true)
+	g.update(1.0)
+	_check(side.declare_war() == "", "No war")
+	var plant: Dictionary = g.rival.buildings.filter(func(b): return b.kind == "power").back()
+	hud.view.sites = [bureau.id]
+	await _drawn()
+	_check("recruit/%d" % bureau.id in _keys() and side.recruit(bureau.id) == "", "Hire the first hacker")
+	await _drawn()
+	var me: int = c.hacker().get("id", 0)
+	_check(me > 0 and c.refusal("blackout") == "" and c.refusal("open") == "Scout a Gate first", "The real rules should answer the same questions: %s, %s" % [c.refusal("blackout"), c.refusal("open")])
+	_check(side.hack(me, "blackout", plant.id) == "", "Break into their plant")
+	for step in 4:
+		g.update(4.0)
+		c.hear(g.events)
+		g.events.clear()
+		await _drawn()
+		_clean("Seconds %d of a real break-in" % (step * 4 + 4))
+		_whole("Seconds %d of a real break-in" % (step * 4 + 4))
+	_check(_says("BLACKOUT") and "unhack/%d" % me in _keys(), "A connection should be on the screen")
+	# Now they do the same.
+	var mine: Dictionary = side.buildings.filter(func(b): return b.kind == "power").back()
+	var theirs: Dictionary = g.rival.buildings.filter(func(b): return b.kind == "bureau")[0]
+	g.rival.scouted[mine.id] = mine.duplicate(true)
+	_check(g.rival.recruit(theirs.id) == "" and g.rival.hack(g.rival.hackers[0].id, "blackout", mine.id) == "", "The Union breaks in")
+	c.hear(g.events)
+	g.events.clear()
+	c.alerts.advance(1.0)
+	await _drawn()
+	_check(_says("Break-in at Power Plant") and _says("Inside in"), "A real break-in should raise the alarm")
+	g.update(13.0)
+	c.hear(g.events)
+	g.events.clear()
+	await _drawn()
+	_check(_says("The plant gives no power.") and _says("Found in") and mine.why == "Blacked out by hackers", "The alarm should say what it does")
+	_clean("A real blackout")
+	_check(side.switch(mine.id) == "", "Pull the plug")
+	g.update(0.1)
+	c.hear(g.events)
+	g.events.clear()
+	await _frames(8)
+	c.alerts.advance(1.0)
+	await _drawn()
+	_check(mine.breaches.is_empty() and _says("Power Plant is off"), "Switching it off should throw them out")
+	# A Lab and a Terminal.
+	var lab: Dictionary = side.buildings.filter(func(b): return b.kind == "lab")[0]
+	side.switch(mine.id)
+	hud.view.sites = [lab.id]
+	await _drawn()
+	_check("research/armor" in _keys() and side.research(lab.id, "armor") == "", "Start a project")
+	g.update(3.0)
+	await _drawn()
+	_check(_says("COMPOSITE ARMOR") and "abandon" in _keys(), "A project should be on the screen")
+	_clean("A real project")
+	hud.view.sites = [side.buildings.filter(func(b): return b.kind == "freight")[0].id]
+	side.trade(hud.view.sites[0], "sell")
+	g.update(1.0)
+	await _drawn()
+	_check(_says("SELLING") and "trade/hold" in _keys(), "A Terminal should be on the screen")
+	_clean("A real Terminal")
+	hud.menu = "economy"
+	await _drawn()
+	_clean("A real ledger with hackers")
+	hud.menu = ""
+	# What the stand-in makes up has to exist.
+	var twin := StandIn.new("signals")
+	_check(side.hackers[0].keys() == twin.player.hackers[0].keys(), "Hackers look different: %s" % [side.hackers[0].keys()])
+	g.rival.hack(g.rival.hackers[0].id, "investigate", mine.id)
+	g.update(0.1)
+	var real: Array = mine.breaches[0].keys() if not mine.breaches.is_empty() else []
+	var made: Array = twin.of("power").breaches[0].keys()
+	real.sort()
+	made.sort()
+	_check(real == made, "Break-ins look different: %s" % [real])
+	for key in ["hackers", "researched", "flows"]:
+		_check(key in side and key in twin.player, "Both sides of the stand-in need " + key)
 
 
 func _wave_modes() -> void:

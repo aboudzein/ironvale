@@ -87,6 +87,8 @@ func _run() -> void:
 	await _arrows()
 	await _truth()
 	await _numbers()
+	await _wires()
+	await _desks()
 	await _battle()
 	hud.free()
 	Rulebook.structures = Rulebook.Buildings
@@ -545,6 +547,128 @@ func _numbers() -> void:
 	await _agree("Mute")
 	hud.view.targeting = true
 	await _agree("Aiming a strike")
+
+
+## Everything that hackers, Labs and freight change, one at a time.
+func _wires() -> void:
+	for pair in [["bureau", "military"], ["lab", "military"], ["freight", "city"], ["power", "defense"], ["operator", "city"], ["", "city"], ["", "military"], ["armed", "city"]]:
+		var g := StandIn.new("signals")
+		await _open(g)
+		hud.console.open(pair[1])
+		if pair[0] == "operator":
+			hud.view.army = [g.of("operator").id]
+		elif pair[0] == "armed":
+			hud.view.sites = [g.of("bureau").id]
+			hud.view.aim = "hack"
+			hud.view.hack = {"hacker": g.player.hackers[0].id, "op": "lock"}
+		elif pair[0] != "":
+			hud.view.sites = [g.of(pair[0]).id]
+		for change in _signals(g):
+			change[1].call()
+			await _agree("%s on the %s tab after %s" % [pair[0] if pair[0] else "nothing", pair[1], change[0]])
+
+
+func _signals(g) -> Array:
+	var team: Array = g.player.hackers
+	var lab: Dictionary = g.of("lab")
+	var yard: Dictionary = g.of("freight")
+	var plant: Dictionary = g.of("power")
+	return [
+		["a trace", func(): team[0].trace = 0.71],
+		["a break-in", func(): team[1].work = 0.9],
+		["a connection", func(): team[1].merge({"state": "connected", "work": 1.0, "trace": 0.1}, true)],
+		["a rest", func(): team[2].rest = 300],
+		["a return", func(): team[2].merge({"state": "idle", "rest": 0, "trace": 0.4}, true)],
+		["an intruder's trace", func(): plant.breaches[0].merge({"trace": 0.8, "left": 4}, true)],
+		["an intruder inside", func(): g.of("tesla").breaches[0].merge({"op": "takeover", "state": "connected", "left": 12}, true)],
+		["a second intruder", func(): g.breach(plant, "investigate", 0.2)],
+		["a defender", func(): team[2].merge({"op": "defend", "state": "connected", "trace": 0.0}, true)],
+		["a new plan of attack", func(): g.player.intercept = {"size": 31, "target": plant.id, "pos": plant.pos, "in": 9.0}],
+		["their bank", func(): g.rival.credits = 12],
+		["their production", func(): g.of("factory", "rival").progress[0] = 0.8],
+		["a project", func(): lab.research = 0.9],
+		["a finished project", func():
+			lab.merge({"project": "", "research": 0.0, "finished": ["armor", "loaders"]}, true)
+			g.player.researched = ["armor", "loaders"]],
+		["Ghost Protocols", func(): g.player.researched = ["armor", "loaders", "ghost"]],
+		["a turn of the trucks", func(): for t in g.trucks: if t.get("kind") == "freight": t.merge({"state": "trading", "progress": 0.5, "cargo": 0.0}, true)],
+		["a new trade", func(): yard.trade = "auto"],
+		["other limits", func(): g.player.orders.state.stock = [70, 90]],
+		["an empty store", func(): g.player.alloy = 2],
+		["a hire", func(): g.hacker(g.player, g.of("bureau").id)],
+		["a raise", func(): g.of("bureau").merge({"level": 2, "stats": g.book.stats("bureau", 2)}, true)],
+		["a march", func(): g.of("operator").moving = true],
+		["a farewell", func(): team.remove_at(3)],
+		["new scouting", func(): g.scouted.erase(g.of("cannon", "rival").id)],
+		["a wall of distance", func(): g.reachable = false],
+		["peace", func(): g.phase = "prep"],
+		["an empty bank", func(): g.player.credits = 3],
+		["a full house", func(): g.player.crew_used = g.player.crew_total],
+		["a power cut", func():
+			g.of("bureau").merge({"working": false, "why": "Low power"}, true)
+			lab.merge({"working": false, "why": "Low power"}, true)
+			yard.working = false],
+		["an end to it all", func():
+			plant.breaches.clear()
+			g.of("tesla").breaches.clear()
+			team.clear()],
+	]
+
+
+## A trace moves fifteen times a second. Nothing else has to because of it.
+func _desks() -> void:
+	var home := Terrain.START[0]
+	var g := Skirmish.new({"commander": false, "seed": 5}, home)
+	g.player.credits = 90000
+	g.rival.credits = 90000
+	var put := func(owner, kind: String) -> Dictionary:
+		for i in 400:
+			var at: Vector2 = home + Vector2.from_angle(i * 2.4) * (240 + i * 4)
+			if g.player.problem(kind, at) in ["", "Requires Radar Station", "Requires Vehicle Works"]:
+				var b: Dictionary = g.structure(owner, kind, at)
+				g.refresh(owner, true)
+				return b
+		return {}
+	for kind in ["power", "power", "power", "district", "factory", "radar"]:
+		put.call(g.player, kind)
+	var bureau: Dictionary = put.call(g.player, "bureau")
+	var victim: Dictionary = {}
+	for kind in ["power", "power"]:
+		victim = put.call(g.rival, kind)
+	var theirs: Dictionary = put.call(g.rival, "bureau")
+	g.update(0.5)
+	g.player.declare_war()
+	var mine: Dictionary = g.player.buildings.filter(func(b): return b.kind == "power")[0]
+	g.rival.scouted[mine.id] = mine.duplicate(true)
+	g.player.recruit(bureau.id)
+	g.rival.recruit(theirs.id)
+	_check(g.player.hack(g.player.hackers[0].id, "investigate", victim.id) == "" and g.rival.hack(g.rival.hackers[0].id, "investigate", mine.id) == "", "Nobody breaks in")
+	await _open(g)
+	hud.view.sites = [bureau.id]
+	# Once while they break in, and once while they are connected.
+	for state in ["breaking", "connected"]:
+		await _play(g, 30)
+		_check(g.player.hackers[0].state == state, "The hacker is " + g.player.hackers[0].state)
+		var drawn := await _play(g, 60)
+		for part in ["tray", "bench", "alerts"]:
+			_check(drawn[part] >= 10 and drawn[part] <= 15, "While %s, %s is drawn %d times a second" % [state, part, drawn[part]])
+		for part in ["cards", "tabs", "frame", "stock", "dock", "land", "sight", "clocks"]:
+			_check(drawn[part] <= 2, "While %s, a trace drags %d drawings of %s along" % [state, drawn[part], part])
+		_check(drawn.reading <= 5, "While %s, the reading is drawn %d times a second" % [state, drawn.reading])
+		await _play(g, 420)
+	# The same seen from the plant they are in.
+	hud.view.sites = [mine.id]
+	await _play(g, 30)
+	var drawn := await _play(g, 60)
+	_check(drawn.panel <= 15, "A hacked building is drawn %d times a second" % drawn.panel)
+	_check(drawn.bench == 0 or drawn.bench <= 15, "The deck moves %d times a second" % drawn.bench)
+	# What a click leads to, between two drawings.
+	var out := _region("unhack/%d" % g.player.hackers[0].id)
+	_check(hud.hit(out.get_center()) == "unhack/%d" % g.player.hackers[0].id, "A hacker at work should have a way out")
+	g.player.dismiss(g.player.hackers[0].id)
+	_check(hud.hit(out.get_center()) == "block", "A hacker who is gone can still be told to leave")
+	await _play(g, 8)
+	_check(hud.console.stack.get_node("tray").texts.is_empty(), "A hacker who is gone still has a line")
 
 
 func _changes(g) -> Array:

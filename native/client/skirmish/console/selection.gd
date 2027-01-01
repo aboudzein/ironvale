@@ -28,7 +28,7 @@ static func face(c) -> Array:
 	var view: Dictionary = c.h.view
 	var list := [Stock.face(c), view.placing, view.planning, view.rallying, view.targeting, view.get("aim", ""),
 		view.get("site_issue", ""), view.valid, c.h.camera.inspecting, c.side.get("rate"),
-		c.brief().get("plans", 0) if view.planning else 0, c.missing(view.placing) if view.placing != "" else [], view.get("hack", {}).hash()]
+		c.brief().get("plans", 0) if view.planning else 0, c.missing(view.placing) if view.placing != "" else [], view.get("hack", {}).hash(), c.side.boost("ghost") if view.get("aim", "") == "hack" else 0.0]
 	for b: Dictionary in c.picked:
 		list.append([b.hash(), c.game.sees(b.pos)] if c.picked.size() == 1 else [b.id, b.hp, b.level, b.raising, b.ready, b.on, b.mending])
 	var units: Array = c.squad()
@@ -53,6 +53,8 @@ static func face(c) -> Array:
 				list.append(c.truck_state(t))
 			if b.stats.has("projects"):
 				list.append(c.side.researched.hash())
+			if b.stats.has("seats"):
+				list.append(c.seated().filter(func(each): return each.op != "").size())
 	return list
 
 
