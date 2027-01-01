@@ -1,0 +1,165 @@
+extends RefCounted
+## The shore is public terrain. A building lot still needs reconnaissance,
+## a free footprint and the same placement checks as a player's preview.
+const Harbor = preload("../jobs/harbor.gd")
+const Terrain = preload("res://game/terrain.gd")
+const Buildings = preload("res://game/catalogs/structures.gd")
+const Units = preload("res://game/catalogs/units.gd")
+const SITES := ["shipyard", "coastal", "offshore"]
+const HULLS := ["boat", "lander", "frigate", "submarine"]
+
+
+static func valid(sea: Variant) -> bool:
+	if not sea is Dictionary:
+		return false
+	for kind in SITES:
+		if sea.has(kind) and (not sea[kind] is Vector2 or not Terrain.inside(sea[kind])):
+			return false
+	for key in ["sighted"]:
+		if not sea.get(key, false) is bool:
+			return false
+	return sea.get("survey", 0) is int
+
+
+static func _site(s, state: Dictionary, kind: String) -> Vector2:
+	var shore := Terrain.shore(state.plan.sites[0].pos)
+	var spec := Buildings.spec(kind)
+	for i in 17:
+		var offset := ceili(i / 2.0) * (165 if i % 2 else -165)
+		var bank := Terrain.shore(shore.pos + shore.normal.orthogonal() * offset / Terrain.GROUND)
+		if not bank:
+			continue
+		var p: Vector2 = bank.pos
+		if kind == "coastal":
+			p -= bank.normal * 120 / Terrain.GROUND
+		if not s.intel.known(p) or not Harbor.fits(spec, p, bank.normal.angle()):
+			continue
+		if Terrain.distance(p, state.plan.apron) < spec.radius + 100 or state.plan.sites.any(
+				func(b): return Terrain.distance(p, b.pos) < spec.radius + b.radius + 60):
+			continue
+		if kind == "shipyard" and not Harbor.exit_clear(s.game, s, p, bank.normal.angle()):
+			continue
+		return p
+	return Vector2.INF
+
+
+static func observe(s, state: Dictionary, contacts: Array, fleet: bool) -> bool:
+	var sea: Dictionary = state.sea
+	var changed := false
+	if not sea.get("sighted") and contacts.any(func(c): return c.kind in HULLS):
+		sea.sighted = true
+		sea.survey = 0
+	if s.game.tick < sea.get("survey", 0):
+		return false
+	sea.survey = s.game.tick + 600
+	var shore := Terrain.shore(state.plan.sites[0].pos)
+	if shore.distance > 1450:
+		return false
+	var small: bool = state.limit == 8
+	# A dock and patrols first for Shadow. Air can afford a second
+	# front once the runway is operating. Armor can fight from land.
+	if fleet and state.air.get("tank") and not sea.has("shipyard") and (state.style == "shadow" or
+			(not small and (state.air.has("ready") or sea.get("sighted") or s.game.time >= 600))):
+		var p := _site(s, state, "shipyard")
+		if p != Vector2.INF:
+			sea.shipyard = p
+			changed = true
+	if sea.get("sighted") and not sea.has("coastal"):
+		var p := _site(s, state, "coastal")
+		if p != Vector2.INF and (not changed or Terrain.distance(p, sea.shipyard) > 235):
+			sea.coastal = p
+			changed = true
+	if sea.has("shipyard") and not sea.has("offshore"):
+		for i in s.offshore_deposits():
+			var p: Vector2 = Terrain.DEPOSITS[i]
+			if Terrain.distance(p, sea.shipyard) > 1450:
+				continue
+			if s.ships.any(func(u): return u.kind == "boat" and not u.retreating and Terrain.distance(p, u.pos) <= 480):
+				sea.offshore = p
+				changed = true
+				break
+	return changed
+
+
+# Reserve physical shore sites before the land search spends the last
+# lots. On eight lots a battery takes priority over income from the rig.
+static func reserve(state: Dictionary, kinds: Array) -> void:
+	var sea: Dictionary = state.sea
+	if not sea.has("shipyard") and not sea.has("coastal"):
+		return
+	if state.limit == 8:
+		kinds.assign(["hq", "power", "refinery", "factory", "district", "radar"])
+		for kind in ["shipyard", "airfield", "coastal", "skyguard", "offshore", "bureau"]:
+			if kinds.size() == state.limit:
+				break
+			if sea.has(kind) or (kind == "airfield" and state.air.get("field")) \
+					or (kind == "skyguard" and state.air.get("flak")) or (kind == "bureau" and state.offensive):
+				kinds.append(kind)
+		return
+	for kind in SITES:
+		if not sea.has(kind):
+			continue
+		for old in ["cannon", "gatling", "bunker", "shield", "lab", "veil", "freight", "depot", "yard", "bureau"]:
+			if old in kinds:
+				kinds.erase(old)
+				kinds.append(kind)
+				break
+
+
+static func place(state: Dictionary, kinds: Array, kept: Array) -> void:
+	for kind in SITES:
+		if kind in kinds:
+			kinds.erase(kind)
+			kept.append({"kind": kind, "pos": state.sea[kind], "radius": Buildings.spec(kind).radius})
+
+
+static func train(s, by_kind: Dictionary, counts: Dictionary, state: Dictionary) -> int:
+	var sea: Dictionary = state.sea
+	if not sea.has("shipyard"):
+		return 0
+	if not by_kind.has("shipyard"):
+		return Buildings.price("shipyard") if by_kind.has("radar") and by_kind.has("district") else 0
+	var dock: Dictionary = by_kind.shipyard[0]
+	if not dock.working or dock.queue:
+		return 0
+	var goals := {"boat": 1}
+	if sea.get("sighted") or s.scouted.values().any(func(b): return b.kind == "offshore"):
+		goals.submarine = 1
+	if state.limit > 8:
+		goals.frigate = 1
+	for kind in goals:
+		if counts.get(kind, 0) >= goals[kind] or s.lost.get(kind, 0) >= 3:
+			continue
+		var spec := Units.spec(kind)
+		if spec.level > dock.level:
+			if counts.get("siege", 0) >= 2 and not state.danger:
+				return Buildings.price("shipyard", dock.level + 1)
+			continue
+		if s.crew_used + spec.crew > s.crew_total or s.alloy < spec.alloy:
+			continue
+		if s.credits < spec.price + 250:
+			return spec.price
+		s.train(dock.id, kind)
+		break
+	return 0
+
+
+# Screen the approaches to our own shore. The first circuit charts the
+# water in front of the slip without consulting unrevealed deposits.
+static func patrol(s, state: Dictionary) -> void:
+	var sea: Dictionary = state.sea
+	if not sea.has("shipyard"):
+		return
+	var bank := Terrain.shore(sea.shipyard)
+	for u in s.ships:
+		if u.retreating or u.order.type != "hold" or u.kind == "lander":
+			continue
+		var reach := 1050 if u.kind == "boat" else 1450
+		var start: Vector2 = bank.pos + bank.normal * 390 / Terrain.GROUND
+		var end: Vector2 = bank.pos + bank.normal * reach / Terrain.GROUND
+		if u.kind == "boat" and sea.has("offshore"):
+			end = sea.offshore + bank.normal * 195 / Terrain.GROUND
+		for i in 5:
+			if Terrain.afloat(end, u.radius) and s.patrol([u.id], start, end) == "":
+				break
+			end = end.lerp(start, 0.3)

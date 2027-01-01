@@ -1,6 +1,7 @@
 extends RefCounted
 ## The first eight sites are deployed at match creation. The same search
 ## continues a few grid points at a time for the paid part of the base.
+const Ports = preload("ports.gd")
 const Rules = preload("res://game/rules.gd")
 const Units = preload("res://game/catalogs/units.gd")
 const Routes = preload("res://game/navigation.gd")
@@ -284,6 +285,8 @@ static func modernize(state: Dictionary, offensive: bool) -> void:
 				kinds.append("skyguard")
 				break
 	state.offensive = offensive
+	if state.has("sea"):
+		Ports.reserve(state, kinds)
 	# This also upgrades 0.11 plans. Keep built sites and their original
 	# footprints wherever possible, including the old player's Tesla.
 	var kept := []
@@ -300,6 +303,8 @@ static func modernize(state: Dictionary, offensive: bool) -> void:
 			plan.retire.append(b.pos)
 			state.started.erase(b.pos)
 	plan.erase("retry")
+	if state.has("sea"):
+		Ports.place(state, kinds, kept)
 	plan.sites = kept
 	plan.opening = kept.size()
 	# Reserve a close footprint before placing the larger buildings. The

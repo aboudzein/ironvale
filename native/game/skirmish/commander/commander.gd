@@ -1,6 +1,7 @@
 extends RefCounted
 ## Only public map landmarks, the side's own records and its observations
 ## enter the plan. Orders in transit are part of the checkpoint too.
+const Ports = preload("ports.gd")
 const Sorties = preload("sorties.gd")
 const Air = preload("air.gd")
 const Buildings = preload("res://game/catalogs/structures.gd")
@@ -57,7 +58,7 @@ func restore(data: Dictionary) -> bool:
 			or not plan.get("retry", false) is bool or (data.has("offensive") and not plan.has("retire")) \
 			or not plan.get("retire", []) is Array:
 		return false
-	if not Sorties.valid(data.get("air", {})):
+	if not Ports.valid(data.get("sea", {})) or not Sorties.valid(data.get("air", {})):
 		return false
 	if not data.get("expected", 0) is int or data.get("expected", 0) < 0:
 		return false
@@ -199,6 +200,8 @@ func tick(g, s) -> void:
 		31:
 			_field(g, s)
 			Sorties.step(s, state)
+			if Terrain.coastal and s.ships:
+				Ports.patrol(s, state)
 		41: Signals.step(s, state)
 		_:
 			if not state.messengers.is_empty():
@@ -247,8 +250,12 @@ func _dispatch(s) -> void:
 		state.initial = 0
 
 
+func _fleet() -> bool:
+	return state.style != "armor"
+
+
 func _air_plan(s, contacts: Array) -> void:
-	Air.plan(s, state, contacts)
+	Air.plan(s, state, contacts, not (state.limit == 8 and state.get("sea", {}).has("shipyard")))
 
 
 func _observe(g, s) -> void:
@@ -267,12 +274,16 @@ func _observe(g, s) -> void:
 				Base.shelter(state.plan, b.pos)
 			state.goal = b.id
 	var contacts: Array = s.contacts()
+	if Terrain.coastal and not state.has("sea"):
+		state.sea = {}
 	_air_plan(s, contacts)
+	if Terrain.coastal and Ports.observe(s, state, contacts, _fleet()):
+		Base.modernize(state, state.offensive)
 	for c in contacts:
 		if c.kind in ["truck", "freight"]:
 			state.truck = {"id": c.id, "pos": c.pos, "at": g.tick}
 			continue
-		if c.kind in ["drone", "jet", "gunship"]:
+		if c.kind in ["drone", "jet", "gunship"] or c.kind in Ports.HULLS:
 			continue
 		var d := Terrain.distance(c.pos, hq.pos)
 		for t in s.trucks:
@@ -414,7 +425,7 @@ func _field(g, s) -> void:
 	var scouts := []
 	var defenders := []
 	for u in s.units:
-		if u.layer == "air" or u.kind == "operator" or u.inside or u.retreating or u.refitting or u.order.type == "enter":
+		if u.layer != "ground" or u.kind == "operator" or u.inside or u.retreating or u.refitting or u.order.type == "enter":
 			continue
 		available.append(u.id)
 		if u.kind == "siege":

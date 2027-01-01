@@ -1,5 +1,6 @@
 extends RefCounted
 ## Spend from the live ledger. An unstarted site is just a reservation.
+const Ports = preload("ports.gd")
 const Base = preload("base.gd")
 const Air = preload("air.gd")
 const Buildings = preload("res://game/catalogs/structures.gd")
@@ -10,7 +11,7 @@ const Refit = preload("../refit.gd")
 const Units = preload("res://game/catalogs/units.gd")
 const Terrain = preload("res://game/terrain.gd")
 const RESTORE := ["power", "refinery", "factory", "barracks", "district", "yard",
-	"flak", "skyguard", "cannon", "gatling", "tesla", "bunker", "radar", "airfield", "shield", "depot", "bureau", "veil", "lab", "freight"]
+	"flak", "skyguard", "cannon", "gatling", "tesla", "bunker", "radar", "airfield", "shield", "depot", "bureau", "veil", "lab", "freight", "shipyard", "coastal", "offshore"]
 
 
 static func _place(s, state: Dictionary, site: Dictionary) -> bool:
@@ -97,6 +98,19 @@ static func _build(s, state: Dictionary, by_kind: Dictionary, occupied: Dictiona
 			defense.append("radar")
 		if _expand(s, state, by_kind, occupied, spare, 0, defense):
 			return
+	if state.has("sea") and (state.sea.has("shipyard") or state.sea.has("coastal")):
+		if _expand(s, state, by_kind, occupied, spare, reserve, ["radar", "district"] if not by_kind.has("district") else ["radar"]):
+			return
+		if _expand(s, state, by_kind, occupied, spare, reserve, Ports.SITES):
+			return
+		if by_kind.has("shipyard") and s.ships and s.crew_total >= 14:
+			var dock: Dictionary = by_kind.shipyard[0]
+			if dock.working and not dock.raising and dock.level < 3 and s.credits >= Buildings.price("shipyard", dock.level + 1) + reserve:
+				if spare < 5:
+					_power(s, plants)
+				else:
+					s.upgrade(dock.id)
+				return
 	if air.get("field") and _expand(s, state, by_kind, occupied, spare, reserve, ["radar", "airfield"]):
 		return
 	if by_kind.has("airfield") and not by_kind.has("district") and _expand(s, state, by_kind, occupied, spare, reserve, ["district"]):
@@ -127,7 +141,7 @@ static func _build(s, state: Dictionary, by_kind: Dictionary, occupied: Dictiona
 		return
 	if Siege.reserve(s, state) and s.game.time >= 1200 and s.credits < 1800:
 		return
-	for kind in ["district", "refinery", "factory", "airfield", "flak", "skyguard", "yard", "bunker", "barracks", "cannon",
+	for kind in ["district", "refinery", "factory", "coastal", "offshore", "airfield", "flak", "skyguard", "yard", "bunker", "barracks", "cannon",
 			"depot", "tesla", "gatling", "shield", "radar", "power", "lab", "freight"]:
 		for b in by_kind.get(kind, []):
 			if b.pos in state.plan.retire or b.raising or b.level == 3 or s.missing(kind):
@@ -253,7 +267,7 @@ static func step(s, state: Dictionary) -> void:
 			by_kind[b.kind] = []
 		by_kind[b.kind].append(b)
 		occupied[b.pos] = true
-		if b.jobs.has("produce") and not b.jobs.has("pads"):
+		if b.jobs.has("produce") and not b.jobs.has("pads") and not b.has("dock"):
 			var post: Vector2 = state.plan.apron
 			if b.kind == "factory":
 				post = Siege.rally(s, state)
@@ -307,7 +321,10 @@ static func step(s, state: Dictionary) -> void:
 		goals = {"flaktrack": 1}.merged(goals)
 	if state.get("air", {}).get("flak") and not by_kind.has("flak") and not by_kind.has("skyguard") and s.credits < 400:
 		return
-	var reserve := 250 + Air.train(s, by_kind.get("airfield", []), counts, state)
+	var reserve := 250
+	if state.has("sea"):
+		reserve += Ports.train(s, by_kind, counts, state)
+	reserve += Air.train(s, by_kind.get("airfield", []), counts, state)
 	var seats := 0
 	if by_kind.has("radar") and state.plan.sites.any(func(site): return site.kind == "bureau"):
 		if not by_kind.has("bureau") or Signals.saving_for_move(s, state, by_kind.bureau[0]):
