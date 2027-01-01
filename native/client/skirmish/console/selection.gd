@@ -4,6 +4,7 @@ extends RefCounted
 ## selected the panel follows the construction crews.
 const Sidebar = preload("res://client/ui/sidebar.gd")
 const Rulebook = preload("res://client/skirmish/console/rulebook.gd")
+const Terrain = preload("res://game/terrain.gd")
 const Cards = preload("res://client/skirmish/console/cards.gd")
 const Bezel = preload("res://client/skirmish/console/bezel.gd")
 const Stock = preload("res://client/skirmish/console/stock.gd")
@@ -13,6 +14,7 @@ const Lab = preload("res://client/skirmish/console/lab.gd")
 const Freight = preload("res://client/skirmish/console/freight.gd")
 const Wing = preload("res://client/skirmish/console/wing.gd")
 const Fleet = preload("res://client/skirmish/console/fleet.gd")
+const Arsenal = preload("res://client/skirmish/console/arsenal.gd")
 const Keys = preload("res://client/skirmish/console/keys.gd")
 const HEAD := Bezel.HEAD
 const SIDE := 8.0
@@ -41,13 +43,14 @@ static func face(c) -> Array:
 	var view: Dictionary = c.h.view
 	var list := [_purse(c), view.placing, view.planning, view.rallying, c.watching, view.targeting, view.get("aim", ""),
 		view.get("site_issue", ""), view.valid, c.h.camera.inspecting, c.side.get("rate"),
-		c.brief().get("plans", 0) if view.planning else 0, [c.missing(view.placing), _berths(c, view.placing)] if view.placing != "" else [], view.get("hack", {}).hash(), view.get("patrol"), Hacks.safe(c, view.hack.op) if view.get("aim", "") == "hack" else 0.0]
+		c.brief().get("plans", 0) if view.planning else 0, [c.missing(view.placing), _berths(c, view.placing), _near_blast(c, view.placing)] if view.placing != "" else [], view.get("hack", {}).hash(), view.get("patrol"), [view.get("zero"), _under_zero(c)], Hacks.safe(c, view.hack.op) if view.get("aim", "") == "hack" else 0.0]
 	for b: Dictionary in c.picked:
 		list.append([_state(b), c.game.sees(b.pos)] if c.picked.size() == 1 else [b.id, b.hp, b.level, b.raising, b.ready, b.on, b.mending])
 	var units: Array = c.squad()
 	for u: Dictionary in units:
 		list.append([u.id, u.hp, u.level])
 	if units.size() == 1:
+		list.append(Arsenal.cover(c, units) != 0)
 		if Wing.flies(units[0]):
 			list.append([Wing.aircraft_face(c, units[0]), c.game.find(units[0].home).get("kind", "")])
 		elif Fleet.sails(units[0]):
@@ -58,7 +61,7 @@ static func face(c) -> Array:
 			list.append([each.state, each.op, each.target])
 	elif not units.is_empty():
 		var wing := units.filter(Wing.flies)
-		list.append([Wing.armed(wing), Squad.stuck(units), units.any(func(u): return u.get("aboard")), wing.filter(func(u): return u.left > 0).map(func(u): return u.id)])
+		list.append([Wing.armed(wing), Arsenal.cover(c, units) != 0, Squad.stuck(units), units.any(func(u): return u.get("aboard")), wing.filter(func(u): return u.left > 0).map(func(u): return u.id)])
 	elif c.picked.size() < 2:
 		# A site counts in the rest of its line, and no site at all shows every job.
 		if c.picked.is_empty() or not c.picked[0].ready:
@@ -75,7 +78,7 @@ static func face(c) -> Array:
 			for t: Dictionary in Freight.trucks(c, b) if b.stats.has("trucks") else []:
 				list.append(c.truck_state(t))
 			if b.owner == c.side.id and b.ready:
-				list.append([unsellable(c, b), c.missing(b.kind)])
+				list.append([unsellable(c, b), c.missing(b.kind), Arsenal.face(c, b)])
 			if b.stats.has("projects"):
 				list.append(c.side.researched.hash())
 			if b.stats.has("seats"):
@@ -104,8 +107,10 @@ static func _purse(c) -> Array:
 static func _state(b: Dictionary) -> Variant:
 	var still := b
 	# These clocks run by themselves. See what the panel hands to `above`.
-	if b.get("rounds") is int or not b.queue.is_empty():
+	if b.get("rounds") is int or not b.queue.is_empty() or b.has("clock") or b.has("ready_in"):
 		still = b.duplicate()
+		for clock in ["clock", "ready_in"]:
+			still.erase(clock)
 		still.progress = b.progress.size()
 		if b.get("rounds") is int:
 			still.erase("cooldown")
@@ -131,6 +136,8 @@ static func draw(c, r: Rect2) -> void:
 		_mode(c, r, "RALLY POINT", c.h.CYAN, "Click an explored place", "New units go there as soon as they are ready.")
 	elif view.targeting:
 		_mode(c, r, "AIRSTRIKE", c.h.RED, "Click a place in sight", "Two jets fly one pass and drop twelve bombs.")
+	elif aim in ["scan", "fire_silo", "protect"]:
+		_strategic(c, r, aim)
 	elif aim == "hack":
 		_break_in(c, r, view.hack)
 	elif aim == "patrol" and view.get("patrol", c.NOWHERE) != c.NOWHERE:
@@ -162,7 +169,13 @@ static func draw(c, r: Rect2) -> void:
 static func _building(c, r: Rect2, b: Dictionary) -> void:
 	var h = c.h
 	var m := Bezel.measure(r)
-	Bezel.heading(c, r, Rulebook.name(b.kind).to_upper(), h.GOLD, "LV %d" % b.level, h.GOLD, true, true, b.kind)
+	var held := Bezel.heading(c, r, Rulebook.name(b.kind).to_upper(), h.GOLD, "LV %d" % b.level, h.GOLD, true, true, b.kind)
+	if Rulebook.pack(b.kind) != "":
+		var sights := Rulebook.sights(b.kind)
+		var mark := Rect2(held.end.x + 4 + (Sidebar.span("HITS " + sights, 12) + 14 if sights != "" else 0.0), held.position.y, 18, 15)
+		if mark.end.x < r.end.x - 60:
+			Cards.piece(h, mark.get_center(), Cards.PACK, 0.85)
+			c.zone(mark, "pack/" + b.kind)
 	var x := r.position.x + SIDE
 	var w := r.size.x - SIDE * 2
 	var y := r.position.y + HEAD + 4
@@ -221,6 +234,9 @@ static func _health(c, r: Rect2, b: Dictionary, state: Array) -> float:
 ## The reason a building stands idle matters more than anything it does.
 static func _status(c, b: Dictionary) -> Array:
 	var h = c.h
+	if not b.get("paid", true) and b.working:
+		# The gauge below has the whole price. Here stands what there is too little of.
+		return ["Waits for %s" % ("%s credits" % Sidebar.grouped(b.stats.price) if c.side.credits < b.stats.price else "%d alloy" % b.stats.alloy), h.GOLD]
 	if b.why != "":
 		return [b.why, Sidebar.QUIET if not b.on else (h.GOLD if b.working or b.raising > 0 else h.RED)]
 	if not b.working:
@@ -236,6 +252,9 @@ static func _status(c, b: Dictionary) -> Array:
 		return ["%d hacker%s at work" % [busy, "" if busy == 1 else "s"] if busy > 0 else "Ready for orders", h.CYAN if busy > 0 else h.GREEN]
 	if b.stats.has("projects"):
 		return ["Working on %s" % Rulebook.Projects.spec(b.project).name if b.project != "" else "No project under way", h.CYAN if b.project != "" else h.GOLD]
+	var strategic := _third(c, b)
+	if not strategic.is_empty():
+		return strategic
 	if b.get("rounds") is int and b.rounds <= 0:
 		return ["Empty until it has reloaded", h.GOLD]
 	if Rulebook.aims(b.kind) == ["air"]:
@@ -249,10 +268,31 @@ static func _status(c, b: Dictionary) -> Array:
 	return ["Ready for orders" if not Rulebook.trained(b.kind).is_empty() else "Working", h.GREEN]
 
 
+## The same for the third tier, or [].
+static func _third(c, b: Dictionary) -> Array:
+	var h = c.h
+	if b.stats.has("blast_reach") and c.side.hq in c.side.caught(b.pos, b.stats.blast_reach):
+		return ["The HQ stands inside its blast", h.GOLD]
+	if b.jobs.has("intercept"):
+		return ["Can stop a missile", h.GREEN] if b.rounds >= Arsenal.COST else ["A missile takes %d rounds" % Arsenal.COST, h.GOLD]
+	var what := Arsenal.deed(b)
+	if what.is_empty():
+		return []
+	if not Arsenal.running(c, b).is_empty():
+		return [{"scan": "Looking from above", "protect": "Its shield holds"}.get(what[0], "Working"), h.CYAN]
+	if Arsenal.wait(b) <= 0:
+		return [{"scan": "Ready to look", "fire_silo": "The missile is ready", "protect": "Ready to protect"}[what[0]], h.GREEN]
+	return [{"scan": "Turning its dishes back", "fire_silo": "Building a missile", "protect": "Recharging"}[what[0]], h.CYAN]
+
+
 static func _numbers(c, r: Rect2, b: Dictionary) -> void:
 	var jobs: Dictionary = Rulebook.spec(b.kind).jobs
 	if b.get("breaches", []):
 		Hacks.intrusion(c, r, b)
+	elif not Arsenal.deed(b).is_empty():
+		Arsenal.gauge(c, r, b)
+	elif jobs.has("intercept"):
+		Arsenal.rounds(c, r, b)
 	elif jobs.has("hack"):
 		Hacks.training(c, r, b)
 	elif jobs.has("research"):
@@ -268,7 +308,11 @@ static func _numbers(c, r: Rect2, b: Dictionary) -> void:
 	elif jobs.has("truck") and not c.truck(b.id).is_empty():
 		_haul(c, r, b, c.truck(b.id))
 	else:
-		Sidebar.gauges(c.h, r, readings(c, b))
+		var items := readings(c, b)
+		if b.stats.has("blast_reach"):
+			items.append(Arsenal.risk(c, b))
+			c.zone(Rect2(r.position + Vector2(r.size.x * (1.0 - 1.0 / items.size()), 0), Vector2(r.size.x / items.size(), r.size.y)), "blast")
+		Sidebar.gauges(c.h, r, items)
 
 
 ## Facts from the rules file, and the draw on the grid if they leave it out.
@@ -641,6 +685,47 @@ static func _asking(h, r: Rect2, ask: String, note: String, tint: Color, way_out
 		h.label(way_out, r.position.x, r.end.y-12, 12, Sidebar.QUIET, r.size.x, Sidebar.CENTER)
 
 
+## Scan, missile and shield wait for a place. A missile asks twice: the first click
+## only pins the place, and then the panel says what the next one does.
+static func _strategic(c, r: Rect2, aim: String) -> void:
+	var h = c.h
+	var b: Dictionary = c.building()
+	var stats: Dictionary = b.get("stats", {})
+	match aim:
+		"scan":
+			var all: bool = stats.get("all", false)
+			_mode(c, r, "SCAN", h.CYAN, "Click any place on the map", ("The whole map for %s, wherever you click." if all else "You see all around it for %s. Veil Towers still hide what they cover.") % Rulebook.seconds(stats.get("lasts", 0)))
+		"protect":
+			_mode(c, r, "PROTECT", Arsenal.VIOLET, "Click a place you can see", "Nothing of yours inside takes damage for %s, not even from a missile." % Rulebook.seconds(stats.get("lasts", 0)))
+		_:
+			if view_zero(c) == c.NOWHERE:
+				_mode(c, r, "LAUNCH", h.RED, "Click where it should land", "%s damage in the middle, %s at its edge. It takes 12 seconds to get there." % [Sidebar.grouped(stats.get("damage", 0)), Sidebar.grouped(stats.get("edge", 0))])
+				return
+			var own := _under_zero(c)
+			Bezel.heading(c, r, "LAUNCH", h.RED, "AIMED", h.RED)
+			var where := Arsenal.whereabouts(c, view_zero(c))
+			_asking(h, r, "Click it again to launch", Arsenal.loss(c, own, "It hits your") if own else "%s. Click elsewhere to move the mark." % where, h.RED if own else h.MUTED, "ESC KEEPS THE MISSILE")
+
+
+static func view_zero(c) -> Vector2:
+	return c.h.view.get("zero", c.NOWHERE) if c.h.view.get("zero") != null else c.NOWHERE
+
+
+## The player's own buildings where the missile would land.
+static func _under_zero(c) -> Array:
+	var b: Dictionary = c.building()
+	if c.h.view.get("aim", "") != "fire_silo" or view_zero(c) == c.NOWHERE or b.is_empty():
+		return []
+	return c.side.caught(view_zero(c), b.stats.get("reach", 0))
+
+
+## What a Reactor would take with it from where the pointer is, or [].
+static func _near_blast(c, kind: String) -> Array:
+	var reach: float = Rulebook.structures.stats(kind, 1).get("blast_reach", 0) if kind != "" else 0.0
+	var at: Vector2 = c.h.view.get("pointer", c.NOWHERE)
+	return c.side.caught(at, reach) if reach > 0 and Terrain.inside(at) else []
+
+
 ## An operation that waits for its target: what to click, what it will do there,
 ## and how long there is. What stops it over this building comes first.
 static func _break_in(c, r: Rect2, order: Dictionary) -> void:
@@ -689,6 +774,11 @@ static func _blueprint(c, r: Rect2, kind: String) -> void:
 	var site: Array = SITES.get(rules.get("site", ""), [])
 	if issue != "":
 		h.label(Sidebar.cut(issue, w, 15, h.BODY), x, y+5, 15, h.RED, w, Sidebar.CENTER, h.BODY)
+	elif _near_blast(c, kind):
+		# It may be built there. But when it falls, this goes with it.
+		var near := _near_blast(c, kind)
+		var hq: bool = c.side.hq in near
+		h.label("The HQ stands inside its blast" if hq else "Its blast reaches %d of your buildings" % near.size(), x, y+5, 15, h.RED if hq else h.GOLD, w, Sidebar.CENTER, h.BODY)
 	elif site and not h.view.valid:
 		h.label(site[0], x, y+5, 15, h.WHITE, w, Sidebar.CENTER, h.BODY)
 	elif strained:

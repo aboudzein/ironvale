@@ -5,6 +5,7 @@ extends RefCounted
 const Terrain = preload("res://game/terrain.gd")
 const Radar = preload("res://client/ui/radar.gd")
 const Sidebar = preload("res://client/ui/sidebar.gd")
+const Arsenal = preload("res://client/skirmish/console/arsenal.gd")
 const PULSE := 1.4
 ## An enemy building, red around a dark middle, and the ring of a radar echo. Both
 ## fade out over the last unit or so, as smooth lines do.
@@ -67,6 +68,7 @@ static func forces(c, bay: Rect2) -> void:
 static func rings(c, bay: Rect2) -> void:
 	var h = c.h
 	var rect := _map(bay)
+	_heavens(c, rect, rect.size / Terrain.WORLD)
 	_alarms(c, rect, rect.size / Terrain.WORLD)
 	h.draw_rect(rect, Radar.FRAME, false, 1.0)
 	for sx in [-1, 1]:
@@ -78,8 +80,12 @@ static func rings(c, bay: Rect2) -> void:
 	h.area(rect, "minimap")
 
 
-static func pulse(c) -> float:
-	return c.alerts.clock() if not c.alerts.fresh().is_empty() else -1.0
+static func pulse(c) -> Array:
+	var flying: Array = c.side.missiles()
+	var list := [c.alerts.clock() if flying or not c.alerts.fresh().is_empty() else -1.0]
+	for each: Dictionary in flying + c.side.scans() + c.side.domes():
+		list.append([each.id, (each.get("pos", Vector2.ZERO) / 60.0).round()])
+	return list
 
 
 static func _ground(c, rect: Rect2, scale: Vector2) -> void:
@@ -231,12 +237,39 @@ static func _shape(corners: int, rings: Array) -> Array:
 	return [points, colors, indices, PackedInt32Array()]
 
 
+## What comes from above: the circle a station looks into, shields, and where a
+## missile will land. Everybody may see that one, so its cross is never in the fog.
+static func _heavens(c, rect: Rect2, scale: Vector2) -> void:
+	var h = c.h
+	for each: Dictionary in c.side.scans():
+		if each.radius <= 0:
+			h.draw_rect(rect.grow(-1.5), Color(h.CYAN, 0.8), false, 1.5)
+			continue
+		_circle(h, rect, rect.position + each.pos * scale, each.radius * scale.x, h.CYAN, 0.16)
+	for each: Dictionary in c.side.domes():
+		_circle(h, rect, rect.position + each.pos * scale, each.radius * scale.x, Arsenal.VIOLET if each.side == c.side.id else Radar.HOSTILE, 0.25)
+	for each: Dictionary in c.side.missiles():
+		var p: Vector2 = rect.position + each.to * scale
+		var tint: Color = h.GOLD if each.side == c.side.id else h.RED
+		var beat := 0.5 + 0.5 * cos(each.left / 30.0 * TAU)
+		_circle(h, rect, p, maxf(7.0, Arsenal.SCAR * scale.x), tint, 0.3 + 0.3 * beat)
+		for d in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
+			h.line(p + d * 5, p + d * 13, tint, 2.0)
+
+
+static func _circle(h, rect: Rect2, p: Vector2, radius: float, tint: Color, fill: float) -> void:
+	if not rect.grow(radius).has_point(p):
+		return
+	h.draw_circle(p, radius, Color(tint, fill), true, -1, true)
+	h.draw_arc(p, radius, 0, TAU, 32, tint, 1.5, true)
+
+
 ## Fresh alerts ring on the map, so a glance tells where to look.
 static func _alarms(c, rect: Rect2, scale: Vector2) -> void:
 	for note: Dictionary in c.alerts.fresh():
 		var age: float = fmod(c.alerts.age(note), PULSE) / PULSE
 		var p: Vector2 = rect.position + note.pos * scale
-		if rect.has_point(p):
+		if note.pos != c.NOWHERE and rect.has_point(p):
 			c.h.draw_arc(p, 3 + age * 11, 0, TAU, 24, Color(note.tint, 1.0 - age), 1.8, true)
 
 

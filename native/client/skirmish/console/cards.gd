@@ -10,6 +10,8 @@ const FOOT := 29.0
 const FACT := 13.0
 ## Whatever can aim up is marked in this color, wherever it is shown.
 const SKY := Color("9fd4ff")
+## Whatever came with a pack.
+const PACK := Color("f2a3d8")
 
 
 # --- Tabs ------------------------------------------------------------------------
@@ -265,6 +267,9 @@ static func _card(c, r: Rect2, kind: String, slot: int, lines: int) -> void:
 		_price(h, r, rules, now)
 	if Rulebook.reaches_up(kind) or Rulebook.aims(kind) == ["hull"]:
 		(skyward if Rulebook.reaches_up(kind) else afloat).call(h, r.position + Vector2(r.size.x - (21 if now.locked else 10), 10.5), Color(SKY, 0.6) if now.locked else SKY)
+	if Rulebook.pack(kind) != "":
+		# Below the lock or the arrow, so that a building can have both.
+		piece(h, r.position + Vector2(r.size.x - 10, 24), Color(PACK, 0.6) if now.locked else PACK)
 	if now.sites.is_empty():
 		_corner(h, r, slot, now.placing, true)
 	h.area(r, "build/" + kind)
@@ -373,6 +378,16 @@ static func badge(h, corner: Vector2, text: String, tint: Color) -> void:
 	var tag := Rect2(corner - Vector2(w, 0), Vector2(w, 13))
 	h.box(tag, Color("0b0e10f0"), tint, 2)
 	h.label(text, tag.position.x, tag.get_center().y-0.5, 12, tint, w, Sidebar.CENTER)
+
+
+## A piece of a puzzle: this building came with a pack.
+static func piece(h, at: Vector2, tint: Color, k := 1.0) -> void:
+	for pass_ in [[1.4, Color("0a0d0e")], [0.0, tint]]:
+		var out: float = pass_[0]
+		h.draw_rect(Rect2(at + Vector2(-5, -3) * k, Vector2(8, 8) * k).grow(out), pass_[1])
+		for knob in [Vector2(-1, -4), Vector2(4, 1)]:
+			h.draw_circle(at + knob * k, 2.1 * k + out, pass_[1], true, -1, true)
+	h.draw_circle(at + Vector2(-4.5, 1) * k, 1.7 * k, Color("0a0d0e"), true, -1, true)
 
 
 static func padlock(h, at: Vector2, tint: Color, k := 1.0) -> void:

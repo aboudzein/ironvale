@@ -6,6 +6,7 @@ const LETTERS := {
 	"inspect": "I", "primary": "Space", "speed": "F", "alert": "Backspace",
 	"hold": "X", "guard": "V", "enter": "J", "mend": "K", "capture": "Y",
 	"patrol": "Z", "land": ",", "mark": ".", "unload": "J",
+	"scan": "Enter", "fire_silo": "Enter", "protect": "Enter",
 }
 ## Keys that are hard to read as the sign they print, for sentences and headings.
 const SPOKEN := {",": "COMMA", ".": "PERIOD"}

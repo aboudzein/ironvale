@@ -12,6 +12,8 @@ const Hacks = preload("res://client/skirmish/console/hacks.gd")
 const Freight = preload("res://client/skirmish/console/freight.gd")
 const Wing = preload("res://client/skirmish/console/wing.gd")
 const Fleet = preload("res://client/skirmish/console/fleet.gd")
+const Arsenal = preload("res://client/skirmish/console/arsenal.gd")
+const Doom = preload("res://client/skirmish/console/doom.gd")
 const WIDTH := 356.0
 const PAD := 16.0
 ## Right of the buttons that belong to an alert.
@@ -25,6 +27,7 @@ const ORDERS := {
 	"patrol": "Pick two places. They go back and forth between them and fight whatever they meet.",
 	"unload": "Put everyone ashore at once. The craft has to lie at a beach. Right-click a beach to send it there first.",
 	"land": "Fly home and stay on the pad until the next order.",
+	"protect": "A ready Bastion Projector puts its shield over them at once, and it moves with them.",
 	"mark": "Pick scouted enemy buildings. With automation on, spare jets bomb them in pairs. Click a marked one to remove it.",
 }
 const SIGHTS := {
@@ -77,6 +80,13 @@ static func draw(c) -> void:
 		"defend":
 			var why: String = c.defenseless()
 			_line(h, why if why != "" else "Break-ins take twice as long, and intruders are found twice as fast", true, BESIDE)
+		"pack": _line(h, "Comes with the pack “%s”" % Rulebook.pack(parts[1]))
+		"deed": _deed(c, parts[1])
+		"blast": _blast(c)
+		"intercept": _rounds(c)
+		"ration": _ration(c)
+		"countdown": _countdown(c, parts[1].to_int())
+		"incoming_missile": _line(h, "Go to where it lands", true)
 		"incoming": _line(h, "Go to where they will strike", true)
 		"aims": _line(h, SIGHTS.get(" ".join(Rulebook.aims(parts[1])), "").format({"land": "land and sea" if Rulebook.coastal() else "the ground"}))
 		"pad": _pad(c, parts[1].to_int())
@@ -111,14 +121,16 @@ static func _lines(h, text: String, px: int, w: float) -> float:
 
 ## A card grows with its blocks. Measuring and drawing share one list, so the
 ## frame always ends where the text does.
-static func card(h, title: String, blocks: Array, tag := "", tint := Color.TRANSPARENT) -> void:
+static func card(h, title: String, blocks: Array, tag := "", tint := Color.TRANSPARENT, before := -1.0) -> void:
 	var inner := WIDTH - PAD * 2
 	var total := 40.0
 	for block in blocks:
 		total += _height(h, block, inner)
 	total += 10
 	var x: float = h.size.x - h.WIDTH - 14 - WIDTH
-	if h.pointer.x < x:
+	if before >= 0:
+		x = before - WIDTH
+	elif h.pointer.x < x:
 		x = h.pointer.x + 24
 	var r := Rect2(x, clampf(h.pointer.y - 60, 14, maxf(14, h.size.y - total - 14)), WIDTH, total)
 	h.box(r, Color("14181af8"), Color("626b6e"), 3, 8)
@@ -193,6 +205,7 @@ static func _building(c, kind: String) -> void:
 		return
 	var now := Cards.state(c, kind)
 	var supply: bool = rules.power < 0
+	var stats: Dictionary = Rulebook.structures.stats(kind, 1)
 	var rows := [
 		["COST", Sidebar.grouped(rules.price), h.GOLD if now.funded else h.RED],
 		["BUILDS IN", Rulebook.seconds(Rulebook.structures.seconds(kind)), h.WHITE],
@@ -204,6 +217,8 @@ static func _building(c, kind: String) -> void:
 	if not facts.is_empty():
 		blocks.append(["row", facts.map(func(fact): return [fact.name, fact.value, h.WHITE])])
 	_aims(h, kind, blocks)
+	if stats.has("blast_reach"):
+		blocks.append(["note", "When it falls it deals %s damage to everything within %d, yours and theirs, and half of that at the edge. Selling it is safe." % [Sidebar.grouped(stats.blast), stats.blast_reach], h.RED])
 	blocks.append(["rule"])
 	for level in Rulebook.LEVELS:
 		var price := "" if level == 0 else Sidebar.grouped(Rulebook.structures.price(kind, level+1))
@@ -215,6 +230,9 @@ static func _building(c, kind: String) -> void:
 		for need in rules.needs:
 			var have: bool = need not in now.missing
 			blocks.append(["level", "NEEDS", Rulebook.name(need), "READY" if have else "MISSING", h.GREEN if have else h.RED])
+	if Rulebook.pack(kind) != "":
+		blocks.append(["rule"])
+		blocks.append(["level", "PACK", Rulebook.pack(kind), "", Cards.PACK])
 	var trouble := ""
 	if not now.locked and rules.get("site") == "deposit" and c.side.offshore_deposits().is_empty():
 		trouble = "No free deposit in sight yet. Scout the sea first."
@@ -304,6 +322,84 @@ static func _pad(c, id: int) -> void:
 	if u.damage > 0:
 		rows.append(["ARMED IN", Rulebook.seconds(left), h.GOLD] if left > 0 else ["ARMS", "%d%%" % ceili(Wing.filled(u) * 100), h.GREEN if u.arms >= 1.0 else h.GOLD])
 	card(h, Rulebook.name(u.kind).to_upper(), [["row", rows], ["text", now.text + "."], ["note", "Click to select it, wherever it is.", h.MUTED]], "PAD %d" % (u.pad + 1), h.CYAN)
+
+
+# --- Strategic weapons -------------------------------------------------------------
+
+static func _deed(c, key: String) -> void:
+	var h = c.h
+	var b: Dictionary = c.building()
+	if b.is_empty() or Arsenal.deed(b).is_empty():
+		return
+	var s: Dictionary = b.stats
+	var rows := []
+	var text := ""
+	var note := ""
+	match key:
+		"scan":
+			rows = [["LASTS", Rulebook.seconds(s.lasts), h.WHITE], ["THEN WAITS", Rulebook.seconds(s.wait), h.WHITE]]
+			text = "Shows the whole map, wherever you aim it." if s.all else "Shows everything in a circle %s across, anywhere on the map." % Sidebar.grouped(s.width * 2)
+			note = "What stands under a Veil Tower stays hidden."
+		"fire_silo":
+			rows = [["DAMAGE", Sidebar.grouped(s.damage), h.WHITE], ["AT THE EDGE", Sidebar.grouped(s.edge), h.WHITE], ["BLAST", str(s.reach), h.WHITE]]
+			text = "Hits any place on the map 12 seconds after launch. Both sides see where it will land. A healthy Command Center survives one."
+			note = "The next one costs %s credits and %d alloy, paid when its clock starts. If the Silo falls, its missile is lost." % [Sidebar.grouped(s.price), s.alloy]
+		"protect":
+			rows = [["LASTS", Rulebook.seconds(s.lasts), h.WHITE], ["THEN WAITS", Rulebook.seconds(s.wait), h.WHITE], ["REACH", str(s.reach), h.WHITE]]
+			text = "Nothing of yours in its circle takes damage, not even from a missile. Pick a place you can see within 2,400."
+			note = "Select units instead, and their PROTECT button makes the shield move with them."
+	var blocks := [["row", rows], ["text", text], ["note", note, h.MUTED]]
+	var why := Arsenal.refusal(c, b)
+	# How long it still takes stands on the panel already.
+	if why != "" and Arsenal.wait(b) <= 0 or not b.working:
+		blocks.append(["note", why + ".", h.GOLD])
+	card(h, "%s    /    %s" % [Arsenal.deed(b)[1], Keys.LETTERS[key].to_upper()], blocks, "READY" if why == "" else "NOT NOW", h.GREEN if why == "" else h.RED)
+
+
+static func _blast(c) -> void:
+	var h = c.h
+	var b: Dictionary = c.building()
+	if not b.get("stats", {}).has("blast_reach"):
+		return
+	var near := Arsenal.blast(c, b.pos, b.stats.blast_reach, b.id)
+	var blocks := [["text", "When it falls it deals %s damage to everything within %d, and half of that at the edge. Selling it is safe." % [Sidebar.grouped(b.stats.blast), b.stats.blast_reach]]]
+	blocks.append(["note", "In reach now: %s." % Arsenal.named(c, near) if near else "Nothing of yours is in reach.", (h.RED if c.side.hq in near else h.GOLD) if near else h.GREEN])
+	card(h, "BLAST", blocks)
+
+
+static func _rounds(c) -> void:
+	var h = c.h
+	var b: Dictionary = c.building()
+	if b.is_empty() or not b.jobs.has("intercept"):
+		return
+	card(h, "ROUNDS", [["row", [["LOADED", "%d/%d" % [b.rounds, b.stats.rounds], h.WHITE], ["EACH TAKES", Rulebook.seconds(b.stats.reload), h.WHITE], ["REACH", str(b.stats.reach), h.WHITE]]],
+		["text", "One round stops the bombs of a jet, a salvo of rockets or a mortar shell%s. A strategic missile takes %d. Batteries that reach the same one add up." % [", or the missile of a Frigate" if Rulebook.coastal() else "", Arsenal.COST]],
+		["note", "Shells of cannons and tanks can’t be stopped.", h.MUTED]])
+
+
+static func _ration(c) -> void:
+	var b: Dictionary = c.building()
+	if b.is_empty() or not b.jobs.has("intercept"):
+		return
+	card(c.h, "SAVE %d" % Arsenal.COST, [["text", "It keeps its last %d rounds for a strategic missile and lets bombs and rockets through." % Arsenal.COST if b.ration else "It fires at whatever comes first, and may be empty when a strategic missile arrives."],
+		["note", "Click to spend them on everything." if b.ration else "Click to keep %d rounds for a strategic missile." % Arsenal.COST, c.h.MUTED]], "ON" if b.ration else "OFF", Arsenal.VIOLET if b.ration else c.h.MUTED)
+
+
+## The clock of a Silo at the edge of the field.
+static func _countdown(c, id: int) -> void:
+	var h = c.h
+	for row: Dictionary in c.side.countdowns():
+		if row.id != id:
+			continue
+		var mine: bool = row.side == c.side.id
+		var ready: bool = row.left <= 0
+		var text := ""
+		if mine:
+			text = "Ready. Select the Silo and pick where it lands." if ready else ("Your Silo is building it." if row.runs else "The clock stands still. Select the Silo to see why.")
+		else:
+			text = "They can launch at any moment. You will see where it lands 12 seconds before." if ready else ("If their Silo falls, the missile is lost." if row.runs else "The clock stands still, without power or money.")
+		var note := "Click to go there." if row.has("pos") else "Nobody has found this Silo yet. Scout for it, or scan their base."
+		card(h, "YOUR MISSILE" if mine else "THEIR MISSILE", [["text", text], ["note", note, h.MUTED]], "READY" if ready else Arsenal.clock(row.left), h.CYAN if mine else h.RED, Doom.place(c).position.x - 6)
 
 
 # --- Hackers, research and freight -----------------------------------------------

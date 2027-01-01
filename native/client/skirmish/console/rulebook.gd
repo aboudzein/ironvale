@@ -41,6 +41,11 @@ static func name(kind: String) -> String:
 	return found.get("name", kind.capitalize())
 
 
+## The pack a building came with, or "" for one of the game's own.
+static func pack(kind: String) -> String:
+	return str(spec(kind).get("pack", ""))
+
+
 ## Whether the map has a sea. Without one nothing of it is on the screen.
 static func coastal() -> bool:
 	return Terrain.coastal
@@ -237,6 +242,7 @@ static func reading(key: String, value: Variant) -> String:
 		return "–"
 	match key:
 		"power": return Sidebar.signed(-int(value))
+		"build", "wait": return seconds(value)
 		"interval", "delay", "seconds", "lasts", "arm", "reload": return ("%.1f s" if value != roundf(value) else "%d s") % value
 		"rate": return "%d%%" % roundi(value * 100)
 	if value is float and value != roundf(value):
@@ -254,6 +260,7 @@ static func gain(key: String, now: Variant, next: Variant) -> String:
 	match key:
 		"power": return Sidebar.signed(-roundi(by))
 		"rate": return "+%d%%" % roundi(by * 100)
+		"build", "wait": return Sidebar.signed(roundi(by)) + " s"
 	if by != roundf(by):
 		return "%+.1f" % by
 	return Sidebar.signed(roundi(by))
@@ -261,7 +268,7 @@ static func gain(key: String, now: Variant, next: Variant) -> String:
 
 ## Less is better for waiting times. Everything else should rise.
 static func better(key: String, by: float) -> bool:
-	return by < 0 if key in ["power", "interval", "delay", "arm", "reload"] else by > 0
+	return by < 0 if key in ["power", "interval", "delay", "arm", "reload", "build", "wait"] else by > 0
 
 
 ## Apply the same projects as a new unit or a refit, without changing the catalog.

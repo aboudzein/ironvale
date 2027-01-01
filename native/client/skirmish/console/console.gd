@@ -22,9 +22,10 @@ extends RefCounted
 ##   placing    the kind being placed, or ""
 ##   targeting, planning, rallying    as in the wave modes
 ##   aim        "" or the order waiting for a click: guard, enter, mend, capture, hack,
-##              patrol, mark
+##              patrol, mark, scan, fire_silo, protect
 ##   hack       {"hacker", "op"} while aim is hack
 ##   patrol     the first point while aim is patrol, or (-1, -1) before it is clicked
+##   zero       where the missile would hit while aim is fire_silo, or (-1, -1)
 ##   site_issue why the site or the target under the pointer is refused, or ""
 ##
 ## Region key          Letter     What it should do
@@ -56,6 +57,15 @@ extends RefCounted
 ## halt                           player.cancel(selected site or upgrade)
 ## rally                          Ask for a point, then player.rally(producer, point)
 ## leave                          player.leave(selected Bunker)
+## scan                Enter      Set view.aim, then player.scan(selected station, point)
+## fire_silo           Enter      Set view.aim. The first click pins view.zero, and after
+##                                that the same place, key or button fires the missile:
+##                                player.fire_silo(selected Silo, view.zero)
+## protect             Enter      With a Projector selected set view.aim, then
+##                                player.protect(projector, point). With units selected
+##                                protect them at once: player.protect(a ready
+##                                Projector, their middle, their ids)
+## ration                         player.ration(selected battery, not its ration)
 ## hold                X          player.hold(selected units)
 ## guard               V          Set view.aim, then player.guard(units, clicked point)
 ## enter               J          Set view.aim, then player.enter(squads, clicked Bunker), or
@@ -88,6 +98,9 @@ extends RefCounted
 ## wake/<building>                The same to turn it back on once the intruders are out
 ## defend                         player.hack(console.spare().id, "defend", 0). Without one
 ##                                say why, as console.defenseless() has it
+## silo/<id>                      Move the camera to console.place_of(key), a Silo whose
+##                                place is known, from its clock
+## missile/<id>                   The same for where a missile in the air will land
 ## incoming                       Move the camera to console.place_of("incoming"), where
 ##                                the announced attack is going
 ## site/<id>                      Select that site, or a ship at the quay, and move the
@@ -109,7 +122,10 @@ extends RefCounted
 ## auto/rally                     Close the page and ask for the army's rally point
 ## auto/watch_at                  Close the page and ask for a place, then
 ##                                player.watch_over(point)
+## auto/scan/<off|hq|attack>      When the Satellite Station scans by itself
+## auto/dome/<off|hq|army|both>   When the Bastion Projector protects by itself
 ## orders/<n>                     * Open page n of standing orders, 1 or 2
+## manual/<n>                     * Open chapter n of the field manual, 1 to 7
 ## rival_size/<size>              New Game: hud.survey.change_size(size). The new game
 ##                                takes hud.survey.rival_size
 ## survey, help, pause            As in the wave modes, and so are the keys of the
@@ -134,9 +150,11 @@ const Lab = preload("res://client/skirmish/console/lab.gd")
 const Freight = preload("res://client/skirmish/console/freight.gd")
 const Wing = preload("res://client/skirmish/console/wing.gd")
 const Fleet = preload("res://client/skirmish/console/fleet.gd")
+const Arsenal = preload("res://client/skirmish/console/arsenal.gd")
 const Tray = preload("res://client/skirmish/console/tray.gd")
 const Tips = preload("res://client/skirmish/console/tips.gd")
 const Pages = preload("res://client/skirmish/console/pages.gd")
+const Manual = preload("res://client/skirmish/console/manual.gd")
 const NOWHERE := Vector2(-1, -1)
 const KEYS := 9
 ## Events that change what the base is, rather than how it is doing.
@@ -146,7 +164,7 @@ const QUIET := {
 	"enabled": false, "reserve": 0, "alloy": 0, "priority": "city", "reason": "", "last": "", "plans": 0, "rally": NOWHERE,
 	"targets": {}, "active": {}, "queued": {}, "levels": {}, "rebuild": false, "repair": false, "replace": false,
 	"fill": false, "retreat": 0, "cuts": [], "notes": {}, "hackers": 0, "watch": false, "guard": false, "strike": false, "siphon": 0, "stock": [0, 0], "projects": [],
-	"watch_at": NOWHERE, "marks": [], "cover": 0, "rigs": 0,
+	"watch_at": NOWHERE, "marks": [], "cover": 0, "rigs": 0, "scan": "off", "dome": "off",
 }
 
 var h
@@ -158,6 +176,8 @@ var tab := "city"
 var leaf := {"city": 0, "military": 0, "defense": 0}
 ## The page of standing orders that was open last, counted from 0.
 var policy := 0
+## The chapter of the manual that is open, counted from 0.
+var chapter := 0
 ## Input asks for the drone's place the same way as for a rally point. This says which.
 var watching := false
 var alerts := Alerts.new()
@@ -494,9 +514,18 @@ func upcoming(kind := "") -> int:
 func place_of(key: String) -> Vector2:
 	match key.get_slice("/", 0):
 		"alert":
+			# The newest one that has a place. Nobody is told where a hidden Silo is.
 			for note in alerts.notes:
-				if key == "alert" or note.key == key:
+				if key == "alert" and note.pos != NOWHERE or note.key == key:
 					return note.pos
+		"silo":
+			for row: Dictionary in side.countdowns():
+				if row.id == key.get_slice("/", 1).to_int():
+					return row.get("pos", NOWHERE)
+		"missile":
+			for row: Dictionary in side.missiles():
+				if row.id == key.get_slice("/", 1).to_int():
+					return row.to
 		"site":
 			return game.find(key.get_slice("/", 1).to_int()).get("pos", NOWHERE)
 		"rival":
@@ -606,6 +635,8 @@ func act(key: String) -> bool:
 		open(key.get_slice("/", 1), key.get_slice("/", 2).to_int() - 1)
 	elif what == "orders":
 		policy = clampi(id - 1, 0, 1)
+	elif what == "manual":
+		chapter = clampi(id - 1, 0, Manual.CHAPTERS.size() - 1)
 	elif key in ["prev", "next"]:
 		turn(1 if key == "next" else -1)
 	else:
@@ -703,6 +734,9 @@ func still(key: String) -> String:
 		"incoming": there = hackers().any(func(each):
 			return _reports.has(each.id) and each.op == "investigate" and each.state == "connected")
 		"refit", "hold", "guard", "enter", "mend", "capture": there = h.view.army.any(_ours)
+		"scan", "fire_silo", "ration": there = h.view.sites.any(_ours)
+		"protect": there = h.view.sites.any(_ours) or h.view.army.any(_ours)
+		"silo", "missile": there = place_of(key) != NOWHERE
 		"land": there = h.view.army.any(func(unit): return _ours(unit) and Wing.flies(game.find(unit)))
 		"patrol": there = h.view.army.any(func(unit): return _ours(unit) and game.find(unit).layer != "ground")
 		"unload": there = h.view.army.any(func(unit): return _ours(unit) and game.find(unit).get("aboard"))

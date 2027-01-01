@@ -8,13 +8,14 @@ const Cards = preload("res://client/skirmish/console/cards.gd")
 const Hacks = preload("res://client/skirmish/console/hacks.gd")
 const Wing = preload("res://client/skirmish/console/wing.gd")
 const Fleet = preload("res://client/skirmish/console/fleet.gd")
+const Arsenal = preload("res://client/skirmish/console/arsenal.gd")
 const WIDE := 350.0
 const LEFT := 14.0
 const ROW := 27.0
 ## Leave room above the tray for two break-in alerts.
 const CLEAR := 216.0
 ## How a raid is called, by the way it comes: what it is, and who takes part.
-const RAIDS := {"air": ["AIR RAID", "aircraft", "aircraft"], "sea": ["RAID BY SEA", "ship", "ships"], "ground": ["ATTACK", "unit", "units"]}
+const RAIDS := {"air": ["AIR RAID", "aircraft", "aircraft"], "sea": ["RAID BY SEA", "ship", "ships"], "ground": ["ATTACK", "unit", "units"], "missile": ["MISSILE", "", ""]}
 ## How long a line says why a connection ended.
 const PARTING := 6.0
 
@@ -188,11 +189,13 @@ static func _attack(c, r: Rect2, attack: Dictionary) -> void:
 	h.box(r, Color("4a211a") if hover else Color("35190f"), h.RED, 3)
 	h.area(r, "incoming")
 	var target: Dictionary = c.game.find(attack.target)
-	var size: int = attack.size
+	var size: int = attack.get("size", 0)
 	var by: String = attack.get("by", "ground")
 	var raid: Array = RAIDS.get(by, RAIDS.ground)
 	if by == "sea":
 		Fleet.hull(h, Vector2(r.position.x+17, r.get_center().y+1), h.RED, 1.1)
+	elif by == "missile":
+		Arsenal.rocket(h, Vector2(r.position.x+17, r.get_center().y), h.RED, 1.2)
 	elif by == "air":
 		Wing.jet(h, Vector2(r.position.x+17, r.get_center().y), h.RED, 1.05, PI)
 	else:
@@ -200,12 +203,12 @@ static func _attack(c, r: Rect2, attack: Dictionary) -> void:
 	# At zero the column has left, and its size counts who is still marching.
 	var left: float = attack["in"]
 	Sidebar.caption(h, ("NEXT " if left else "") + raid[0], r.position.x+34, r.position.y+9, h.RED, -1, Sidebar.LEFT, 11)
-	var time := Rulebook.seconds(left) if left > 0 else ("NO TIME YET" if left else "ON ITS WAY")
+	var time := Rulebook.seconds(left) if left > 0 else ("NO TIME YET" if left else ("LAUNCHING" if by == "missile" else "ON ITS WAY"))
 	var w := Sidebar.figure(h, time, r.end.x-9, r.get_center().y-0.5, 21 if left > 0 else 13, h.WHITE)
 	var goal := Rulebook.name(target.kind) if target.has("stats") else ("a truck" if target.has("cargo") else "your base")
 	# A raid may bring Gunships with its jets, a column squads with its tanks, and a
 	# landing escorts with its craft.
-	var text := "%d %s to %s" % [size, raid[1] if size == 1 else raid[2], goal]
+	var text := "Aimed at " + goal if by == "missile" else "%d %s to %s" % [size, raid[1] if size == 1 else raid[2], goal]
 	h.label(Sidebar.cut(text, r.size.x-50-w, 14, h.BODY), r.position.x+34, r.position.y+23, 14, h.WHITE, -1, Sidebar.LEFT, h.BODY)
 
 

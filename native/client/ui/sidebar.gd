@@ -197,25 +197,27 @@ static func gauges(h, r: Rect2, items: Array) -> void:
 	h.well(r)
 	var w := r.size.x / items.size()
 	var middle := r.get_center().y
+	# In the short panel of a low window both lines have to stay inside the frame.
+	var low := r.size.y < 30
 	for i in items.size():
 		var item: Dictionary = items[i]
 		var x := r.position.x + i * w
 		if i > 0:
 			h.line(Vector2(x, r.position.y+6), Vector2(x, r.end.y-6), HAIRLINE)
-		caption(h, item.name, x, middle-11, h.MUTED, w, CENTER, 12)
+		caption(h, item.name, x, middle - (7.5 if low else 11.0), h.MUTED, w, CENTER, 10 if low else 12)
 		var value := str(item.value)
 		var gain := str(item.get("gain", ""))
-		var px := 20
-		var small := 15
+		var px := 16 if low else 20
+		var small := 13 if low else 15
 		while px > 13 and span(value, px, figures()) + (span(gain, small, figures()) + 5 if gain != "" else 0.0) > w - 10:
 			px -= 1
 			small = mini(small, px - 2)
 		var value_w := span(value, px, figures())
 		var gain_w := span(gain, small, figures()) + 5 if gain != "" else 0.0
 		var at := x + (w - value_w - gain_w) * 0.5
-		h.label(value, at, middle+6.5, px, item.get("tint", h.WHITE), -1, LEFT, figures())
+		h.label(value, at, middle + (4.5 if low else 6.5), px, item.get("tint", h.WHITE), -1, LEFT, figures())
 		if gain != "":
-			h.label(gain, at + value_w + 5, middle+7, small, item.get("gain_tint", h.GREEN), -1, LEFT, figures())
+			h.label(gain, at + value_w + 5, middle + (4.5 if low else 7.0), small, item.get("gain_tint", h.GREEN), -1, LEFT, figures())
 
 
 ## Content stops growing at `most`. A very tall window vents the rest.

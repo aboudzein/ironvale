@@ -9,8 +9,9 @@ const Hacks = preload("res://client/skirmish/console/hacks.gd")
 const Tray = preload("res://client/skirmish/console/tray.gd")
 const Wing = preload("res://client/skirmish/console/wing.gd")
 const Fleet = preload("res://client/skirmish/console/fleet.gd")
+const Arsenal = preload("res://client/skirmish/console/arsenal.gd")
 ## What stays until it is over, above everything that only happened.
-const URGENT := ["breach", "fuel"]
+const URGENT := ["breach", "fuel", "fired"]
 const MOST := 5
 const LIFE := 14.0
 const FADE := 2.0
@@ -28,6 +29,7 @@ const TINTS := {
 	"attack": Color("f5775a"), "power": Color("f3a14a"), "ready": Color("93d49b"),
 	"lost": Color("f5775a"), "blocked": Color("efb84a"), "breach": Color("ff5c48"), "traced": Color("86cbd8"), "shut": Color("efb84a"),
 	"air": Color("ff6f9c"), "fuel": Color("ffe066"), "sea": Color("5fb4ff"),
+	"silo": Color("ff8f5a"), "fired": Color("ff4a3d"), "stopped": Color("7ee6b8"), "armed": Color("a9e4ff"),
 }
 var notes := []
 var _clock := 0.0
@@ -52,7 +54,12 @@ func tick(c) -> void:
 			return not c.game.find(note.id).is_empty()
 		if note.kind == "fuel":
 			return _stranded(c, note)
-		return note.kind == "lost" or not note.id or c.game.find(note.id).get("owner") == c.side.id)
+		# The other side's Silo is none of our buildings, and a missile isn't one at all.
+		if note.kind == "silo":
+			return c.side.countdowns().any(func(row): return row.id == note.id)
+		if note.kind == "fired":
+			return c.side.missiles().any(func(row): return row.id == note.id)
+		return note.kind in ["lost", "stopped"] or not note.id or c.game.find(note.id).get("owner") == c.side.id)
 	_beat = (_beat + 1) % BEAT
 	if _beat == 0 or _rows.is_empty() or notes.any(func(note):
 			return note.kind == "breach" and c.game.find(note.id).get("breaches", []).size() != note.count):
@@ -176,6 +183,10 @@ func hear(c, events: Array) -> void:
 		# building still needs its own button to rebuild that particular site.
 		if event.type == "collapse" and not reported.has(event.id):
 			event = event.merged({"type": "alert", "kind": "lost"}, true)
+		if event.type == "intercepted" and event.get("what") == "missile" and event.get("side", c.side.id) == c.side.id:
+			event = event.merged({"type": "alert", "kind": "stopped", "id": event.get("by", 0)}, true)
+		if event.type == "silo" and event.get("left", 1) <= 0 and c.game.find(event.get("id", 0)).get("owner") == c.side.id:
+			event = event.merged({"type": "alert", "kind": "armed", "side": c.side.id}, true)
 		if event.type != "alert" or event.get("side", c.side.id) != c.side.id:
 			continue
 		var id: int = event.get("id", 0)
@@ -198,7 +209,7 @@ func _add(c, event: Dictionary) -> void:
 	notes = notes.filter(func(note): return note.kind != event.kind or event.kind != "fuel" and (note.id != id or id == 0))
 	_count += 1
 	var note := {
-		"key": "alert/%d" % _count, "kind": event.kind, "id": id, "pos": event.pos, "at": _clock,
+		"key": "alert/%d" % _count, "kind": event.kind, "id": id, "pos": event.get("pos", c.NOWHERE), "at": _clock,
 		"tint": TINTS.get(event.kind, TINTS.blocked), "text": _wording(c, event), "detail": _detail(c, event), "end": event.get("end", "Destroyed"), "wreck": not event.get("aboard", []).is_empty(),
 	}
 	# Break-ins and lost pads stand above everything that only happened.
@@ -207,8 +218,11 @@ func _add(c, event: Dictionary) -> void:
 		note.merge({"inside": Hacks.foremost(c.game.find(id).breaches).duplicate(), "count": 1})
 		notes.push_front(note)
 		return
+	if event.kind == "fired":
+		notes.push_front(note)
+		return
 	if event.kind == "fuel":
-		notes.insert(notes.filter(func(other): return other.kind == "breach").size(), note)
+		notes.insert(notes.filter(func(other): return other.kind in ["breach", "fired"]).size(), note)
 		return
 	notes.insert(urgent, note)
 	if notes.size() > MOST + urgent:
@@ -240,6 +254,10 @@ static func _wording(c, event: Dictionary) -> String:
 		"shut": return "%s is off" % title
 		"sea": return "Ship near %s" % (title if title else "your base")
 		"air": return "Aircraft near %s" % (title if title else "your base")
+		"silo": return "Their missile is ready" if event.get("left", 0) <= 0 else "They build a missile"
+		"fired": return "Our missile is in the air" if _ours(c, event) else "Missile on its way"
+		"stopped": return "Their missile was shot down" if c.game.find(event.id).get("owner") == c.side.id else "Our missile was shot down"
+		"armed": return "Our missile is ready"
 		"fuel": return "%s has no pad" % title if event.get("count", 1) < 2 else "%d aircraft have no pad" % event.count
 		"traced":
 			if thing.get("owner") == c.side.id:
@@ -270,12 +288,20 @@ static func _detail(c, event: Dictionary) -> String:
 				return "Now at level %d" % thing.level
 			return "Construction finished" if thing.has("stats") else "Waiting for orders"
 		"shut": return "The intruders are out"
+		"silo": return "It can hit any place now" if event.get("left", 0) <= 0 else "Ready in %s" % Rulebook.seconds(event.left)
+		"fired": return Arsenal.whereabouts(c, event.pos)
+		"stopped": return Rulebook.name(thing.kind) if thing.get("owner") == c.side.id else "Interceptors stand near"
+		"armed": return "Click to go to the Silo"
 		"fuel": return "A free pad saves it"
 		"traced":
 			if thing.get("owner") != c.side.id:
 				return "Their hacker sat here"
 			return "They know this building now" if thing.has("stats") and thing.has("ready") else "They can see this squad now"
 	return ""
+
+
+static func _ours(c, event: Dictionary) -> bool:
+	return c.side.missiles().any(func(row): return row.id == event.id and row.side == c.side.id)
 
 
 ## Rebuilding needs an Engineering Yard, not only the headquarters' own crew. The
@@ -287,7 +313,8 @@ static func _yard(c) -> bool:
 ## Where each alert leads, for clicks and keys.
 func point(positions: Dictionary) -> void:
 	for note: Dictionary in notes:
-		positions[note.key] = note.pos
+		if note.pos != Vector2(-1, -1):
+			positions[note.key] = note.pos
 
 
 ## A row moves while it slides in and changes while it fades. In between it only
@@ -316,6 +343,7 @@ func draw(c) -> void:
 	var h = c.h
 	if h.menu != "":
 		return
+	var newest := notes.find_custom(func(note): return note.pos != c.NOWHERE)
 	for i in mini(_rows.size(), notes.size()):
 		var note: Dictionary = notes[i]
 		var left := LIFE - age(note) if note.kind not in URGENT else LIFE
@@ -328,8 +356,8 @@ func draw(c) -> void:
 		# The row slides in, but it can be clicked where it will stop.
 		var slide := 1.0 - ease(clampf(age(note) / SLIDE, 0, 1), 0.3)
 		var alpha := clampf(left / FADE, 0, 1) * (1.0 - slide)
-		_row(h, Rect2(r.position - Vector2(slide * 60, 0), r.size), note, alpha, hover, i == 0)
-		h.area(r, note.key)
+		_row(h, Rect2(r.position - Vector2(slide * 60, 0), r.size), note, alpha, hover, i == newest)
+		h.area(r, note.key if note.pos != c.NOWHERE else "block")
 		if note.kind == "breach":
 			# It comes in with its row, and runs by itself from then on.
 			if slide > 0:
@@ -453,6 +481,13 @@ static func _glyph(h, kind: String, at: Vector2, tint: Color) -> void:
 		"fuel":
 			h.draw_arc(at, 10.5, -PI * 0.5, PI, 24, tint, 2.2, true)
 			Wing.jet(h, at + Vector2(0, 0.5), tint, 0.68)
+		"silo", "armed":
+			Arsenal.rocket(h, at, tint, 1.15)
+		"fired":
+			Arsenal.rocket(h, at, tint, 1.25, PI)
+		"stopped":
+			Arsenal.rocket(h, at, Color(tint, tint.a * 0.75), 1.05, PI * 0.75)
+			h.line(at + Vector2(-9, 9), at + Vector2(9, -9), tint, 2.4)
 		"ready":
 			h.draw_polyline([at + Vector2(-8,0), at + Vector2(-2.5,6), at + Vector2(8.5,-6)], tint, 3.0, true)
 		"lost":

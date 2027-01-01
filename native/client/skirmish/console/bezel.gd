@@ -54,6 +54,14 @@ static func heading(c, r: Rect2, title: String, accent: Color, badge := "", tint
 ## A key on a button. A comma and a period are drawn larger than the font has them,
 ## because at the size of a letter they are a speck in the corner.
 static func key(h, r: Rect2, letter: String, lit := false) -> void:
+	if letter == "Enter":
+		# The arrow on the key itself. The word would read like the order of that name.
+		h.keycap(r, "", lit)
+		var c := r.get_center()
+		var ink: Color = h.INK if lit else h.WHITE
+		h.draw_polyline([c + Vector2(4, -3.5), c + Vector2(4, 1.5), c + Vector2(-3.5, 1.5)], ink, 1.5, true)
+		h.draw_polyline([c + Vector2(-0.5, -1.5), c + Vector2(-3.8, 1.5), c + Vector2(-0.5, 4.5)], ink, 1.5, true)
+		return
 	if letter not in Keys.SPOKEN:
 		h.keycap(r, letter, lit)
 		return
@@ -92,13 +100,16 @@ static func command(c, key: String, r: Rect2, text: String, letter := "", price 
 		x += 19
 	var owed: Color = h.WHITE if key == "sell" else (h.GOLD if c.side.credits >= price else h.RED)
 	var at := r.end.x - 7 - Sidebar.figure(h, Sidebar.grouped(price), r.end.x-7, y, 15, owed, 52)
-	if at - x > 20:
+	# The change in power says more than a picture of gold, so that gives way first.
+	var load := str(demand) if demand > 0 else Sidebar.signed(-demand)
+	var wanted := Sidebar.span(load, 14, Sidebar.figures()) + 24 if demand != 0 else 0.0
+	if at - x > 20 and (at - x - 16 >= wanted or at - x < wanted):
 		h.bullion(Vector2(at-9, y+0.5), 0.36)
 		at -= 16
-	if demand != 0 and at - x > 26:
+	if demand != 0 and at - x >= wanted:
 		var strained: bool = demand > 0 and c.side.demand + demand > c.side.supply
 		var need: Color = h.RED if strained else (h.GREEN if demand < 0 else h.CYAN)
-		var w := Sidebar.figure(h, str(demand) if demand > 0 else Sidebar.signed(-demand), at-8, y, 14, need, 34)
+		var w := Sidebar.figure(h, load, at-8, y, 14, need, 34)
 		h.bolt(Vector2(at-14-w, y+0.5), 5, need)
 
 

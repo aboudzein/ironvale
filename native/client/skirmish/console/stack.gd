@@ -29,6 +29,8 @@ extends Control
 ##   tray     own hackers at work             every 4th while a trace moves
 ##   reading  what investigators read         every 12th while one is connected
 ##   alerts   the stack at the left edge      while one moves, or when one changes
+##   silos    clocks of every Silo            looked at every 6th, drawn if changed
+##   flights  missiles in the air             the same
 ##   markers  arrows to what is out of view   while one moves, chosen every 6th
 ##   hint     beside the pointer              with the pointer, and every 12th
 ##   notes    messages at the top             when they change
@@ -40,6 +42,7 @@ const Selection = preload("res://client/skirmish/console/selection.gd")
 const Dock = preload("res://client/skirmish/console/dock.gd")
 const Hacks = preload("res://client/skirmish/console/hacks.gd")
 const Tray = preload("res://client/skirmish/console/tray.gd")
+const Doom = preload("res://client/skirmish/console/doom.gd")
 const Radar = preload("res://client/ui/radar.gd")
 const Picture = preload("res://client/skirmish/console/picture.gd")
 ## The enemy is counted once in this many frames. The base is looked over half as
@@ -114,6 +117,8 @@ func _init(console, hud, canvas: GDScript) -> void:
 	_part("tray", 4, 1, BASE | HAND, func(): Tray.draw(c), func(): return Tray.face(c), func(): return Tray.place(c), true)
 	_part("reading", 12, 8, BASE | HAND, func(): Tray.reading(c), _intercepts, func(): return Tray.place(c), true)
 	_part("alerts", 1, 0, 0, func(): c.alerts.draw(c), func(): return c.alerts.face(c), func(): return c.alerts.place(), true)
+	_part("silos", LOOK, 4, 0, func(): Doom.draw(c), func(): return Doom.face(c), func(): return Doom.place(c), true)
+	_part("flights", LOOK, 1, 0, func(): Doom.flights(c), func(): return Doom.sky_face(c), func(): return Doom.sky(c), true)
 	_part("above", 4, 1, 0, func(): _run(&"above"), func(): return _runs(&"above"))
 	_part("markers", 1, 0, 0, _draw_arrows, _arrows_face)
 	_part("hint", 12, 6, BASE | HAND, func(): c.hint())
@@ -291,7 +296,7 @@ func _held() -> int:
 	var c = _console
 	var view: Dictionary = _hud.view
 	return hash([c.tab, c.leaf, c.aside(), view.sites, view.army if view.army.size() <= Hacks.MOST else [], view.placing, view.planning, view.rallying,
-		view.targeting, view.get("aim", ""), view.get("hack", {}), view.get("patrol"), c.hacker().get("id", 0), c.parting(), _hud.camera.inspecting])
+		view.targeting, view.get("aim", ""), view.get("hack", {}), view.get("patrol"), view.get("zero"), c.hacker().get("id", 0), c.parting(), _hud.camera.inspecting])
 
 
 ## Asked for five times a second, because the rules put it together anew each time.
@@ -340,7 +345,7 @@ func _draw_arrows() -> void:
 
 ## The left edge belongs to the alerts above and the hackers at work below.
 func _taken() -> Array:
-	return [_console.alerts.place(), Tray.place(_console)].filter(func(place): return place.size.y > 16)
+	return [_console.alerts.place(), Tray.place(_console), Doom.place(_console), Doom.sky(_console)].filter(func(place): return place.size.y > 16)
 
 
 func _arrows_face() -> Array:

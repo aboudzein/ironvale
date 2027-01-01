@@ -8,12 +8,13 @@ const Cards = preload("res://client/skirmish/console/cards.gd")
 const Keys = preload("res://client/skirmish/console/keys.gd")
 const Hacks = preload("res://client/skirmish/console/hacks.gd")
 const Wing = preload("res://client/skirmish/console/wing.gd")
+const Arsenal = preload("res://client/skirmish/console/arsenal.gd")
 const Refit = preload("res://game/skirmish/refit.gd")
 const Fleet = preload("res://client/skirmish/console/fleet.gd")
 ## What a unit can do, as its rules file names it, and the order that asks for it.
 const SPECIAL := {"garrison": "enter", "mend": "mend", "capture": "capture"}
 const WORDS := {"hold": "HOLD", "guard": "GUARD", "enter": "ENTER", "mend": "MEND", "capture": "CAPTURE",
-	"patrol": "PATROL", "land": "LAND", "mark": "MARK", "unload": "UNLOAD", "refit": "REFIT"}
+	"patrol": "PATROL", "land": "LAND", "mark": "MARK", "unload": "UNLOAD", "refit": "REFIT", "protect": "PROTECT"}
 ## A single row of orders gets too narrow to read with more than these.
 const ROW := 5
 
@@ -53,9 +54,14 @@ static func orders(units: Array) -> Array:
 	return keys
 
 
+## A ready Projector that reaches them covers them at once, and moves with them.
+static func shielded(c, units: Array) -> Array:
+	return ["protect"] if Arsenal.cover(c, units) else []
+
+
 ## The same keys in the rows they are drawn in.
-static func rows(units: Array) -> Array:
-	var keys := orders(units)
+static func rows(c, units: Array) -> Array:
+	var keys := orders(units) + shielded(c, units)
 	if keys.size() <= ROW:
 		return [keys]
 	var first := ceili(keys.size() * 0.5)
@@ -64,8 +70,12 @@ static func rows(units: Array) -> Array:
 
 static func _orders(c, r: Rect2, keys: Array) -> void:
 	var h = c.h
-	# Each button is as wide as its word needs, and they share what is left.
+	# Each button is as wide as its word needs, and they share what is left. Five long
+	# words take smaller letters.
 	var px := 14 if keys.size() < 5 else 13
+	var need := func(size: int) -> float: return keys.reduce(func(sum, key): return sum + Sidebar.span(WORDS[key], size) + 20 + (13 if Keys.LETTERS.has(key) else 0), 0.0)
+	while px > 10 and need.call(px) > r.size.x + 4:
+		px -= 1
 	var spare := r.size.x + 4
 	for key in keys:
 		spare -= Sidebar.span(WORDS[key], px) + 20
@@ -189,7 +199,7 @@ static func _one(c, r: Rect2, u: Dictionary) -> void:
 			_refit(c, row, u)
 		row.position.y += m.row + m.gap
 	# A low panel has no row of its own for a refit, so it stands with the orders.
-	_orders(c, row, orders([u]) + (["refit"] if m.short and not quote(c, u).is_empty() and not u.refitting else []))
+	_orders(c, row, orders([u]) + shielded(c, [u]) + (["refit"] if m.short and not quote(c, u).is_empty() and not u.refitting else []))
 
 
 static func _traits(c, r: Rect2, u: Dictionary) -> void:
@@ -297,7 +307,7 @@ static func _many(c, r: Rect2, units: Array) -> void:
 	var h = c.h
 	var m: Dictionary = Bezel.measure(r)
 	var wing := units.filter(Wing.flies)
-	var lines := rows(units)
+	var lines := rows(c, units)
 	var row := Rect2(r.position.x + 8, r.end.y - 5 - m.row * lines.size() - m.gap * (lines.size() - 1), r.size.x - 16, m.row)
 	var top := r.position.y + 28
 	var bottom := row.position.y - 5
