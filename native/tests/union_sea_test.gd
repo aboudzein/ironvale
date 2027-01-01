@@ -3,6 +3,7 @@ const Commander = preload("res://game/skirmish/commander/commander.gd")
 const Navy = preload("res://game/skirmish/commander/navy.gd")
 const Ports = preload("res://game/skirmish/commander/ports.gd")
 const Siege = preload("res://game/skirmish/commander/siege.gd")
+const Industry = preload("res://game/skirmish/commander/industry.gd")
 const Fog = preload("res://game/skirmish/fog.gd")
 const Sound = preload("res://maps/kestrel-sound.json")
 
@@ -11,6 +12,7 @@ func _initialize() -> void:
 	Terrain.use_map(Terrain.decode(Sound.data))
 	_starts()
 	_passes()
+	_perimeter()
 	_ports()
 	_air_budget()
 	_warnings()
@@ -40,6 +42,25 @@ func _passes() -> void:
 		var target: Vector2 = g.find(g.enemy(s.id).hq).pos
 		var post := Siege.deploy(s, plan, target)
 		check(post.x < target.x and post != plan.apron, "Both shores rally on the near side of the pass")
+
+
+func _perimeter() -> void:
+	Terrain.use_map(Terrain.decode(Bay.data))
+	var g := _bay()
+	var s = g.rival
+	for b in s.buildings.duplicate():
+		if b.jobs.has("weapon"):
+			g.remove(b)
+	g.remove(g.find(s.vanguard))
+	var home: Vector2 = g.find(s.hq).pos
+	var gun := g.structure(s, "cannon", home + Vector2.RIGHT * 250)
+	g.refresh(s, true)
+	check(Industry._needed_at_home(s, gun), "Do not sell the last ground gun while the army is out")
+	g.spawn(s, "tank", home + Vector2.RIGHT * 375)
+	check(not Industry._needed_at_home(s, gun), "A mobile guard can relieve the gun")
+	g.spawn(g.player, "tank", home + Vector2.RIGHT * 470)
+	g.refresh(s, true)
+	check(Industry._needed_at_home(s, gun), "Do not retire a gun in contact")
 
 
 func _ports() -> void:

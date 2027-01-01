@@ -211,11 +211,27 @@ static func _resite(s, state: Dictionary, site: Dictionary) -> bool:
 	return false
 
 
+# Shore sites compete with the perimeter for lots. Keep guns engaged
+# at home, and wait for a mobile guard before selling the last one.
+static func _needed_at_home(s, b: Dictionary) -> bool:
+	if not Terrain.coastal or not b.working or not b.jobs.has("weapon") or "ground" not in b.stats.aims:
+		return false
+	for c in s.contacts():
+		if c.kind and c.kind not in ["truck", "freight"] and Terrain.distance(c.pos, b.pos) <= b.stats.range + 160 \
+				and Units.spec(c.kind).get("layer") == "ground":
+			return true
+	if s.buildings.any(func(other): return other.id != b.id and other.working and other.jobs.has("weapon") and "ground" in other.stats.aims):
+		return false
+	var home: Vector2 = s.game.find(s.hq).pos
+	return not s.units.any(func(u): return u.layer == "ground" and u.damage and "ground" in u.aims and not u.inside \
+		and not u.retreating and not u.refitting and Terrain.distance(u.pos, home) < 750)
+
+
 static func _convert(s, plan: Dictionary, site: Dictionary, overlap := false) -> bool:
 	# A retired site may still be training or under construction.
 	var old := {}
 	for b in s.buildings:
-		if b.pos not in plan.retire:
+		if b.pos not in plan.retire or _needed_at_home(s, b):
 			continue
 		if overlap and Terrain.distance(site.pos, b.pos) >= site.radius + b.radius + 8:
 			continue
