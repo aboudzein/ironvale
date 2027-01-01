@@ -140,8 +140,12 @@ static func reading(c) -> void:
 	_attack(c, Rect2(r.position.x+5, lid.end.y+4, WIDE-10, 34), any.attack)
 	_state(h, Rect2(r.position.x+5, lid.end.y+42, WIDE-10, 20), any)
 	var y := lid.end.y + 66
-	for each: Dictionary in found.values().slice(0, 3):
-		_building(c, Rect2(r.position.x+5, y, WIDE-10, 26), each)
+	var shown := found.keys().slice(0, 3)
+	var chosen: int = c.hacker().get("id", 0)
+	if found.has(chosen) and chosen not in shown:
+		shown[-1] = chosen
+	for id in shown:
+		_building(c, Rect2(r.position.x+5, y, WIDE-10, 26), found[id])
 		y += 28
 
 

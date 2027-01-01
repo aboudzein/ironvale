@@ -95,7 +95,7 @@ func _init(console, hud, canvas: GDScript) -> void:
 	_part("dock", LOOK, 5, BASE | HAND, func(): Dock.draw(c, _at.dock), func(): return Dock.face(c))
 	_part("goal", 1, 0, 0, func(): Scope.objective(c), func(): return _lens() if Scope.hidden(c) else 0)
 	_part("tray", 4, 1, BASE | HAND, func(): Tray.draw(c), func(): return Tray.face(c))
-	_part("reading", 12, 8, BASE, func(): Tray.reading(c), _intercepts)
+	_part("reading", 12, 8, BASE | HAND, func(): Tray.reading(c), _intercepts)
 	_part("alerts", 1, 0, 0, func(): c.alerts.draw(c), func(): return c.alerts.face(c))
 	_part("markers", 1, 0, 0, _draw_arrows, _arrows_face)
 	_part("hint", 12, 6, BASE | HAND, func(): c.hint())
@@ -223,7 +223,7 @@ func _held() -> int:
 ## Asked for five times a second, because the rules put it together anew each time.
 func _intercepts() -> int:
 	_console.read()
-	return hash([_hud.menu, _console.readings(), Tray.lines(_console)])
+	return hash([_hud.menu, _console.readings(), Tray.lines(_console), _console.hacker().get("id", 0)])
 
 
 func _lens() -> int:

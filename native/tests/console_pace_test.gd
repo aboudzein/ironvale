@@ -92,6 +92,7 @@ func _run() -> void:
 	await _intruder_left()
 	await _lost_reading()
 	await _signals_on_radar()
+	await _more_readings()
 	await _battle()
 	hud.free()
 	Rulebook.structures = Rulebook.Buildings
@@ -823,3 +824,21 @@ func _signals_on_radar() -> void:
 			break
 	_check(_counts().forces == forces + 1 and not g.detected(operator.pos) and not hud.console.sighted.has(operator.id),
 			"A new minimap drawing must not use a contact from before the veil went up")
+
+
+func _more_readings() -> void:
+	var stage := Stage.new("highland-reach")
+	stage.put("player", "hq", -500, 0)
+	stage.put("player", "power", -500, 250, 3)
+	var desk := stage.put("player", "bureau", -200, 0, 3)
+	stage.put("rival", "hq", 900, 0)
+	var agent := {}
+	for i in 4:
+		var target := stage.put("rival", "power" if i < 3 else "lab", 400, i * 230 - 400)
+		agent = stage.hacker(desk, "investigate", target, "connected")
+	stage.open()
+	await _open(stage.game)
+	_check(hud.console.readings().size() == 4, "All four investigators have a report")
+	orders.action("hacker/%d" % agent.id, hud.console)
+	await _frame()
+	_check(hud.console.hacker().id == agent.id and _says("reading", Rulebook.name("lab").to_upper()), "Choosing the fourth investigator should bring their reading into view")
