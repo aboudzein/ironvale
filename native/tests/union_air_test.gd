@@ -11,6 +11,8 @@ func _initialize() -> void:
 	_orders()
 	_air_losses()
 	_column()
+	_overlap()
+	_inherited()
 	print("Union air: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
 
@@ -165,3 +167,41 @@ func _column() -> void:
 	gun.working = true
 	Fog.remember(s, gun)
 	check(gun.id not in Base.ground_guns(s).map(func(b): return b.id), "Skyguards cannot block a ground advance")
+
+
+func _overlap() -> void:
+	var g := Game.new({"style": "air", "rival_size": "large"})
+	var s := g.rival
+	var st: Dictionary = s.commander.state
+	s.credits = 5000
+	g.structure(s, "radar", AT)
+	g.structure(s, "power", AT + Vector2(250, 0))
+	g.refresh(s, true)
+	st.air = {"field": true}
+	var gun: Dictionary = s.buildings[7]
+	st.plan.retire = [gun.pos]
+	st.started.erase(gun.pos)
+	var site := {"kind": "airfield", "pos": gun.pos + Vector2(12, 0), "radius": Commander.Buildings.spec("airfield").radius}
+	st.plan.sites = [st.plan.sites[0], site]
+	check(s.problem("airfield", site.pos) == "Site occupied", "A retired gun clips the runway")
+	Commander.Industry.step(s, st)
+	check(g.find(gun.id).is_empty() and s.buildings.any(func(b): return b.kind == "airfield"),
+		"Clear the entire footprint even with free lots left")
+
+
+func _inherited() -> void:
+	Terrain.use_map(Terrain.decode(preload("res://maps/twin-lakes.json").data))
+	var make := func(_g, _s): return Commander.new()
+	for version in ["011", "012"]:
+		var file := FileAccess.open("res://tests/fixtures/skirmish-%s/late.iv" % version, FileAccess.READ)
+		var g := Save.restore(bytes_to_var(file.get_buffer(file.get_32())), make)
+		check(g != null and g.rival.commander != null, "Restore the released 0.%s commander" % version.substr(1))
+		if not g:
+			continue
+		g.update(2)
+		var st: Dictionary = g.rival.commander.state
+		check(st.air.field and (st.plan.sites.any(func(site): return site.kind == "airfield") or "airfield" in st.plan.pending),
+			"Plan a runway after loading the old battle")
+		var saved := Save.capture(g)
+		var restored := Save.restore(bytes_to_var(var_to_bytes(saved)), make)
+		check(restored != null and Save.capture(restored) == saved, "Reopen the upgraded battle with the same plan")
