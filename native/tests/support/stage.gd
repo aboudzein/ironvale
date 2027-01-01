@@ -77,10 +77,51 @@ func unit(owner: String, kind: String, x: float, y: float, more := {}) -> Dictio
 	return u
 
 
+## One of a side's hackers at any point of an operation: a new one in a Bureau's
+## seat, or the one a Field Operator brings. Place everything else first.
+func hacker(from: Dictionary, op := "", target := {}, state := "idle", work := 1.0, trace := 0.0) -> Dictionary:
+	var s = side(from.owner)
+	var record := {}
+	if from.has("order"):
+		record = s.hackers.filter(func(h: Dictionary) -> bool: return h.unit == from.id)[0]
+	else:
+		game.Hack.create(game, s, from.id, 0)
+		record = s.hackers[-1]
+	record.merge({"op": op, "target": target.get("id", 0), "state": state, "work": work if op != "" else 0.0, "trace": trace}, true)
+	# One who joins a scene that is already open has to be counted in.
+	if target.get("powered", false) and (from.has("order") or from.working):
+		game.Hack.sync(game)
+	return record
+
+
+## Everything this side could have explored, as late in a match.
+func explore(owner: String) -> void:
+	var intel = side(owner).intel
+	for i in intel.coverage.size():
+		intel._remembered[i] = intel.MEMORY
+		intel.coverage[i] = mini(intel.coverage[i], intel.MEMORY)
+	intel.full_refresh = true
+	intel.revision += 1
+
+
+## Put one of a Terminal's trucks on the road with its goods paid for. Open the
+## scene and explore the map first. From here on it finds its own way.
+func freight(terminal: Dictionary, which: int, x: float, y: float, state: String, way: String, angle := 0.0) -> Dictionary:
+	var t := game.find(terminal.freight[which])
+	t.rig.merge({"pos": middle + Vector2(x, y), "angle": angle, "state": state, "layout": -1,
+		"cargo": float((way == "sell") == (state == "outbound")),
+		"bill": {"id": terminal.id, "way": way, "amount": terminal.stats[way], "alloy": terminal.stats.lot}}, true)
+	game.fleet._sync(t)
+	return t
+
+
 ## Settle the grid, the walls and what each side can see.
 func open(war := false) -> void:
 	if war:
 		game.phase = "combat"
+	# A hacker leaves a target without power, so both grids have to stand first.
+	for s in game.sides:
+		game.Power.refresh(game, s)
 	for s in game.sides:
 		game.refresh(s, true)
 	game.fleet.discover(game)
