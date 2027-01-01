@@ -40,6 +40,7 @@ func _run() -> void:
 	_guns()
 	_plans()
 	_harbor()
+	_remembered_beach()
 	_fleet()
 	await process_frame
 	print("Marks: %d passed, %d failed" % [_passed, _failed])
@@ -426,4 +427,37 @@ func _fleet() -> void:
 	_check(_ledger.badge(field._camera.to_screen(goal) + Vector2(20, 24), 4.0, "unload"), "The order to unload has no sign")
 	_check(stage.game.player.unload(craft.id, goal) == "" and Terrain.distance(craft.order.pos, beach.pos) < 90.0,
 		"The craft goes to a beach %d away from the mark" % Terrain.distance(craft.order.pos, beach.pos))
+	field.free()
+
+
+## The landing arrow and the gold line must tell the same story as the map.
+func _remembered_beach() -> void:
+	var stage := Stage.new("kestrel-sound")
+	var coast := Terrain.shore(Terrain.START[0])
+	stage.middle = coast.pos
+	stage.open()
+	var g := stage.game
+	var field := _raise(stage)
+	var camera := field._camera
+	var chart = field.marks._chart
+	for pos in Terrain.DEPOSITS:
+		camera.center = pos
+		_picture(field, [], 0, {"placing": "offshore", "pointer": Vector2.INF})
+		_check(not g.intel.known(pos) and not _ledger.has(camera.to_screen(pos), 2.0, Marks.GOLD), "No ring on an unknown deposit")
+	stage.explore("player")
+	camera.center = coast.pos
+	_picture(field, [], 0, {"placing": "shipyard", "pointer": coast.pos})
+	var before := _ledger.rows.duplicate(true)
+	var empty: Vector2 = chart.beach(coast.pos).pos
+	var yard := g.structure(g.rival, "shipyard", coast.pos, coast.normal.angle())
+	g.refresh(g.rival, true)
+	_picture(field, [], 0, {"placing": "shipyard", "pointer": coast.pos})
+	_check(not g.sees(coast.pos) and not before.is_empty() and before == _ledger.rows, "An unseen yard changes the line along the shore")
+	_check(chart.beach(coast.pos).pos == empty, "An unseen yard moves the landing arrow")
+	g.player.scouted[yard.id] = yard.duplicate(true)
+	var blocked: Vector2 = chart.beach(coast.pos).pos
+	_check(blocked != empty, "A scouted yard blocks the beach")
+	g.remove(yard)
+	g.refresh(g.rival, true)
+	_check(chart.beach(coast.pos).pos == blocked, "Keep the remembered obstacle until the beach is seen again")
 	field.free()

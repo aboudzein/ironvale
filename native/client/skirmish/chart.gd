@@ -34,6 +34,7 @@ var _coast: RefCounted
 var _steps: Array[Step] = []
 var _asked := Vector2.INF
 var _layout := -1
+var _scouted := []
 var _beach: Step
 
 
@@ -146,21 +147,36 @@ func beaches(goal: Vector2) -> void:
 		_marks._ring(foot, 46.0, GOLD, 0.14)
 
 
-## The beach a craft sent to `goal` goes for: the closest with nothing in the way.
+## A preview knows only our buildings and those last seen. The route
+## planners also know about obstacles the player has never discovered.
+func _clear(step: Step, buildings: Array) -> bool:
+	var foot := step.pos - step.normal * (FOOT + 12.0) / Terrain.GROUND
+	var hull := step.pos + step.normal * (HULL + 10.0) / Terrain.GROUND
+	for b: Dictionary in buildings:
+		if b.jobs.has("gate") and b.working and (b.owner == "player" or b.spell.has("open")):
+			continue
+		for p: Vector2 in b.slots:
+			if Terrain.distance(p, foot) < b.radius + FOOT or (not b.fort and Terrain.distance(p, hull) < b.radius + HULL):
+				return false
+	return true
+
+
+## The closest beach with no known obstacle in the way.
 func beach(goal: Vector2) -> Step:
 	_walk()
-	if goal == _asked and _layout == _marks._game.layout_revision:
+	var player = _marks._game.player
+	var scouted: Array = player.scouted.keys()
+	if goal == _asked and _layout == _marks._game.layout_revision and _scouted == scouted:
 		return _beach
 	_asked = goal
+	_scouted = scouted
 	_layout = _marks._game.layout_revision
 	_beach = null
-	var land = _marks._game.planner("player", FOOT)
-	var sea = _marks._game.planner("player", HULL, 0, true)
+	var buildings: Array = player.buildings + player.scouted.values()
 	var best := INF
 	for step in _steps:
 		var far := Terrain.distance(step.pos, goal)
-		if far < best and _allows(step, "beach") and sea._open(step.pos + step.normal * (HULL + 10.0) / Terrain.GROUND) \
-				and land._open(step.pos - step.normal * (FOOT + 12.0) / Terrain.GROUND):
+		if far < best and _allows(step, "beach") and _clear(step, buildings):
 			best = far
 			_beach = step
 	return _beach
