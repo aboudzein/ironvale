@@ -186,9 +186,10 @@ func _cards() -> void:
 	orders = Commands.new(game, camera)
 	var side := game.player
 	side.credits = 20000
-	var kinds := Buildings.ids()
+	var kinds := Buildings.ids().filter(func(k): return not Buildings.spec(k).has("site"))
 	kinds.erase("hq")
-	var completed := {"hq": true}
+	var cards := kinds.duplicate()
+	var completed := {}
 	while kinds:
 		var index := kinds.find_custom(func(k): return side.missing(k).is_empty())
 		if index < 0:
@@ -213,7 +214,7 @@ func _cards() -> void:
 		game.update(Buildings.seconds(kind) + Game.TICK)
 		_check(site.ready, "Finish " + kind)
 		completed[site.kind] = site.ready
-	_check(Buildings.ids().all(func(kind): return completed.get(kind, false)), "Exercise every construction card")
+	_check(cards.all(func(kind): return completed.get(kind, false)), "Exercise every inland construction card")
 
 
 func _open_ground(kind: String) -> Vector2:

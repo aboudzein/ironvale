@@ -10,7 +10,7 @@ const Movement = preload("res://game/skirmish/movement.gd")
 const Operations = preload("res://game/catalogs/operations.gd")
 const Hack = preload("res://game/skirmish/jobs/hack.gd")
 const Wall = preload("res://game/skirmish/jobs/wall.gd")
-const SNAP_DISTANCE := 120.0
+const Harbor = preload("res://game/skirmish/jobs/harbor.gd")
 const LABEL := {
 	"move": "Move", "attack": "Attack", "guard": "Attack-move", "mend": "Repair",
 	"repair": "Return for repairs", "capture": "Capture", "enter": "Enter Bunker",
@@ -532,28 +532,6 @@ func _gate(pos: Vector2) -> void:
 		return
 
 
-# The ghost, the paid order and the standing plan share one position and
-# bearing. Only offer deposits the player has scouted and can still use.
-func _snap() -> String:
-	if view.placing == "gate":
-		_gate(view.pointer)
-	match Buildings.spec(view.placing).get("site", ""):
-		"shore":
-			var shore := Terrain.shore(view.pointer)
-			if not shore or shore.distance > SNAP_DISTANCE:
-				return "Build it on the shore"
-			view.pointer = shore.pos
-			view.angle = shore.normal.angle()
-		"deposit":
-			for i in side.offshore_deposits():
-				var point := Terrain.DEPOSITS[i]
-				if Terrain.distance(view.pointer, point) <= SNAP_DISTANCE:
-					view.pointer = point
-					return ""
-			return "Build it on an offshore deposit"
-	return ""
-
-
 # A slot may remember the open desk. Keep it separate from the simulation:
 # loading must never spend money, start an operation or confirm a dismissal.
 func panel(console) -> Dictionary:
@@ -792,11 +770,16 @@ func track(pos: Vector2, map_size := Vector2.ZERO) -> void:
 	view.site_issue = ""
 	if pos == Rules.IDLE or view.marquee.has_area():
 		return
-	if view.placing != "":
-		view.site_issue = _snap()
-		if view.site_issue:
-			view.issue = view.site_issue
+	if view.placing == "gate":
+		_gate(pos)
+	elif view.placing != "" and Buildings.spec(view.placing).has("site"):
+		var snapped := Harbor.snap(side, view.placing, pos, view.angle)
+		if snapped.has("error"):
+			view.site_issue = snapped.error
+			view.issue = snapped.error
 			return
+		view.pointer = snapped.pos
+		view.angle = snapped.angle
 	if map_target():
 		_point_at(pos, map_size)
 	elif view.aim == "patrol":

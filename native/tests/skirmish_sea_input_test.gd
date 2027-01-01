@@ -1,38 +1,7 @@
 extends "res://tests/skirmish_input_test.gd"
-## A placement preview must give both the builder and the standing plan
-## the very same site, even if there was no motion event before release.
+## Drive the orders through the same controls as a match on River Bay.
+const WEST := Vector2(1740, 1820)
 var refusal := ""
-
-
-class Plans:
-	var plans := []
-
-	func _init(_owner) -> void:
-		pass
-
-	func plan(kind: String, pos: Vector2, angle: float) -> String:
-		plans.append({"kind": kind, "pos": pos, "angle": angle})
-		return ""
-
-
-class Builder:
-	var buildings := []
-	var orders := Plans.new(self)
-	var free_deposits := [0, 2]
-	var issue := ""
-
-	func missing(_kind: String) -> Array:
-		return []
-
-	func offshore_deposits() -> Array:
-		return free_deposits
-
-	func problem(_kind: String, _pos: Vector2, _angle: float) -> String:
-		return issue
-
-	func place(kind: String, pos: Vector2, angle: float) -> String:
-		buildings.append({"id": 1, "kind": kind, "pos": pos, "angle": angle})
-		return ""
 
 
 func _initialize() -> void:
@@ -42,45 +11,56 @@ func _initialize() -> void:
 	quit(1 if failed else 0)
 
 
-func _placement() -> void:
-	var sites := {"shipyard": "shore", "coastal": "coast", "offshore": "deposit"}
-	var added := []
-	for kind in sites:
-		if Buildings.spec(kind).is_empty():
-			var rule := Buildings.PackWeapon.new()
-			rule.SPEC = {"site": sites[kind]}
-			Buildings._scripts[kind] = rule
-			added.append(kind)
-	var builder := Builder.new()
-	orders = Commands.new({"player": builder}, camera)
-	orders.message.connect(func(text, bad): refusal = text if bad else "")
+func _field() -> void:
+	game = Game.new({"commander": false})
+	camera = Camera.new()
+	camera.center = WEST
 	hud.edge = camera.field_rect().end.x
+	orders = Commands.new(game, camera)
+	orders.message.connect(func(text, bad): refusal = text if bad else "")
+	refusal = ""
+
+
+func _placement() -> void:
+	_field()
+	var s := game.player
+	s.credits = 50000
+	game.structure(s, "factory", WEST + Vector2(-440, 600))
+	game.structure(s, "radar", WEST - Vector2(300, 0))
+	game.refresh(s, true)
 	var v := orders.view
 	orders.choose("shipyard")
-	for point: Vector2 in [Vector2(1620, 1800), Vector2(3500, 1860), Vector2(1850, 1270), Vector2(2530, 1720)]:
+	for point: Vector2 in [WEST - Vector2(120, 0), Vector2(3500, 1860), Vector2(1850, 1270), Vector2(2530, 1720)]:
 		var edge := Terrain.shore(point)
 		for turn in 8:
-			camera.center = point
 			camera.yaw = turn * PI / 4
-			orders.track(point)
-			_check(v.valid and v.pointer.is_equal_approx(edge.pos), "Snap to the coast from either side")
+			orders.track(camera.to_world(camera.to_screen(point)))
+			_check(v.pointer.is_equal_approx(edge.pos), "Snap to either bank, the bend and the island")
 			_check(Vector2.from_angle(v.angle).is_equal_approx(edge.normal), "Slip faces the sea at every camera turn")
-			_click(camera.anchor(), MOUSE_BUTTON_LEFT, true)
-			var site: Dictionary = builder.buildings.back()
-			_check(site.pos.is_equal_approx(edge.pos) and is_equal_approx(site.angle, edge.normal.angle()), "Build the preview")
-	var far := Vector2(1619, 1800)
+	var far := WEST - Vector2(121, 0)
 	orders.track(far)
 	_check(not v.valid and v.pointer == far and v.angle == 0 and v.site_issue == "Build it on the shore", "Beyond 120")
+	var before := s.credits
 	orders.click(far, false)
-	_check(refusal == v.site_issue and builder.buildings.size() == 32, "Do not pay for a refused site")
-	builder.issue = "No way out to sea"
-	orders.track(Vector2(1780, 1880))
-	_check(not v.valid and v.pointer.x == 1740 and v.issue == builder.issue, "Keep a refused slip on the shore")
+	_check(refusal == v.site_issue and s.credits == before, "Do not pay for a refused site")
 	orders.choose("coastal")
-	builder.issue = "Too far from the shore"
+	orders.track(WEST - Vector2(221, 0))
+	_check(not v.valid and v.issue == "Too far from the shore", "Battery needs a nearby shore")
 	orders.track(far)
-	_check(v.issue == builder.issue and v.pointer == far, "The battery stays where pointed")
-	builder.issue = ""
+	_check(v.valid and v.pointer == far, "The battery stays where pointed")
+	orders.choose("shipyard")
+	_press(KEY_L)
+	orders.track(WEST - Vector2(120, 0))
+	_check(v.valid and s.orders.plans.is_empty(), "Hover does not mark a shore")
+	orders.click(WEST - Vector2(120, 0), false)
+	var plan: Dictionary = s.orders.plans.back()
+	_check(plan.pos.is_equal_approx(WEST) and is_zero_approx(plan.angle), "Plan at the snap limit")
+	_press(KEY_L)
+	orders.choose("shipyard")
+	_click(camera.to_screen(WEST + Vector2(110, 0)))
+	var yard: Dictionary = s.buildings.back()
+	_check(yard.kind == "shipyard" and yard.pos.is_equal_approx(plan.pos) and yard.angle == plan.angle, "Build the same site as the plan")
+	game.update(Buildings.seconds("shipyard") + 0.1)
 	orders.choose("offshore")
 	var deposit := Terrain.DEPOSITS[0]
 	orders.track(deposit + Vector2(120, 0))
@@ -88,19 +68,17 @@ func _placement() -> void:
 	orders.track(deposit + Vector2(0, 121) / Terrain.GROUND)
 	_check(not v.valid and v.issue == "Build it on an offshore deposit", "Measure in ground units")
 	orders.track(Terrain.DEPOSITS[1] + Vector2(20, 0))
-	_check(not v.valid and v.pointer != Terrain.DEPOSITS[1], "Never offer a hidden, occupied or burning deposit")
+	_check(not v.valid and v.pointer != Terrain.DEPOSITS[1], "Never offer a hidden deposit")
 	orders.click(deposit + Vector2(30, 40), true)
-	_check(builder.buildings.back().pos == deposit, "Place a rig at the center")
+	_check(s.buildings.back().kind == "offshore" and s.buildings.back().pos == deposit, "Place a rig at the center")
 	_press(KEY_L)
-	orders.track(deposit + Vector2(10, 0))
-	_check(v.valid and builder.orders.plans.is_empty(), "Hover does not mark a deposit")
-	builder.free_deposits.clear()
+	var count: int = s.orders.plans.size()
 	orders.click(deposit + Vector2(10, 0), false)
-	_check(not v.valid and builder.orders.plans.is_empty(), "Recheck before marking a deposit")
-	orders.choose("shipyard")
-	orders.click(Vector2(3450, 1800), false)
-	var plan: Dictionary = builder.orders.plans.back()
-	_check(plan.pos.is_equal_approx(Vector2(3410, 1800)) and Vector2.from_angle(plan.angle).is_equal_approx(Vector2.LEFT),
-		"Standing orders keep the exact shore and bearing")
-	for kind in added:
-		Buildings._scripts.erase(kind)
+	_check(not v.valid and s.orders.plans.size() == count, "Do not plan on an occupied deposit")
+	_press(KEY_L)
+	game.update(Buildings.seconds("offshore") + 0.1)
+	orders.choose("coastal")
+	var battery := WEST + Vector2(-150, 220)
+	_click(camera.to_screen(battery))
+	_check(s.buildings.back().kind == "coastal" and s.buildings.back().pos.is_equal_approx(battery),
+		"Build on land without snapping the battery to the water")
