@@ -33,7 +33,9 @@ For Skirmish, run [benchmark-skirmish.gd](scripts/benchmark-skirmish.gd) the sam
 
 For the wave modes, the first line of results covers up to 3,600 ticks of wave 12 on Highland Reach with no extra orders. The CSV rows give median microseconds for 15 timed samples after two warmups. At each size, the march moves one mixed hostile column. The sight tests update one scout or every friendly vehicle by one cell, then time a full visibility rebuild separately. The two combat tests run an equal number of friendly and hostile vehicles on distant fronts or in close combat with weapons ready. Setup and resetting the close fight happen outside the timers.
 
-Treat each column as a separate workload. These timings exclude rendering, input and route planning. Use the correctness suites to compare results. Machine-specific timing thresholds do not gate a change.
+To see what a player feels, run [benchmark-frames.gd](scripts/benchmark-frames.gd) in a real window. It draws two bases of 60 buildings with 150 units each, at peace and at war, and prints how long whole frames take. [benchmark-field.gd](scripts/benchmark-field.gd) and [benchmark-console.gd](scripts/benchmark-console.gd) split the battlefield and the sidebar into their parts without a display.
+
+Treat each column as a separate workload. The headless timings exclude rendering, input and route planning. Use the correctness suites to compare results. Machine-specific timing thresholds do not gate a change.
 
 ## Add a building
 
