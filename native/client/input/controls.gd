@@ -4,7 +4,7 @@ const Commands = preload("res://client/skirmish/commands.gd")
 const SKIRMISH_KEYS := {
 	KEY_V: "guard", KEY_X: "hold", KEY_J: "enter", KEY_K: "mend",
 	KEY_Y: "capture", KEY_BACKSPACE: "alert", KEY_C: "economy", KEY_O: "directives",
-	KEY_L: "auto/plan",
+	KEY_L: "auto/plan", KEY_Z: "patrol", KEY_COMMA: "land",
 }
 const DRAG_DISTANCE := 5.0
 const MENU_KEYS := {KEY_P: "pause", KEY_E: "extensions", KEY_C: "economy", KEY_O: "directives"}
@@ -234,7 +234,7 @@ func _key(event: InputEventKey, app) -> void:
 	match key:
 		KEY_ESCAPE:
 			reset()
-			if app.orders is Commands and app.orders.view.aim == "hack":
+			if app.orders is Commands and app.orders.view.aim in ["hack", "patrol"]:
 				app.action("cancel")
 			elif app.camera.inspecting:
 				app.action("inspect")

@@ -23,7 +23,7 @@ var view := {
 	"selected": [], "army": [], "sites": [], "marquee": Rect2(), "hover": 0,
 	"pointer": Rules.IDLE, "placing": "", "valid": false, "site_issue": "",
 	"from": Rules.IDLE, "wall": [], "wall_cost": 0, "angle": 0.0, "hint": "", "intent": "", "issue": "",
-	"aim": "", "hack": {}, "targeting": false, "planning": false, "rallying": false,
+	"aim": "", "patrol": Rules.IDLE, "hack": {}, "targeting": false, "planning": false, "rallying": false,
 }
 var _groups := {}
 var _cycle := []
@@ -61,6 +61,7 @@ func disarm() -> void:
 	_preview_orders = null
 	view.placing = ""
 	view.aim = ""
+	view.patrol = Rules.IDLE
 	view.hack = {}
 	_desk = null
 	view.targeting = false
@@ -302,13 +303,16 @@ func _eligible(kind: String) -> Array:
 			continue
 		match kind:
 			"attack":
-				if not u.damage: continue
+				# A drone follows the target without firing.
+				if not u.damage and not Aloft.flies(u): continue
+			"home", "patrol":
+				if not Aloft.flies(u): continue
 			"enter":
 				if "garrison" not in u.can: continue
 			"capture", "mend":
 				if kind not in u.can: continue
 			"repair":
-				if u.armor == "soldier" or u.hp >= u.max_hp: continue
+				if Aloft.flies(u) or u.armor == "soldier" or u.hp >= u.max_hp: continue
 		ids.append(id)
 	return ids
 
@@ -335,6 +339,8 @@ func _context(b: Dictionary) -> String:
 		if b.get("ready", false) and b.kind != "hq" and b.hp * 4 < b.max_hp and game.sees(b.pos) and _eligible("capture"):
 			return "capture"
 		return "attack"
+	if b.kind == "airfield" and _eligible("home"):
+		return "home"
 	if b.kind == "depot" and _eligible("repair"):
 		return "repair"
 	if b.hp < b.max_hp and not b.has("home") and b.get("ready", true) and b.armor != "soldier" and _eligible("mend"):
@@ -377,6 +383,8 @@ func _issue(kind: String, pos: Vector2, target: int) -> String:
 		"move": return side.move(ids, pos)
 		"guard": return side.guard(ids, pos)
 		"hold": return side.hold(ids)
+		"home": return side.home(ids)
+		"patrol": return side.patrol(ids, view.patrol, pos)
 		"attack": return _attack(ids, target)
 		"enter": return side.enter(ids, target)
 		"capture": return side.capture(ids, target)
@@ -661,6 +669,10 @@ func track(pos: Vector2, map_size := Vector2.ZERO) -> void:
 		return
 	if view.aim == "hack":
 		_point_at(pos, map_size)
+	elif view.aim == "patrol":
+		view.hint = "Choose the start of the patrol" if view.patrol == Rules.IDLE else "Choose the end of the patrol"
+		view.issue = _patrol_issue(pos)
+		view.valid = view.issue == ""
 	elif _preview_orders:
 		_preview_orders.plans = side.orders.plans.duplicate()
 		if view.placing == "gate":
@@ -692,12 +704,26 @@ func track(pos: Vector2, map_size := Vector2.ZERO) -> void:
 		view.valid = Terrain.inside(pos) and (not view.targeting or game.sees(pos))
 
 
+func _patrol_issue(pos: Vector2) -> String:
+	if not Terrain.inside(pos):
+		return "Outside the map"
+	return "Choose two different patrol points" if pos == view.patrol else ""
+
+
 func click(pos: Vector2, repeat: bool, double := false, map_size := Vector2.ZERO) -> void:
-	var connecting: bool = view.aim == "hack"
+	var aim: String = view.aim
 	_prune()
-	if connecting:
-		if view.aim == "hack":
-			_connect(pos, repeat, map_size)
+	if aim != view.aim:
+		return
+	if aim == "hack":
+		_connect(pos, repeat, map_size)
+	elif aim == "patrol":
+		if not _report(_patrol_issue(pos)):
+			return
+		if view.patrol == Rules.IDLE:
+			view.patrol = pos
+		elif _report(_issue("patrol", pos, 0)):
+			disarm()
 	elif _preview_orders:
 		track(pos)
 		if _report(_mark(side.orders, view.pointer)) and view.rallying:
@@ -794,7 +820,7 @@ func action(key: String, console) -> bool:
 		"upgrade", "switch", "repair", "halt", "sell", "leave": _sites(key)
 		"refit": _report(side.refit(_single()))
 		"rebuild": _report(side.rebuild(arg.to_int()))
-		"site": _focus(arg.to_int())
+		"site", "pad": _focus(arg.to_int())
 		"alert", "rival", "incoming":
 			var pos: Vector2 = console.place_of(key)
 			if pos != Rules.IDLE:
@@ -816,7 +842,7 @@ func action(key: String, console) -> bool:
 			_selection(true, side.units.filter(func(u): return not u.inside).map(func(u): return u.id))
 		"inspect": inspect()
 		"cancel":
-			if view.aim == "hack":
+			if view.aim in ["hack", "patrol"]:
 				disarm()
 			else:
 				cancel()
@@ -826,9 +852,15 @@ func action(key: String, console) -> bool:
 		"hold":
 			disarm()
 			_report(_issue("hold", Rules.IDLE, 0))
-		"guard", "enter", "mend", "capture":
+		"land":
+			disarm()
+			if _eligible("home"):
+				_report(_issue("home", Rules.IDLE, 0))
+			else:
+				_report("Select aircraft first")
+		"guard", "enter", "mend", "capture", "patrol":
 			if not _eligible(key):
-				message.emit("Select units for this order first", true)
+				message.emit("Select aircraft first" if key == "patrol" else "Select units for this order first", true)
 			else:
 				var arm: bool = view.aim != key
 				disarm()

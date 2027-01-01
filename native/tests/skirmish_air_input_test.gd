@@ -9,6 +9,7 @@ func _initialize() -> void:
 	Terrain.use_map(Terrain.decode(preload("res://maps/highland-reach.json").data))
 	_picking()
 	_follow()
+	_orders()
 	print("Skirmish air input: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
 
@@ -105,3 +106,83 @@ func _follow() -> void:
 	_press(KEY_I)
 	camera.advance(1, camera.size, Vector2.ZERO)
 	_check(not camera.inspecting and is_equal_approx(camera.zoom, Camera.home_zoom()), "Return from flight inspection")
+
+
+# Record the arguments at the command boundary, including the order of the IDs.
+class Dispatch:
+	var id := "player"
+	var calls := []
+
+	func move(ids: Array, pos: Vector2) -> String:
+		calls.append(["move", ids, pos])
+		return ""
+
+	func attack(ids: Array, target: int) -> String:
+		calls.append(["attack", ids, target])
+		return ""
+
+	func guard(ids: Array, pos: Vector2) -> String:
+		calls.append(["guard", ids, pos])
+		return ""
+
+	func home(ids: Array) -> String:
+		calls.append(["home", ids])
+		return ""
+
+	func patrol(ids: Array, start: Vector2, end: Vector2) -> String:
+		calls.append(["patrol", ids, start, end])
+		return ""
+
+
+func _orders() -> void:
+	_field()
+	var s := game.player
+	var strip := game.structure(s, "factory", CENTER + Vector2(370, 20))
+	strip.kind = "airfield"
+	var tank := game.spawn(s, "tank", CENTER - Vector2(150, 0))
+	var drone := _aircraft("drone", CENTER)
+	drone.damage = 0
+	var jet := _aircraft("jet", CENTER + Vector2(150, 0))
+	var enemy := game.structure(game.rival, "power", CENTER + Vector2(0, 180))
+	game.refresh(s, true)
+	var dispatch := Dispatch.new()
+	orders.side = dispatch
+	var v := orders.view
+	var ids := [tank.id, drone.id, jet.id]
+	var flight := [drone.id, jet.id]
+	for u in [tank, drone, jet]:
+		_click(Aloft.to_screen(camera, u), MOUSE_BUTTON_LEFT, u != tank)
+	_check(v.army == ids, "Select both layers")
+	var start := CENTER + Vector2(250, -230)
+	var end := CENTER + Vector2(350, -110)
+	_click(camera.to_screen(start), MOUSE_BUTTON_RIGHT)
+	_check(dispatch.calls.pop_back() == ["move", ids, start], "Move both layers")
+	_press(KEY_V)
+	_click(camera.to_screen(end))
+	_check(dispatch.calls.pop_back() == ["guard", ids, end], "Guard with both layers")
+	_click(camera.to_screen(enemy.pos), MOUSE_BUTTON_RIGHT)
+	_check(dispatch.calls.pop_back() == ["attack", ids, enemy.id], "Include the unarmed drone in attacks")
+	orders.track(strip.pos)
+	_check(v.intent == "home", "Show return order over an Airfield")
+	_click(camera.to_screen(strip.pos), MOUSE_BUTTON_RIGHT)
+	_check(dispatch.calls.pop_back() == ["home", flight], "Return only aircraft to their pads")
+	_press(KEY_Z)
+	_click(camera.to_screen(start))
+	orders.track(end)
+	_check(v.aim == "patrol" and v.patrol == start and v.pointer == end and v.valid and not dispatch.calls, "Preview a patrol")
+	_click(camera.to_screen(start))
+	_check(not dispatch.calls and v.patrol == start, "Reject a point patrol")
+	_click(camera.to_screen(end))
+	_check(dispatch.calls.pop_back() == ["patrol", flight, start, end] and not orders.aiming(), "Commit patrol on second click")
+	for key in [KEY_ESCAPE, KEY_Z, KEY_COMMA]:
+		_press(KEY_Z)
+		_click(camera.to_screen(start))
+		_press(key)
+		_check(v.patrol == Vector2(-1, -1) and not orders.aiming() and v.army == ids, "Clear unfinished patrol, keep selection")
+	_check(dispatch.calls == [["home", flight]], "Home key does not move the tank")
+	action("pad/%d" % jet.id)
+	_check(v.army == [jet.id], "A pad selects its aircraft")
+	_click(camera.to_screen(tank.pos))
+	_press(KEY_Z)
+	_press(KEY_COMMA)
+	_check(not orders.aiming() and dispatch.calls.size() == 1, "Ground units cannot fly")
