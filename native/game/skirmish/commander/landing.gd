@@ -107,6 +107,10 @@ static func prepare(s, state: Dictionary) -> void:
 			if craft.aboard:
 				s.unload(craft.id, craft.pos)
 		return
+	# A safe crossing is not a reason to send every replacement
+	# down the same beach. Rebuild the land column between landings.
+	if sea.get("landings", 0) > state.sortie:
+		return
 	if now < sea.get("again", 0) or state.has("countdown") or state.danger or not s.scouted.has(state.goal) \
 			or s.game.phase != "combat" or not sea.has("shipyard"):
 		return
