@@ -446,9 +446,21 @@ func flush(canvas: CanvasItem) -> void:
 static func _indices(quads: int) -> PackedInt32Array:
 	if _corners.size() < quads * 6:
 		var first := _corners.size() / 6
-		var size := maxi(1024, nearest_po2(quads))
-		_corners.resize(size * 6)
+		# Double small buffers. Above that, crossing a power of two by
+		# one mark should cost at most another block of 4096 quads.
+		var size := maxi(1024, nearest_po2(quads)) if quads <= 4096 else ceili(quads / 4096.0) * 4096
+		var corners := _corners
+		corners.resize(size * 6)
+		# The first order to a fleet adds thousands of quads in one
+		# frame. Write both triangles without allocating a list per index.
 		for i in range(first, size):
-			for k in 6:
-				_corners[i * 6 + k] = i * 4 + [0, 1, 2, 0, 2, 3][k]
+			var at := i * 6
+			var v := i * 4
+			corners[at] = v
+			corners[at + 1] = v + 1
+			corners[at + 2] = v + 2
+			corners[at + 3] = v
+			corners[at + 4] = v + 2
+			corners[at + 5] = v + 3
+		_corners = corners
 	return _corners.slice(0, quads * 6)

@@ -2,6 +2,7 @@ extends SceneTree
 ## Every kind of building and unit, at every level, of either side and in every state,
 ## is drawn and carries the marks a commander needs. A new kind is in this test as soon
 ## as it is in the catalogs.
+const Brush = preload("res://client/skirmish/brush.gd")
 const Camera = preload("res://client/input/camera.gd")
 const Field = preload("res://client/skirmish/field.gd")
 const Ledger = preload("res://tests/support/ledger.gd")
@@ -41,6 +42,7 @@ func _run() -> void:
 	_plans()
 	_harbor()
 	_remembered_beach()
+	_fleet_indices()
 	_fleet()
 	await process_frame
 	print("Marks: %d passed, %d failed" % [_passed, _failed])
@@ -461,3 +463,25 @@ func _remembered_beach() -> void:
 	g.refresh(g.rival, true)
 	_check(chart.beach(coast.pos).pos == blocked, "Keep the remembered obstacle until the beach is seen again")
 	field.free()
+
+
+## A fleet's first move can grow the shared triangle list several times.
+## Report the cost separately from the check, which also runs on busy hosts.
+func _fleet_indices() -> void:
+	var start := Time.get_ticks_usec()
+	var small := Brush._indices(8192)
+	var fleet := Brush._indices(21047)
+	var again := Brush._indices(8192)
+	print("Fleet mark indices in ", (Time.get_ticks_usec() - start) / 1000.0, " ms")
+	_check(small == again and small == fleet.slice(0, small.size()), "Growing a fleet changed the earlier marks")
+	var correct := fleet.size() == 21047 * 6
+	for i in 21047:
+		var v := i * 4
+		if fleet.slice(6 * i, 6 * i + 6) != PackedInt32Array([v, v + 1, v + 2, v, v + 2, v + 3]):
+			correct = false
+			break
+	_check(correct, "Every fleet mark has two complete triangles")
+	# Forty ships with separate destinations just cross a power of two.
+	var separate := Brush._indices(65624)
+	_check(separate.size() == 65624 * 6 and Brush._corners.size() / 6 < 65624 + 4096,
+		"Drawing 65,624 quads needlessly prepares another fleet of the same size")
