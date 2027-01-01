@@ -176,7 +176,10 @@ static func assemble(g, s, state: Dictionary, send: Callable) -> void:
 			rear_assault = false
 		# If repeated flanking moves have barely scratched headquarters,
 		# send the large battery straight in from its forward position.
-		if rear_assault and state.limit == 22 and g.time >= REINFORCE and state.sortie >= 4 \
+		# When both attacks are coming through the passes, there is no
+		# bombardment to wait for. Commit the next full column together.
+		var by_land: bool = state.has("sea") and not state.sea.has("shipyard") and not state.sea.get("sighted")
+		if rear_assault and state.limit == 22 and (g.time >= REINFORCE or by_land) and state.sortie >= 4 \
 				and target.hp * 3 >= target.max_hp * 2:
 			state.forming = false
 			state.reason = "Break through from the forward battery"
