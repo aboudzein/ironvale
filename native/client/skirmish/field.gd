@@ -21,11 +21,13 @@ extends Node3D
 ##   marks.gd    selection, health, orders and the building ghost's labels
 const Armada = preload("armada.gd")
 const Buildings = preload("res://game/catalogs/structures.gd")
+const Launches = preload("launches.gd")
 const Library = preload("res://client/models/library.gd")
 const Camera = preload("res://client/input/camera.gd")
 const Cargo = preload("res://client/world/cargo.gd")
 const Daylight = preload("res://client/world/daylight.gd")
 const Crowd = preload("crowd.gd")
+const Domes = preload("domes.gd")
 const Estate = preload("estate.gd")
 const Eyes = preload("eyes.gd")
 const Fire = preload("fire.gd")
@@ -35,9 +37,11 @@ const Grounds = preload("grounds.gd")
 const Marks = preload("marks.gd")
 const Ranks = preload("ranks.gd")
 const Rehearsal = preload("rehearsal.gd")
+const Scans = preload("scans.gd")
 const Shroud = preload("res://client/world/shroud.gd")
 const Signals = preload("signals.gd")
 const Streets = preload("res://client/terrain/streets.gd")
+const Tidings = preload("tidings.gd")
 const Terrain = preload("res://game/terrain.gd")
 const Valley = preload("res://client/terrain/valley.gd")
 const Veil = preload("veil.gd")
@@ -58,6 +62,10 @@ var ranks := Ranks.new()
 var wing := Wing.new()
 var armada := Armada.new()
 var fire := Fire.new()
+var launches := Launches.new()
+var domes := Domes.new()
+var scans := Scans.new()
+var tidings := Tidings.new()
 var crowd := Crowd.new()
 var marks := Marks.new()
 var grounds := Grounds.new()
@@ -116,7 +124,7 @@ func setup(game, camera: Camera) -> void:
 	_camera.apply_to(lens)
 	add_child(lens)
 	lens.make_current()
-	for layer: Node in [_terrain, grounds, estate, ranks, wing, armada, fire, crowd, grip, veil, _ghost]:
+	for layer: Node in [_terrain, grounds, estate, ranks, wing, armada, fire, launches, domes, crowd, grip, veil, _ghost]:
 		add_child(layer)
 	grounds.setup(_terrain.ground_cover)
 	estate.signals = signals
@@ -142,9 +150,17 @@ func setup(game, camera: Camera) -> void:
 	fire.armada = armada
 	ranks.armada = armada
 	fire.setup(game)
+	domes.ranks = ranks
+	fire.domes = domes
+	fire.launches = launches
+	launches.fire = fire
+	launches.wear = estate.wear
+	launches.estate = estate
+	tidings.source = game.player
 	_ghost.setup(game, grounds)
 	_cargo.assign(_crates(self))
 	add_child(shroud)
+	add_child(scans)
 	add_child(wire)
 	add_child(marks)
 	marks.setup(game, camera, self)
@@ -264,8 +280,21 @@ func _drill() -> void:
 				_drilled.erase(i)
 
 
+## The fog over a scan goes off with its ring.
+func _lids() -> void:
+	shroud.lids.clear()
+	for scan in scans.list():
+		if scan.radius <= 0.0:
+			var gone: float = (clock - scan.since - Scans.WAITS) * Scans.RUNS
+			if gone < Terrain.WORLD.length() * 1.4:
+				shroud.lids.append([scan.pos, -1.0, maxf(0.0, gone)])
+		elif scan.open(clock) < 1.0:
+			shroud.lids.append([scan.pos, scan.radius, scan.open(clock)])
+
+
 func backdrop() -> void:
 	shroud.visible = false
+	scans.visible = false
 	wire.visible = false
 	marks.visible = false
 
@@ -292,7 +321,7 @@ func survey(plan) -> void:
 
 
 func _reveal(on: bool) -> void:
-	for layer: Node in [_terrain, grounds, estate, ranks, wing, armada, fire, crowd, grip, veil, shroud, wire, marks]:
+	for layer: Node in [_terrain, grounds, estate, ranks, wing, armada, fire, launches, domes, crowd, grip, veil, shroud, scans, wire, marks]:
 		layer.visible = on
 
 
@@ -324,11 +353,14 @@ func present(view: Dictionary, events: Array, dt: float) -> void:
 	if _frame % SURVEYS == 0:
 		_drill()
 	signals.read(_game)
+	tidings.read(_game)
 	estate.present(events, clock, dt)
 	ranks.dishes = signals.dishes
 	ranks.present(events, clock, _game.time + _bank - TICK, dt)
 	wing.present(events, clock, dt)
 	armada.present(events, clock, dt)
+	domes.present(tidings.domes, events, clock)
+	launches.present(tidings.missiles, events, clock)
 	fire.present(events, clock)
 	estate.settle(clock)
 	grip.present(signals, estate, clock)
@@ -336,6 +368,8 @@ func present(view: Dictionary, events: Array, dt: float) -> void:
 	crowd.present(estate, clock)
 	_land()
 	_ghost.present(view)
+	scans.present(tidings.scans, events, _camera, clock)
+	_lids()
 	shroud.present(_game.intel, _camera)
 	wire.present(signals, estate, ranks, _camera, clock)
 	marks.present(view, events, clock)

@@ -225,6 +225,21 @@ func shooter(id: int) -> Actor:
 	return _actors.get(_game.find(id).get("inside", 0))
 
 
+## The building that stands at this place of the map, if the player sees it.
+func at(pos: Vector2) -> Actor:
+	for actor: Actor in _actors.values():
+		if actor.record.pos == pos:
+			return actor
+	return null
+
+
+## How high a finished missile stands in its Silo, in metres.
+func deck(actor: Actor) -> float:
+	var file := _file(actor)
+	var deck: Variant = file.get_script_constant_map().get("DECK") if file else null
+	return deck.y if deck is Vector3 else (deck if deck is float else 0.12)
+
+
 func actors() -> Array:
 	return _actors.values()
 

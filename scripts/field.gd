@@ -16,7 +16,9 @@ extends SceneTree
 ##   water   1 shows nothing but water, until the sea of a map is drawn
 ##   ships   how many of them sail in `regatta`
 ##   kind    missile or reactor in `strike` and `burnt`, which explains its other options
+##   left    how many seconds a missile has left in `flight` when the scene begins
 ##   map     a bundled map id                         stats   1 prints the cost of a frame
+const Armageddon = preload("res://tests/support/armageddon.gd")
 const Camera = preload("res://client/input/camera.gd")
 const Field = preload("res://client/skirmish/field.gd")
 const Fog = preload("res://game/skirmish/fog.gd")
@@ -27,7 +29,7 @@ const STEP := 1.0 / 30.0
 ## Level ground with room for a whole base and ore beside it.
 const OPEN := {"highland-reach": Vector2(2140, 1450), "kestrel-sound": Vector2(9300, 3800)}
 var _options := {"scene": "base", "zoom": "0.97", "run": "1.0", "frames": "1", "gap": "6", "yaw": "0", "at": "0,0",
-	"map": "highland-reach", "stats": "0", "level": "2", "owner": "player", "hackers": "99", "air": "60", "army": "1", "water": "0", "launch": "0.6", "mark": "shipyard", "ships": "40", "kind": "missile", "strike": "0,0", "shield": "", "scars": "", "aboard": "tank,rifle,engineer", "out": "user://field.png"}
+	"map": "highland-reach", "stats": "0", "level": "2", "owner": "player", "hackers": "99", "air": "60", "army": "1", "water": "0", "launch": "0.6", "mark": "shipyard", "ships": "40", "kind": "missile", "strike": "0,0", "shield": "", "scars": "", "aboard": "tank,rifle,engineer", "left": "12", "out": "user://field.png"}
 var _stage: Stage
 var _view := {}
 # Things that happen during the run, as [seconds, what].
@@ -35,6 +37,8 @@ var _cues := []
 var _played := 0.0
 # What side.craters() will say.
 var _craters := []
+# Strategic weapons, as long as a scene arranges them by hand.
+var _war: Armageddon
 
 
 func _initialize() -> void:
@@ -59,6 +63,8 @@ func _shoot() -> void:
 	var field := Field.new()
 	root.add_child(field)
 	field.setup(_stage.game, camera)
+	if _war:
+		field.tidings.source = _war
 	if _options.water == "1":
 		for layer: Node3D in field._terrain.get_children():
 			layer.visible = layer.name == "Water"
@@ -89,7 +95,11 @@ func _step(field: Node3D) -> void:
 	_played += STEP
 	while not _cues.is_empty() and _played >= _cues[0][0]:
 		_cues.pop_front()[1].call()
+	var tick: int = _stage.game.tick
 	_stage.game.update(STEP)
+	if _war:
+		for i in _stage.game.tick - tick:
+			_war.tick()
 	var events := _stage.game.events.duplicate()
 	_stage.game.events.clear()
 	_scar(field)
@@ -164,6 +174,73 @@ func _city(owner: String) -> void:
 	_stage.put(owner, "tesla", -480, 230, 2)
 	_stage.put(owner, "bunker", -420, 380, 2)
 	_stage.put(owner, "cannon", 420, 320, 3)
+
+
+## A strategic missile between that base and a place far away: one of the player's own that
+## leaves, or with owner=rival one that comes in. `left` is where in its flight it begins.
+func flight() -> void:
+	base()
+	_war = Armageddon.new(_stage.game)
+	var own: bool = _options.owner == "player"
+	var here := _stage.middle + Vector2(60, 90)
+	var there := _stage.middle + Vector2(3200, -900)
+	_war.launch(_options.owner, here if own else there, there if own else here, own, roundi(_options.left.to_float() * 60.0))
+
+
+## A missile, rockets and mortar shells that are met on their way into the base.
+func intercept() -> void:
+	base()
+	var g := _stage.game
+	var battery := _stage.put("player", "skyguard", 120, 420, 3)
+	_stage.put("rival", "hq", -1900, 900)
+	for i in 2:
+		_stage.put("rival", ["barrage", "mortar"][i], -900, -60 + i * 200, 3)
+		_stage.put("rival", "power", -1900, i * 250, 3)
+	_stage.explore("player")
+	_stage.open(true)
+	for b: Dictionary in g.rival.buildings:
+		b.stats = b.stats.duplicate()
+		b.stats.range = 1200.0
+	_war = Armageddon.new(g)
+	var big := _war.launch("rival", _stage.middle + Vector2(3200, -900), _stage.middle + Vector2(60, 90), false, 150)
+	_cues = [[1.6, func() -> void: _war.meet("missile", _stage.middle + Vector2(60, 90), battery.pos, battery.id, big)]]
+	for i in 40:
+		_cues.append([1.65 + i * STEP, func() -> void:
+			for shot: Dictionary in g.shots.duplicate():
+				if shot.kind in ["barrage", "mortar"] and shot.flight < 0.4:
+					g.shots.erase(shot)
+					_war.meet("shell" if shot.kind == "mortar" else "rocket", shot.to, battery.pos, battery.id)])
+	_cues.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+
+
+## A scan of a Union base in the fog. With army=0 it is one of level 3, which shows the
+## whole map.
+func scan() -> void:
+	_city("rival")
+	_stage.put("player", "hq", 2600, 1500)
+	_stage.unit("player", "scout", 900, 300)
+	_stage.open()
+	_war = Armageddon.new(_stage.game)
+	var g := _stage.game
+	var all: bool = _options.army == "0"
+	var pos := _stage.middle
+	_cues = [[0.3, func() -> void:
+		_war.scan(pos, 20.0, 0.0 if all else 450.0)
+		# Somebody who stands there sees as much as a satellite.
+		_stage.unit("player", "scout", 0, 0, {"sight": 12000.0 if all else 450.0, "pos": pos})
+		g.player.intel.reset(g.player)
+		g.index_field(g.player)]]
+
+
+## The same attack against a shield over the west side of the base. With army=1 another
+## one goes along with the attackers.
+func bastion() -> void:
+	siege()
+	_war = Armageddon.new(_stage.game)
+	_cues = [[0.3, func() -> void: _war.shield("player", _stage.middle + Vector2(-420, 20), 4.0)]]
+	if _options.army == "1":
+		var ids: Array = _stage.game.rival.units.map(func(u: Dictionary) -> int: return u.id)
+		_cues.append([0.5, func() -> void: _war.shield("rival", _stage.middle, 3.0, ids)])
 
 
 ## Union armour and soldiers breaking into the west side of that base.

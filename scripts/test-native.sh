@@ -105,6 +105,7 @@ suites=(
   marks
   wing
   armada
+  launches
   rehearsal
   menu_rehearsal
   client

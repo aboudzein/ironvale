@@ -20,6 +20,7 @@ const Flight = preload("res://game/skirmish/jobs/flight.gd")
 const Forge = preload("res://client/models/forge.gd")
 const Library = preload("res://client/models/library.gd")
 const Missiles = preload("res://game/skirmish/jobs/anti_air.gd")
+const Rocketry = preload("res://client/models/rocketry.gd")
 const Pool = preload("res://client/world/wear/pool.gd")
 const Terrain = preload("res://game/terrain.gd")
 const TRACER = preload("tracer.gdshader")
@@ -40,7 +41,7 @@ const BURN := 16.0
 const SLICK := 30.0
 ## Seconds from release to impact, by the weapon's look, for rounds already in
 ## flight when a game is loaded. The game says how much is left.
-const FLIGHTS := {"missile": 0.32, "barrage": 0.54, "mortar": 0.83, "launcher": 0.30, "bomb": 0.2}
+const FLIGHTS := {"missile": 0.32, "barrage": 0.54, "mortar": 0.83, "launcher": 0.30, "bomb": 0.2, "cruise": 1.2}
 ## Flak goes off this close around its target, or this far behind it, in metres.
 const NEAR := 0.30
 const LATE := 1.05
@@ -50,6 +51,13 @@ const DROP := 0.5
 const BOMBS := 6
 const APART := 32.0
 const LANDS := 0.2
+## A dart flies this fast, in metres a second, and takes this long at least.
+const DARTS := 15.0
+const QUICK := 0.16
+## The big one is met this long before it would hit.
+const LATEST := 0.36
+## What a battery calls the rounds it can meet.
+const MET := {"bomb": ["bomb"], "rocket": ["missile", "barrage", "cruise"], "shell": ["mortar"]}
 
 ## Set by the field.
 var wear
@@ -57,11 +65,15 @@ var estate
 var ranks
 var wing
 var armada
+var domes
+var launches
 var _game
 var _lines := Pool.new()
 var _bodies := Pool.new()
 var _shells := Pool.new()
 var _marks := Pool.new()
+var _darts := Pool.new()
+var _rounds: Array[Round] = []
 var _paints: Array[ShaderMaterial] = []
 var _ending: Array = []
 var _scar := -1
@@ -87,7 +99,7 @@ func setup(game) -> void:
 	dome.is_hemisphere = true
 	dome.radial_segments = 40
 	dome.rings = 12
-	for row: Array in [[_marks, ground, SCAR, 0], [_lines, _ribbon(), TRACER, 3], [_bodies, _rocket(), ROUND, 0], [_shells, dome, RIPPLE, 2]]:
+	for row: Array in [[_marks, ground, SCAR, 0], [_lines, _ribbon(), TRACER, 3], [_bodies, _rocket(), ROUND, 0], [_shells, dome, RIPPLE, 2], [_darts, _dart(), ROUND, 0]]:
 		var paint := ShaderMaterial.new()
 		paint.shader = row[2]
 		paint.render_priority = row[3]
@@ -119,22 +131,210 @@ static func _rocket() -> ArrayMesh:
 	return forge.finish()
 
 
+## The slim missile of an Interceptor Battery, turned to fly along +X like the rocket.
+static func _dart() -> ArrayMesh:
+	var tool := SurfaceTool.new()
+	tool.append_from(Rocketry.dart(Forge.BLUE), 0, Transform3D(Basis(Vector3.BACK, Vector3.UP, Vector3.RIGHT), Vector3.ZERO))
+	return tool.commit()
+
+
 # Rows -------------------------------------------------------------------------
 
 func _line(kind: int, from: Vector3, to: Vector3, birth: float, flight: float, life: float, wide: float, tint: Color,
-		lift := 0.0, long := 0.0, strength := 1.0) -> void:
+		lift := 0.0, long := 0.0, strength := 1.0) -> Array:
 	var row := _lines.take(1)
 	var way := to - from
 	_lines.write(row, Vector3(birth, maxf(flight, 0.001), life), Vector3(wide, lift, long), Vector3(kind, _dice.randf(), strength),
 		from, tint, Color(way.x, way.y, way.z, 0.0))
 	_ending.append([birth + life, _lines, row])
+	return _ending[-1]
 
 
-func _body(from: Vector3, to: Vector3, birth: float, flight: float, girth: float, long: float, lift: float) -> void:
-	var row := _bodies.take(1)
+func _body(from: Vector3, to: Vector3, birth: float, flight: float, girth: float, long: float, lift: float, pool := _bodies) -> Array:
+	var row := pool.take(1)
 	var way := to - from
-	_bodies.write(row, Vector3(birth, flight, flight), Vector3(girth, lift, long), Vector3.ZERO, from, Color.WHITE, Color(way.x, way.y, way.z, 0.0))
-	_ending.append([birth + flight, _bodies, row])
+	pool.write(row, Vector3(birth, flight, flight), Vector3(girth, lift, long), Vector3.ZERO, from, Color.WHITE, Color(way.x, way.y, way.z, 0.0))
+	_ending.append([birth + flight, pool, row])
+	return _ending[-1]
+
+
+# Rounds that can be stopped ---------------------------------------------------
+
+## Something that takes a while to land. A battery can meet it on its way, or a shield can
+## hold it, so what it does where it lands waits until it is there.
+class Round:
+	var what := ""
+	var id := 0
+	var to := Vector2.ZERO
+	var from := Vector3.ZERO
+	var way := Vector3.ZERO
+	var birth := 0.0
+	var flight := 0.1
+	var lift := 0.0
+	# The rows that draw it, as `_ending` has them, and how its smoke looks.
+	var body: Array
+	var trail: Array
+	var wide := 0.0
+	var tint := Color.WHITE
+	var hangs := 0.0
+	var impact: Callable
+
+
+	func at(when: float) -> Vector3:
+		var u := clampf((when - birth) / flight, 0.0, 1.0)
+		return from + way * u + Vector3(0, lift * 4.0 * u * (1.0 - u), 0)
+
+
+## A round on its arc, with smoke behind it if it has any, and what happens where it lands.
+func _send(what: String, id: int, from: Vector3, to: Vector3, goal: Vector2, birth: float, flight: float, lift: float, girth: float, long: float,
+		impact: Callable) -> Round:
+	var round_ := Round.new()
+	round_.what = what
+	round_.id = id
+	round_.to = goal
+	round_.from = from
+	round_.way = to - from
+	round_.birth = birth
+	round_.flight = flight
+	round_.lift = lift
+	round_.body = _body(from, to, birth, flight, girth, long, lift)
+	round_.impact = impact
+	_rounds.append(round_)
+	return round_
+
+
+func _smoke(round_: Round, wide: float, hangs: float, tint: Color) -> void:
+	round_.wide = wide
+	round_.hangs = hangs
+	round_.tint = tint
+	round_.trail = _line(TRAIL, round_.from, round_.from + round_.way, round_.birth, round_.flight, round_.flight + hangs, wide, tint, round_.lift)
+
+
+## It ends at this moment, wherever it is then. The first part of an arc is an arc too.
+func _stop(round_: Round, when: float) -> Vector3:
+	var u := clampf((when - round_.birth) / round_.flight, 0.01, 1.0)
+	round_.body[0] = minf(round_.body[0], when)
+	if not round_.trail.is_empty():
+		var way := round_.way * u + Vector3(0, round_.lift * 4.0 * u * (1.0 - u), 0)
+		var flight := round_.flight * u
+		_lines.write(round_.trail[2], Vector3(round_.birth, flight, flight + round_.hangs), Vector3(round_.wide, round_.lift * u * u, 0.0),
+			Vector3(TRAIL, _dice.randf(), 1.0), round_.from, round_.tint, Color(way.x, way.y, way.z, 0.0))
+		round_.trail[0] = when + round_.hangs
+	return round_.at(when)
+
+
+## The rounds of whoever fires at somebody under a shield end at its plates.
+func _held(round_: Round, side: String) -> void:
+	for dome in domes.over(side):
+		for i in 25:
+			var when := round_.birth + round_.flight * i / 24.0
+			if i > 0 and domes.crossing(dome, round_.at(when - round_.flight / 24.0), round_.at(when)).is_finite():
+				var at := _stop(round_, when)
+				_rounds.erase(round_)
+				_later(when, func() -> void: _spark(at, when))
+				return
+
+
+## What a shield gives back: light, and no smoke or dirt.
+func _spark(at: Vector3, when: float) -> void:
+	wear.air.burst("flash", at, when, 0.45, _dice.randf() * 60.0, Color("bfeaffff"))
+	if wear.air.count() < _crowded:
+		wear.air.burst("sparks", at, when, 0.5, _dice.randf() * 60.0, Color("c8f0ffff"), 0.5)
+
+
+func _later(when: float, what: Callable) -> void:
+	var round_ := Round.new()
+	round_.birth = when
+	round_.flight = 0.0
+	round_.impact = what
+	_rounds.append(round_)
+
+
+func _arrive(clock: float) -> void:
+	for i in range(_rounds.size() - 1, -1, -1):
+		var round_ := _rounds[i]
+		if clock >= round_.birth + round_.flight:
+			_rounds.remove_at(i)
+			if round_.impact.is_valid():
+				round_.impact.call()
+
+
+# Interception -----------------------------------------------------------------
+
+## Slim missiles leave their battery and meet something in the air. The rules have taken
+## it out of the game already, so it flies on just until they are there.
+func _meet(event: Dictionary, clock: float) -> void:
+	var from := Camera.ground(event.from, 0.55)
+	var battery = estate.find(event.get("by", 0))
+	if event.what == "missile":
+		var missile = launches.nearest(event.pos)
+		if missile == null:
+			return
+		# As late as they can, or nobody would see it: high above the picture there is nobody.
+		var when: float = maxf(clock + QUICK, missile.lands - LATEST)
+		var at: Vector3 = launches.ahead(missile, missile.lands - when)
+		for i in 3:
+			_shoot_dart(from, at + _spread(0.10), clock + i * 0.05, when, battery, i)
+		launches.doom(missile.id, when)
+		return
+	var closest: Round = null
+	for round_ in _rounds:
+		if round_.what in MET.get(event.what, []) and (closest == null or Terrain.distance(round_.to, event.pos) < Terrain.distance(closest.to, event.pos)):
+			closest = round_
+	if closest == null:
+		return
+	var jet = wing.find(closest.id) if closest.what == "bomb" else null
+	if jet:
+		jet.let = BOMBS
+	# One dart is enough for everything that this gun or jet has on its way to that place.
+	var first := true
+	for round_: Round in _rounds.duplicate():
+		if round_ != closest and (round_.id != closest.id or round_.what != closest.what or Terrain.distance(round_.to, closest.to) > 220.0):
+			continue
+		var lands := round_.birth + round_.flight
+		var when := clampf(clock + from.distance_to(round_.at(lands)) / DARTS, minf(clock + QUICK, lands - 0.02), lands - 0.02)
+		when = maxf(when, clock)
+		var at := _stop(round_, when)
+		_rounds.erase(round_)
+		if first:
+			_shoot_dart(from, at, clock, when, battery, 0)
+			_later(when, func() -> void: burst_air(at, when, 0.75))
+		else:
+			_later(when, func() -> void: burst_air(at, when, 0.34))
+		first = false
+
+
+func _shoot_dart(from: Vector3, to: Vector3, clock: float, when: float, battery, which: int) -> void:
+	if battery:
+		from = estate.muzzle(battery, to)
+	var flight := maxf(0.08, when - clock)
+	# Straight up out of the tube first, and then over.
+	var lift := clampf(Vector2(to.x - from.x, to.z - from.z).length() * 0.30, 0.15, 1.6)
+	_body(from, to, clock, flight, 1.0, 1.0, lift, _darts)
+	_line(TRAIL, from, to, clock, flight, flight + 1.1, 0.026, Color("f2f4f5d0"), lift)
+	_flash(from, from + Vector3.UP, clock, 0.30, 0.09, Color("ffd9a0"), 0.12)
+	if which == 0:
+		wear.air.burst("puff", from, clock, 0.9, _dice.randf() * 50.0, Color("dfe1e0a0"), 0.6)
+		_line(GLOW, Vector3(from.x, 0.02, from.z), from, clock, 0.1, 0.18, 1.0, Color("ffc070"))
+
+
+## A row that somebody keeps and writes anew on every frame: a flame behind something that
+## flies, or its light on the ground.
+func own_line() -> int:
+	return _lines.take(1)
+
+
+func return_line(row: int) -> void:
+	_lines.give(row, 1)
+
+
+func flare(row: int, from: Vector3, way: Vector3, wide: float, tint: Color, clock: float) -> void:
+	_lines.write(row, Vector3(clock - 0.02, 1.0, 1.0), Vector3(wide, 0.0, 0.0), Vector3(FLARE, fposmod(clock * 3.1, 1.0), 1.0), from, tint,
+		Color(way.x, way.y, way.z, 0.0))
+
+
+func pool(row: int, at: Vector3, wide: float, tint: Color, strength: float, clock: float) -> void:
+	_lines.write(row, Vector3(clock - 0.02, 1.0, 1.0), Vector3(wide, 0.0, 0.0), Vector3(GLOW, 0.0, strength), at, tint, Color(0, 1, 0, 0))
 
 
 func _burn(at: Vector3, birth: float, size: float, heat: float) -> void:
@@ -252,7 +452,13 @@ func present(events: Array, clock: float) -> void:
 		match event.type:
 			"shot": _shoot(event, clock)
 			"shield": _shield(event, clock)
+			"intercepted": _meet(event, clock)
+			"held":
+				var dome = domes.find(event.get("dome", 0))
+				if dome:
+					domes.strike(dome, Camera.ground(_incoming[event.pos], 0.4) if _incoming.has(event.pos) else Camera.ground(event.pos, 6.0), Camera.ground(event.pos, 0.1), clock)
 	_incoming.clear()
+	_arrive(clock)
 	_hunt(clock)
 	if Terrain.coastal:
 		_run(clock)
@@ -263,16 +469,18 @@ func present(events: Array, clock: float) -> void:
 			_ending[i][1].give(_ending[i][2], 1)
 			_ending[i] = _ending[-1]
 			_ending.pop_back()
-	for pool: Pool in [_lines, _bodies, _shells, _marks]:
+	for pool: Pool in [_lines, _bodies, _shells, _marks, _darts]:
 		pool.flush()
 
 
 ## Rounds in the air when the game was saved carry on from where they were.
 func _resume(clock: float) -> void:
 	for shot: Dictionary in _game.shots:
-		if not FLIGHTS.has(shot.kind) or not (_game.sees(shot.to) or _game.sees(shot.from)):
+		# A Frigate's missile has the same look as a siege gun, which is there at once.
+		var kind: String = "cruise" if shot.kind == "siege" else shot.kind
+		if not FLIGHTS.has(kind) or not (_game.sees(shot.to) or _game.sees(shot.from)):
 			continue
-		var whole: float = maxf(FLIGHTS[shot.kind], shot.flight)
+		var whole: float = maxf(FLIGHTS[kind], shot.flight)
 		var event := shot.duplicate()
 		event.flight = whole
 		_shoot(event, clock - (whole - shot.flight), false)
@@ -309,24 +517,54 @@ func _shoot(event: Dictionary, clock: float, fresh := true) -> void:
 	var shooter: String = gun.kind if gun else event.get("structure_kind", "")
 	if (kind == "tank" and shooter in ["scout", "siege"]) or shooter == "gunship":
 		kind = shooter
+	elif shooter == "frigate" and event.get("flight", 0.0) > 0.5:
+		kind = "cruise"
+	var victim: String = target.get("owner", "rival" if event.get("side", "player") == "player" else "player")
+	if FLIGHTS.has(kind) and kind != "launcher":
+		_heavy(kind, event, gun, from, to, clock, near, far, target, fresh, victim)
+		return
+	var shield = domes.between(victim, from, to) if domes else null
+	if shield:
+		# It ends at the plates. What it does there, `held` tells.
+		to = domes.crossing(shield, from, to)
+		goal = to
+		if far:
+			_spark(to, clock + from.distance_to(to) / 22.0)
+		far = false
 	match kind:
 		"rifle": _rifle(gun, goal, from, to, clock, near, far, target)
 		"gatling": _hose(from, to, clock, near, far, target, 1.0)
 		"scout": _hose(from, to, clock, near, far, target, 1.15)
 		"launcher": _rocket_shot(from, to, clock, 0.30, 0.05, 0.10, near, far, target, 0.62, fresh)
 		"gunship": _rocket_shot(from, to, clock, clampf(from.distance_to(to) / 11.0, 0.16, 0.34), 0.0, 0.10, near, far, target, 0.66, fresh)
-		"bomb": _bomb(event, gun, from, clock, far)
 		"flak": _flak(event, from, clock, near, far, target)
 		"skyguard": _rail(from, goal, clock, near)
 		"torpedo":
 			if near:
 				splash(from, clock, 0.35)
-		"missile": _rocket_shot(from, to, clock, event.flight, 0.55, 0.15, near, far, target, 0.95, fresh)
-		"barrage": _salvo(from, to, event.flight, clock, near, far, target, fresh)
-		"mortar": _lob(from, to, event.flight, clock, near, far, fresh)
 		"tesla": _arc(event, gun, from, to, clock, near, far)
 		"siege": _shell(from, to, clock, near, far, target, 1.7)
 		_: _shell(from, to, clock, near, far, target, 1.0)
+
+
+## Everything that is in the air long enough to be met there.
+func _heavy(kind: String, event: Dictionary, gun, from: Vector3, to: Vector3, clock: float, near: bool, far: bool, target: Dictionary, fresh: bool, victim: String) -> void:
+	var old := _rounds.size()
+	match kind:
+		"bomb": _bomb(event, gun, from, clock, far)
+		"missile": _rocket_shot(from, to, clock, event.flight, 0.55, 0.15, near, far, target, 0.95, fresh)
+		"barrage": _salvo(from, to, event.flight, clock, near, far, target, fresh)
+		"mortar": _lob(from, to, event.flight, clock, near, far, fresh)
+		"cruise": _rocket_shot(from, to, clock, event.flight, clampf(from.distance_to(to) * 0.24, 0.8, 2.2), 0.20, near, far, target, 1.25, fresh)
+	# A bomb under a jet may have been there before.
+	for round_: Round in _rounds.slice(old):
+		if round_.flight <= 0.0:
+			continue
+		round_.what = kind
+		round_.id = event.id
+		round_.to = event.to
+		if domes:
+			_held(round_, victim)
 
 
 ## Where a target is drawn, which is far above its place on the map for an aircraft.
@@ -467,6 +705,22 @@ func splash(at: Vector3, when: float, size: float) -> void:
 	wear.air.burst("puff", foot, when + 0.05, size * 1.4, _dice.randf() * 60.0, Color("d5e2e860"), 0.5)
 
 
+## Light on the ground from something that goes off above it.
+func flash_ground(at: Vector3, when: float, size: float) -> void:
+	_line(GLOW, at, at + Vector3.UP, when, 0.1, 0.45, size, Color("ffb060"))
+
+
+## Burning scrap that comes down.
+func scatter(at: Vector3, when: float) -> void:
+	if wet(at):
+		splash(at, when, 0.5)
+		return
+	wear.air.burst("puff", at, when, 1.3, _dice.randf() * 60.0, Color("7c7060a0"))
+	wear.air.burst("sparks", at, when, 0.6, _dice.randf() * 60.0)
+	wear.air.throw(at, when, 4, 0.4, Color("57534f"), _dice.randf() * 90.0, 0.06, 6.0)
+	_burn(at, when, 0.5, 0.6)
+
+
 ## An explosion with no ground under it.
 func burst_air(at: Vector3, when: float, size: float) -> void:
 	var seed := _dice.randf() * 60.0
@@ -485,10 +739,9 @@ func _rocket_shot(from: Vector3, to: Vector3, clock: float, flight: float, lift:
 		_flash(from, from - (to - from), clock, 0.36 * size, 0.10 * size, Color("ff8a3a"), 0.13)
 		wear.air.burst("puff", from - (to - from).normalized() * 0.20, clock, 0.75 * size, _dice.randf() * 50.0, Color("d8d3cb90"), 0.6)
 		_line(GLOW, Vector3(from.x, 0.02, from.z), from, clock, 0.1, 0.16, 0.8 * size, Color("ffa04a"))
-	_line(TRAIL, from, to, clock, flight, flight + 0.95, 0.034 * size + 0.006, Color("dcd6ccb0"), lift)
-	_body(from, to, clock, flight, long * 0.36, long * 1.5, lift)
-	if far:
-		_blast(to, clock + flight, 0.52 * size, target)
+	var round_ := _send("", 0, from, to, Vector2.ZERO, clock, flight, lift, long * 0.36, long * 1.5,
+		_blast.bind(to, clock + flight, 0.52 * size, target) if far else Callable())
+	_smoke(round_, 0.034 * size + 0.006, 0.95, Color("dcd6ccb0"))
 
 
 func _salvo(from: Vector3, to: Vector3, flight: float, clock: float, near: bool, far: bool, target: Dictionary, fresh: bool) -> void:
@@ -512,30 +765,42 @@ func release(craft, run: Dictionary, clock: float) -> void:
 		if craft.let >= run.dropped:
 			var goal := (run.to + axis * goes / Terrain.GROUND).clamp(Vector2.ZERO, Terrain.WORLD) as Vector2
 			if craft.seen or _game.sees(goal):
-				_drop(wing.point(craft, "arms", craft.let), goal, clock, DROP)
+				var bomb := _drop(wing.point(craft, "arms", craft.let), goal, clock, DROP)
+				bomb.id = craft.id
+				if domes:
+					_held(bomb, "rival" if craft.own else "player")
 		craft.let += 1
 
 
-func _drop(from: Vector3, goal: Vector2, clock: float, flight: float) -> void:
-	var to := Camera.ground(goal)
-	_body(from, to, clock, flight, 0.060, 0.15, maxf(from.y, 1.0) * 0.25)
+func _drop(from: Vector3, goal: Vector2, clock: float, flight: float) -> Round:
+	return _send("bomb", 0, from, Camera.ground(goal), goal, clock, flight, maxf(from.y, 1.0) * 0.25, 0.060, 0.15, Callable())
 
 
 ## What it hits stands on the ground or is a roof.
 func _bomb(event: Dictionary, craft, from: Vector3, clock: float, far: bool) -> void:
-	if craft == null or craft.let == 0:
+	var bomb: Round = null
+	for round_ in _rounds:
+		if round_.what == "bomb" and round_.id == event.id and not round_.impact.is_valid() and Terrain.distance(round_.to, event.to) < APART * 0.6:
+			bomb = round_
+	if bomb == null:
+		if domes and domes.covers("rival" if event.get("side", "player") == "player" else "player", event.to):
+			return
 		# Nobody saw it leave the jet.
-		_drop(from, event.to, clock, event.flight)
-	if not far:
-		return
-	var to := Camera.ground(event.to)
+		bomb = _drop(from, event.to, clock, event.flight)
+		if craft and craft.let > 0:
+			bomb.body[0] = clock
+	if far:
+		bomb.impact = _bombed.bind(event.to, bomb.birth + bomb.flight)
+
+
+func _bombed(goal: Vector2, when: float) -> void:
+	var to := Camera.ground(goal)
 	var roof := {}
 	for building in estate.actors():
-		if Terrain.distance(building.record.pos, event.to) < building.record.radius * 0.85:
+		if Terrain.distance(building.record.pos, goal) < building.record.radius * 0.85:
 			roof = building.record
 			if not building.fort:
 				to.y = Library.height(building.kind, maxi(building.level, 1)) * 0.55
-	var when: float = clock + event.flight
 	_blast(to + Vector3(0, 0.05, 0), when, 0.88, roof)
 	if roof.is_empty() and not wet(to):
 		wear.air.throw(to, when, 6, 0.75, Color("57493a"), _dice.randf() * 90.0, 0.055, 4.0)
@@ -724,12 +989,14 @@ func _lob(from: Vector3, to: Vector3, flight: float, clock: float, near: bool, f
 		_flash(from, from + Vector3(0, 1, 0) + (goal - from).normalized() * 0.6, clock, 0.52, 0.17, Color("ff9a35"), 0.13)
 		_line(GLOW, Vector3(from.x, 0.02, from.z), from, clock, 0.1, 0.2, 1.5, Color("ffa04a"))
 		wear.air.burst("puff", from, clock, 1.25, _dice.randf() * 50.0, Color("b9b3a8a0"))
-	_body(from, goal, clock, flight, 0.085, 0.19, lift)
-	_line(TRAIL, from, goal, clock, flight, flight + 0.45, 0.018, Color("c9c2b65c"), lift)
-	if far:
-		_blast(goal, clock + flight, 0.95, {})
-		if not wet(goal):
-			wear.air.throw(goal, clock + flight, 7, 0.55, Color("5d4f3a"), _dice.randf() * 90.0, 0.055, 2.5)
+	var round_ := _send("", 0, from, goal, Vector2.ZERO, clock, flight, lift, 0.085, 0.19, _crater.bind(goal, clock + flight) if far else Callable())
+	_smoke(round_, 0.018, 0.45, Color("c9c2b65c"))
+
+
+func _crater(goal: Vector3, when: float) -> void:
+	_blast(goal, when, 0.95, {})
+	if not wet(goal):
+		wear.air.throw(goal, when, 7, 0.55, Color("5d4f3a"), _dice.randf() * 90.0, 0.055, 2.5)
 
 
 # Electricity ------------------------------------------------------------------
@@ -785,10 +1052,10 @@ func sample(what: String) -> void:
 		"shield": _shells.write(_shells.take(1), Vector3(0.0, 0.75, 1.0), Vector3.UP, Vector3.ZERO, Vector3.ZERO, Color.WHITE, Color(0, 0, 0, 0))
 	for paint in _paints:
 		paint.set_shader_parameter("clock", 0.3)
-	for pool: Pool in [_lines, _bodies, _shells, _marks]:
+	for pool: Pool in [_lines, _bodies, _shells, _marks, _darts]:
 		pool.flush()
 
 
 ## Rows in use, for tests and timings.
 func count() -> int:
-	return _lines.busy() + _bodies.busy() + _shells.busy()
+	return _lines.busy() + _bodies.busy() + _shells.busy() + _darts.busy()

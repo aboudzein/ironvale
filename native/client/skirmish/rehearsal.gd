@@ -32,6 +32,7 @@ const Coat = preload("res://client/models/coat.gd")
 const Crowd = preload("crowd.gd")
 const Daylight = preload("res://client/world/daylight.gd")
 const Details = preload("res://client/world/details.gd")
+const Domes = preload("domes.gd")
 const Fire = preload("fire.gd")
 const Forge = preload("res://client/models/forge.gd")
 const Freighter = preload("res://client/models/freighter.gd")
@@ -43,6 +44,7 @@ const Herd = preload("herd.gd")
 const Installation = preload("res://client/world/installation.gd")
 const Library = preload("res://client/models/library.gd")
 const Ruin = preload("res://client/world/wear/ruin.gd")
+const Scans = preload("scans.gd")
 const Ships = preload("res://client/models/ships.gd")
 const Tracks = preload("tracks.gd")
 const Veil = preload("veil.gd")
@@ -56,7 +58,7 @@ const EARLY := ["hall", "gun", "rows", "vehicle", "truck", "ore", "yard", "peopl
 ## Everything else. The slowest come first, so that little is left when the curtain
 ## opens. What only hackers and wrecks need can wait for a quiet moment.
 const LATE := ["line", "squad", "union", "screens", "tracers", "rounds", "scars", "shield", "aircraft", "shade", "ship", "upgrade", "sparks",
-	"refit", "wreck", "truck_wreck", "scorch", "grip", "edge", "glow", "wire", "veil"]
+	"refit", "wreck", "truck_wreck", "scorch", "grip", "edge", "glow", "wire", "veil", "dome", "scan"]
 ## The curtain starts nothing new after this many seconds, once EARLY is done.
 static var patience := 2.7
 ## Seconds the pointer has to rest before a step, and between two of them.
@@ -422,3 +424,15 @@ func _veil() -> void:
 	var veil := Veil.new()
 	_stage.add_child(veil)
 	veil.present([{"id": 1, "pos": Vector2.ZERO, "stats": {"cover": 300.0}}], 2.0)
+
+
+func _dome() -> void:
+	var domes := Domes.new()
+	_stage.add_child(domes)
+	domes.sample()
+
+
+func _scan() -> void:
+	var scans := Scans.new()
+	_flat.add_child(scans)
+	scans.sample()
