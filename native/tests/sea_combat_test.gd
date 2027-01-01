@@ -9,6 +9,7 @@ func _initialize() -> void:
 		_torpedo(owner)
 		_sonar(owner)
 		_battery(owner)
+		_lookout(owner)
 		_spotting(owner)
 		_air(owner)
 		_hackers(owner)
@@ -114,7 +115,7 @@ func _battery(owner: String) -> void:
 	b.raising = 2
 	g.finish_site(b)
 	g.update(Game.TICK)
-	check(sub.heard and not sub.hidden, "Battery hears at 600")
+	check(sub.heard and s.shows(sub), "Battery hears at 600 and shows what it hears")
 	s.switch(b.id)
 	g.update(Game.TICK)
 	check(sub.hidden, "Switched off sonar")
@@ -222,11 +223,43 @@ func _blackout() -> void:
 	check(yard.working and yard.progress[0] > progress, "Power restores the slip")
 
 
+# A battery is its own lookout. Without radar it still meets a frigate
+# before the frigate can see it, and its owner sees what it fires at.
+func _lookout(owner: String) -> void:
+	var g := Game.new({"commander": false})
+	var s := g.side(owner)
+	var foe := g.enemy(owner)
+	g.structure(s, "power", Vector2(1350, 2930))
+	var gun := g.structure(s, "coastal", Vector2(1630, 2800))
+	var ship := g.spawn(foe, "frigate", gun.pos + Vector2(1150, 0))
+	for team in g.sides:
+		g.refresh(team, true)
+	foe.intel.remember(foe, gun)
+	s.declare_war()
+	check(not s.shows(ship) and not foe.attack([ship.id], gun.id), "Send a frigate against a known battery")
+	var unseen := 0
+	var found := 0
+	var first := 0
+	while ship.hp > 0 and gun.hp > 0 and g.tick < 3600:
+		g.events.clear()
+		g.update(Game.TICK)
+		if ship.hp <= 0:
+			break
+		if Terrain.distance(ship.pos, gun.pos) <= gun.stats.range and not (s.shows(ship) and s.in_reach(gun.id) == ship.id):
+			unseen += 1
+		if not first and g.events.any(func(e): return e.type == "shot" and e.id == gun.id):
+			first = g.tick
+		if not found and foe.detected(gun.pos):
+			found = g.tick
+	check(not unseen, "A battery sees as far as it fires")
+	check(first and found - first > 180, "It opens fire seconds before the frigate has found it")
+	check(ship.hp <= 0 and gun.hp > 0, "A lone frigate without a spotter loses to a battery")
+
+
 func _spotting(owner: String) -> void:
 	var g := Game.new({"commander": false})
 	var s := g.side(owner)
 	var foe := g.enemy(owner)
-	var gun := g.structure(s, "coastal", Vector2(1630, 2800))
 	var ship := g.spawn(s, "frigate", Vector2(1810, 2800))
 	var target := g.spawn(foe, "lander", Vector2(2450, 2800))
 	g.structure(s, "power", Vector2(1350, 2930))
@@ -236,8 +269,7 @@ func _spotting(owner: String) -> void:
 	s.switch(radar.id)
 	s.declare_war()
 	g.update(Game.TICK)
-	check(not s.detected(target.pos) and target.hp == target.max_hp and not s.in_reach(ship.id)
-			and not s.in_reach(gun.id), "No automatic shells in black fog")
+	check(not s.detected(target.pos) and target.hp == target.max_hp and not s.in_reach(ship.id), "No automatic shells in black fog")
 	var scout := g.spawn(s, "boat", Vector2(2300, 2900))
 	g.refresh(s, true)
 	check(not s.attack([ship.id], target.id), "Spot a hull for an explicit attack")
@@ -246,10 +278,9 @@ func _spotting(owner: String) -> void:
 	g.update(Game.TICK)
 	check(not s.detected(target.pos) and target.hp == target.max_hp, "A lost contact cannot guide a shell")
 	s.switch(radar.id)
-	check(not s.sees(target.pos) and s.in_reach(ship.id) == target.id and s.in_reach(gun.id) == target.id,
-			"Radar spots for both guns and their range displays")
+	check(not s.sees(target.pos) and s.in_reach(ship.id) == target.id, "Radar spots for the gun and its range display")
 	g.update(Game.TICK)
-	check(target.hp == target.max_hp - 84 - 154, "Both spotters fire on the radar contact")
+	check(target.hp == target.max_hp - 84, "Fire on the radar contact")
 
 
 func _priority() -> void:
