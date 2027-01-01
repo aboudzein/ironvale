@@ -52,6 +52,7 @@ var buildings := []
 var units := []
 var trucks := []
 var hackers := []
+var defending := false
 var traced := {}
 var researched := []
 var flows := {"siphoned": 0, "stolen": 0, "sold": 0, "bought": 0}

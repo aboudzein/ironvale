@@ -83,7 +83,7 @@ static func problem(g, s, h: Dictionary, op: String, id: int) -> String:
 	if op == "defend":
 		if id:
 			return "Defend your own base"
-		return "Already defending the base" if defending(s) else ""
+		return "Already defending the base" if s.defending else ""
 	if not id:
 		return ""
 	var b: Dictionary = s.scouted.get(id, {})
@@ -108,6 +108,8 @@ static func start(g, s, h: Dictionary, op: String, id: int) -> String:
 	if not id and op != "defend":
 		return "Choose a target building"
 	h.op = op
+	if op == "defend":
+		s.defending = true
 	h.target = id
 	h.state = "breaking" if id else "connected"
 	h.work = 0.0 if id else 1.0
@@ -137,6 +139,8 @@ static func _leave(g, h: Dictionary, why: String, cut := false) -> void:
 	if not h.op:
 		return
 	_event(g, h, "cut" if cut else "left", why)
+	if h.op == "defend":
+		g.side(h.owner).defending = false
 	g.side(h.owner).orders.assigned.erase(h.id)
 	h.op = ""
 	h.target = 0
@@ -168,12 +172,8 @@ static func forgotten(s, id: int) -> void:
 			_leave(s.game, h, "Nothing answers there")
 
 
-static func defending(s) -> bool:
-	return s.hackers.any(func(h): return h.op == "defend")
-
-
 static func _seconds(g, h: Dictionary) -> float:
-	var protected := defending(g.enemy(h.owner))
+	var protected: bool = g.enemy(h.owner).defending
 	var spec := Operations.spec(h.op)
 	if h.state == "breaking":
 		var seen: Dictionary = g.side(h.owner).scouted.get(h.target, {})
@@ -229,9 +229,11 @@ static func step(g) -> void:
 				h.held += 1
 			continue
 		var b: Dictionary = g.find(h.target)
+		var seconds := _seconds(g, h)
 		if h.state == "breaking":
-			h.work += g.TICK / _seconds(g, h)
+			h.work += g.TICK / seconds
 			if h.work < 1.0 - 1e-10:
+				_progress(g, h, h.work, seconds)
 				continue
 			if not b or b.owner == h.owner or not b.powered:
 				_leave(g, h, "Nothing answers there")
@@ -242,7 +244,7 @@ static func step(g) -> void:
 			sync(g)
 			continue
 		h.held += 1
-		h.trace += g.TICK / _seconds(g, h)
+		h.trace += g.TICK / seconds
 		if h.op == "investigate" and h.held % (Operations.TABLE.investigate.period * 60) == 0:
 			_reveal(g, h, b)
 		if h.op == "siphon" and h.held % (Operations.TABLE.siphon.period * 60) == 0:
@@ -250,7 +252,18 @@ static func step(g) -> void:
 		if h.trace >= 1.0 - 1e-10:
 			_cut(g, h)
 			sync(g)
-	sync(g)
+		else:
+			_progress(g, h, h.trace, seconds)
+
+
+# Stable connections update their existing rows in place. Rebuild the
+# lists only on a change of state, power, position or ownership.
+static func _progress(g, h: Dictionary, fraction: float, seconds: float) -> void:
+	var row: Dictionary = g.breaches.get(h.id, {})
+	if row:
+		row.work = h.work
+		row.trace = h.trace
+		row.left = ceili((1.0 - fraction) * seconds - 1e-8)
 
 
 # Rebuild only the sites that have intruders. A blackout can cut power
@@ -267,6 +280,7 @@ static func sync(g) -> void:
 static func _publish(g) -> bool:
 	var old: Dictionary = g.intrusions
 	g.intrusions = {}
+	g.breaches.clear()
 	var before := {}
 	var dropped_guard := false
 	for id in old:
@@ -297,8 +311,10 @@ static func _publish(g) -> bool:
 		var op: String = h.op if h.state == "connected" else ""
 		if op:
 			b.spell[op] = h.id
-		b.breaches.append({"hacker": h.id, "op": op, "work": h.work, "state": h.state,
-			"trace": h.trace, "left": due(g, h)})
+		var row := {"hacker": h.id, "op": op, "work": h.work, "state": h.state,
+			"trace": h.trace, "left": due(g, h)}
+		b.breaches.append(row)
+		g.breaches[h.id] = row
 	var changed := {}
 	old.merge(g.intrusions)
 	for id in old:

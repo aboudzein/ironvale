@@ -44,6 +44,7 @@ var units := []
 var trucks := []
 var hackers := []
 var intrusions := {}
+var breaches := {}
 var syncing := false
 var ruins := []
 var shots := []

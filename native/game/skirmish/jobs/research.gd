@@ -140,5 +140,5 @@ static func apply(g, side, project: String) -> void:
 	if project == "armor":
 		for t in side.trucks:
 			vehicle(side, t, 150)
-	if project == "grid":
+	if project in ["grid", "ghost"]:
 		g.refresh(side)
