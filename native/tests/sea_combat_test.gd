@@ -11,6 +11,7 @@ func _initialize() -> void:
 		_spotting(owner)
 		_air(owner)
 		_hackers(owner)
+	_priority()
 	_beach()
 	_blackout()
 	print("Sea combat: %d passed, %d failed" % [passed, failed])
@@ -246,3 +247,24 @@ func _spotting(owner: String) -> void:
 			"Radar spots for both guns and their range displays")
 	g.update(Game.TICK)
 	check(target.hp == target.max_hp - 84 - 154, "Both spotters fire on the radar contact")
+
+
+func _priority() -> void:
+	var g := _bay()
+	var s := g.player
+	var rig := g.structure(g.rival, "offshore", P)
+	var threat := g.spawn(g.rival, "boat", P + Vector2(0, 140))
+	var guns := []
+	for kind in ["boat", "submarine", "frigate"]:
+		guns.append(g.spawn(s, kind, P + Vector2(160, 80)))
+	# Exercise the linear and bucketed field, plus hull and spotting filters.
+	for extra in [0, 80]:
+		for i in extra:
+			g.spawn(g.rival, "rifle", EAST + Vector2(600, i))
+		for team in g.sides:
+			g.refresh(team, true)
+		for gun in guns:
+			check(s.in_reach(gun.id) == threat.id, "%s engages the ship before the older rig" % gun.kind)
+	s.declare_war()
+	check(rig.armor == "ship" and not s.attack([guns[1].id], rig.id) and s.in_reach(guns[1].id) == rig.id,
+			"A designated rig remains a valid hull target")

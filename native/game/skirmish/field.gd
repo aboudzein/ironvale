@@ -18,7 +18,7 @@ func preferred(origin: Vector2, reach: float) -> Dictionary:
 		for t: Dictionary in _column:
 			if t.hp <= 0 or Terrain.distance(origin, t.pos) > reach:
 				continue
-			if t.armor != "building":
+			if not t.has("ready"):
 				return t
 			if not building:
 				building = t
@@ -35,7 +35,7 @@ func preferred(origin: Vector2, reach: float) -> Dictionary:
 				var t: Dictionary = _column[i]
 				if t.hp <= 0 or Terrain.distance(origin, t.pos) > reach:
 					continue
-				if t.armor != "building":
+				if not t.has("ready"):
 					best = i
 					break
 				if not building or t.id < building.id:

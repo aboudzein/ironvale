@@ -65,7 +65,7 @@ static func _choose(g, u: Dictionary, stats: Dictionary, mobile: bool, committed
 			return aircraft
 		sky = false
 	var grounded := _ground(g, side, foe, u, stats, mobile, owner)
-	if sky and (not grounded or grounded.armor == "building"):
+	if sky and (not grounded or grounded.has("ready")):
 		var aircraft := Air.choose(side, foe, u, stats, committed)
 		if aircraft:
 			return aircraft
@@ -92,7 +92,7 @@ static func _ground(g, side, foe, u: Dictionary, stats: Dictionary, mobile: bool
 			continue
 		if mobile and u.breach and t.id == u.order.target:
 			continue
-		var score := 1 if t.armor != "building" else 0
+		var score := 0 if t.has("ready") else 1
 		if priority == "heavy":
 			score = 3 if t.kind == "siege" else (2 if t.kind == "tank" else score)
 		elif priority == "scout" and t.kind == "scout":
