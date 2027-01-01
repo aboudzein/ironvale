@@ -28,7 +28,7 @@ const RADIUS := {"hq": 117, "power": 68, "refinery": 77, "district": 78, "factor
 	"gatling": 58, "missile": 59, "tesla": 53, "barrage": 65, "mortar": 66, "shield": 66, "yard": 92, "barracks": 82,
 	"depot": 90, "bunker": 62, "wall": 30, "gate": 30, "bureau": 84, "lab": 96, "veil": 60, "freight": 92,
 	"airfield": 135, "flak": 62, "skyguard": 66, "shipyard": 110, "coastal": 70, "offshore": 80,
-	"silo": 100, "reactor": 100, "bastion": 86}
+	"silo": 100, "reactor": 100, "bastion": 86, "satellite": 90, "interceptor": 68}
 const AT_SEA := ["shipyard", "offshore"]
 const ACROSS := {
 	"build": "0.02,0.12,0.3,0.45,0.65,0.84,0.93,1", "upgrade": "0,0.15,0.35,0.55,0.75,0.92,1",

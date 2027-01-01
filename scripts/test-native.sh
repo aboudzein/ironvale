@@ -74,6 +74,7 @@ suites=(
   air_models
   sea_models
   rocketry
+  station_models
   grounds
   city
   large_city

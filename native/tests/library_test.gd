@@ -395,7 +395,7 @@ func _rails() -> void:
 
 
 # Whatever shoots at nothing but aircraft carries their sign, and nothing else does. The
-# same goes for guns that only reach ships.
+# same goes for guns that only reach ships, and for what shoots down missiles.
 func _signs() -> void:
 	for id in _files("structures"):
 		if id not in Structures.ids():
@@ -404,6 +404,8 @@ func _signs() -> void:
 		var aims: Array = Structures.stats(id, 1).get("aims", [])
 		_check((sign == &"aircraft") == (aims == ["air"]), "The %s carries the wrong sign for what it shoots at" % id)
 		_check((sign == &"ship") == (aims == ["hull"]), "The %s carries the wrong sign for what it shoots at" % id)
+		var rules := Structures.spec(id)
+		_check(rules.is_empty() or (sign == &"missile") == rules.jobs.has("intercept"), "The %s carries the wrong sign for what it meets in the air" % id)
 	for id in _files("units"):
 		var sign: StringName = load("res://client/models/units/%s.gd" % id).get_script_constant_map().get("SIGN", &"")
 		_check((sign == &"aircraft") == (Units.stats(id, 1).get("aims", []) == ["air"]), "The %s carries the wrong sign for what it shoots at" % id)
