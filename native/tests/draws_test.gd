@@ -4,6 +4,7 @@ extends SceneTree
 const Coat = preload("res://client/models/coat.gd")
 const Company = preload("res://client/models/company.gd")
 const Details = preload("res://client/world/details.gd")
+const Portraits = preload("res://client/ui/portraits.gd")
 const Library = preload("res://client/models/library.gd")
 const Twin = preload("res://client/models/twin.gd")
 const Whole = preload("res://client/models/whole.gd")
@@ -34,6 +35,7 @@ func _run() -> void:
 				_building(kind, level, style)
 				_far(kind, level, style)
 	_turret()
+	_cards()
 	_strip()
 	_lines()
 	_base()
@@ -123,6 +125,20 @@ func _turret() -> void:
 	Whole._catch_up()
 	_check(_near(model.get_meta("whole").stands(turret), turret.transform), "A gun turned and nobody saw it")
 	model.free()
+
+
+# A card is framed around the gun as it points, not around the pose it was joined in.
+func _cards() -> void:
+	for kind in ["cannon", "missile", "veil"]:
+		var model := Library.structure(kind)
+		if model.has_node("Turret"):
+			model.get_node("Turret").rotation.y = PI
+		Library.animate(model, 3.0, {"working": true})
+		var seen := Portraits._silhouette(model, Basis.IDENTITY)
+		model.get_node("Whole").free()
+		model.remove_meta("whole")
+		_check(seen.is_equal_approx(Portraits._silhouette(model, Basis.IDENTITY)), "The card of a %s is framed around something else" % kind)
+		model.free()
 
 
 func _strip() -> void:

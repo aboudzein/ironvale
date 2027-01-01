@@ -154,6 +154,9 @@ static func _silhouette(model: Node3D, view: Basis) -> AABB:
 		# A file may hide parts that only appear in use. They shouldn't shrink the rest.
 		if not part.visible and model.has_meta("file"):
 			continue
+		# The joined mesh still has the pose it was made in. Its parts know better.
+		if part.name == &"Whole":
+			continue
 		var local := Transform3D.IDENTITY
 		var node: Node = part
 		while node != model:
