@@ -101,7 +101,7 @@ Buildings and upgrades are ready at once in these modes, and your vehicles can't
 
 ## Choose or import a map
 
-Press **N** to [survey the battlefield](.github/deployment.png) and start anywhere on clear ground, or pick a numbered start. Highland Reach is nine times the size of Twin Lakes. **Import Map** loads an [Ironvale JSON map](MAPS.md). [Foundry Plains](https://aboudzein.github.io/ironvale/foundry-plains.json) is a good one for building: three starts share a broad, flat plain. Keep the map file installed to open games you saved on it.
+Press **N** to [survey the battlefield](.github/deployment.jpg) and start anywhere on clear ground, or pick a numbered start. Highland Reach is nine times the size of Twin Lakes. **Import Map** loads an [Ironvale JSON map](MAPS.md). [Foundry Plains](https://aboudzein.github.io/ironvale/foundry-plains.json) is a good one for building: three starts share a broad, flat plain. Keep the map file installed to open games you saved on it.
 
 ## Play on desktop
 
