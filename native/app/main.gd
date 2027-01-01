@@ -191,7 +191,7 @@ func _process(dt: float) -> void:
 # credited to the player must not announce a hidden battle through sound.
 func _in_sight(event: Dictionary) -> bool:
 	match event.type:
-		"trained", "launched", "surfaced", "boarded", "landed":
+		"trained", "launched", "surfaced", "boarded", "ashore", "landed":
 			if event.side == game.player.id:
 				return true
 			# A submerged launch is private even in water we can see.

@@ -42,6 +42,7 @@ func _run() -> void:
 	await _press("outpost")
 	_check(app.game is Game and Terrain.current.digest == sea.digest, "Deploy on Kestrel Sound")
 	var seed_value: int = app.game.config.seed
+	var crossing := _crossing()
 	await _press("pause")
 	await _press("save")
 	await _press("slot/0")
@@ -56,6 +57,14 @@ func _run() -> void:
 	await _press("restore_ok")
 	_check(app.game is Game and app.game.config.seed == seed_value and Terrain.current.digest == sea.digest,
 		"Load the same Skirmish and coastal map from a wave game")
+	var craft: Dictionary = app.game.find(crossing.id)
+	_check(craft.pos == crossing.pos and craft.aboard == [app.game.player.vanguard] and craft.order.type == "unload",
+		"Restore the crossing, passenger and landing order")
+	_check(app.orders.view.army == [craft.id] and app.camera.inspecting, "Continue following the craft")
+	app.game.update(80)
+	var tank: Dictionary = app.game.find(app.game.player.vanguard)
+	_check(not craft.aboard and not tank.inside and not Terrain.water(tank.pos) and tank.pos.y > Terrain.WORLD.y / 2,
+		"Complete the landing on the far shore after loading")
 	_key(KEY_N)
 	await _drawn()
 	await _press("no_rush")
@@ -75,9 +84,34 @@ func _find_map(id: String) -> void:
 	_check(Terrain.current.id == id, "Browse to " + id)
 
 
+func _crossing() -> Dictionary:
+	var g = app.game
+	var beach := Terrain.shore(Terrain.START[0])
+	var craft: Dictionary = g.spawn(g.player, "lander", beach.pos + beach.normal * 120 / Terrain.GROUND)
+	g.refresh(g.player, true)
+	_key(KEY_T)
+	_key(KEY_J)
+	app.camera.center = craft.pos
+	_click(app.camera.to_screen(craft.pos))
+	g.update(18)
+	_check(craft.aboard == [g.player.vanguard], "Board the Vanguard from the field")
+	_click(app.camera.to_screen(craft.pos))
+	var other := Vector2(5800, 6120)
+	app.camera.center = other
+	_click(app.camera.to_screen(other), MOUSE_BUTTON_RIGHT)
+	_key(KEY_I)
+	g.update(20)
+	_check(craft.order.type == "unload" and Terrain.shore(craft.pos).distance > 120, "Save while crossing open water")
+	return craft
+
+
 func _contacts() -> void:
 	var g = app.game
 	var point: Vector2 = Terrain.DEPOSITS[0]
+	var remote: Dictionary = g.spawn(g.rival, "lander", Terrain.DEPOSITS.back())
+	for event in ["boarded", "ashore"]:
+		_check(not app._in_sight({"type": event, "side": remote.owner, "craft": remote.id, "pos": remote.pos}),
+			"Keep a distant enemy transport quiet on " + event)
 	var sub: Dictionary = g.spawn(g.rival, "submarine", point)
 	var own: Dictionary = g.spawn(g.player, "submarine", point + Vector2(170, 0))
 	g.refresh(g.player, true)
