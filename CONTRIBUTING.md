@@ -76,6 +76,8 @@ godot --path native --script "$PWD/scripts/console.gd" -- scene=match tab=defens
 
 The [console suite](native/tests/console_test.gd) draws every state at six window heights and fails on text that is cut off or crowded and on click areas that overlap.
 
+Each part of the console is a canvas that keeps its picture until [stack.gd](native/client/skirmish/console/stack.gd) asks for a new one. Something new on a part has to appear in its `face`, if it has one, or it will look out of date. The [pace suite](native/tests/console_pace_test.gd) changes one thing at a time and compares what is on the screen with a full drawing. It also counts how often each part is drawn. [benchmark-console.gd](scripts/benchmark-console.gd) says what that costs over a large battle.
+
 ## Sharing work
 
 - Keep each commit focused, independently meaningful and runnable. Explain why a gameplay change helps the player.
