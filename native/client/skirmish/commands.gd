@@ -324,9 +324,30 @@ func _pick(pos: Vector2, append: bool, double: bool) -> void:
 		_selection(b.has("order"), [b.id], append, true)
 
 
-func landing_craft() -> Dictionary:
+func _landing_craft() -> Dictionary:
 	var u: Dictionary = game.find(view.army[0]) if view.army.size() == 1 else {}
 	return u if u.has("aboard") else {}
+
+
+# J boards when ground units are selected. A fleet uses it to unload.
+func unload_shortcut() -> bool:
+	return not _eligible("unload").is_empty() and view.army.all(func(id): return game.find(id).get("layer") == "sea")
+
+
+func _unload_here() -> String:
+	var ids := _eligible("unload")
+	if not ids:
+		return "Select a Landing Craft first"
+	var loaded := false
+	var issue := ""
+	for id in ids:
+		var craft: Dictionary = game.find(id)
+		if craft.aboard:
+			loaded = true
+			var reason: String = side.unload(id, craft.pos)
+			if reason:
+				issue = reason
+	return issue if loaded else "Nobody is on board"
 
 
 func _can_aim(kind: String) -> bool:
@@ -354,6 +375,8 @@ func _eligible(kind: String, target := {}) -> Array:
 				if u.layer not in ["air", "sea"]: continue
 			"board":
 				if u.layer != "ground": continue
+			"unload":
+				if not u.has("aboard"): continue
 			"enter":
 				if "garrison" not in u.can: continue
 			"capture", "mend":
@@ -384,7 +407,7 @@ func _context(b: Dictionary, pos: Vector2) -> String:
 		var producer: Dictionary = game.find(_single())
 		return "rally" if producer.get("owner") == side.id and producer.jobs.has("produce") else ""
 	if not b:
-		if Terrain.coastal and landing_craft() and Terrain.inside(pos) and not Terrain.water(pos):
+		if Terrain.coastal and _landing_craft() and Terrain.inside(pos) and not Terrain.water(pos):
 			return "unload"
 		return "move"
 	if b.owner != side.id:
@@ -393,7 +416,7 @@ func _context(b: Dictionary, pos: Vector2) -> String:
 		return "attack"
 	if b.has("aboard") and _eligible("board"):
 		return "board"
-	if b.get("layer") == "ground" and b.has("order") and landing_craft():
+	if b.get("layer") == "ground" and b.has("order") and _landing_craft():
 		return "board"
 	if b.kind == "airfield" and _eligible("home"):
 		return "home"
@@ -1064,8 +1087,7 @@ func action(key: String, console) -> bool:
 				_report("Select aircraft first")
 		"unload":
 			disarm()
-			var craft := landing_craft()
-			_report(side.unload(craft.id, craft.pos) if craft else "Select a Landing Craft first")
+			_report(_unload_here())
 		"guard", "enter", "mend", "capture", "patrol":
 			if not _can_aim(key):
 				var patrol := "Select aircraft or ships first" if Terrain.coastal else "Select aircraft first"

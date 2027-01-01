@@ -9,6 +9,7 @@ func _initialize() -> void:
 	_placement()
 	_submarines()
 	_landing()
+	_flotilla()
 	_dispatch()
 	_fleet()
 	print("Skirmish sea input: %d passed, %d failed" % [passed, failed])
@@ -183,6 +184,38 @@ func _landing() -> void:
 	game.update(15)
 	_check(not craft.aboard and crew.slice(1).all(func(u): return not u.inside and u.pos.x > 3410),
 		"Land all four at the chosen beach")
+
+
+func _flotilla() -> void:
+	_field()
+	var s := game.player
+	var craft := []
+	var crew := []
+	for offset in [-170, 170]:
+		var bank := WEST + Vector2(0, offset)
+		var u := game.spawn(s, "rifle", bank - Vector2(140, 0))
+		var ship := game.spawn(s, "lander", bank + Vector2(120, 0))
+		crew.append(u)
+		craft.append(ship)
+		_check(not s.load(ship.id, [u.id]), "Prepare a crew at each beach")
+	var escort := game.spawn(s, "boat", WEST + Vector2(270, 0))
+	var empty := game.spawn(s, "lander", WEST + Vector2(100, 0))
+	game.update(8)
+	for ship in craft + [escort, empty]:
+		_click(camera.to_screen(ship.pos), MOUSE_BUTTON_LEFT, true)
+	_check(orders.view.army.size() == 4 and crew.all(func(u): return u.inside), "Select a fleet with an empty transport")
+	_press(KEY_J)
+	_check(last == "unload" and crew.all(func(u): return not u.inside) and not refusal, "Unload the whole fleet with J")
+	_click(camera.to_screen(crew[0].pos), MOUSE_BUTTON_LEFT, true)
+	_press(KEY_J)
+	_check(orders.view.aim == "enter", "With troops and ships selected J still boards")
+	_click(camera.to_screen(craft[0].pos))
+	game.update(8)
+	orders.track(WEST)
+	_click(camera.to_screen(crew[1].pos), MOUSE_BUTTON_LEFT, true)
+	_check(crew[0].inside and crew[1].id in orders.view.army, "Mixed selection with a loaded craft")
+	action("unload")
+	_check(not crew[0].inside and not refusal, "The console unloads from a mixed selection")
 
 
 # Observe orders at the command boundary. Reject one layer deliberately
