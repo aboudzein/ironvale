@@ -81,6 +81,7 @@ func _initialize() -> void:
 	check(Save.capture(g) == live, "Live match unchanged")
 	_write(store, live, false)
 	check(not store.list_slots()[3].valid and store.resume_match({}, maps, 3) == null, "Version two requires checksum")
+	_requirements(store, maps, live)
 	_pack(store, maps)
 	print("Mixed save slots: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
@@ -94,6 +95,31 @@ func _write(store, data: Dictionary, checksum: bool) -> void:
 	if checksum:
 		out.store_buffer(Store._checksum(bytes))
 	out.close()
+
+
+func _requirements(store, maps, live: Dictionary) -> void:
+	var saved := live.duplicate(true)
+	saved.packs = {"meteor.heavy": {"name": "Meteor", "version": "2.0.1"}}
+	_write(store, saved, true)
+	var before := FileAccess.get_sha256(store._file(3))
+	var revision := Terrain.revision
+	for test in [
+		[[], "Install Meteor v2.0.1"],
+		[[{"id": "meteor", "enabled": false, "version": "2.0.1"}], "Enable Meteor v2.0.1"],
+		[[{"id": "meteor", "enabled": true, "version": "1.0.0"}], "You have v1.0.0"],
+	]:
+		var row: Dictionary = store.list_slots({}, test[0])[3]
+		check(row.valid and row.pack_issue.contains(test[1]), "Explain the requirement in the correct row")
+		check(store.resume_match({}, maps, 3, Callable(), test[0]) == null and store.message == row.pack_issue,
+				"Opening a slot gives the same advice as the list")
+		check(Terrain.revision == revision and FileAccess.get_sha256(store._file(3)) == before,
+				"Missing packs must leave both map and slot untouched")
+	check(store.list_slots({"meteor.heavy": {"pack_version": "2.0.1"}})[3].pack_issue == "",
+			"Matching enabled version clears the message")
+	saved.packs = []
+	_write(store, saved, true)
+	check(store.resume_match({}, maps, 3) == null and store.message.contains("damaged") and Terrain.revision == revision,
+			"Damaged pack information cannot enter the map")
 
 
 func _pack(store, maps) -> void:

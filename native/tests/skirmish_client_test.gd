@@ -250,6 +250,7 @@ func _run() -> void:
 	await _press("pause")
 	await _press("title")
 	await _press("leave_ok")
+	await _disabled_pack()
 	await _press("continue")
 	_check(app.game is Game and app.game.phase == "combat" and app.game.tick == g.tick
 			and app.game.rival.commander != g.rival.commander, "Continue restores a separate commander")
@@ -321,6 +322,33 @@ func _run() -> void:
 	app.free()
 	print("Skirmish client: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
+
+
+# Continue should land on the Load page beside the affected slot. Use a
+# copy of the checkpoint so another, healthy slot remains available.
+func _disabled_pack() -> void:
+	var data: Dictionary = app.cities._read(app.cities._file(1))
+	data.packs = {"meteor.heavy": {"name": "Meteor", "version": "2.0.1"}}
+	data.saved_usec += 1
+	var path: String = app.cities._file(0)
+	var bytes := var_to_bytes(data)
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	file.store_32(bytes.size())
+	file.store_buffer(bytes)
+	file.store_buffer(Store._checksum(bytes))
+	file.close()
+	var before := FileAccess.get_sha256(path)
+	var revision := Terrain.revision
+	app.extensions.packs.append({"id": "meteor", "enabled": false, "version": "2.0.1"})
+	await _press("continue")
+	var h = app.hud
+	_check(h.menu == "load" and h.chosen_slot == 0 and h.save_error.begins_with("Enable Meteor v2.0.1")
+			and h.slots[0].pack_issue == h.save_error, "Show a disabled pack by the latest save")
+	_check(not _control("slot/0").has_area() and _control("slot/1").has_area(), "Only the affected slot is unavailable")
+	_check(Terrain.revision == revision and FileAccess.get_sha256(path) == before, "Continue preserves the map and save")
+	await _press("back")
+	app.extensions.packs.pop_back()
+	DirAccess.remove_absolute(path)
 
 
 func _card(kind: String) -> void:

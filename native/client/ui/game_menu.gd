@@ -92,7 +92,9 @@ static func slots(h) -> void:
 	var p: Vector2 = ((h.size - extent) / 2).round()
 	h.panel(Rect2(p, extent))
 	h.label("SAVE GAME" if saving else "LOAD GAME", p.x+32, p.y+47, 46)
-	if h.save_error.is_empty():
+	# Continue can land here with the same explanation already in the row.
+	var in_slot: bool = not saving and h.slots.any(func(entry): return entry.get("pack_issue") == h.save_error)
+	if h.save_error.is_empty() or in_slot:
 		var hint := "Choose a slot. Saving over a game replaces it." if saving else "Choose a game to load."
 		h.label(hint, p.x+32, p.y+100, 18, h.MUTED, 816, HORIZONTAL_ALIGNMENT_LEFT, h.BODY)
 	else:
@@ -111,7 +113,8 @@ static func slots(h) -> void:
 static func _slot(h, r: Rect2, index: int, entry: Dictionary, saving: bool, newest: bool) -> void:
 	var occupied: bool = entry.get("occupied", false)
 	var valid: bool = occupied and entry.get("valid", false)
-	var enabled := saving or valid
+	var issue: String = entry.get("pack_issue", "") if not saving else ""
+	var enabled := saving or (valid and issue.is_empty())
 	var hover: bool = enabled and r.has_point(h.pointer)
 	var x := r.position.x
 	var y := r.position.y
@@ -149,6 +152,14 @@ static func _slot(h, r: Rect2, index: int, entry: Dictionary, saving: bool, newe
 	if newest:
 		var after: float = left + h.DISPLAY.get_string_size(name, HORIZONTAL_ALIGNMENT_LEFT, -1, name_px).x + 14
 		h.label("LATEST", after, y+32, 16, h.GOLD)
+	if issue:
+		_stamp(h, entry, r, y+31, false)
+		var width := r.end.x - left - 20
+		var px := 17
+		while px > 13 and h.BODY.get_multiline_string_size(issue, HORIZONTAL_ALIGNMENT_LEFT, width, px).y > 45:
+			px -= 1
+		h.paragraph(issue, left, y+46, width, 2, h.RED, px)
+		return
 	var fighting: bool = entry.get("phase", "prep") == "combat"
 	var mode := str(entry.get("mode", "")).replace("_", " ").capitalize()
 	var detail := "%s    •    Wave %02d    •    " % [mode, entry.get("wave", 1)]

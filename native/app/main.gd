@@ -549,7 +549,7 @@ func _resume_play() -> void:
 
 
 func _refresh_slots() -> void:
-	hud.slots = cities.list_slots()
+	hud.slots = cities.list_slots(extensions.structures(), extensions.packs)
 	hud.has_save = hud.slots.any(func(item): return item.valid)
 	hud.save_error = ""
 
@@ -593,7 +593,7 @@ func _commander(_match, _side) -> Commander:
 
 
 func _load_game() -> void:
-	var restored := cities.resume_match(extensions.structures(), maps, hud.chosen_slot, _commander)
+	var restored := cities.resume_match(extensions.structures(), maps, hud.chosen_slot, _commander, extensions.packs)
 	if restored:
 		_activate(restored)
 		if restored is Skirmish:

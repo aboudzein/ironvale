@@ -7,6 +7,7 @@ const Legacy = preload("res://game/skirmish/legacy.gd")
 const City = preload("res://game/city.gd")
 const Mission = preload("res://game/mission.gd")
 const Terrain = preload("res://game/terrain.gd")
+const Extensions = preload("res://kernel/extensions.gd")
 const Maps = preload("res://kernel/maps.gd")
 const SLOT_COUNT := 5
 const MAX_BYTES := 8 * 1024 * 1024
@@ -34,7 +35,7 @@ func exists(slot: int = 0) -> bool:
 	return not file.is_empty() and FileAccess.file_exists(file)
 
 
-func list_slots() -> Array[Dictionary]:
+func list_slots(extras := {}, installed: Array = []) -> Array[Dictionary]:
 	var entries: Array[Dictionary] = []
 	for slot in SLOT_COUNT:
 		var entry := {
@@ -50,6 +51,7 @@ func list_slots() -> Array[Dictionary]:
 		var data := _read(file)
 		if not _valid_header(data):
 			continue
+		entry.pack_issue = Extensions.missing_pack(data, extras, installed)
 		entry.saved_usec = data.get("saved_usec", entry.saved_at * 1000000)
 		# Reading the list never binds another battlefield or runs extensions.
 		var id: String = data.get("map_id", Maps.DEFAULT_ID)
@@ -191,7 +193,8 @@ func resume(extras: Dictionary, catalog := Maps.new(), slot: int = 0) -> RefCoun
 	return resume_match(extras, catalog, slot)
 
 
-func resume_match(extras: Dictionary, catalog := Maps.new(), slot := 0, make_commander := Callable()) -> RefCounted:
+func resume_match(extras: Dictionary, catalog := Maps.new(), slot := 0, make_commander := Callable(),
+		installed: Array = []) -> RefCounted:
 	resumed_panel = {}
 	if _file(slot).is_empty():
 		message = "Choose a valid save slot."
@@ -202,6 +205,9 @@ func resume_match(extras: Dictionary, catalog := Maps.new(), slot := 0, make_com
 	var data := _read(_file(slot))
 	if not _valid_header(data):
 		message = "This save is damaged or uses an unsupported version."
+		return null
+	message = Extensions.missing_pack(data, extras, installed)
+	if message:
 		return null
 	catalog.discover()
 	var item := catalog.find(data.get("map_id", Maps.DEFAULT_ID))
