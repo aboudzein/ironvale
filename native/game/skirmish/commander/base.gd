@@ -232,7 +232,7 @@ static func opening(origin: Vector2, obstacles: Array) -> Dictionary:
 	return plan
 
 
-# When the field is beyond the home guard, put the rear Cannon beside
+# When the field is beyond the home guard, put the forward Cannon by
 # the haul road. Leave the mine, the apron and the public outpost clear.
 static func _cover_road(plan: Dictionary, obstacles: Array) -> void:
 	var refinery: Vector2 = plan.sites[2].pos
@@ -242,8 +242,11 @@ static func _cover_road(plan: Dictionary, obstacles: Array) -> void:
 	for ore in plan.ore:
 		if Terrain.distance(ore, refinery) < Terrain.distance(field, refinery):
 			field = ore
-	var gun: Dictionary = plan.sites.back()
-	var sites: Array = plan.sites.slice(0, -1)
+	# Keep the rear gun in place and leave the front lot for housing.
+	# Otherwise later expansion can seal the Vehicle Works exit.
+	var gun: Dictionary = plan.sites[OPENING.find("cannon")]
+	var sites: Array = plan.sites.duplicate()
+	sites.erase(gun)
 	var post: Vector2 = refinery.lerp(field, 0.5) + plan.front * 110 / Terrain.GROUND
 	var best := minf(210, Terrain.distance(gun.pos, post))
 	for i in 24:
