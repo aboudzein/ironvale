@@ -18,7 +18,7 @@ const VERSIONS := [2, VERSION]
 const BASE := ["id", "kind", "owner", "pos", "angle", "level", "hp", "mending", "cooldown"]
 const BUILDING := BASE + ["ready", "work", "raising", "on", "wait", "charge", "queue",
 	"progress", "garrison", "open", "repair_requested", "auto_repair", "rally", "retry", "truck", "lost",
-	"project", "research", "finished", "trade", "freight"]
+	"project", "research", "finished", "trade", "freight", "replacements"]
 const UNIT := BASE + ["aim", "moving", "path", "destination", "post", "inside", "order",
 	"refitting", "refit_progress", "retreating", "slow", "breach", "chasing", "route_revision"]
 const SIDE := ["credits", "alloy", "earned", "per_minute", "tax_remainder", "history", "deposits",
@@ -184,6 +184,8 @@ static func _structures(g: Game, d: Dictionary) -> bool:
 static func _site(g: Game, side, row: Dictionary, ignore := 0) -> Dictionary:
 	g._next_id = row.id
 	var b := g.structure(side, row.kind, row.pos, row.angle, false)
+	if not row.has("replacements"):
+		row.replacements = 0
 	if row.size() != BUILDING.size() or not Check.fields(row, b, BUILDING):
 		return {}
 	if row.ready:
@@ -391,6 +393,8 @@ static func _remembered(b: Dictionary, template: Dictionary) -> bool:
 		if b.has(key):
 			return false
 	b.jobs = spec.jobs
+	if not b.has("replacements"):
+		b.replacements = 0
 	var observed: Variant = b.get("applied", [])
 	if not observed is Array or not Research.valid(observed) or not Check.number(b.get("cooldown")):
 		return false

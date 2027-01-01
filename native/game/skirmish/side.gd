@@ -275,7 +275,14 @@ func boost(project: String) -> float:
 
 
 func trade(terminal: int, mode: String) -> String:
-	return Trade.change(_building(terminal), mode)
+	var b := _building(terminal)
+	var error := Trade.change(b, mode)
+	if not error:
+		for id in b.freight:
+			var r: Dictionary = game.find(id).rig
+			if not r.bill:
+				r.layout = -1
+	return error
 
 
 func hacker(number: int) -> Dictionary:

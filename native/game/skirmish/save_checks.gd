@@ -56,7 +56,7 @@ static func building(row: Dictionary, b: Dictionary) -> bool:
 		return false
 	if (row.trade != "hold" or row.freight) and (not row.ready or not b.jobs.has("trade")):
 		return false
-	if row.freight.size() > b.stats.get("trucks", 0) or not ids(row.freight, 2147483647):
+	if not integer(row.replacements, 0, b.stats.get("trucks", 0) - row.freight.size()) or not ids(row.freight, 2147483647):
 		return false
 	if not integer(row.hp, 1, b.max_hp) or not number(row.work, 0, 1) or not integer(row.charge, 0, b.stats.shield):
 		return false
@@ -130,7 +130,7 @@ static func truck(t: Variant, g, last: int, next_id: int) -> bool:
 	if not b.has("truck") or b.owner != t.get("owner") or not integer(t.get("hp"), 1, roundi(150 * g.side(b.owner).boost("armor"))):
 		return false
 	if t.get("kind") == "freight":
-		if t.id not in b.freight or not t.get("rig") is Dictionary or t.rig.get("state") != "idle":
+		if t.id not in b.freight:
 			return false
 	elif t.get("kind") != "truck" or b.truck != t.id:
 		return false
@@ -142,6 +142,8 @@ static func truck(t: Variant, g, last: int, next_id: int) -> bool:
 	if not integer(r.deliveries) or not integer(r.work, 0, 281) or not number(r.length) or not number(r.progress, 0, 1) \
 			or not number(r.angle, -INF) or not number(r.cargo, 0, 1) or r.path.size() > 4096 or r.leg.size() > 4096:
 		return false
+	if t.kind == "freight":
+		return freight(g, b, r)
 	if r.state in ["idle", "blocked"]:
 		return r.leg.is_empty() and r.path.is_empty() and (point(r.pos) or r.pos == Rules.IDLE)
 	if r.state not in ["outbound", "loading", "returning", "unloading"] or r.ore not in Terrain.ORE:
@@ -256,3 +258,36 @@ static func _hacker(g, s, h: Dictionary) -> bool:
 		return h.work < 1.0 and h.held == 0
 	var target: Dictionary = g.find(h.target)
 	return h.work == 1.0 and target.get("owner") != s.id and target.get("powered", false) and Hack.accepts(target, h.op)
+
+
+static func freight(g, b: Dictionary, r: Dictionary) -> bool:
+	if not r.has("bill") and r.state == "idle":
+		r.merge({"bill": {}, "resume": "", "layout": -1, "scanned": -1})
+	if not r.get("bill") is Dictionary or not r.get("resume") is String or not integer(r.get("layout"), -1, g.layout_revision) \
+			or not integer(r.get("scanned"), -1) or r.ore != Rules.IDLE or not point(r.pos):
+		return false
+	var state: String = r.resume if r.state == "blocked" else r.state
+	if (r.state == "blocked") != (not r.resume.is_empty()) or state not in ["idle", "loading", "trading", "unloading", "outbound", "returning"]:
+		return false
+	if state == "idle":
+		return not r.bill and not r.leg and not r.work and not r.cargo
+	var bill: Dictionary = r.bill
+	if bill.size() != 4 or bill.get("id") != b.id or bill.get("way") not in ["buy", "sell"] or bill.get("alloy") != b.stats.lot \
+			or not integer(bill.get("amount")) or bill.amount not in b.jobs.trade[bill.way]:
+		return false
+	if not point(r.mine) or not Trade.at_edge(r.mine) or not point(r.dock) or not r.path.all(point) or not r.leg.all(point):
+		return false
+	if r.state == "blocked":
+		return not r.path and not r.leg
+	var duration: int = {"loading": g.fleet.LOAD, "trading": Trade.TRADE, "unloading": g.fleet.UNLOAD}.get(state, 0)
+	if duration:
+		if r.work >= duration or r.leg or r.pos != (r.mine if state == "trading" else r.dock):
+			return false
+	elif r.work or not r.leg or r.leg.back() != (r.mine if state == "outbound" else r.dock):
+		return false
+	if r.path.size() < 2 or (state == "loading" and (r.path.front() != r.dock or r.path.back() != r.mine)):
+		return false
+	if g.fleet.dirty or r.layout != g.layout_revision:
+		return true
+	var planner := Routes.new(Routes.obstacles(g, b.owner), Haul.RADIUS)
+	return planner.valid_path(r.pos, r.path if state == "loading" else r.leg)

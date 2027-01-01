@@ -209,6 +209,8 @@ static func resolve(g) -> void:
 		elif record.has("home"):
 			var home: Dictionary = g.find(record.home)
 			home.lost = true
+			if record.kind == "freight":
+				home.replacements += 1
 			home.truck = 0
 			g.fleet.dirty = true
 			data.home = home.id

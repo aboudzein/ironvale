@@ -1,6 +1,12 @@
 extends RefCounted
 const Research = preload("research.gd")
 const Income = preload("income.gd")
+const Terrain = preload("res://game/terrain.gd")
+const Routes = preload("../routes.gd")
+const Power = preload("power.gd")
+const Haul = preload("res://game/haul_routes.gd")
+const TRADE := 180
+const EDGE := Vector2(24.1, 24.1) + Vector2.ONE * Haul.RADIUS / Terrain.GROUND
 const MODES := ["hold", "sell", "buy", "auto"]
 
 
@@ -19,8 +25,17 @@ static func change(b: Dictionary, mode: String) -> String:
 # keeps the ids, while the trucks share the same field index as ore trucks.
 static func provision(g, b: Dictionary) -> void:
 	var s = g.side(b.owner)
-	while b.freight.size() < b.stats.trucks and not b.lost:
+	while b.freight.size() < b.stats.trucks:
+		if b.freight.size() + b.replacements >= b.stats.trucks:
+			if not b.working or s.credits < g.fleet.REPLACEMENT:
+				b.wait = "Need 250 credits for a truck"
+				b.why = Power.reason(b, s)
+				return
+			s.credits -= g.fleet.REPLACEMENT
+			b.replacements -= 1
+			b.lost = b.replacements > 0
 		var rig: Dictionary = g.fleet._new_truck(b.pos)
+		rig.merge({"bill": {}, "resume": "", "layout": -1, "scanned": -1})
 		rig.pos = b.pos
 		var t := {"kind": "freight", "home": b.id, "level": b.level, "rig": rig, "hp": 150,
 			"max_hp": 150, "radius": 30.0, "armor": "light", "slow": 0.0}
@@ -48,10 +63,227 @@ static func load_goods(g, t: Dictionary, way: String) -> Dictionary:
 static func deliver(g, t: Dictionary, manifest: Dictionary) -> void:
 	var s = g.side(t.owner)
 	var data := manifest.duplicate()
-	data.pos = t.pos
+	data.pos = t.rig.pos
 	if data.way == "sell":
 		s.flows.sold += data.amount
 		Income.deposit(s, data.amount, 0)
 	else:
 		Income.deposit(s, 0, data.alloy)
 	g.event(s, "trade", data)
+
+
+# Sample each fog cell along the outermost legal lane, including the
+# perpendicular projection of the Terminal on all four boundaries.
+static func _edges(s, home: Vector2) -> Array:
+	var far := Terrain.WORLD - EDGE
+	var points := []
+	for axis in 2:
+		for bound in [EDGE[axis], far[axis]]:
+			var p := home.clamp(EDGE, far)
+			p[axis] = bound
+			if s.intel.known(p):
+				points.append(p)
+			for i in range(10, int(Terrain.WORLD[1 - axis]), 20):
+				p[1 - axis] = clampf(i, EDGE[1 - axis], far[1 - axis])
+				if s.intel.known(p):
+					points.append(p)
+	points.sort_custom(func(a, b): return Terrain.distance(home, a) < Terrain.distance(home, b))
+	return points
+
+
+static func at_edge(p: Vector2) -> bool:
+	var d := p.min(Terrain.WORLD - p)
+	return is_equal_approx(d.x, EDGE.x) or is_equal_approx(d.y, EDGE.y)
+
+
+static func _berths(g, b: Dictionary, t: Dictionary, planner: Routes) -> Array:
+	var berths := []
+	var docks := []
+	for other in g.trucks:
+		if other.id != t.id and other.dock != Haul.NEW_TRUCK:
+			docks.append(other.dock)
+	for i in 16:
+		var p: Vector2 = b.pos + Vector2.from_angle(TAU * i / 16) * (b.radius + Haul.DOCK_OFFSET) / Terrain.GROUND
+		if planner._open(p) and not docks.any(func(q): return Terrain.distance(p, q) < 2 * Haul.RADIUS):
+			berths.append(p)
+	return berths
+
+
+static func _way(s, b: Dictionary) -> String:
+	if b.trade != "auto":
+		return b.trade
+	var stock: int = s.alloy
+	for other in s.trucks:
+		if other.kind == "freight" and other.rig.bill.get("way") == "buy":
+			stock += other.rig.bill.alloy
+	if stock > s.orders.stock[1]:
+		return "sell"
+	return "buy" if stock < s.orders.stock[0] else "hold"
+
+
+static func _wait(b: Dictionary, s, text: String) -> void:
+	b.wait = text
+	b.why = Power.reason(b, s)
+
+
+static func _block(r: Dictionary, b: Dictionary, s, message: String) -> void:
+	r.resume = r.state
+	r.state = "blocked"
+	r.path = []
+	r.leg = []
+	_wait(b, s, message)
+
+
+static func _go(r: Dictionary, state: String, path: Array) -> void:
+	r.state = state
+	r.leg = path
+	r.length = Routes.length_from(r.pos, path)
+	r.work = 0
+	r.progress = 0.0
+	r.path = [r.pos] + path
+	if state == "returning":
+		r.path.reverse()
+
+
+# Keep cargo, payment, and work when construction changes a road. A
+# truck already on the road must find a path from its actual position.
+static func _plan(g, s, b: Dictionary, t: Dictionary) -> void:
+	var r: Dictionary = t.rig
+	var planner: Routes = g.planner(s.id, t.radius)
+	var berths := _berths(g, b, t, planner)
+	var new_bay: bool = r.pos == b.pos
+	r.layout = g.layout_revision
+	r.scanned = s.intel.revision
+	if r.state == "blocked":
+		r.state = r.resume
+		r.resume = ""
+	if not planner._open(r.pos) and not new_bay:
+		var layout := Routes.obstacles(g, s.id)
+		var free: Vector2 = g.fleet._clear_site(r.pos, Haul.new(layout), layout)
+		if free != Haul.NEW_TRUCK:
+			r.pos = free
+	if new_bay or r.state in ["idle", "loading", "unloading"]:
+		if not berths:
+			_block(r, b, s, "Terminal exit blocked")
+			return
+		if r.dock not in berths:
+			r.dock = berths.front()
+		r.pos = r.dock
+	if r.state == "trading" and r.pos != r.mine:
+		# A new footprint can cover the market stop while goods are being
+		# exchanged. Finish the transaction at the nearest free edge.
+		var alternate := Vector2.INF
+		for p in _edges(s, r.mine):
+			if Terrain.distance(p, r.mine) <= 200 and planner._open(p) and planner._visible(r.pos, p):
+				alternate = p
+				break
+		if not alternate.is_finite():
+			_block(r, b, s, "Trade stop blocked")
+			return
+		r.mine = alternate
+		r.pos = alternate
+	if r.state in ["trading", "unloading"]:
+		_wait(b, s, "")
+		return
+	if r.state == "returning":
+		berths.sort_custom(func(a, c): return Terrain.distance(a, r.pos) < Terrain.distance(c, r.pos))
+		for dock in berths:
+			var leg := planner.route(r.pos, dock)
+			if leg:
+				r.dock = dock
+				_go(r, "returning", leg)
+				_wait(b, s, "")
+				return
+		_block(r, b, s, "Road back to Terminal blocked")
+		return
+	var way := _way(s, b)
+	if r.state == "idle" and (not b.working or way == "hold"):
+		_wait(b, s, "")
+		return
+	var points := _edges(s, b.pos)
+	if r.state == "outbound":
+		berths = [r.pos]
+	for edge in points:
+		if not planner._open(edge):
+			continue
+		berths.sort_custom(func(a, c): return Terrain.distance(a, edge) < Terrain.distance(c, edge))
+		for dock in berths:
+			var leg := planner.route(dock, edge)
+			if not leg:
+				continue
+			r.mine = edge
+			if r.state == "outbound":
+				_go(r, "outbound", leg)
+			else:
+				r.dock = dock
+				r.pos = dock
+				r.path = [dock] + leg
+				if r.state == "idle":
+					r.bill = load_goods(g, t, way)
+					if not r.bill:
+						r.path = []
+						_wait(b, s, "Need more alloy" if way == "sell" else "Need more credits")
+						return
+					r.state = "loading"
+			_wait(b, s, "")
+			return
+	_block(r, b, s, "Scout a map edge" if not points else "Road to the edge blocked")
+
+
+static func step(g, t: Dictionary) -> void:
+	var b: Dictionary = g.find(t.home)
+	var s = g.side(t.owner)
+	var r: Dictionary = t.rig
+	t.level = b.level
+	if r.layout != g.layout_revision or (r.state == "blocked" and g.tick % 60 == 0 and r.scanned != s.intel.revision):
+		_plan(g, s, b, t)
+	elif r.state == "idle" and b.working and b.trade != "hold" and g.tick % 60 == 0 and _way(s, b) != "hold":
+		_plan(g, s, b, t)
+	if b.working:
+		_advance(g, t, r)
+	s.field.moved(t.pos, r.pos)
+	g.fleet._sync(t)
+	t.slow = maxf(0.0, t.slow - g.TICK)
+
+
+static func _advance(g, t: Dictionary, r: Dictionary) -> void:
+	match r.state:
+		"loading":
+			r.work += 1
+			r.progress = float(r.work) / g.fleet.LOAD
+			if r.bill.way == "sell":
+				r.cargo = r.progress
+			if r.work == g.fleet.LOAD:
+				_go(r, "outbound", r.path.slice(1))
+		"outbound", "returning":
+			var outward: bool = r.state == "outbound"
+			g.fleet._drive(r, g.TICK * (0.6 if t.slow > 0 else 1.0))
+			if not r.leg:
+				r.work = 0
+				r.progress = 0.0
+				r.state = "trading" if outward else "unloading"
+				if outward and r.bill.way == "sell":
+					r.cargo = 0.0
+					deliver(g, t, r.bill)
+		"trading":
+			r.work += 1
+			r.progress = float(r.work) / TRADE
+			if r.bill.way == "buy":
+				r.cargo = r.progress
+			if r.work == TRADE:
+				r.state = "returning"
+				_plan(g, g.side(t.owner), g.find(t.home), t)
+		"unloading":
+			r.work += 1
+			r.progress = float(r.work) / g.fleet.UNLOAD
+			if r.bill.way == "buy":
+				r.cargo = 1.0 - r.progress
+			if r.work == g.fleet.UNLOAD:
+				if r.bill.way == "buy":
+					deliver(g, t, r.bill)
+				r.deliveries += 1
+				r.state = "idle"
+				r.work = 0
+				r.progress = 0.0
+				r.bill = {}
+				r.path = []

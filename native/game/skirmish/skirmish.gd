@@ -168,7 +168,7 @@ func structure(s: Faction, kind: String, pos: Vector2, angle := 0.0, ready := tr
 		"fort": kind in ["wall", "gate"], "slots": Wall.slots(kind, pos, angle),
 		"retry": 0, "truck": 0, "lost": false,
 		"breaches": [], "spell": {}, "applied": [], "project": "", "research": 0.0, "finished": [],
-		"trade": "hold", "freight": [],
+		"trade": "hold", "freight": [], "replacements": 0,
 	}
 	register(s, b, structures, s.buildings)
 	if b.jobs.has("weapon"):

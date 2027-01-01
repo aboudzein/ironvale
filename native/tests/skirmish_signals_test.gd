@@ -56,6 +56,7 @@ func _specialties() -> void:
 	check(s.research(dock.id, "armor") != "" and s.research(lab.id, "ghost") != "", "Wrong Lab or level")
 	check(s.research(lab.id, "armor") == "" and s.credits == 9000 and s.research(lab.id, "mining") != "", "Pay for a single project")
 	check(s.trade(lab.id, "sell") != "" and s.trade(dock.id, "swap") != "" and s.trade(dock.id, "auto") == "", "Trade modes")
+	s.trade(dock.id, "hold")
 	g.update(5)
 	check(dock.freight.size() == 2 and dock.freight.all(func(id):
 		var t := g.find(id)

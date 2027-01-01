@@ -153,6 +153,7 @@ func advance(g) -> void:
 		plan(g)
 	for t in g.trucks:
 		if t.kind == "freight":
+			Trade.step(g, t)
 			continue
 		var b: Dictionary = g.find(t.home)
 		if not b.working:
