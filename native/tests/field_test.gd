@@ -4,6 +4,7 @@ extends SceneTree
 ## nothing behind after a large battle.
 const Camera = preload("res://client/input/camera.gd")
 const Field = preload("res://client/skirmish/field.gd")
+const Freighter = preload("res://client/models/freighter.gd")
 const Marks = preload("res://client/skirmish/marks.gd")
 const Match = preload("res://tests/skirmish_match_test.gd")
 const Skirmish = preload("res://game/skirmish/skirmish.gd")
@@ -827,7 +828,7 @@ func _freight() -> void:
 			var at: Vector3 = actor.node.position
 			outside = outside or at.x < -0.9 or at.z < -0.9 or at.x > world.x + 0.9 or at.z > world.z + 0.9
 			hidden += int(not actor.node.visible)
-			laden = laden and (actor.node.get_node("Box1").visible or truck.progress >= 0.5)
+			laden = laden and (Freighter.shows(actor.node, "Box1") or truck.progress >= 0.5)
 		elif truck.state == "returning":
 			break
 	_check(laden, "The goods vanish while everybody can see them")
