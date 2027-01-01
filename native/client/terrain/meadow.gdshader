@@ -5,12 +5,33 @@ render_mode diffuse_burley, specular_schlick_ggx;
 // so grass creeps between pebbles instead of fading through them.
 #include "strata.gdshaderinc"
 
+// Tracks, soil and shingle at every corner of the land's grid.
+uniform sampler2D cover : filter_nearest, repeat_disable;
+uniform vec2 cell = vec2(1.0);
+uniform vec2 margin = vec2(0.0);
 varying vec3 ground;
 varying vec3 up;
 
 void vertex() {
 	ground = VERTEX;
 	up = NORMAL;
+}
+
+// Blend a cell's corners over its two triangles. Level ground is drawn in large
+// pieces, and this keeps the look of a mesh with every corner in it.
+vec3 sown(vec2 at) {
+	vec2 place = at / cell + margin;
+	vec2 corner = clamp(floor(place), vec2(0.0), vec2(textureSize(cover, 0)) - 2.0);
+	vec2 part = place - corner;
+	ivec2 k = ivec2(corner);
+	vec3 right = texelFetch(cover, k + ivec2(1, 0), 0).rgb;
+	vec3 below = texelFetch(cover, k + ivec2(0, 1), 0).rgb;
+	if (part.x + part.y < 1.0) {
+		vec3 near = texelFetch(cover, k, 0).rgb;
+		return near + (right - near) * part.x + (below - near) * part.y;
+	}
+	vec3 far = texelFetch(cover, k + ivec2(1, 1), 0).rgb;
+	return far + (below - far) * (1.0 - part.x) + (right - far) * (1.0 - part.y);
 }
 
 float over(float amount, float top, float under) {
@@ -20,6 +41,7 @@ float over(float amount, float top, float under) {
 void fragment() {
 	vec2 p = ground.xz;
 	vec3 n = normalize(up);
+	vec3 worn = sown(p);
 	vec4 wide = texture(macro, p * 0.0231);
 	vec4 mid = texture(macro, p.yx * 0.113 + 0.31);
 	vec4 near = texture(macro, p * 0.61);
@@ -48,14 +70,14 @@ void fragment() {
 	soil.rgb *= 0.74 + 0.52 * mid.g;
 
 	// An old service trail: soft paired ruts that fade out where turf recovers.
-	float track = COLOR.r + rough * 0.34;
+	float track = worn.r + rough * 0.34;
 	float rut = 1.0 - smoothstep(0.02, 0.27, abs(track - 0.69));
 	float use = smoothstep(0.32, 0.64, mid.g * 0.5 + wide.b * 0.3 + near.r * 0.2);
 	float wear = smoothstep(0.24, 0.80, track) * (0.20 + 0.22 * use) + rut * (0.12 + 0.34 * use);
-	wear *= smoothstep(0.02, 0.22, COLOR.r);
+	wear *= smoothstep(0.02, 0.22, worn.r);
 	// Sparse scuffs of exposed earth keep the open meadow from reading as lawn.
 	wear = max(wear, smoothstep(0.66, 0.88, mid.g * 0.55 + near.r * 0.25 + wide.b * 0.28) * 0.52);
-	float litter = smoothstep(0.26, 1.02, COLOR.g + rough * 1.5 + (near.r - 0.5) * 0.5) * (1.0 - smoothstep(0.02, 0.16, ground.y));
+	float litter = smoothstep(0.26, 1.02, worn.g + rough * 1.5 + (near.r - 0.5) * 0.5) * (1.0 - smoothstep(0.02, 0.16, ground.y));
 	float bare = over(clamp(max(wear, litter * 0.90), 0.0, 1.0), soil.a, turf.a);
 	soil.rgb = mix(soil.rgb, soil.rgb * vec3(0.60, 0.55, 0.50), litter * (1.0 - rut));
 	soil.rgb *= 1.0 - rut * 0.08;
@@ -66,10 +88,10 @@ void fragment() {
 	// Shingle beach, soaked dark where the lake laps it.
 	vec4 pebbles = texture(surface, vec3(p * 0.86, 3.0));
 	vec3 pebble_bump = texture(bumps, vec3(p * 0.86, 3.0)).xyz;
-	float beach = over(clamp(smoothstep(0.22, 0.80, COLOR.b + rough * 0.62), 0.0, 1.0), pebbles.a, relief);
+	float beach = over(clamp(smoothstep(0.22, 0.80, worn.b + rough * 0.62), 0.0, 1.0), pebbles.a, relief);
 	shade = mix(shade, pebbles.rgb * (0.80 + 0.30 * mid.g), beach);
 	bump = mix(bump, pebble_bump, beach);
-	float damp = smoothstep(0.62, 0.98, COLOR.b + rough * 0.18) * (1.0 - smoothstep(0.02, 0.10, ground.y));
+	float damp = smoothstep(0.62, 0.98, worn.b + rough * 0.18) * (1.0 - smoothstep(0.02, 0.10, ground.y));
 	shade *= mix(1.0, 0.46, damp);
 
 	vec3 tilt = vec3(bump.x * 2.0 - 1.0, 0.0, bump.y * 2.0 - 1.0);

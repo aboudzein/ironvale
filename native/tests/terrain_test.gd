@@ -31,7 +31,8 @@ func _run() -> void:
 	Terrain.use_map(Terrain.decode(HIGHLAND.data))
 	var highland := _survey()
 	_economy(highland)
-	_check(first.get_node("Land").mesh != highland.get_node("Land").mesh, "A new survey replaces cached relief")
+	_check(_tiles(first) != _tiles(highland), "A new survey replaces cached relief")
+	_level_ground(highland)
 	_check(first.get_node("Water").position != highland.get_node("Water").position, "Existing scenes keep their own water")
 	highland.free()
 	_custom_map()
@@ -47,13 +48,16 @@ func _run() -> void:
 func _survey() -> Valley:
 	var valley := Valley.new()
 	root.add_child(valley)
-	var ground: Mesh = valley.get_node("Land").mesh
 	var water: MeshInstance3D = valley.get_node("Water")
 	var end := Camera.ground(Terrain.WORLD)
-	var bounds := ground.get_aabb()
+	var bounds := AABB()
+	var corners := 0
+	for mesh: ArrayMesh in _tiles(valley):
+		bounds = bounds.merge(mesh.get_aabb())
+		corners += mesh.surface_get_array_len(0)
 	_check(bounds.position.x < 0 and bounds.position.z < 0 and bounds.end.x > end.x and bounds.end.z > end.z,
 		"Land extends past all four map edges")
-	_check(ground.surface_get_array_len(0) < 260000, "Terrain grid fits its vertex budget")
+	_check(corners < 200000, "Terrain grid fits its vertex budget")
 	_check(water.position.is_equal_approx(Camera.ground(Terrain.WORLD * 0.5, -0.085))
 		and water.mesh.size.x >= end.length() * 3, "Water covers a rotated overview")
 	_check(valley._posts.size() == Terrain.CAMPS.size(), "One pennant per authored lookout")
@@ -80,6 +84,60 @@ func _economy(valley: Valley) -> void:
 	_check(crate is MeshInstance3D and crate.get_child_count() == 0 and crate.mesh == twin.mesh and crate.mesh.get_surface_count() == 1, "Supplies are one shared piece")
 	crate.free()
 	twin.free()
+
+
+## The meshes of the land that can be seen, without those that only throw a shadow.
+func _tiles(valley: Valley) -> Array:
+	return valley.get_node("Land").get_children().filter(func(tile: MeshInstance3D) -> bool:
+		return tile.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY).map(func(tile: MeshInstance3D) -> Mesh: return tile.mesh)
+
+
+## Level ground takes few triangles and throws no shadow, and no tile ends in a seam.
+func _level_ground(valley: Valley) -> void:
+	var relief := Relief.new()
+	var tiles := _tiles(valley)
+	var full := relief._grid.x * relief._grid.y * 2
+	var triangles := 0
+	var largest := 0
+	var joints := {}
+	var flat := true
+	var start := Vector2(INF, INF)
+	var end := -start
+	for mesh: ArrayMesh in tiles:
+		var rows := mesh.surface_get_arrays(0)
+		var points: PackedVector3Array = rows[Mesh.ARRAY_VERTEX]
+		var normals: PackedVector3Array = rows[Mesh.ARRAY_NORMAL]
+		var indices: PackedInt32Array = rows[Mesh.ARRAY_INDEX]
+		triangles += indices.size() / 3
+		largest = maxi(largest, indices.size() / 3)
+		for i in points.size():
+			flat = flat and absf(relief.elevation(Vector2(points[i].x, points[i].z)) - points[i].y) < 0.002
+			start = start.min(Vector2(points[i].x, points[i].z))
+			end = end.max(Vector2(points[i].x, points[i].z))
+		for i in range(0, indices.size(), 3):
+			for edge in 3:
+				var a := points[indices[i + edge]]
+				var b := points[indices[i + (edge + 1) % 3]]
+				# The triangle on the other side takes this edge the other way around,
+				# between the very same corners.
+				if not joints.erase([b, a]):
+					joints[[a, b]] = true
+	_check(triangles < full * 0.4 and largest < triangles * 0.2, "The land takes %d triangles, up to %d in a tile" % [triangles, largest])
+	_check(flat, "A tile leaves the lie of the land")
+	var open := 0
+	for edge: Array in joints:
+		var on_rim := false
+		for axis in [0, 2]:
+			for side in [start, end]:
+				var limit: float = side.x if axis == 0 else side.y
+				on_rim = on_rim or (edge[0][axis] == limit and edge[1][axis] == limit)
+		open += int(not on_rim)
+	_check(open == 0, "%d edges inside the land have nothing on the other side" % open)
+	# Level tiles throw no shadow, and a mixed one has a mesh of its own for that.
+	var land := valley.get_node("Land").get_children()
+	var quiet := land.filter(func(tile: MeshInstance3D) -> bool: return tile.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
+	var shades := land.filter(func(tile: MeshInstance3D) -> bool: return tile.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY)
+	_check(quiet.size() > shades.size() and not shades.is_empty() and land.size() <= tiles.size() * 2, "%d tiles throw no shadow beside %d that only do" % [quiet.size(), shades.size()])
 
 
 func _custom_map() -> void:
@@ -123,7 +181,7 @@ func _clearings(valley: Valley) -> void:
 		var slot := valley.ground_cover.find(clearing.front().cluster)
 		_check(fresh.ground_cover[slot].multimesh == streets._sources[valley.ground_cover[slot]],
 			"Fresh scenes receive the unmodified batch in the cleared area")
-	_check(fresh.get_node("Land").mesh == valley.get_node("Land").mesh, "Repeated surveys reuse static terrain")
+	_check(_tiles(fresh) == _tiles(valley), "Repeated surveys reuse static terrain")
 	fresh.free()
 	streets.rebuild([], false)
 	_check(streets._trimmed.is_empty(), "Selling restores all vegetation")

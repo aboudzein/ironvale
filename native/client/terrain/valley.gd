@@ -25,7 +25,8 @@ const SPREAD := {"Pine": 0.29, "Shrub": 0.44, "Deadfall": 0.52,
 static var _worth := 3000.0 if Detail.light else 18000.0
 
 static var _revision := -1
-static var _ground: ArrayMesh
+# The land's tiles, as what is seen of each and what throws its shadow.
+static var _ground := []
 static var _water: PlaneMesh
 static var _batches := {}
 var ground_cover: Array[MultiMeshInstance3D] = []
@@ -38,14 +39,18 @@ var _grove_ground: Relief
 
 
 func _ready() -> void:
-	if not _ground or _revision != Land.revision:
+	if _ground.is_empty() or _revision != Land.revision:
 		_batches.clear()
 		_generate()
 		_revision = Land.revision
-	var land := MeshInstance3D.new()
+	var land := Node3D.new()
 	land.name = "Land"
-	land.mesh = _ground
 	add_child(land)
+	for tile: Array in _ground:
+		var whole: bool = tile[0] == tile[1]
+		_lay(land, tile[0], GeometryInstance3D.SHADOW_CASTING_SETTING_ON if whole else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
+		if tile[1] and not whole:
+			_lay(land, tile[1], GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY)
 	var sea := MeshInstance3D.new()
 	sea.name = "Water"
 	sea.mesh = _water
@@ -71,6 +76,13 @@ func _ready() -> void:
 	_posts.resize(Land.CAMPS.size())
 
 
+static func _lay(land: Node3D, mesh: ArrayMesh, shadow: GeometryInstance3D.ShadowCastingSetting) -> void:
+	var tile := MeshInstance3D.new()
+	tile.mesh = mesh
+	tile.cast_shadow = shadow
+	land.add_child(tile)
+
+
 func set_claimed(index: int, held := true) -> void:
 	if index >= 0 and index < _posts.size():
 		_posts[index] = held
@@ -80,8 +92,13 @@ func set_claimed(index: int, held := true) -> void:
 func _generate() -> void:
 	_rng.seed = 479
 	var relief := Relief.new()
-	_ground = relief.mesh()
-	_ground.surface_set_material(0, _paint(EARTH))
+	_ground = relief.tiles()
+	var earth := _paint(EARTH)
+	relief.dress(earth)
+	for tile: Array in _ground:
+		for mesh: ArrayMesh in tile:
+			if mesh:
+				mesh.surface_set_material(0, earth)
 	_grove_ground = relief
 	_woods()
 	_grove_ground = null

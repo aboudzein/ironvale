@@ -7,6 +7,13 @@ const Land = preload("res://game/terrain.gd")
 # offshore margin measured in metres rather than a fixed fraction of the map.
 const PITCH := 38.4 / 324.0
 const CELL_BUDGET := 186000.0
+## The side of a tile in metres, more or less. The largest and the smallest block of
+## level ground in cells.
+const TILE := 14.0
+const LEAF := 32
+const FINEST := 4
+## No bank is deep enough for its lip to shade anything further back than this.
+const SHADE := 1.6
 var region: Vector2
 var inner: Vector2i
 var pad: int
@@ -55,11 +62,12 @@ func _init() -> void:
 			var radii := Vector2(e.z, e.w) * Land.GROUND / 100.0
 			_crest(point, radii, lake)
 	for y in _grid.y + 1:
-		for x in _grid.x + 1:
-			# Continue the ridges beyond the order bounds. Natural headlands
-			# and offshore reefs remain visible in rotated strategic views.
-			if mini(mini(x, _grid.x - x), mini(y, _grid.y - y)) >= pad:
-				continue
+		# Continue the ridges beyond the order bounds. Natural headlands
+		# and offshore reefs remain visible in rotated strategic views.
+		var rim: Array = range(_grid.x + 1)
+		if mini(y, _grid.y - y) >= pad:
+			rim = range(pad) + range(_grid.x - pad + 1, _grid.x + 1)
+		for x: int in rim:
 			var k := x + y * _stride
 			var offset := (Vector2(x,y) - Vector2(_grid) * 0.5).abs() - Vector2(inner) * 0.5
 			offset /= _fine
@@ -182,42 +190,243 @@ func worn(at: Vector2) -> float:
 	return maxf(_trail[k], _shore[k])
 
 
-func mesh() -> ArrayMesh:
-	var indices := PackedInt32Array()
-	var vertices := PackedVector3Array()
-	var colors := PackedColorArray()
-	var normals := PackedVector3Array()
-	indices.resize(_grid.x * _grid.y * 6)
-	vertices.resize(heights.size())
-	colors.resize(heights.size())
-	normals.resize(heights.size())
+## The land as square tiles, which the engine skips outside the view. Each is a pair
+## of meshes: what is seen, and the part of it that can throw a shadow. The second may
+## be the same one again, or null.
+##
+## Level ground needs no fine mesh, because its soil and wheel tracks come from
+## cover(). Blocks of it become a fan around their middle. A fan takes in every
+## corner that its neighbours use along their common edge, in this tile or the next
+## one, so there is never a seam for the sky to shine through.
+func tiles() -> Array:
+	var restless := _restlessness()
+	var wide := _stride + 1
+	var span := LEAF * maxi(1, roundi(TILE / (LEAF * _cell.x)))
+	var margin := ceili(SHADE / _cell.x)
+	var used := PackedByteArray()
+	used.resize(heights.size())
+	# Fine and level blocks of every tile, as x, y, width and depth.
+	var plans := []
+	for ty in range(0, _grid.y, span):
+		for tx in range(0, _grid.x, span):
+			var fine := PackedInt32Array()
+			var level := PackedInt32Array()
+			for y in range(ty, mini(ty + span, _grid.y), LEAF):
+				for x in range(tx, mini(tx + span, _grid.x), LEAF):
+					_split(x, y, LEAF, restless, fine, level)
+			for i in range(0, fine.size(), 4):
+				for y in range(fine[i + 1], fine[i + 1] + fine[i + 3] + 1):
+					var k := fine[i] + y * _stride
+					for n in range(k, k + fine[i + 2] + 1):
+						used[n] = 1
+			for i in range(0, level.size(), 4):
+				var k := level[i] + level[i + 1] * _stride
+				var down := level[i + 3] * _stride
+				used[k] = 1
+				used[k + level[i + 2]] = 1
+				used[k + down] = 1
+				used[k + down + level[i + 2]] = 1
+			plans.append([fine, level])
+	var columns := PackedFloat32Array()
+	for x in _stride:
+		columns.append(((Vector2(x, 0) - _offset) * _cell).x)
+	var rows := PackedFloat32Array()
 	for y in _grid.y + 1:
-		for x in _grid.x + 1:
-			var k := x + y * _stride
-			var p := (Vector2(x, y) - _offset) * _cell
-			var dx := heights[k - mini(x, 1)] - heights[k + mini(_grid.x - x, 1)]
-			var dz := heights[k - mini(y, 1) * _stride] - heights[k + mini(_grid.y - y, 1) * _stride]
-			vertices[k] = Vector3(p.x, heights[k], p.y)
-			normals[k] = Vector3(dx, _cell.x * 2.0, dz).normalized()
-			colors[k] = Color(_trail[k], _soil[k], _shore[k], 1)
-			if x == _grid.x or y == _grid.y:
-				continue
-			var i := (y * _grid.x + x) * 6
-			indices[i] = k
-			indices[i + 1] = k + 1
-			indices[i + 2] = k + _stride
-			indices[i + 3] = k + 1
-			indices[i + 4] = k + _stride + 1
-			indices[i + 5] = k + _stride
+		rows.append(((Vector2(0, y) - _offset) * _cell).y)
+	# Where each corner stands in the tile at hand. Numbers of earlier tiles are
+	# smaller than `first`, so the list never has to be cleared.
+	var slots := PackedInt32Array()
+	slots.resize(heights.size())
+	slots.fill(-1)
+	var first := 0
+	var tall := heights
+	var rise := _cell.x * 2.0
+	var edge := _grid.x
+	var list := []
+	for plan: Array in plans:
+		var vertices := PackedVector3Array()
+		var normals := PackedVector3Array()
+		var indices := PackedInt32Array()
+		var fine: PackedInt32Array = plan[0]
+		var size := 0
+		for i in range(0, fine.size(), 4):
+			size += fine[i + 2] * fine[i + 3] * 6
+		indices.resize(size)
+		var at := 0
+		for i in range(0, fine.size(), 4):
+			var x0 := fine[i]
+			var x1 := x0 + fine[i + 2]
+			var y0 := fine[i + 1]
+			for y in range(y0, y0 + fine[i + 3] + 1):
+				var row := y * _stride
+				var up := row - mini(y, 1) * _stride
+				var down := row + mini(_grid.y - y, 1) * _stride
+				var z := rows[y]
+				for x in range(x0, x1 + 1):
+					var k := row + x
+					if slots[k] >= first:
+						continue
+					slots[k] = first + vertices.size()
+					vertices.append(Vector3(columns[x], tall[k], z))
+					normals.append(Vector3(tall[k - 1 if x else k] - tall[k + 1 if x < edge else k], rise, tall[up + x] - tall[down + x]).normalized())
+				if y == y0:
+					continue
+				# The row of cells above this one.
+				var near := slots[row - _stride + x0] - first
+				var far := slots[row + x0] - first
+				for k in range(row + x0 + 1, row + x1 + 1):
+					var right := slots[k - _stride] - first
+					var corner := slots[k] - first
+					indices[at] = near
+					indices[at + 1] = right
+					indices[at + 2] = far
+					indices[at + 3] = right
+					indices[at + 4] = corner
+					indices[at + 5] = far
+					at += 6
+					near = right
+					far = corner
+		# Everything uneven can throw a shadow. Level ground only matters beside it,
+		# as the lip of a bank.
+		var casting := indices.duplicate()
+		var level: PackedInt32Array = plan[1]
+		for i in range(0, level.size(), 4):
+			var x0 := level[i]
+			var y0 := level[i + 1]
+			var x1 := x0 + level[i + 2]
+			var y1 := y0 + level[i + 3]
+			var ring := PackedInt32Array()
+			for k in range(x0 + y0 * _stride, x1 + y0 * _stride):
+				if used[k]:
+					ring.append(k)
+			for k in range(x1 + y0 * _stride, x1 + y1 * _stride, _stride):
+				if used[k]:
+					ring.append(k)
+			for k in range(x1 + y1 * _stride, x0 + y1 * _stride, -1):
+				if used[k]:
+					ring.append(k)
+			for k in range(x0 + y1 * _stride, x0 + y0 * _stride, -_stride):
+				if used[k]:
+					ring.append(k)
+			var height := heights[ring[0]]
+			for k in ring:
+				if slots[k] < first:
+					slots[k] = first + vertices.size()
+					vertices.append(Vector3(columns[k % _stride], height, rows[k / _stride]))
+					normals.append(Vector3.UP)
+			var hub := vertices.size()
+			vertices.append(Vector3(columns[(x0 + x1) / 2], height, rows[(y0 + y1) / 2]))
+			normals.append(Vector3.UP)
+			var fan := PackedInt32Array()
+			var last := slots[ring[-1]] - first
+			for k in ring:
+				var next := slots[k] - first
+				fan.append_array([hub, last, next])
+				last = next
+			indices.append_array(fan)
+			var low := Vector2i(maxi(x0 - margin, 0), maxi(y0 - margin, 0))
+			var high := Vector2i(mini(x1 + margin, _grid.x) + 1, mini(y1 + margin, _grid.y) + 1)
+			if restless[high.x + high.y * wide] - restless[low.x + high.y * wide] - restless[high.x + low.y * wide] + restless[low.x + low.y * wide]:
+				casting.append_array(fan)
+		first += vertices.size()
+		var seen := _mesh(vertices, normals, indices)
+		# A tile that is uneven nearly everywhere throws its shadow as it is.
+		var caster: ArrayMesh = null
+		if casting.size() > indices.size() * 0.9:
+			caster = seen
+		elif not casting.is_empty():
+			caster = _mesh(vertices, normals, casting)
+		list.append([seen, caster])
+	return list
+
+
+static func _mesh(vertices: PackedVector3Array, normals: PackedVector3Array, indices: PackedInt32Array) -> ArrayMesh:
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = vertices
-	arrays[Mesh.ARRAY_INDEX] = indices
-	arrays[Mesh.ARRAY_COLOR] = colors
 	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_INDEX] = indices
 	var result := ArrayMesh.new()
 	result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	return result
+
+
+## Running totals of the corners whose ground is not level on all sides, so that any
+## block can be asked how many it holds.
+func _restlessness() -> PackedInt32Array:
+	var sums := PackedInt32Array()
+	sums.resize((_stride + 1) * (_grid.y + 2))
+	var tall := heights
+	var wide := _stride + 1
+	var edge := _grid.x
+	for y in _grid.y + 1:
+		var start := y * _stride
+		var up := mini(y, 1) * _stride
+		var down := mini(_grid.y - y, 1) * _stride
+		var count := 0
+		var before := tall[start]
+		var h := before
+		for k in range(start, start + edge + 1):
+			var next := tall[k + 1] if k < start + edge else h
+			if h != before or h != next or h != tall[k - up] or h != tall[k + down]:
+				count += 1
+			# One line down and one column in, because the first of each stay empty.
+			var slot := k + y + wide + 1
+			sums[slot] = sums[slot - wide] + count
+			before = h
+			h = next
+	return sums
+
+
+func _split(x: int, y: int, size: int, restless: PackedInt32Array, fine: PackedInt32Array, level: PackedInt32Array) -> void:
+	var across := mini(size, _grid.x - x)
+	var deep := mini(size, _grid.y - y)
+	if across <= 0 or deep <= 0:
+		return
+	var wide := _stride + 1
+	var top := x + y * wide
+	var base := top + (deep + 1) * wide
+	var count := restless[base + across + 1] - restless[base] - restless[top + across + 1] + restless[top]
+	if count == 0 and across > 1 and deep > 1:
+		level.append_array([x, y, across, deep])
+	elif size <= FINEST or count > (across + 1) * (deep + 1) * 0.9:
+		fine.append_array([x, y, across, deep])
+	else:
+		var half := size >> 1
+		_split(x, y, half, restless, fine, level)
+		_split(x + half, y, half, restless, fine, level)
+		_split(x, y + half, half, restless, fine, level)
+		_split(x + half, y + half, half, restless, fine, level)
+
+
+## Wheel tracks in red, trodden soil in green and shingle in blue, one texel for each
+## corner of the grid. The shader blends them over the same triangles a full mesh had.
+func cover() -> Texture2D:
+	var bytes := PackedByteArray()
+	bytes.resize(heights.size() * 3)
+	var slot := 0
+	for amount in _trail:
+		if amount > 0.0:
+			bytes[slot] = int(amount * 255.0)
+		slot += 3
+	slot = 1
+	for amount in _soil:
+		if amount > 0.0:
+			bytes[slot] = int(amount * 255.0)
+		slot += 3
+	slot = 2
+	for amount in _shore:
+		if amount > 0.0:
+			bytes[slot] = int(amount * 255.0)
+		slot += 3
+	return ImageTexture.create_from_image(Image.create_from_data(_stride, _grid.y + 1, false, Image.FORMAT_RGB8, bytes))
+
+
+## What the shader needs to find a place in cover().
+func dress(material: ShaderMaterial) -> void:
+	material.set_shader_parameter("cover", cover())
+	material.set_shader_parameter("cell", _cell)
+	material.set_shader_parameter("margin", _offset)
 
 
 func shade(at: Vector2, height: float) -> void:
@@ -237,7 +446,15 @@ func bathymetry() -> Texture2D:
 	var skyline := heights if _canopy.is_empty() else _canopy
 	var bytes := PackedByteArray()
 	bytes.resize(heights.size() * 2)
-	for i in heights.size():
-		bytes[i * 2] = clampi(roundi(-heights[i] * 255.0), 0, 255)
-		bytes[i * 2 + 1] = clampi(roundi(skyline[i] / 3.4 * 255.0), 0, 255)
+	# Most of a map is level ground, and zero already.
+	var slot := 0
+	for height in heights:
+		if height < 0.0:
+			bytes[slot] = mini(roundi(-height * 255.0), 255)
+		slot += 2
+	slot = 1
+	for height in skyline:
+		if height > 0.0:
+			bytes[slot] = mini(roundi(height / 3.4 * 255.0), 255)
+		slot += 2
 	return ImageTexture.create_from_image(Image.create_from_data(_stride, _grid.y + 1, false, Image.FORMAT_RG8, bytes))
