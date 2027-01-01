@@ -191,6 +191,12 @@ func _process(dt: float) -> void:
 # credited to the player must not announce a hidden battle through sound.
 func _in_sight(event: Dictionary) -> bool:
 	match event.type:
+		"trained", "launched", "surfaced", "boarded", "landed":
+			if event.side == game.player.id:
+				return true
+			# A submerged launch is private even in water we can see.
+			var unit: Dictionary = game.find(event.get("craft", event.get("id", 0)))
+			return not unit.is_empty() and game.shows(unit)
 		"shot": return game.sees(event.from) or game.sees(event.to)
 		"collapse", "destroy", "strike": return event.side == game.player.id or game.sees(event.pos)
 	return true

@@ -61,6 +61,7 @@ func _run() -> void:
 	await _press("no_rush")
 	await _press("back")
 	_check(Terrain.current.digest == sea.digest, "Cancel returns to the live coast")
+	_contacts()
 	app.free()
 	print("Skirmish sea client: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
@@ -72,3 +73,20 @@ func _find_map(id: String) -> void:
 			break
 		await _press("map_next")
 	_check(Terrain.current.id == id, "Browse to " + id)
+
+
+func _contacts() -> void:
+	var g = app.game
+	var point: Vector2 = Terrain.DEPOSITS[0]
+	var sub: Dictionary = g.spawn(g.rival, "submarine", point)
+	var own: Dictionary = g.spawn(g.player, "submarine", point + Vector2(170, 0))
+	g.refresh(g.player, true)
+	_check(g.sees(point) and not g.shows(sub), "Unseen submarine in visible water")
+	for event in ["trained", "launched", "surfaced"]:
+		_check(not app._in_sight({"type": event, "side": sub.owner, "id": sub.id, "pos": point}),
+			"A hidden enemy submarine never announces " + event)
+		_check(app._in_sight({"type": event, "side": own.owner, "id": own.id, "pos": own.pos}),
+			"Keep our own " + event + " event")
+	g.Sea.reveal(g, sub)
+	_check(app._in_sight({"type": "surfaced", "side": sub.owner, "id": sub.id, "pos": point}),
+		"A revealed contact reaches sound and warning modules")
