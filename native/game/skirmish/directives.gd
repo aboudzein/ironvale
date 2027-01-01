@@ -101,6 +101,9 @@ static func _assign(o, op: String, center: Vector2, execute: bool) -> String:
 	for h in s.hackers:
 		if h.op:
 			continue
+		if h.trace > 0 and op != "defend":
+			why = "Waiting for the trace to drain"
+			continue
 		why = s.hackable(h.id, op)
 		if not why:
 			free.append(h.id)
@@ -145,7 +148,8 @@ static func run(o, execute: bool) -> Dictionary:
 		active[op] = attack.is_finite()
 	if execute:
 		for id in o.assigned.keys():
-			if not o.enabled or not active[o.assigned[id]]:
+			var h: Dictionary = s.hacker(id)
+			if not o.enabled or not active[o.assigned[id]] or (h.target and h.trace >= 0.85):
 				s.unhack(id)
 	if o.hackers:
 		notes.hackers = _hire(o, execute)

@@ -8,6 +8,7 @@ func _initialize() -> void:
 	for owner in ["player", "rival"]:
 		_commands(owner)
 		_manual(owner)
+		_rotate(owner)
 	print("Skirmish directives: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
 
@@ -80,3 +81,21 @@ func _manual(owner: String) -> void:
 	g.update(1)
 	s.orders.change("auto/toggle")
 	check(h.op == "defend" and not s.orders.assigned, "Manual defense stays put")
+
+
+func _rotate(owner: String) -> void:
+	var f := _field(owner)
+	var s = f.s
+	s.recruit(f.bureau.id)
+	s.orders.change("auto/hack/watch")
+	s.orders.change("auto/toggle")
+	f.g.update(10)
+	var h: Dictionary = s.hackers.front()
+	check(h.state == "connected" and h.op == "investigate", "Standing watch connected")
+	h.trace = 0.85
+	f.g.update(2)
+	check(not h.op and h.trace > 0 and not s.orders.assigned, "Leave before a trace")
+	f.g.update(25)
+	check(not h.op and not f.victim.scouted.has(f.bureau.id), "Wait for the entire trace to drain")
+	f.g.update(25)
+	check(h.op == "investigate" and h.state == "connected" and h.trace < 0.2, "Resume watch safely")
