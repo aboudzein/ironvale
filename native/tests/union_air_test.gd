@@ -75,9 +75,13 @@ func _orders() -> void:
 	g.player.declare_war()
 	ai._observe(g, s)
 	var jet: Dictionary = s.aircraft[1]
-	jet.hp -= 1
-	check(Sorties._ready(s).is_empty(), "No promise before the damaged jet is repaired")
-	jet.hp += 1
+	s.orders.change("auto/enabled/on")
+	s.orders.change("auto/retreat/25")
+	jet.hp = 59
+	check(Sorties._ready(s).is_empty(), "No promise with a jet below the Union retreat line")
+	jet.hp = 60
+	check(jet.id in Sorties._ready(s), "The Union can promise a jet exactly at its retreat line")
+	jet.hp = jet.max_hp
 	var a: Dictionary = ai.state.air
 	a.ready = g.tick - 39 * 60
 	Sorties.step(s, ai.state)
