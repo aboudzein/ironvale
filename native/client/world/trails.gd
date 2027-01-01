@@ -9,6 +9,7 @@ const SCOUT := Vector3(0.168, 0.048, 0.192)
 const TANK := Vector3(0.229, 0.069, 0.344)
 const ENEMY_TANK := Vector3(0.205, 0.069, 0.316)
 const SIEGE := Vector3(0.284, 0.071, 0.410)
+const FLAKTRACK := Vector3(0.172, 0.048, 0.285)
 
 const TRACK_SHADER := """
 shader_type spatial;
@@ -192,6 +193,8 @@ func _observe(id: Variant, kind: String, pos: Vector2, dt: float, current: Dicti
 		profile = SCOUT
 	elif kind == "siege":
 		profile = SIEGE
+	elif kind == "flaktrack":
+		profile = FLAKTRACK
 	var forward := (point - start) / length
 	var right := forward.cross(Vector3.UP)
 	var axes := Basis(forward, Vector3.UP, right)

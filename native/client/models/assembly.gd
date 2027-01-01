@@ -27,6 +27,7 @@ const CLASSES := {
 	"scout": [Vector3(0.65, 0.40, 0.35), 1, 5],
 	"tank": [Vector3(0.81, 0.33, 0.58), 2, 8],
 	"siege": [Vector3(0.96, 0.33, 0.69), 3, 11],
+	"flaktrack": [Vector3(0.64, 0.64, 0.38), 1, 6],
 }
 const GEAR := Vector2(0.03, 0.22)
 const PLATES := Vector2(0.15, 0.49)
