@@ -9,6 +9,7 @@ const Commander = preload("res://game/skirmish/commander/commander.gd")
 const Buildings = preload("res://game/catalogs/structures.gd")
 const Commands = preload("res://client/skirmish/commands.gd")
 const Field = preload("res://client/skirmish/field.gd")
+const Eyes = preload("res://client/skirmish/eyes.gd")
 const Rehearsal = preload("res://client/skirmish/rehearsal.gd")
 const Mission = preload("res://game/mission.gd")
 const Terrain = preload("res://game/terrain.gd")
@@ -234,8 +235,7 @@ func _in_sight(event: Dictionary) -> bool:
 			# A submerged launch is private even in water we can see.
 			var unit: Dictionary = game.find(event.get("craft", event.get("id", 0)))
 			return not unit.is_empty() and game.shows(unit)
-		"shot": return game.sees(event.from) or game.sees(event.to)
-		"collapse", "destroy", "strike": return event.side == game.player.id or game.sees(event.pos)
+		"shot", "hit", "collapse", "destroy", "strike": return Eyes.combat(game, event)
 	return true
 
 

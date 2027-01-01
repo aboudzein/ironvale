@@ -27,6 +27,7 @@ const Cargo = preload("res://client/world/cargo.gd")
 const Daylight = preload("res://client/world/daylight.gd")
 const Crowd = preload("crowd.gd")
 const Estate = preload("estate.gd")
+const Eyes = preload("eyes.gd")
 const Fire = preload("fire.gd")
 const Ghost = preload("ghost.gd")
 const Grip = preload("grip.gd")
@@ -202,7 +203,8 @@ func warm() -> bool:
 ## one thing at a time. Each may hold up a single picture.
 func _wait_for_calm(view: Dictionary, events: Array) -> void:
 	var resting := [_camera.center, _camera.zoom, _camera.yaw, view.pointer, view.selected.size(), view.placing]
-	var fighting: bool = events.any(func(event: Dictionary) -> bool: return event.type in ["shot", "hit", "destroy", "collapse"])
+	var fighting: bool = events.any(func(event: Dictionary) -> bool:
+		return event.type in ["shot", "hit", "destroy", "collapse"] and Eyes.combat(_game, event))
 	_calm = 0.0 if fighting or resting != _resting else _calm + get_process_delta_time()
 	_resting = resting
 	_waited += get_process_delta_time()

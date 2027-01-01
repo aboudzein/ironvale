@@ -99,6 +99,7 @@ func _rehearse() -> void:
 	_check(frames > 10 and frames < 20, "The rehearsal takes %d frames" % frames)
 	_check(before == [game.tick, game.units.size(), game.structures.size(), game.rng.state, game.player.credits], "The rehearsal changed the match")
 	_check(Rehearsal.done == Rehearsal.EARLY.size(), "The curtain opens after %d steps" % Rehearsal.done)
+	_unseen(field)
 	_later(field)
 	_check(field._rehearsal == null and field._curtain == null and field.estate.visible and field.lens.current, "The curtain never opens")
 	field.present(Marks.blank(), [], TICK)
@@ -236,3 +237,25 @@ func _again() -> void:
 	_check(fresh.is_empty(), "A second match draws for the first time: %s" % [fresh.values()])
 	field.free()
 	await process_frame
+
+
+## A distant battle must not change which preview is drawn in a quiet frame.
+func _unseen(field: Field) -> void:
+	var view := Marks.blank()
+	var g = field._game
+	var far: Vector2 = g.find(g.rival.hq).pos
+	_check(not g.sees(far), "The rival's headquarters must be out of sight")
+	field._wait_for_calm(view, [])
+	var before := Rehearsal.done
+	for events: Array in [[], [{"type": "shot", "side": "rival", "from": far, "to": far + Vector2(20, 0), "kind": "torpedo"}],
+			[{"type": "collapse", "side": "rival", "pos": far, "kind": "offshore"}]]:
+		Rehearsal.done = before
+		field._calm = Field.CALM
+		field._waited = Field.SPACED
+		field._wait_for_calm(view, events)
+		_check(Rehearsal.done == before + 1, "Unseen combat changed the draw schedule: %s" % [events])
+	Rehearsal.done = before
+	field._calm = Field.CALM
+	field._waited = Field.SPACED
+	field._wait_for_calm(view, [{"type": "hit", "side": "player", "pos": g.find(g.player.hq).pos}])
+	_check(Rehearsal.done == before, "A visible battle must still defer preparation")

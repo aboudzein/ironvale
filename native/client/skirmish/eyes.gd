@@ -9,3 +9,11 @@ extends RefCounted
 
 static func see(game, record: Dictionary) -> bool:
 	return record.owner == "player" or (game.shows(record) and game.sees(record.pos))
+
+
+## A hidden fight must neither make a sound nor delay background drawing.
+## A captured gun may fire for us where neither end of the shot is in sight.
+static func combat(game, event: Dictionary) -> bool:
+	if event.type == "shot":
+		return game.sees(event.from) or game.sees(event.to)
+	return event.side == game.player.id or game.sees(event.pos)
