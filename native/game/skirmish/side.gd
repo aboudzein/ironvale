@@ -55,6 +55,7 @@ var field := Targets.new([])
 var intel := Fog.new()
 var outposts := []
 var scouted := {}
+var lost := {}
 var strike_ticks := 0
 var vanguard := 0
 var recovery := 0

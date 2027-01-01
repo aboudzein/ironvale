@@ -204,6 +204,7 @@ static func resolve(g) -> void:
 			g.event(side, "destroy", data)
 		if not changed.has(side.id):
 			changed[side.id] = false
+		side.lost[record.kind] = side.lost.get(record.kind, 0) + 1
 		side.orders.lost(record)
 		g.remove(record)
 	g.dead.clear()

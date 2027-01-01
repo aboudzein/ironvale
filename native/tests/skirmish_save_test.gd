@@ -141,5 +141,9 @@ func _ruins() -> void:
 	var data := Save.capture(g)
 	var copy := Save.restore(data)
 	check(copy != null and copy.ruins[0].style == "cinder" and copy.ruins[0].work == b.work, "Preserve unfinished ruins")
+	check(copy != null and copy.rival.lost == {"barracks": 1} and copy.player.lost.is_empty(), "Restore losses by side and kind")
+	data.rival.lost.barracks = -1
+	check(Save.restore(data) == null, "Reject negative loss count")
+	data.rival.lost.barracks = 1
 	data.ruins[0].work = NAN
 	check(Save.restore(data) == null, "Reject invalid collapse progress")

@@ -17,7 +17,7 @@ const BUILDING := BASE + ["ready", "work", "raising", "on", "wait", "charge", "q
 const UNIT := BASE + ["aim", "moving", "path", "destination", "post", "inside", "order",
 	"refitting", "refit_progress", "retreating", "slow", "breach", "chasing", "route_revision"]
 const SIDE := ["credits", "alloy", "earned", "per_minute", "tax_remainder", "history", "deposits",
-	"outposts", "scouted", "projects", "strike_ticks", "recovery"]
+	"outposts", "scouted", "projects", "strike_ticks", "recovery", "lost"]
 const TRUCK := ["id", "owner", "home", "level", "hp", "slow", "rig"]
 
 
@@ -221,8 +221,13 @@ static func _trucks(g: Game, d: Dictionary) -> bool:
 
 
 static func _side(g: Game, s, data: Dictionary) -> bool:
+	if not data.has("lost"):
+		data.lost = {}
 	for key in SIDE:
 		if typeof(data.get(key)) != typeof(s.get(key)):
+			return false
+	for kind in data.lost:
+		if not kind is String or not Check.integer(data.lost[kind], 1, g._next_id):
 			return false
 	for key in ["credits", "alloy", "per_minute", "earned", "revision"]:
 		if not Check.integer(data.get(key)):
