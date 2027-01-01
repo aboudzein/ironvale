@@ -233,9 +233,10 @@ func face(c) -> Array:
 	for note: Dictionary in notes:
 		var old := age(note)
 		var left := LIFE - old
-		var moving := old if old < SLIDE else (ceilf(left * 20) if left < FADE else 0.0)
+		# A row that has arrived must not look like one that is about to.
+		var moving := old if old < SLIDE else (ceilf(left * 20) if left < FADE else SLIDE)
 		if note.kind == "breach":
-			list.append([note.key, old if old < SLIDE else 0.0, note.text, note.detail, note.inside.hash(), _guard])
+			list.append([note.key, minf(old, SLIDE), note.text, note.detail, note.inside.hash(), _guard])
 			continue
 		var ruin := _ruin(c, note)
 		list.append([note.key, moving, ruin.get("id", 0), ruin and c.side.credits >= Rulebook.structures.price(ruin.kind)])
