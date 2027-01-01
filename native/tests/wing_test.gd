@@ -30,7 +30,7 @@ func _initialize() -> void:
 
 
 func _run() -> void:
-	for test: Callable in [_smooth, _rollout, _asleep, _fog, _hidden_pad, _turret, _pass, _hidden_pass, _lost_target, _missiles, _shot_down, _dry, _sides, _still, _many, _marks]:
+	for test: Callable in [_smooth, _rollout, _asleep, _fog, _vanish, _hidden_pad, _turret, _pass, _hidden_pass, _lost_target, _missiles, _shot_down, _dry, _sides, _still, _many, _marks]:
 		await test.call()
 		await process_frame
 	print("Wing: %d passed, %d failed" % [_passed, _failed])
@@ -467,4 +467,34 @@ func _lost_target() -> void:
 	field.marks._flight(drone, true, ends)
 	var end: Array = ends.values()[0]
 	_check(end[0] == last and end[2].is_empty(), "An attack marker follows the hidden tank past its last known position")
+	field.free()
+
+
+func _vanish() -> void:
+	var set := _base(3, "rival")
+	var stage: Stage = set.stage
+	var jet := stage.based(set.home, "jet", 0, Vector2(350, 0))
+	var scout := stage.unit("player", "scout", 350, 100)
+	stage.open(true)
+	var field := _raise(stage)
+	var g := stage.game
+	g.rival.move([jet.id], stage.middle + Vector2(1200, 0))
+	_play(stage, field, 0.2)
+	var craft = field.wing.find(jet.id)
+	_check(craft.steady and craft.stall.inside, "The scout sees a cruising jet")
+	var leaks := 0
+	for i in 8:
+		scout.pos = stage.middle + (Vector2(-1400, 0) if i % 2 == 0 else Vector2(350, 100))
+		g.player.intel.reset(g.player)
+		_play(stage, field, TICK)
+		if craft.stall.inside and not g.sees(jet.pos):
+			leaks += 1
+	_check(leaks == 0, "The jet keeps flying in the fog on %d frames" % leaks)
+	scout.pos = stage.middle + Vector2(-1400, 0)
+	g.player.intel.reset(g.player)
+	g.refresh(g.player, true)
+	g.Weapon.hit(g, jet, 9999, 0)
+	g.Weapon.resolve(g)
+	_play(stage, field, TICK)
+	_check(not g.sees(jet.pos) and field.wing.falling() == 0, "A crash gives away the jet after the scout leaves")
 	field.free()

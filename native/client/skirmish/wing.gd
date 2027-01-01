@@ -178,7 +178,8 @@ func present(events: Array, clock: float, dt: float) -> void:
 	_share = 1.0 - exp(-14.0 * dt)
 	_most = SWING * dt
 	for craft in _roster:
-		if craft.steady and (_frame + craft.id) % SELDOM and not panned and clock < craft.due + LATE:
+		if craft.steady and (_frame + craft.id) % SELDOM and not panned and clock < craft.due + LATE \
+				and (craft.own or not ranks.ticked or craft.seen == _game.sees(craft.unit.pos)):
 			_cruise(craft)
 			continue
 		if craft.still and not panned and not ranks.ticked:
@@ -486,7 +487,7 @@ func _lose(event: Dictionary, clock: float) -> void:
 	var craft: Craft = _crafts[event.id]
 	_crafts.erase(event.id)
 	_roster.erase(craft)
-	if craft.veiled:
+	if craft.veiled or not craft.own and not _game.sees(event.pos):
 		_dismiss(craft)
 		return
 	craft.fell = clock
