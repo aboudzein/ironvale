@@ -342,7 +342,7 @@ static func strike_ready(s) -> String:
 		return "Declare war first"
 	var times := []
 	for u in s.aircraft:
-		if u.kind != "jet" or u.hp <= 0 or u.flight != "parked" or not Pads.operating(s.game.find(u.home)):
+		if u.kind != "jet" or not Pads.eligible(s, u):
 			continue
 		times.append(s.armed_in(u))
 	if times.size() < 2:
@@ -359,7 +359,7 @@ static func strike(g, s, pos: Vector2) -> String:
 		return "Scout the strike target first"
 	var ready := []
 	for u in s.aircraft:
-		if u.kind == "jet" and u.hp > 0 and s.armed_in(u) == 0 and Pads.operating(g.find(u.home)):
+		if u.kind == "jet" and Pads.eligible(s, u) and s.armed_in(u) == 0:
 			ready.append([Terrain.distance(u.pos, pos), u.id])
 	ready.sort()
 	var ids := [ready[0][1], ready[1][1]]

@@ -1,4 +1,5 @@
 extends "res://tests/skirmish_air_test.gd"
+const Raids = preload("res://game/skirmish/commander/sorties.gd")
 
 
 func _initialize() -> void:
@@ -7,6 +8,8 @@ func _initialize() -> void:
 	_service_on_pad()
 	for owner in ["player", "rival"]:
 		_launch_health(owner)
+		for enabled in [true, false]:
+			_strike_health(owner, enabled)
 	_fields()
 	_rescue()
 	_take_gunship()
@@ -41,8 +44,8 @@ func _orders() -> void:
 	var target := g.structure(g.rival, "power", AT + Vector2(1000, 0))
 	g.refresh(g.rival, true)
 	g.spawn(s, "scout", target.pos + Vector2(450, 0))
-	for i in 4:
-		_parked(f, "jet")
+	for hp in [236, 96, 240, 240]:
+		_parked(f, "jet").hp = hp
 	g.refresh(s, true)
 	g._observe()
 	o.change("auto/target/drone/2")
@@ -154,6 +157,36 @@ func _launch_health(owner: String) -> void:
 	check(jet.flight == "parked" and off.s.armed_in(jet) == 1, "Arming still comes first")
 	off.g.update(Game.TICK)
 	check(jet.flight == "flying" and not jet.retreating and not jet.why, "Fly immediately after arming with retreat disabled")
+
+
+func _strike_health(owner: String, enabled: bool) -> void:
+	var f := _base(owner)
+	var g: Game = f.g
+	var s := g.side(owner)
+	_expand(f, 2)
+	var hurt := _parked(f, "jet")
+	var exact := _parked(f, "jet")
+	hurt.hp = 95
+	exact.hp = 96
+	g.refresh(s, true)
+	s.declare_war()
+	s.orders.enabled = enabled
+	s.orders.retreat = 40
+	s.credits = 200
+	var goal: Vector2 = hurt.pos
+	var partner := hurt
+	if enabled:
+		check(s.strike_ready() != "" and s.strike(goal) != "", "Refuse a pair with one jet below the line")
+		check(not Raids._ready(s) and hurt.flight == "parked" and exact.flight == "parked", "Avoid announcing a partial raid")
+		partner = _parked(f, "jet")
+		partner.hp = 236
+		g.refresh(s, true)
+	var raid := Raids._ready(s)
+	check(raid.size() == 2 and exact.id in raid and partner.id in raid, "Select a pair by the current retreat line")
+	check(not s.strike_ready() and not s.strike(goal), "Send eligible jets even without repair funds")
+	check(exact.flight == "flying" and partner.flight == "flying" and (not enabled or hurt.flight == "parked"), "Skip even the closest jet below the line")
+	g.update(9)
+	check(g.events.filter(func(e): return e.type == "shot" and e.kind == "bomb").size() == 12, "Both jets complete their pass")
 
 
 func _fields() -> void:

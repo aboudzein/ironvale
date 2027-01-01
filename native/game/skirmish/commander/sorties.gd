@@ -175,7 +175,7 @@ static func _ready(s) -> Array:
 	var jets := []
 	var escorts := []
 	for u in s.aircraft:
-		if u.kind == "drone" or u.hp < u.max_hp or s.armed_in(u) != 0 or not Pads.operating(s.game.find(u.home)):
+		if u.kind == "drone" or not Pads.eligible(s, u) or s.armed_in(u) != 0:
 			continue
 		if u.kind == "jet":
 			jets.append(u.id)

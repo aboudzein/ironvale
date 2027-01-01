@@ -165,8 +165,7 @@ static func _marks(o, execute: bool) -> String:
 		return "Declare war first"
 	var ready := []
 	for u in s.aircraft:
-		if u.kind == "jet" and u.order.type == "hold" and u.hp == u.max_hp \
-				and s.armed_in(u) == 0 and s.Pads.operating(s.game.find(u.home)):
+		if u.kind == "jet" and u.order.type == "hold" and s.Pads.eligible(s, u) and s.armed_in(u) == 0:
 			ready.append(u.id)
 	if ready.size() < o.cover + 2:
 		return "Waiting for two spare jets"
