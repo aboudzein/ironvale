@@ -65,14 +65,14 @@ static func _choose(g, u: Dictionary, stats: Dictionary, mobile: bool) -> Dictio
 	return best
 
 
-static func _pursue(g, u: Dictionary) -> void:
+static func _pursue(g, u: Dictionary, planners: Dictionary) -> void:
 	var range_limit: float = u.range + Movement.LEASH
 	var side = g.side(u.owner)
 	for t in g.enemy(u.owner).field.candidates(u.post, range_limit):
 		if t.hp > 0 and t.armor != "building" and Terrain.distance(u.post, t.pos) <= range_limit and side.sees(t.pos):
-			Movement.chase(g, u, t)
+			Movement.chase(g, u, t, planners)
 			return
-	Movement.chase(g, u, {})
+	Movement.chase(g, u, {}, planners)
 
 
 static func _shot(g, u: Dictionary, kind: String, origin: Vector2, target: Dictionary, flight := 0.0) -> Dictionary:
@@ -134,6 +134,9 @@ static func step(g) -> void:
 		else:
 			remaining.append(shot)
 	g.shots = remaining
+	# All pursuit queries in this phase see the same footprints. A
+	# collapse or a gate change can only affect the next phase.
+	var planners := {"player": {}, "rival": {}}
 	for u in g.shooters:
 		if u.hp <= 0:
 			continue
@@ -154,7 +157,7 @@ static func step(g) -> void:
 		if t:
 			_fire(g, u, t, stats, mobile)
 		elif mobile and not u.inside and not u.moving and u.order.type in ["hold", "guard"] and (g.tick + u.id) % 15 == 0:
-			_pursue(g, u)
+			_pursue(g, u, planners[u.owner])
 	resolve(g)
 
 

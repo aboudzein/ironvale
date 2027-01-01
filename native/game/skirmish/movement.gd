@@ -132,15 +132,16 @@ static func step(g, u: Dictionary) -> void:
 	u.slow = maxf(0.0, u.slow - g.TICK)
 
 
-static func chase(g, u: Dictionary, target: Dictionary) -> void:
+static func chase(g, u: Dictionary, target: Dictionary, planners: Dictionary) -> void:
 	var goal: Vector2 = u.post
 	if target:
 		var delta: Vector2 = (target.pos - u.post) * Terrain.GROUND
 		goal += delta.limit_length(LEASH) / Terrain.GROUND
 	elif not u.chasing:
 		return
-	var planner := Routes.new(Routes.obstacles(g, u.owner), u.radius)
-	var path: Array = planner.route(u.pos, goal)
+	if not planners.has(u.radius):
+		planners[u.radius] = Routes.new(Routes.obstacles(g, u.owner), u.radius)
+	var path: Array = planners[u.radius].route(u.pos, goal)
 	if target:
 		path = Routes.approach(u.pos, path, target.pos, u.range - 2.0)
 	if not path.is_empty() and path.all(func(p): return Terrain.distance(p, u.post) <= LEASH + 0.1):
