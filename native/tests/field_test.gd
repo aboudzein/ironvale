@@ -9,7 +9,9 @@ const Marks = preload("res://client/skirmish/marks.gd")
 const Match = preload("res://tests/skirmish_match_test.gd")
 const Skirmish = preload("res://game/skirmish/skirmish.gd")
 const Stage = preload("res://tests/support/stage.gd")
+const Structures = preload("res://game/catalogs/structures.gd")
 const Terrain = preload("res://game/terrain.gd")
+const Whole = preload("res://client/models/whole.gd")
 const OPEN := Vector2(2140, 1450)
 const TICK := 1.0 / 60.0
 var _passed := 0
@@ -29,7 +31,7 @@ func _initialize() -> void:
 
 
 func _run() -> void:
-	for test: Callable in [_smooth, _rollout, _pause, _fog, _capture, _walls, _losses, _cancel, _load, _people, _ghosts, _bunker, _quiet, _awake, _next_frame, _view, _wires, _secrets, _breaches, _operators, _finder, _veils, _freight, _docks, _labs, _signals, _battle, _match]:
+	for test: Callable in [_smooth, _rollout, _pause, _fog, _capture, _walls, _losses, _cancel, _load, _people, _ghosts, _bunker, _quiet, _awake, _next_frame, _view, _wires, _secrets, _breaches, _operators, _finder, _outlines, _veils, _freight, _docks, _labs, _signals, _battle, _match]:
 		await test.call()
 		await process_frame
 	print("Field: %d passed, %d failed" % [_passed, _failed])
@@ -776,6 +778,76 @@ func _finder() -> void:
 	_play(stage, field, TICK, TICK, view)
 	_check(field.marks._answers.is_empty(), "The finder stays after the order")
 	field.free()
+
+
+## Everybody has visitors: every kind and level, on either side. However a building is
+## put together, what is drawn of it has to carry the outline.
+func _outlines() -> void:
+	var kinds := Structures.ids()
+	for level in [1, 2, 3]:
+		for owner: String in ["player", "rival"]:
+			var stage := Stage.new("highland-reach", OPEN)
+			var foe: String = "rival" if owner == "player" else "player"
+			var all := []
+			for i in kinds.size():
+				var b := stage.put(owner, kinds[i], -900 + (i % 8) * 260, -600 + (i / 8) * 260, level)
+				if b.jobs.has("produce") and "tank" in b.jobs.produce.units:
+					b.merge({"queue": ["tank"], "progress": [0.5]}, true)
+				all.append(b)
+			for side: String in ["player", "rival"]:
+				for i in 8:
+					stage.put(side, "power", (-1500 if side == "player" else 1700) + (i % 2) * 230, -900 + (i / 2) * 230, 3)
+			var desk := stage.put(foe, "bureau", 0, 900, 3)
+			for i in all.size():
+				stage.game.Hack.Fog.remember(stage.side(foe), all[i])
+				stage.hacker(desk, "investigate", all[i], "connected" if i % 2 else "breaking", 1.0 if i % 2 else 0.5)
+			stage.open()
+			var field := _raise(stage)
+			field._camera.zoom = 0.3
+			_play(stage, field, 1.5)
+			for b: Dictionary in all:
+				var label := "%s %d of the %s" % [b.kind, level, owner]
+				var gap := _bare(field, b.id)
+				_check(gap == "", "%s: %s" % [label, gap])
+			field.free()
+			await process_frame
+
+
+## What is missing from the outline of a building with somebody in it.
+func _bare(field: Field, id: int) -> String:
+	var grip = field.grip.find(id)
+	if grip == null:
+		return "nobody seems to be inside"
+	var model: Node3D = field.estate.find(id).node
+	var drawn := 0
+	var outlined := 0
+	var laid := 0
+	for part: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
+		if part.name == &"Contact" or part.get_parent().name == &"Workpiece" or not part.is_visible_in_tree() or part.layers == 0:
+			continue
+		var faces := part.mesh.get_faces().size()
+		drawn += faces
+		if part.material_overlay == null:
+			continue
+		outlined += faces
+		laid += 1
+		var mask := part.material_overlay as ShaderMaterial
+		for paint: ShaderMaterial in [mask, mask.next_pass]:
+			var table: Variant = paint.get_shader_parameter("table")
+			if part.has_method("stands") and table != Whole._table.texture:
+				return "the outline doesn't follow the parts that move"
+			if not part.has_method("stands") and "instance uniform" in paint.shader.code:
+				return "the outline takes the numbers of " + part.name
+	# Glass, screens, slag and sparks have no outline. They are never half of a building.
+	if outlined < drawn * 0.6:
+		return "only %d of %d triangles have an outline" % [outlined, drawn]
+	# A wall has an arm for each neighbour, and a gate its leaves and lamps.
+	if not field.estate.find(id).fort and laid > 2:
+		return "the outline takes %d meshes" % laid
+	for part in model.find_children("*", "MeshInstance3D", true, false):
+		if part.has_meta("joined") and part.is_visible_in_tree() and not model.get_meta("whole").shows(part):
+			return "%s isn't in the picture" % part.name
+	return ""
 
 
 func _veils() -> void:
