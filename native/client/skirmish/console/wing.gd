@@ -30,6 +30,8 @@ static func running(b: Dictionary) -> bool:
 
 ## How much of its arms an aircraft has, while they are put on as well.
 static func filled(u: Dictionary) -> float:
+	if u.kind == "jet" and not u.run.is_empty():
+		return 1.0 - u.run.dropped / 6.0
 	if u.flight == "parked" and u.arms < 1.0 and u.kind == "jet":
 		return 1.0 - clampf(u.cooldown / u.arm, 0, 1)
 	return u.arms
@@ -52,6 +54,8 @@ static func state(c, u: Dictionary) -> Dictionary:
 			if u.hp < u.max_hp and u.mending:
 				return {"word": "REPAIR", "text": "Being repaired", "tint": h.GREEN, "clock": false}
 			return {"word": "READY", "text": "Ready on its pad", "tint": h.GREEN, "clock": false}
+	if not u.run.is_empty():
+		return {"word": "BOMBS", "text": "On an airstrike" if u.order.type == "strike" else "Bombing", "tint": h.RED, "clock": false}
 	if u.retreating or u.arms <= 0 or u.order.type in ["home", "hold"]:
 		return {"word": "RETURNS", "text": "Coming home", "tint": h.GOLD, "clock": false}
 	var words: Array = AWAY.get(u.order.type, AWAY.move)
@@ -102,7 +106,7 @@ static func face(c, b: Dictionary) -> Array:
 			list.append(0)
 			continue
 		var now := state(c, u)
-		list.append([id, now.word, now.text, now.tint, now.clock, 0.0 if now.clock else u.arms, u.hp, c.chosen.has(id), Rulebook.seconds(maxi(0, side.armed_in(u))).length()])
+		list.append([id, now.word, now.text, now.tint, now.clock, 0.0 if now.clock else filled(u), u.hp, c.chosen.has(id), Rulebook.seconds(maxi(0, side.armed_in(u))).length()])
 	return list
 
 
@@ -325,7 +329,7 @@ static func home(c, r: Rect2, u: Dictionary) -> void:
 ## Everything about an aircraft that stands still while its clocks run.
 static func aircraft_face(c, u: Dictionary) -> Array:
 	var now := state(c, u)
-	return [u.id, u.hp, u.max_hp, now.text, now.tint, now.clock, 0.0 if now.clock else u.arms, u.home, u.pad, u.left > 0]
+	return [u.id, u.hp, u.max_hp, now.text, now.tint, now.clock, 0.0 if now.clock else filled(u), u.home, u.pad, u.left > 0]
 
 
 ## How many of a group have all their arms, and how many carry any.

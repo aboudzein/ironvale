@@ -98,6 +98,7 @@ func _run() -> void:
 	await _intruder_left()
 	await _lost_reading()
 	await _signals_on_radar()
+	await _bomb_load()
 	await _fuel()
 	await _hidden_pursuit()
 	await _flight_keys()
@@ -1508,3 +1509,26 @@ func _fuel() -> void:
 	drone.left = 0
 	await _frame()
 	_check(alarms.notes.is_empty(), "Stop the clock when a pad becomes free")
+
+
+func _bomb_load() -> void:
+	var stage := Stage.new("highland-reach")
+	stage.put("player", "hq", -900, 0)
+	stage.put("rival", "hq", 4200, 0)
+	var field := stage.put("player", "airfield", 0, 0, 2)
+	var goal := stage.middle + Vector2(700, 0)
+	var jet := stage.based(field, "jet", 0, Vector2(150, 0), {"run": {"from": goal - Vector2(500, 0), "to": goal, "dropped": 0}, "angle": 0.0})
+	jet.order = {"type": "strike", "target": 0, "pos": goal}
+	stage.open(true)
+	var g := stage.game
+	await _open(g)
+	orders.action("site/%d" % jet.id, hud.console)
+	for i in 90:
+		g.update(TICK)
+		if jet.run.get("dropped", 0) == 3:
+			break
+	await _frames(AFTER)
+	_check(jet.run.get("dropped") == 3 and _says("panel", "On an airstrike") and _says("panel", "50%"), "With three bombs left a jet is still on its pass")
+	g.update(0.25)
+	await _frames(AFTER)
+	_check(_says("panel", "Coming home") and _says("panel", "EMPTY"), "After six bombs it returns empty")
