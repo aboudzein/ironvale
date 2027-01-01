@@ -12,9 +12,13 @@ extends "res://client/models/running_gear.gd"
 ##   clock    seconds, the same for all. Only the lights blink by it
 ##
 ## aircraft.gd works them out. Nobody else needs to know how they are packed.
+##
+## Ships are built with the same tools and drawn with the same shader, so the graphics
+## chip has nothing new to learn for them. hull.gd says what the numbers mean there.
 
-## Kinds of motion, in the place where running_gear.gd keeps its own.
-enum Air { FIXED, ROTOR, LEG, STORE, NACELLE, DISC, FLAME, WING, BLINK, BEAM }
+## Kinds of motion, in the place where running_gear.gd keeps its own. Those from GUN
+## on belong to ships.
+enum Air { FIXED, ROTOR, LEG, STORE, NACELLE, DISC, FLAME, WING, BLINK, BEAM, GUN, BARREL, HINGE, RADAR, CARGO, RACK }
 ## Metres that must be a pixel before the finer shape is drawn. Below that the whole
 ## aircraft is a few dozen triangles.
 const AFAR := 0.021
@@ -24,6 +28,11 @@ uniform vec3 hubs[4];
 // The axle the rotors lean about, and how far at full speed.
 uniform vec2 axle = vec2(0.0);
 uniform float leaning = 0.0;
+// How deep a submarine goes, and the stern and bow of a hull that is being built.
+uniform float draught = 0.0;
+uniform vec2 keel = vec2(0.0);
+varying float deep;
+varying float grown;
 varying float film;
 varying float glow;
 varying float harm;
@@ -40,6 +49,9 @@ void vertex() {
 	edges = CUSTOM0;
 	film = 1.0;
 	glow = 1.0;
+	deep = 0.0;
+	// From 100 on the first number says how much of a hull has been built.
+	grown = travel > 99.5 ? mix(keel.x, keel.y, travel * 0.01 - 1.0) : 1000.0;
 	int motion = int(UV.y + 0.5);
 	if (motion >= 16) {
 		// The contour. One pixel wide, and never so wide that it swallows a shape.
@@ -49,7 +61,7 @@ void vertex() {
 	}
 	float up = clamp(pace, 0.0, 1.0);
 	float fast = clamp(floor(travel) / 32.0, 0.0, 1.0) * up;
-	float turn = fract(travel);
+	float turn = travel > 99.5 ? 0.0 : fract(travel);
 	float armed = mod(recoil, 2.0);
 	harm = floor(recoil * 0.5 + 0.01);
 	float spun = smoothstep(0.15, 0.75, up);
@@ -89,6 +101,35 @@ void vertex() {
 		glow = 0.25 + 1.75 * step(0.82, fract(clock * 0.8 + UV.x));
 	} else if (motion == 9) {
 		film = (1.0 - UV.x) * (1.0 - UV.x) * 0.55 * smoothstep(0.4, 1.0, up);
+	} else if (motion >= 10) {
+		if (motion == 12 || motion == 15) {
+			// A ramp falls and a rack of tubes rises, each about its own hinge.
+			vec2 pin = motion == 12 ? UV2 : vec2(UV2.x + axle.x, axle.y);
+			VERTEX.xy = pin + turned(VERTEX.xy - pin, UV.x * armed);
+			NORMAL.xy = turned(NORMAL.xy, UV.x * armed);
+		}
+		if (motion == 14) {
+			// Who stands in a hold: for each place 0 nobody, 1 soldiers, 2 a vehicle.
+			float place = floor(UV.x * 0.25);
+			if (abs(mod(floor(floor(travel) / pow(3.0, place) + 0.001), 3.0) - (UV.x - place * 4.0)) > 0.5) {
+				VERTEX = vec3(0.0, 0.05, 0.0);
+			}
+		} else if (motion != 12) {
+			VERTEX.x -= motion == 11 ? UV.x * up : 0.0;
+			float bearing = motion == 13 ? mod(clock * UV.x, TAU) : -turn * TAU;
+			VERTEX.xz = UV2 + turned(VERTEX.xz - UV2, bearing);
+			NORMAL.xz = turned(NORMAL.xz, bearing);
+		}
+	}
+	if (draught > 0.0 && up < 0.999) {
+		// What lies under water is laid flat on it, as a dark shape. The sea hides
+		// everything below itself, and its owner has to see a submarine all the same.
+		VERTEX.y -= draught * (1.0 - up);
+		if (VERTEX.y < 0.0) {
+			deep = clamp(-VERTEX.y / draught, 0.0, 1.0);
+			film = mix(0.80, 0.50, deep);
+			VERTEX.y = 0.010 - 0.006 * deep;
+		}
 	}
 	height = 1.0;
 }
@@ -101,6 +142,13 @@ const HARM := """
 		// A disc at rest and a cold exhaust would still hide what is behind them.
 		discard;
 	}
+	if (rest.x > grown) {
+		// A hull on the slip grows from its stern.
+		discard;
+	}
+	float dusk = smoothstep(0.0, 0.10, deep);
+	ALBEDO = mix(ALBEDO, vec3(0.004, 0.016, 0.022), dusk * 0.90);
+	EMISSION *= 1.0 - dusk;
 	if (harm > 0.5) {
 		float patchy = cloud(rest.xz * 17.0 + 1.3) * 0.65 + cloud(rest.xz * 46.0) * 0.35;
 		float hull = step(0.99, film) * (1.0 - lamp);
@@ -267,8 +315,9 @@ func _triangle(a: int, b: int, c: int) -> void:
 		super(a, b, c)
 
 
-## One mesh with its own finish. `hubs`, `axle` and `leaning` are for rotors.
-func finish_aloft(hubs: PackedVector3Array, axle: Vector2, leaning: float) -> ArrayMesh:
+## One mesh with its own finish. `hubs`, `axle` and `leaning` are for rotors. A ship
+## tells more about itself, by the names of the uniforms.
+func finish_aloft(hubs: PackedVector3Array, axle: Vector2, leaning: float, more := {}) -> ArrayMesh:
 	_outline()
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
@@ -292,6 +341,8 @@ func finish_aloft(hubs: PackedVector3Array, axle: Vector2, leaning: float) -> Ar
 	finish_coat.set_shader_parameter("hubs", places)
 	finish_coat.set_shader_parameter("axle", axle)
 	finish_coat.set_shader_parameter("leaning", leaning)
+	for name: String in more:
+		finish_coat.set_shader_parameter(name, more[name])
 	mesh.surface_set_material(0, finish_coat)
 	return mesh
 
@@ -300,7 +351,7 @@ func finish_aloft(hubs: PackedVector3Array, axle: Vector2, leaning: float) -> Ar
 ## colour, and without a shadow nothing else would lift it off them. It is the hull
 ## once more, turned inside out and a little larger, so it takes no draw of its own.
 func _outline() -> void:
-	const SOLID := [Air.FIXED, Air.STORE, Air.NACELLE, Air.WING]
+	const SOLID := [Air.FIXED, Air.STORE, Air.NACELLE, Air.WING, Air.GUN, Air.BARREL, Air.HINGE, Air.RADAR, Air.CARGO, Air.RACK]
 	var normals := {}
 	var keys := []
 	for i in _points.size():

@@ -7,7 +7,7 @@ extends SceneTree
 ##     --detail=high out=/tmp/yard.png show=yard,barracks
 ##
 ## Options, all name=value:
-##   show    ids, separated by commas      type    structure (default), unit, fort, truck or air
+##   show    ids, separated by commas      type    structure (default), unit, fort, truck, air or sea
 ##   levels  1,2,3                         styles  vale,cinder
 ##   zoom    1.0 is the normal game view   yaw     camera turns of 45 degrees
 ##   time    animation clock in seconds    frames  also save later frames, 0.25 s apart
@@ -30,6 +30,9 @@ extends SceneTree
 ## type=air shows one unit eight times in every row, each turned by 45 degrees more.
 ## Each pair of rows, one a side, lies over another ground: grass, sand, concrete and
 ## water. Its pose comes from state: speed, height, turn, arms, health.
+##
+## type=sea does the same for a ship, on dark and on pale water. Its state knows speed,
+## turn, aim, open, kick, risen, health, sunk, swell, built, and carry:rifle+tank.
 const Library = preload("res://client/models/library.gd")
 const Camera = preload("res://client/input/camera.gd")
 const Battlefield = preload("res://client/world/battlefield.gd")
@@ -39,6 +42,7 @@ const Harvester = preload("res://client/models/harvester.gd")
 const Details = preload("res://client/world/details.gd")
 const PITCH := 0.52
 ## Flat tones that render about as the game's own grounds do.
+const WATERS := ["0c1c22", "3d6a66"]
 const GROUNDS := ["30351e", "75623f", "5b5b55", "16303a"]
 var _options := {
 	"show": "hq,power,refinery", "type": "structure", "levels": "1,2,3", "styles": "vale",
@@ -62,7 +66,7 @@ func _state() -> Dictionary:
 		var parts: PackedStringArray = pair.split(":")
 		var value := parts[1]
 		state[parts[0]] = value.to_float() if value.is_valid_float() else value
-		if parts[0] in ["finished", "pads"]:
+		if parts[0] in ["finished", "pads", "carry"]:
 			state[parts[0]] = Array(value.split("+"))
 		elif parts[0] == "armed":
 			state.armed = Array(value.split("+")).map(func(part: String) -> float: return part.to_float())
@@ -152,14 +156,15 @@ func _trucks(stage: Node3D, at: Vector3, styles: PackedStringArray, gap: float, 
 ## Every heading of one unit, for both sides, over every kind of ground.
 func _headings(stage: Node3D, middle: Vector2, id: String, styles: PackedStringArray, gap: float, state: Dictionary) -> void:
 	var clock: float = _options.time.to_float()
-	var rows := GROUNDS.size() * styles.size()
+	var grounds: Array = WATERS if _options.type == "sea" else GROUNDS
+	var rows := grounds.size() * styles.size()
 	for row in rows:
 		var high := (row - (rows - 1) * 0.5) * gap * 0.84
 		if row % styles.size() == 0:
 			var strip := MeshInstance3D.new()
 			var plane := PlaneMesh.new()
 			var paint := StandardMaterial3D.new()
-			paint.albedo_color = Color(GROUNDS[row / styles.size()])
+			paint.albedo_color = Color(grounds[row / styles.size()])
 			paint.roughness = 1.0
 			plane.material = paint
 			var deep := Camera.ground(Vector2(0, gap * 0.84 * styles.size()) * Camera.UNITS).z - Camera.ground(Vector2.ZERO).z
@@ -169,7 +174,7 @@ func _headings(stage: Node3D, middle: Vector2, id: String, styles: PackedStringA
 			stage.add_child(strip)
 		for column in 8:
 			var model := Library.unit(id, _options.levels.to_int(), styles[row % styles.size()])
-			model.position = Camera.ground(middle + Vector2((column - 3.5) * gap, high) * Camera.UNITS, 0.5 * state.get("height", 1.0))
+			model.position = Camera.ground(middle + Vector2((column - 3.5) * gap, high) * Camera.UNITS, 0.002 if _options.type == "sea" else 0.5 * state.get("height", 1.0))
 			model.rotation.y = column * PI * 0.25 + _options.turn.to_float()
 			stage.add_child(model)
 			Library.animate_unit(model, state, clock + column * 0.037, 0.05)
@@ -198,7 +203,7 @@ func _shoot() -> void:
 	if _options.type == "truck":
 		ids = []
 		_trucks(stage, Camera.ground(middle), styles, gap, state)
-	if _options.type == "air":
+	if _options.type in ["air", "sea"]:
 		_headings(stage, middle, ids[0], styles, gap, state)
 		ids = []
 	for row in ids.size() * styles.size():
