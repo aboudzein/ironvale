@@ -8,6 +8,7 @@ func _initialize() -> void:
 	for owner in ["player", "rival"]:
 		_airfield(owner)
 		_sortie(owner)
+	_checkpoints()
 	print("Skirmish air: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
 
@@ -19,7 +20,7 @@ func _base(owner: String) -> Dictionary:
 	s.alloy = 100
 	g.structure(s, "power", AT - Vector2(300, 0))
 	g.structure(s, "power", AT - Vector2(300, 180))
-	g.structure(s, "district", AT - Vector2(300, -180))
+	g.structure(s, "district", AT - Vector2(500, -180))
 	var b := g.structure(s, "airfield", AT, 0.45)
 	g.refresh(s, true)
 	return {"g": g, "s": s, "b": b}
@@ -89,3 +90,88 @@ func _sortie(owner: String) -> void:
 	check(s.attack([gun.id], site.id) == "", "Gunship attack")
 	g.update(9)
 	check(site.hp < site.max_hp - 600 and gun.arms < 1.0 and gun.arms > 0.0, "Gunship fires rockets")
+
+
+func _twin(g: Game, label: String) -> Game:
+	var raw := Save.capture(g)
+	var twin := Save.restore(bytes_to_var(var_to_bytes(raw)))
+	check(twin != null and Save.capture(twin) == raw, "Save and open " + label)
+	if not twin:
+		return g
+	g.events.clear()
+	for i in 600:
+		g.update(Game.TICK)
+		twin.update(Game.TICK)
+		if g.events != twin.events:
+			check(false, "Events differ during " + label)
+			break
+		g.events.clear()
+		twin.events.clear()
+	check(Save.capture(g) == Save.capture(twin), "Replay 600 ticks of " + label)
+	return Save.restore(raw)
+
+
+func _checkpoints() -> void:
+	var f := _base("player")
+	var g: Game = f.g
+	var s := g.player
+	var b: Dictionary = f.b
+	var enemy := g.structure(g.rival, "factory", AT + Vector2(1000, 0))
+	g.spawn(s, "scout", enemy.pos + Vector2(450, 0))
+	g.refresh(g.rival, true)
+	g.refresh(s, true)
+	g._observe()
+	check(s.mark(enemy.id) == "" and s.unmark(enemy.id) == "" and s.mark(s.hq) != "", "Mark only scouted enemy sites")
+	check(s.orders.change("auto/mark/%d" % enemy.id) == "" and s.orders.marks == [enemy.id], "Mark by key")
+	check(s.watch_over(AT) == "" and s.orders.change("auto/watch_at/clear") == "" and s.orders.watch_at == Rules.IDLE, "Clear watch")
+	check(s.watch_over(AT) == "" and s.orders.change("auto/cover/2") == "" and s.orders.cover == 2, "Keep two jets")
+	check(s.strike_ready() != "" and s.strike(enemy.pos) != "", "No peacetime strike")
+	s.train(b.id, "jet")
+	s.train(b.id, "jet")
+	g = _twin(g, "pad reservations and orders")
+	g.update(30.1)
+	g = _twin(g, "rollout")
+	g.update(33)
+	var jet: int = g.find(b.id).pads[0]
+	var other: int = g.find(b.id).pads[1]
+	check(g.player.patrol([jet], AT + Vector2(900, 100), AT) == "", "Jet patrol")
+	g.update(1)
+	g = _twin(g, "climb")
+	g.update(2)
+	g = _twin(g, "patrol")
+	g.player.home([jet])
+	g.update(9)
+	g.player.declare_war()
+	check(g.player.strike_ready() == "" and g.player.strike(enemy.pos) == "" and g.player.strike_ready() != "", "Dispatch two jets once")
+	check(g.events.any(func(e): return e.type == "strike" and e.ids.size() == 2), "Strike includes both ids")
+	for i in 720:
+		g.update(Game.TICK)
+		if g.find(jet).run and g.find(jet).run.dropped:
+			break
+	check(g.find(jet).run and g.find(jet).run.dropped and g.shots, "Save with falling bombs")
+	g = _twin(g, "bomb run")
+	for i in 720:
+		g.update(Game.TICK)
+		if g.find(jet).flight == "landing":
+			break
+	check(g.find(jet).flight == "landing", "Jet on final approach")
+	g = _twin(g, "landing")
+	g.update(2)
+	check(g.player.armed_in(jet) > 0 and g.player.strike_ready() != "", "Arming countdown")
+	g = _twin(g, "arming")
+	var data := Save.capture(g)
+	check(data.version == 4 and not data.player.has("strike_ticks"), "Version four removes the old clock")
+	var bad := data.duplicate(true)
+	bad.units.filter(func(row): return row.id == jet)[0].pad = 40
+	var fixed := Save.restore(bad)
+	check(fixed != null and fixed.find(jet).retreating, "Find a new pad on load")
+	bad = data.duplicate(true)
+	bad.units.filter(func(row): return row.id == jet)[0].height = NAN
+	check(Save.restore(bad) == null, "Reject non-finite altitude")
+	bad = data.duplicate(true)
+	bad.units.filter(func(row): return row.id == jet)[0].home = 999999
+	check(Save.restore(bad) == null, "Reject unknown Airfield")
+	Weapon.hit(g, g.find(b.id), 20000, g.rival.hq)
+	Weapon.resolve(g)
+	check(g.find(jet).flight == "circling" and g.find(other).flight == "circling", "Evacuate both pads")
+	g = _twin(g, "fuel clock")

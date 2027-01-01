@@ -13,7 +13,8 @@ const Research = preload("jobs/research.gd")
 const FLAGS := ["enabled", "repair", "rebuild", "replace", "fill"]
 const FIELDS := ["enabled", "reserve", "alloy", "priority", "targets", "levels", "plans",
 	"rally", "rebuild", "repair", "retreat", "replace", "fill", "cuts", "last", "ticks",
-	"hackers", "watch", "guard", "strike", "siphon", "stock", "projects", "assigned"]
+	"hackers", "watch", "guard", "strike", "siphon", "stock", "projects", "assigned",
+	"watch_at", "marks", "cover"]
 var _owner: WeakRef
 var side:
 	get: return _owner.get_ref()
@@ -41,6 +42,9 @@ var siphon := 0
 var stock := [10, 30]
 var projects := []
 var assigned := {}
+var watch_at := Rules.IDLE
+var marks := []
+var cover := 0
 
 
 func _init(owner) -> void:
@@ -50,6 +54,13 @@ func _init(owner) -> void:
 	for id in Units.ids():
 		if Units.spec(id).price > 0:
 			targets[id] = 0
+
+
+func watch_over(pos: Vector2) -> String:
+	if side.game.finished() or not Terrain.inside(pos):
+		return "Choose a place on the map"
+	watch_at = pos
+	return ""
 
 
 func change(command: String) -> String:
@@ -64,7 +75,14 @@ func change(command: String) -> String:
 		key = ""
 	if action == "bunkers":
 		action = "fill"
-	if action == "hack" and parts.size() == 3 and key in ["watch", "guard", "strike"]:
+	if action == "watch_at" and parts.size() == 3 and key == "clear":
+		watch_at = Rules.IDLE
+	elif action == "cover" and parts.size() == 3 and key.is_valid_int():
+		cover = clampi(int(key), 0, 6)
+	elif action == "mark" and parts.size() == 3 and key.is_valid_int():
+		var id := int(key)
+		return side.unmark(id) if id in marks else side.mark(id)
+	elif action == "hack" and parts.size() == 3 and key in ["watch", "guard", "strike"]:
 		set(key, not get(key))
 	elif action == "hack" and parts.size() == 4 and key in ["count", "siphon"] and parts[3].is_valid_int():
 		if key == "count":
@@ -373,6 +391,10 @@ func restore(data: Variant) -> bool:
 	for key in ["reserve", "alloy", "retreat", "ticks"]:
 		if data[key] < 0 or data[key] > {"reserve": 10000, "alloy": 500, "retreat": 80, "ticks": 59}[key]:
 			return false
+	if data.cover < 0 or data.cover > 6 or (data.watch_at != Rules.IDLE and not Terrain.inside(data.watch_at)):
+		return false
+	if data.marks.size() > 16384 or not data.marks.all(func(id): return id is int and id > 0):
+		return false
 	if data.hackers < 0 or data.hackers > 12 or data.siphon < 0 or data.siphon > 5000 or not Research.valid(data.projects):
 		return false
 	if data.stock.size() != 2 or not data.stock[0] is int or not data.stock[1] is int \

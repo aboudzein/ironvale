@@ -14,8 +14,6 @@ const Capture = preload("capture.gd")
 const Mend = preload("jobs/mend.gd")
 const Garrison = preload("jobs/garrison.gd")
 const Gate = preload("jobs/gate.gd")
-const Weapon = preload("jobs/weapon.gd")
-const Movement = preload("movement.gd")
 const Produce = preload("jobs/produce.gd")
 const Builders = preload("jobs/builders.gd")
 const Radar = preload("jobs/radar.gd")
@@ -73,7 +71,10 @@ var outposts := []
 var scouted := {}
 var kills := {}
 var lost := {}
-var strike_ticks := 0
+# Compatibility for the previous commander until it adopts strike_ready().
+# There is no strike timer. Readiness comes from actual jets on pads.
+var strike_ticks: int:
+	get: return int(not strike_ready().is_empty())
 var vanguard := 0
 var recovery := 0
 
@@ -254,7 +255,31 @@ func armed_in(aircraft_id: Variant) -> int:
 
 
 func strike(pos: Vector2) -> String:
-	return Weapon.strike(game, self, pos)
+	return Flight.strike(game, self, pos)
+
+
+func strike_ready() -> String:
+	return Flight.strike_ready(self)
+
+
+func mark(target: int) -> String:
+	if game.finished() or not scouted.has(target):
+		return "Scout an enemy building first"
+	if target in orders.marks:
+		return "Already marked"
+	orders.marks.append(target)
+	return ""
+
+
+func unmark(target: int) -> String:
+	if game.finished() or target not in orders.marks:
+		return "Choose a marked building"
+	orders.marks.erase(target)
+	return ""
+
+
+func watch_over(pos: Vector2) -> String:
+	return orders.watch_over(pos)
 
 
 func repair(site: int, automatic := false) -> String:

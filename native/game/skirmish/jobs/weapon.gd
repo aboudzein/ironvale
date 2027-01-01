@@ -185,20 +185,6 @@ static func step(g) -> void:
 	resolve(g)
 
 
-static func strike(g, side, pos: Vector2) -> String:
-	if g.phase != "combat" or side.strike_ticks:
-		return "Airstrike unavailable"
-	if not side.sees(pos):
-		return "Scout the strike target first"
-	side.strike_ticks = 3600
-	g.event(side, "strike", {"pos": pos})
-	for target in g.enemy(side.id).field.candidates(pos, Combat.STRIKE_RADIUS):
-		if Terrain.distance(pos, target.pos) <= Combat.STRIKE_RADIUS:
-			hit(g, target, 275, side.hq)
-	resolve(g)
-	return ""
-
-
 static func resolve(g) -> void:
 	if g.dead.is_empty():
 		return

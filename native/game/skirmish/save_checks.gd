@@ -63,7 +63,7 @@ static func building(row: Dictionary, b: Dictionary) -> bool:
 		return false
 	if not integer(row.hp, 1, b.max_hp) or not number(row.work, 0, 1) or not integer(row.charge, 0, b.stats.shield):
 		return false
-	if not number(row.cooldown, 0, b.stats.interval) or not number(row.open, 0, 1) or not integer(row.retry, 0, 15):
+	if not number(row.cooldown, 0, b.stats.get("reload", b.stats.interval)) or not number(row.open, 0, 1) or not integer(row.retry, 0, 15):
 		return false
 	if row.ready != (row.raising != 1) or (not row.ready and row.level != 1) \
 			or (row.raising != 0 and row.raising != (row.level + 1 if row.ready else 1)) \
@@ -162,10 +162,14 @@ static func truck(t: Variant, g, last: int, next_id: int) -> bool:
 static func transients(g, data: Dictionary) -> bool:
 	for shot in data.shots:
 		if not shot is Dictionary or not point(shot.get("from")) or not point(shot.get("to")) \
-				or not integer(shot.get("id"), 1, data.next_id - 1) or not integer(shot.get("target"), 1, data.next_id - 1) \
+				or not integer(shot.get("id"), 1, data.next_id - 1) or not integer(shot.get("target"), 0 if shot.get("kind") == "bomb" else 1, data.next_id - 1) \
 				or shot.get("side") not in OWNERS or not number(shot.get("flight"), 0, 2) \
 				or not shot.get("structure_kind") is String or shot.get("weapon") not in Damage.TABLE:
 			return false
+		if shot.get("kind") == "bomb":
+			if shot.structure_kind != "jet" or shot.weapon != "bomb" or shot.get("damage") != 100 or shot.get("splash") != 55.0:
+				return false
+			continue
 		var valid := false
 		for level in [1, 2, 3]:
 			var stats := Buildings.stats(shot.structure_kind, level)
@@ -176,7 +180,7 @@ static func transients(g, data: Dictionary) -> bool:
 			return false
 	for a in data.alerts:
 		if not a is Dictionary or not point(a.get("pos")) or not integer(a.get("until"), data.tick, data.tick + 480) \
-				or a.get("kind") not in ["attack", "power", "ready", "lost", "blocked"] or a.get("owner") not in OWNERS:
+				or a.get("kind") not in ["attack", "power", "ready", "lost", "blocked", "air", "fuel"] or a.get("owner") not in OWNERS:
 			return false
 	for ruin in data.ruins:
 		if not record(ruin, 0, data.next_id) or g.find(ruin.id) or not number(ruin.get("at"), g.time - 60, g.time) \

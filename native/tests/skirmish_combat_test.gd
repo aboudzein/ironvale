@@ -110,7 +110,7 @@ func _fire() -> void:
 	_check(shots.size() == 15 and shots.all(func(e): return e.has_all(["from", "to", "kind", "id", "flight", "side"])), "Shot payload")
 	var attacked := g.events.filter(func(e): return e.type == "alert" and e.kind == "attack")
 	_check(attacked.size() == 2, "Local alert cooldown")
-	_check(g.player.strike(center) == "" and g.player.strike(center) != "", "Strike cooldown")
+	_check(g.player.strike(center) != "" and not g.player.aircraft, "No strike without aircraft")
 	_check(g.rival.strike(Terrain.START[0]) != "", "No blind strike")
 	var target := g.spawn(g.rival, "engineer", center + Vector2(415, 0))
 	g.refresh(g.rival, true)

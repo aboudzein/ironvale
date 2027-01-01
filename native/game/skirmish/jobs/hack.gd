@@ -351,6 +351,7 @@ static func reading(g, h: Dictionary) -> Dictionary:
 		var plan: Dictionary = s.commander.next_attack()
 		if plan.has_all(["size", "target", "pos", "in"]):
 			attack = plan.duplicate(true)
+			attack.get_or_add("by", "ground")
 	return {"kind": b.kind, "level": b.level, "hp": b.hp, "max_hp": b.max_hp,
 		"working": b.working, "why": b.why, "queue": b.queue.duplicate(), "progress": b.progress.duplicate(),
 		"credits": s.credits, "alloy": s.alloy, "supply": s.supply, "demand": s.demand, "attack": attack}

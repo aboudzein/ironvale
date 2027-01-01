@@ -1,5 +1,5 @@
 extends RefCounted
-## Version 3 keeps decisions, not generated weapons, navigation or field
+## Version 4 keeps decisions, not generated weapons, navigation or field
 ## indexes. A commander supplies snapshot() -> Dictionary and restore(data)
 ## -> bool. Pass restore a factory Callable(game, side) returning a NEW
 ## commander. Never reuse a live commander for a candidate save.
@@ -13,8 +13,9 @@ const Wall = preload("jobs/wall.gd")
 const Upgrades = preload("upgrades.gd")
 const Research = preload("jobs/research.gd")
 const Crew = preload("jobs/crew.gd")
-const VERSION := 3
-const VERSIONS := [2, VERSION]
+const Air = preload("save_air.gd")
+const VERSION := 4
+const VERSIONS := [2, 3, VERSION]
 const BASE := ["id", "kind", "owner", "pos", "angle", "level", "hp", "mending", "cooldown"]
 const BUILDING := BASE + ["ready", "work", "raising", "on", "wait", "charge", "queue",
 	"progress", "garrison", "open", "repair_requested", "auto_repair", "rally", "retry", "truck", "lost",
@@ -22,7 +23,7 @@ const BUILDING := BASE + ["ready", "work", "raising", "on", "wait", "charge", "q
 const UNIT := BASE + ["aim", "moving", "path", "destination", "post", "inside", "order",
 	"refitting", "refit_progress", "retreating", "slow", "breach", "chasing", "route_revision"]
 const SIDE := ["credits", "alloy", "earned", "per_minute", "tax_remainder", "history", "deposits",
-	"outposts", "scouted", "projects", "strike_ticks", "recovery", "lost", "kills", "hackers", "traced", "researched", "flows"]
+	"outposts", "scouted", "projects", "recovery", "lost", "kills", "hackers", "traced", "researched", "flows"]
 const TRUCK := ["id", "kind", "owner", "home", "level", "hp", "slow", "rig"]
 
 
@@ -62,13 +63,13 @@ static func capture(g: Game) -> Dictionary:
 				return {}
 		data[s.id] = row
 	for b in g.structures:
-		data.structures.append(_pick(b, BUILDING))
+		data.structures.append(_pick(b, BUILDING + Air.site_keys(b)))
 	for id in g.gate_walls:
 		data.gate_walls[id] = []
 		for wall in g.gate_walls[id]:
 			data.gate_walls[id].append(_pick(wall, BUILDING))
 	for u in g.units:
-		data.units.append(_pick(u, UNIT))
+		data.units.append(_pick(u, UNIT + Air.unit_keys(u)))
 	for t in g.trucks:
 		data.trucks.append(_pick(t, TRUCK))
 	return data.duplicate(true)
@@ -106,6 +107,8 @@ static func restore(data: Dictionary, make_commander := Callable()) -> Game:
 	var d := data.duplicate(true)
 	if d.version == 2 and not Upgrades.two_to_three(d):
 		return null
+	if d.version == 3 and not Upgrades.three_to_four(d):
+		return null
 	var g := Game.new(d.config, Rules.IDLE, true)
 	g.phase = d.phase
 	g.tick = d.tick
@@ -127,7 +130,7 @@ static func restore(data: Dictionary, make_commander := Callable()) -> Game:
 			return null
 		s.researched = list
 	if not _structures(g, d) or not _gate_walls(g, d.get("gate_walls", {})) or not _passages(g, d) \
-			or not _units(g, d) or not _trucks(g, d):
+			or not _units(g, d) or not _trucks(g, d) or not Air.restore(g):
 		return null
 	for walls in g.gate_walls.values():
 		for wall in walls:
@@ -187,13 +190,14 @@ static func _site(g: Game, side, row: Dictionary, ignore := 0) -> Dictionary:
 	var b := g.structure(side, row.kind, row.pos, row.angle, false)
 	if not row.has("replacements"):
 		row.replacements = 0
-	if row.size() != BUILDING.size() or not Check.fields(row, b, BUILDING):
+	var keys := BUILDING + Air.site_keys(b)
+	if row.size() != keys.size() or not Check.fields(row, b, keys):
 		return {}
 	if row.ready:
 		for level in range(1, row.level + 1):
 			b.raising = level
 			g.finish_site(b)
-	if not Check.building(row, b):
+	if not Check.building(row, b) or not Air.site(row, b):
 		return {}
 	for p in b.slots:
 		if Terrain.blocked(p, b.radius):
@@ -251,7 +255,13 @@ static func _units(g: Game, d: Dictionary) -> bool:
 		last = row.id
 		g._next_id = last
 		var u := g.spawn(s, row.kind, row.pos, row.angle, true)
-		if row.size() != UNIT.size() or not Check.fields(row, u, UNIT) or not Check.unit(row, u, g, d.next_id):
+		var keys := UNIT + Air.unit_keys(u)
+		if row.size() != keys.size() or not Check.fields(row, u, keys):
+			return false
+		if u.layer == "air":
+			if not Air.aircraft(row, u, d.next_id):
+				return false
+		elif not Check.unit(row, u, g, d.next_id) or (u.has("bursts") and not Check.integer(row.bursts)):
 			return false
 		u.merge(row, true)
 		Research.unit(s, u)
@@ -318,7 +328,7 @@ static func _side(g: Game, s, data: Dictionary) -> bool:
 	for key in ["credits", "alloy", "per_minute", "earned", "revision"]:
 		if not Check.integer(data.get(key)):
 			return false
-	if not Check.integer(data.strike_ticks, 0, 3600) or not Check.integer(data.recovery, 0, 3600) \
+	if not Check.integer(data.recovery, 0, 3600) \
 			or not Check.integer(data.tax_remainder, 0, 59) or not Check.ids(data.outposts, Terrain.CAMPS.size()):
 		return false
 	if (s.vanguard == 0) != (data.recovery > 0) or data.history.is_empty() or data.history.size() > 61:
@@ -337,6 +347,8 @@ static func _side(g: Game, s, data: Dictionary) -> bool:
 				or not _remembered(b, g.find(s.hq)):
 			return false
 	if not s.orders.restore(data.get("orders")) or not _projects(g, s, data.projects):
+		return false
+	if not s.orders.marks.all(func(id): return data.scouted.has(id)):
 		return false
 	for key in SIDE:
 		if key != "hackers":
@@ -408,7 +420,7 @@ static func _remembered(b: Dictionary, template: Dictionary) -> bool:
 	b.breaches = []
 	b.spell = {}
 	b.spent = 0
-	if b.size() != template.size() or not Check.fields(b, template, template.keys()):
+	if b.size() != template.size() + Air.site_keys(b).size() or not Check.fields(b, template, template.keys()) or not Air.site(b, b):
 		return false
 	if b.ready:
 		for level in range(1, b.level + 1):

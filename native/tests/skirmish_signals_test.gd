@@ -46,7 +46,7 @@ func _specialties() -> void:
 			"stock/low/20", "stock/high/80", "project/ghost", "project/grid"]:
 		check(o.change("auto/" + key) == "", "Standing order " + key)
 	var report := o.report()
-	check(report.notes.size() == 7 and report.notes.values().all(func(text): return text.length() <= 36), "Short ledger notes")
+	check(report.notes.size() == 10 and report.notes.values().all(func(text): return text.length() <= 36), "Short ledger notes")
 	check(o.change("auto/stock/high/29") != "" and o.stock == [20, 80], "Keep a load between the two thresholds")
 	check(o.change("auto/hack/siphon/6000") == "" and o.siphon == 5000, "Siphon ceiling")
 	check(o.change("auto/project/grid") == "" and o.projects == ["ghost"], "Remove a queued project")
@@ -65,7 +65,7 @@ func _specialties() -> void:
 		"Two empty freight trucks")
 	var raw := Save.capture(g)
 	var copy := Save.restore(raw)
-	check(raw.version == 3 and copy != null and Save.capture(copy) == raw, "Save the project, trucks and orders")
+	check(raw.version == 4 and copy != null and Save.capture(copy) == raw, "Save the project, trucks and orders")
 	var t := g.find(dock.freight[0])
 	var metal := s.alloy
 	var bank := s.credits

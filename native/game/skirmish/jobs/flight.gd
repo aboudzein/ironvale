@@ -182,7 +182,7 @@ static func _circle(g, u: Dictionary, center: Vector2) -> void:
 	_toward(g, u, goal.clamp(Vector2.ZERO, Terrain.WORLD))
 
 
-static func _target(g, s, u: Dictionary, origin: Vector2, reach: float) -> Dictionary:
+static func _target(g, s, origin: Vector2, reach: float) -> Dictionary:
 	for t in g.enemy(s.id).field.candidates(origin, reach):
 		if t.hp > 0 and Terrain.distance(origin, t.pos) <= reach and s.sees(t.pos):
 			return t
@@ -204,9 +204,9 @@ static func _mission(g, s, u: Dictionary) -> void:
 	elif action == "patrol" and u.chasing:
 		goal = u.order.to
 	if u.kind != "drone" and g.phase == "combat" and u.height >= 1.0 - 1e-9:
-		if action != "attack":
+		if action not in ["attack", "strike"]:
 			var origin: Vector2 = u.pos if action == "patrol" else goal
-			enemy = _target(g, s, u, origin, 500 if u.kind == "jet" else u.range + Movement.LEASH)
+			enemy = _target(g, s, origin, 500 if u.kind == "jet" else u.range + Movement.LEASH)
 		if u.kind == "jet" and (enemy or action in ["attack", "strike"]):
 			_line_up(g, u, enemy.pos if enemy else goal)
 			return
@@ -277,3 +277,41 @@ static func _pass(g, u: Dictionary) -> void:
 		u.retreating = true
 		if u.order.type == "strike":
 			u.order = {"type": "home", "target": 0, "pos": u.pos}
+
+
+static func strike_ready(s) -> String:
+	if s.game.phase != "combat":
+		return "Declare war first"
+	var times := []
+	for u in s.aircraft:
+		if u.kind != "jet" or u.hp <= 0 or u.flight != "parked" or not Pads.operating(s.game.find(u.home)):
+			continue
+		times.append(s.armed_in(u))
+	if times.size() < 2:
+		return "Needs two jets on their pads"
+	times.sort()
+	return "Jets armed in %d s" % times[1] if times[1] else ""
+
+
+static func strike(g, s, pos: Vector2) -> String:
+	var why := strike_ready(s)
+	if why:
+		return why
+	if not Terrain.inside(pos) or not s.sees(pos):
+		return "Scout the strike target first"
+	var ready := []
+	for u in s.aircraft:
+		if u.kind == "jet" and u.hp > 0 and s.armed_in(u) == 0 and Pads.operating(g.find(u.home)):
+			ready.append([Terrain.distance(u.pos, pos), u.id])
+	ready.sort()
+	var ids := [ready[0][1], ready[1][1]]
+	var axis: Vector2 = ((pos - g.find(ids[0]).pos) * Terrain.GROUND).normalized()
+	var across := axis.orthogonal() * 45 / Terrain.GROUND
+	for i in 2:
+		var u: Dictionary = g.find(ids[i])
+		var goal := (pos + across * (2 * i - 1)).clamp(Vector2.ZERO, Terrain.WORLD)
+		u.order = {"type": "strike", "target": 0, "pos": goal}
+		u.retreating = false
+		Pads.launch(g, u)
+	g.event(s, "strike", {"pos": pos, "ids": ids})
+	return ""

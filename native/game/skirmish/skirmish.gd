@@ -427,7 +427,6 @@ func _step() -> void:
 	if phase == "combat":
 		war_ticks += 1
 		for s in sides:
-			s.strike_ticks = maxi(0, s.strike_ticks - 1)
 			if war_ticks % 1800 == 0:
 				Shield.step(s)
 		Weapon.step(self)

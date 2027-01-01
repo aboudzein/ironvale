@@ -45,3 +45,14 @@ static func two_to_three(d: Dictionary) -> bool:
 		# The commander still owns its optional fields and their defaults.
 	d.version = 3
 	return true
+
+
+static func three_to_four(d: Dictionary) -> bool:
+	for owner in ["player", "rival"]:
+		var side: Dictionary = d[owner]
+		if not side.get("orders") is Dictionary:
+			return false
+		side.erase("strike_ticks")
+		side.orders.merge({"watch_at": Vector2(-1, -1), "marks": [], "cover": 0})
+	d.version = 4
+	return true

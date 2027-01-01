@@ -1,4 +1,5 @@
 extends RefCounted
+const Rules = preload("res://game/rules.gd")
 ## The ledger runs the same search as the one-second command pass. Only
 ## assignments made here are released when a condition stops applying.
 const Terrain = preload("res://game/terrain.gd")
@@ -141,6 +142,9 @@ static func _stock(o) -> String:
 static func run(o, execute: bool) -> Dictionary:
 	var s = o.side
 	var notes := {"hackers": "", "watch": "", "guard": "", "strike": "", "siphon": "", "stock": "", "projects": ""}
+	notes.air_watch = "Watch point set" if o.watch_at != Rules.IDLE else ""
+	notes.marks = "%d targets marked" % o.marks.size() if o.marks else ""
+	notes.cover = "Keep %d jets ready" % o.cover if o.cover else ""
 	var attack := _attack(s) if o.strike else Vector2.INF
 	var shortfall: bool = o.siphon > s.credits
 	var active := {"investigate": o.watch, "defend": o.guard, "siphon": shortfall}

@@ -106,7 +106,7 @@ static func building(b: Dictionary, projects: Array) -> void:
 		stats.interval *= Projects.spec("loaders").factor
 	# Fog snapshots retain the old dictionary and its observed bonuses.
 	b.stats = stats
-	b.cooldown = minf(b.cooldown, stats.interval)
+	b.cooldown = minf(b.cooldown, stats.get("reload", stats.interval))
 
 
 static func vehicle(side, u: Dictionary, base: int) -> void:

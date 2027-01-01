@@ -89,6 +89,7 @@ func observe(side, enemy, layout: int) -> void:
 			if visible(side.scouted[id].pos) and side.game.find(id).is_empty():
 				side.game.Hack.forgotten(side, id)
 				side.scouted.erase(id)
+				side.orders.marks.erase(id)
 	for b in _visible_sites:
 		var last: Dictionary = side.scouted.get(b.id, {})
 		if not last or not _unchanged(last, b):

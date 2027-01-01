@@ -30,7 +30,6 @@ static func _convert(old: City.Checkpoint, make_commander: Callable) -> Game:
 	g.phase = old.phase
 	g.claimed.assign(old.claimed)
 	g.outposts.assign(old.outposts)
-	g.player.strike_ticks = old.factions.strike_ticks
 	g.player.credits = old.credits
 	g.player.alloy = old.industry.alloy
 	if not g.intel.restore(old.intel.explored()):

@@ -79,6 +79,7 @@ static func arrive(g, u: Dictionary) -> void:
 	Research.building(b, s.researched)
 	b.style = "vale" if s == g.player else "cinder"
 	s.scouted.erase(b.id)
+	s.orders.marks.erase(b.id)
 	g.remove(u)
 	for other in s.units:
 		if other.layer == "ground" and (other.order.target == b.id or other.breach == b.id):
