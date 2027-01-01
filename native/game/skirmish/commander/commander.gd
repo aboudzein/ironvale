@@ -463,11 +463,11 @@ func _field(g, s) -> void:
 	if state.wave:
 		# Keep the survivors firing while fresh guns exploit the opening.
 		# Waiting for a withdrawal here lets the recalled guard rebuild.
-		if forward and g.time >= Siege.REINFORCE and state.target == state.goal and not state.forming \
-				and not state.commit and state.wave.size() <= 3 and g.tick - state.launched >= 5400:
+		if (forward or reserve) and g.time >= Siege.REINFORCE and state.target == state.goal and not state.forming \
+				and not state.commit and state.wave.size() <= 3 and g.tick - state.launched >= 2700:
 			var target: Dictionary = s.scouted[state.goal]
 			var fresh := siege.filter(func(id): return id not in state.wave)
-			if target.hp * 2 < target.max_hp and fresh.size() >= 3:
+			if target.hp * 3 < target.max_hp * 2 and fresh.size() >= 2:
 				var post: Vector2 = state.approach
 				for pos in state.last_positions.values():
 					if Terrain.distance(pos, target.pos) < Terrain.distance(post, target.pos):

@@ -404,7 +404,8 @@ func _standoff() -> void:
 	st.messengers.clear()
 	var survivors: Array = st.wave.duplicate()
 	var exposed: Dictionary = s.scouted[st.goal]
-	exposed.hp = exposed.max_hp / 3
+	exposed.hp = exposed.max_hp * 0.6
+	st.launched = g.tick - 45 * 60
 	ai._field(g, s)
 	var reinforcements: bool = not st.messengers.is_empty()
 	for order in st.messengers:
@@ -415,6 +416,7 @@ func _standoff() -> void:
 	_check(reinforcements and st.wave.size() > 3 and ai.next_attack().size == st.wave.size(),
 			"Send fresh guns through a breach and update the reading without interrupting the survivors")
 	exposed.hp = exposed.max_hp
+	st.launched = g.tick - 91 * 60
 	st.wave = survivors
 	st.messengers.clear()
 	ai._fight(g, s, [])
