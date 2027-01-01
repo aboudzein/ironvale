@@ -120,9 +120,11 @@ func _run() -> void:
 	_key(KEY_N)
 	await _drawn()
 	await _press("rival_size/large")
+	app.hud.survey.seed = 2
 	rival = app.hud.survey.rival_hq
 	await _press("outpost")
 	g = app.game
+	_check(g.config.style == "shadow" and g.rival.commander.state.style == "shadow", "The survey seed chooses the Union style")
 	_check(g.config.outpost and g.rival.commander.state.limit == 22 and g.find(g.rival.hq).pos == rival, "Outpost preview and size")
 	await _press("speed")
 	_check(app.hud.speed == 2 and g.phase == "prep", "Speed in ceasefire")
@@ -184,6 +186,7 @@ func _run() -> void:
 	await _press("continue")
 	_check(app.game is Game and app.game.phase == "combat" and app.game.tick == g.tick
 			and app.game.rival.commander != g.rival.commander, "Continue restores a separate commander")
+	_check(app.game.rival.commander.state.style == "shadow", "Continue keeps the Union style")
 	g = app.game
 	await _press("pause")
 	await _press("load")

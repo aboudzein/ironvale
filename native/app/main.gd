@@ -60,7 +60,8 @@ func _start(site := Mission.IDLE, no_rush := true, skirmish := false) -> void:
 	var next
 	if skirmish:
 		var previous := Buildings.use_packs(extensions.structures())
-		next = Skirmish.new({"seed": hud.survey.seed, "rival_size": hud.survey.rival_size}, site)
+		var style: String = Commander.STYLES[posmod(hud.survey.seed, Commander.STYLES.size())]
+		next = Skirmish.new({"seed": hud.survey.seed, "rival_size": hud.survey.rival_size, "style": style}, site)
 		if next.deployment_error != "":
 			Buildings.use_packs(previous)
 	else:
