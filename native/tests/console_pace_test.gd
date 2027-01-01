@@ -1,0 +1,593 @@
+extends SceneTree
+## The console draws each of its parts only when it has to. This counts how often
+## that is, in frames rather than in time, and checks that what stays on the
+## screen in between never shows or offers something that is no longer true.
+const Camera = preload("res://client/input/camera.gd")
+const Commands = preload("res://client/skirmish/commands.gd")
+const Hud = preload("res://client/ui/hud.gd")
+const Maps = preload("res://kernel/maps.gd")
+const Mission = preload("res://game/mission.gd")
+const Orders = preload("res://client/input/orders.gd")
+const Rulebook = preload("res://client/skirmish/console/rulebook.gd")
+const Skirmish = preload("res://game/skirmish/skirmish.gd")
+const Stage = preload("res://tests/support/stage.gd")
+const StandIn = preload("res://tests/support/skirmish_stand_in.gd")
+const Terrain = preload("res://game/terrain.gd")
+const AWAY := Vector2(-1, -1)
+const TICK := 1.0 / 60.0
+## Parts that show a building follow one a frame when it comes or goes.
+const AFTER := 8
+var _passed := 0
+var _failed := 0
+var hud: Hud
+var orders: Commands
+
+
+class Packs extends RefCounted:
+	var packs := []
+	var errors := []
+	func structures() -> Dictionary: return {}
+	func tips() -> Array: return []
+
+
+## A canvas that remembers what it says at the moment, with its bars and pictures.
+class Canvas extends "res://client/skirmish/console/sheet.gd":
+	var texts := []
+
+	func _draw() -> void:
+		texts.clear()
+		super()
+
+	func label(text: String, x: float, y: float, px := 20, color := WHITE, w := -1.0, align := HORIZONTAL_ALIGNMENT_LEFT, font: Font = DISPLAY) -> void:
+		super(text, x, y, px, color, w, align, font)
+		texts.append([text, x, y, color])
+
+	func paragraph(text: String, x: float, y: float, w: float, lines := 2, col := MUTED, px := 18, align := HORIZONTAL_ALIGNMENT_LEFT) -> void:
+		super(text, x, y, w, lines, col, px, align)
+		texts.append([text, x, y, col])
+
+	func meter(r: Rect2, ratio: float, color: Color) -> void:
+		super(r, ratio, color)
+		texts.append(["bar", r, ratio, color])
+
+	func artwork(texture: Texture2D, r: Rect2, tint := Color.WHITE) -> void:
+		super(texture, r, tint)
+		texts.append(["picture", r, texture, tint])
+
+
+func _check(ok: bool, message: String) -> void:
+	if ok:
+		_passed += 1
+	else:
+		_failed += 1
+		push_error(message)
+
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+
+func _run() -> void:
+	var maps := Maps.new()
+	maps.discover()
+	Terrain.use_map(maps.find("highland-reach"))
+	hud = Hud.new()
+	hud.canvas = Canvas
+	hud.sound_available = true
+	root.add_child(hud)
+	await _quiet()
+	await _building()
+	await _camera()
+	await _hover()
+	await _clicks()
+	await _gone()
+	await _alerts()
+	await _menus()
+	await _next_game()
+	await _arrows()
+	await _truth()
+	await _numbers()
+	await _battle()
+	hud.free()
+	Rulebook.structures = Rulebook.Buildings
+	Rulebook.units = Rulebook.Soldiers
+	print("Console pace: %d passed, %d failed" % [_passed, _failed])
+	quit(1 if _failed else 0)
+
+
+func _open(g) -> void:
+	Rulebook.structures = g.book if g is StandIn else Rulebook.Buildings
+	Rulebook.units = g.roster if g is StandIn else Rulebook.Soldiers
+	var camera := Camera.new()
+	camera.size = Vector2(1600, 900)
+	camera.center = Terrain.START[0]
+	hud.size = camera.size
+	hud.pointer = AWAY
+	orders = Commands.new(g, camera)
+	hud.setup(g, orders, camera, Packs.new())
+	# The first frames draw everything, and again as the portraits arrive.
+	await _frames(60)
+
+
+## Exactly one drawn frame. The alerts' clock stands still unless a test moves it.
+func _frame() -> void:
+	if hud.console:
+		hud.console.alerts._last = 0
+	hud.queue_redraw()
+	await process_frame
+
+
+func _frames(count: int) -> void:
+	for i in count:
+		await _frame()
+
+
+func _counts() -> Dictionary:
+	var counts := {}
+	for part in hud.console.stack._parts:
+		counts[String(part.name)] = part.drawn
+	return counts
+
+
+func _since(before: Dictionary) -> Dictionary:
+	var now := _counts()
+	for part in before:
+		now[part] -= before[part]
+	return now
+
+
+func _keys() -> Array:
+	return hud.regions.map(func(region): return region[1])
+
+
+func _region(key: String) -> Rect2:
+	for region in hud.regions:
+		if region[1] == key:
+			return region[0]
+	return Rect2()
+
+
+func _says(part: String, text: String) -> bool:
+	return hud.console.stack.get_node(part).texts.any(func(item): return text in item[0])
+
+
+# --- How often -------------------------------------------------------------------
+
+func _quiet() -> void:
+	await _open(StandIn.new("base"))
+	var before := _counts()
+	var most := 0
+	for i in 60:
+		var last := _counts()
+		await _frame()
+		var drawn := 0
+		for times in _since(last).values():
+			drawn += times
+		most = maxi(most, drawn)
+	var drawn := _since(before)
+	var wanted := {"markers": 10, "forces": 10, "muster": 10, "bases": 5, "hint": 5}
+	for part in drawn:
+		_check(drawn[part] == wanted.get(part, 0), "A quiet second draws %s %d times" % [part, drawn[part]])
+	_check(most <= 4, "One quiet frame draws %d parts" % most)
+	# A selection that doesn't change is left alone as well.
+	for sites in [[1], [1, 2, 3]]:
+		hud.view.sites = sites
+		await _frames(30)
+		before = _counts()
+		await _frames(60)
+		_check(_since(before).panel == 0, "%d quiet buildings are drawn %d times" % [sites.size(), _since(before).panel])
+
+
+func _building() -> void:
+	var g := Skirmish.new({"commander": false, "seed": 5})
+	g.player.credits = 9000
+	await _open(g)
+	var at := Vector2.INF
+	for i in 300:
+		at = Terrain.START[0] + Vector2.from_angle(i * 2.4) * (240 + i * 3)
+		if g.player.problem("power", at) == "":
+			break
+	_check(g.player.place("power", at) == "", "No room for a plant")
+	var drawn := await _play(g, 60)
+	_check(drawn.clocks >= 20 and drawn.clocks <= 21, "A clock on a card moves %d times a second" % drawn.clocks)
+	_check(drawn.cards <= 2, "The clock drags %d whole drawings of the cards along" % drawn.cards)
+	_check(drawn.frame == 0 and drawn.land == 0 and drawn.sight == 0, "Building draws the plates again")
+	var shown: float = g.player.buildings.back().work
+	_check(_says("clocks", "%d%%" % floori(shown * 100)) or _says("clocks", "%d%%" % (floori(shown * 100) - 1)), "The clock does not show the work")
+	g.player.credits -= 400
+	drawn = await _play(g, 6)
+	_check(drawn.stock == 1, "Money is out of date after six frames")
+
+
+## Runs the match and hears it out, as the app does. Returns what was drawn.
+func _play(g, frames: int) -> Dictionary:
+	var before := _counts()
+	for i in frames:
+		g.update(TICK)
+		var events: Array = g.events.duplicate()
+		g.events.clear()
+		orders.track(AWAY)
+		hud.console.hear(events)
+		await _frame()
+	return _since(before)
+
+
+func _camera() -> void:
+	await _open(StandIn.new("opening"))
+	hud.camera.center = Terrain.START[1]
+	await _frame()
+	var before := _counts()
+	for i in 10:
+		hud.camera.center += Vector2(40, 0)
+		await _frame()
+	_check(_since(before).sight == 10, "The view on the radar should follow the camera in every frame")
+	hud.camera.zoom *= 1.1
+	before = _counts()
+	await _frame()
+	_check(_since(before).sight == 1, "Zooming should change the view on the radar at once")
+
+
+# --- Between two drawings --------------------------------------------------------
+
+func _hover() -> void:
+	await _open(StandIn.new("base"))
+	var before := _counts()
+	hud.pointer = _region("build/depot").get_center()
+	await _frame()
+	var drawn := _since(before)
+	_check(drawn.cards == 1 and drawn.hint == 1, "A card should light up in the frame the pointer reaches it")
+	_check(drawn.frame == 0 and drawn.stock == 0 and drawn.dock == 0, "Hovering one card draws other parts")
+	_check(_says("hint", "REPAIR DEPOT"), "The hint should be there in the same frame")
+	hud.pointer += Vector2(3, 2)
+	before = _counts()
+	await _frame()
+	_check(_since(before).cards == 0 and _since(before).hint == 1, "Moving within a card only moves the hint")
+	hud.pointer = _region("speed").get_center()
+	before = _counts()
+	await _frame()
+	drawn = _since(before)
+	_check(drawn.cards == 1 and drawn.dock == 1, "The old button goes out and the new one lights up together")
+	hud.pointer = Vector2(300, 500)
+	before = _counts()
+	await _frame()
+	_check(_since(before).dock == 1 and hud.console.stack.get_node("hint").texts.is_empty(), "Leaving the console leaves nothing behind")
+	# A disabled button doesn't light up, so there is nothing to draw.
+	before = _counts()
+	hud.pointer = Vector2(hud.size.x - 4, 300)
+	await _frame()
+	_check(_since(before).frame == 0, "The bare plate is not a button")
+
+
+func _clicks() -> void:
+	await _open(StandIn.new("base"))
+	var c := hud.console
+	# The key goes through before the next frame is drawn.
+	orders.action(hud.hit(_region("military").get_center()), c)
+	_check("build/refinery" in _keys() and hud.hit(_region("build/refinery").get_center()) == "build/refinery", "Areas should last until the next frame")
+	await _frame()
+	_check("build/barracks" in _keys() and "build/refinery" not in _keys(), "A tab should open in the next frame")
+	orders.action(hud.hit(_region("build/barracks").get_center()), c)
+	await _frame()
+	_check(_says("panel", "PLACING") and _says("cards", "BARRACKS"), "A card in hand should show in the next frame")
+	orders.cancel()
+	orders.action(hud.hit(_region("producer/factory").get_center()), c)
+	await _frame()
+	_check("train/tank" in _keys() and _says("panel", "VEHICLE WORKS"), "A producer should open in the next frame")
+	orders.action(hud.hit(_region("switch").get_center()), c)
+	await _frame()
+	_check(_says("panel", "SWITCH ON"), "A switch should answer in the next frame")
+	hud.speed = 2
+	c.act("speed")
+	await _frame()
+	_check(_says("dock", "2×"), "The speed should answer in the next frame")
+	hud.pointer = _region("speed").get_center()
+	await _frame()
+	hud.muted = true
+	c.act("mute")
+	var plates: int = c.stack.get_node("frame").drawn
+	await _frame()
+	_check(c.stack.get_node("frame").drawn == plates + 1, "The speaker should answer in the next frame")
+
+
+func _gone() -> void:
+	var g := Skirmish.new({"commander": false, "seed": 5})
+	g.player.credits = 9000
+	await _open(g)
+	var site := g.structure(g.player, "shield", Terrain.START[0] + Vector2(-700, 900), 0.0, false)
+	g.player.projects.append([site.id])
+	g.refresh(g.player, true)
+	hud.console.hear([{"type": "build", "side": "player", "id": site.id}])
+	await _frames(AFTER)
+	var row := _region("site/%d" % site.id)
+	_check(row.has_area() and hud.hit(row.get_center()) == "site/%d" % site.id, "A new site should have its row after a few frames")
+	await _frames(AFTER)
+	var before := _counts()
+	hud.console.stack.stir()
+	g.player.credits += 1
+	await _frame()
+	_check(_since(before).values().reduce(func(sum, n): return sum + n, 0) <= 5, "A new building draws %s in one frame" % _since(before))
+	await _frames(AFTER)
+	# It falls, and nothing has been drawn since.
+	g.remove(site)
+	g.refresh(g.player, true)
+	_check(hud.hit(row.get_center()) == "block", "A site that is gone can still be clicked")
+	hud.console.hear([{"type": "collapse", "side": "player", "id": site.id, "kind": "shield", "pos": site.pos}])
+	await _frame()
+	_check(hud.hit(row.get_center()) != "site/%d" % site.id, "The row of a fallen site still leads somewhere")
+	await _frames(AFTER)
+	_check("site/%d" % site.id not in _keys(), "A site that is gone still has a row")
+
+	var tank: Dictionary = g.spawn(g.player, "tank", Terrain.START[0] + Vector2(-500, 600))
+	hud.view.army = [tank.id]
+	await _frame()
+	var hold := _region("hold")
+	_check(hud.hit(hold.get_center()) == "hold" and _says("panel", "TANK"), "A selected tank should be in hand in the next frame")
+	await _frames(12)
+	var dots: int = hud.console.stack.get_node("forces").drawn
+	g.remove(tank)
+	_check(hud.hit(hold.get_center()) == "block", "A unit that is gone still takes orders")
+	orders.track(AWAY)
+	await _frame()
+	_check("hold" not in _keys() and not _says("panel", "TANK"), "A unit that is gone is still in hand")
+	await _frames(6)
+	_check(hud.console.stack.get_node("forces").drawn > dots, "A unit that is gone stays on the radar")
+
+	var b := g.structure(g.player, "barracks", Terrain.START[0] + Vector2(-500, 500))
+	g.refresh(g.player, true)
+	hud.view.sites = [b.id]
+	await _frame()
+	var train := _region("train/rifle")
+	_check(hud.hit(train.get_center()) == "train/rifle", "The Barracks should offer its squads")
+	g.remove(b)
+	_check(hud.hit(train.get_center()) == "block" and hud.hit(_region("sell").get_center()) == "block", "A building that is gone still takes orders")
+
+
+func _alerts() -> void:
+	var g := StandIn.new("base")
+	await _open(g)
+	var alerts = hud.console.alerts
+	g.events.clear()
+	g.alert("attack", g.of("refinery"))
+	hud.console.hear(g.events)
+	var before := _counts()
+	for i in 12:
+		alerts.advance(TICK)
+		await _frame()
+	_check(_since(before).alerts == 12, "An alert slides in %d steps of 12" % _since(before).alerts)
+	_check(hud.hit(Vector2(100, 80)) == alerts.notes[0].key and hud.marker_positions.has(alerts.notes[0].key), "An alert should lead somewhere from its first frame")
+	alerts.advance(0.1)
+	await _frame()
+	before = _counts()
+	for i in 60:
+		alerts.advance(TICK)
+		await _frame()
+	_check(_since(before).alerts == 0, "An alert that only waits is drawn %d times" % _since(before).alerts)
+	_check(_since(before).rings == 30, "The alarm on the radar moves %d times a second" % _since(before).rings)
+	alerts.advance(alerts.LIFE - alerts.FADE - alerts.age(alerts.notes[0]))
+	before = _counts()
+	for i in 60:
+		alerts.advance(TICK)
+		await _frame()
+	_check(_since(before).alerts >= 19 and _since(before).alerts <= 21, "An alert fades in %d steps a second" % _since(before).alerts)
+	_check(_since(before).rings <= 1, "An old alarm still moves on the radar")
+	alerts.advance(2)
+	await _frame()
+	_check(not hud.hit(Vector2(100, 80)).begins_with("alert"), "An alert that faded can still be clicked")
+
+
+## The module that names them is optional, so stand in for it.
+class Scout extends Node:
+	func _ready() -> void:
+		add_to_group("ironvale_markers")
+
+	func map_markers(state: Dictionary) -> Array:
+		return Array(state.hostiles).map(func(pos): return {"pos": pos, "label": "!"})
+
+
+func _arrows() -> void:
+	var scout := Scout.new()
+	root.add_child(scout)
+	var g := Skirmish.new({"commander": false, "seed": 5})
+	await _open(g)
+	# In sight of the base, and out of the picture.
+	var tank: Dictionary = g.spawn(g.rival, "tank", Terrain.START[0] + Vector2(500, 0))
+	hud.camera.center = Terrain.START[0] - Vector2(900, 0)
+	await _frames(12)
+	var jump := func() -> Rect2: return _region("jump/0")
+	_check(g.sees(tank.pos) and jump.call().has_area(), "An enemy outside the picture should get an arrow")
+	var was: Rect2 = jump.call()
+	tank.pos += Vector2(0, 90)
+	await _frame()
+	_check(jump.call() != was, "An arrow should follow its unit in every frame")
+	was = jump.call()
+	hud.camera.center += Vector2(0, 120)
+	await _frame()
+	_check(jump.call() != was, "An arrow should follow the camera in every frame")
+	tank.pos = Terrain.current.starts[2]
+	await _frame()
+	_check(not g.sees(tank.pos) and not jump.call().has_area(), "An arrow gives away an enemy in the fog")
+	scout.free()
+
+
+# --- All at once -----------------------------------------------------------------
+
+func _menus() -> void:
+	await _open(StandIn.new("base"))
+	hud.pointer = _region("build/depot").get_center()
+	await _frame()
+	var before := _counts()
+	hud.menu = "directives"
+	await _frame()
+	_check(_since(before).values().min() == 1, "A page should darken every button behind it at once")
+	_check("back" in _keys() and "build/depot" not in _keys(), "Only the page can be clicked")
+	hud.menu = ""
+	before = _counts()
+	await _frame()
+	_check(_since(before).values().min() == 1 and "build/depot" in _keys() and "back" not in _keys(), "Closing a page should bring the console back at once")
+	hud.size = Vector2(1900, 1200)
+	hud.camera.size = hud.size
+	await _frame()
+	_check(_region("speed").end.y > 1100 and _region("speed").end.x > 1800, "A resized window should be filled in the next frame")
+	_check(hud.regions.all(func(region): return region[0].end.y <= 1200.5), "Areas of the old window are left")
+	hud.menu = "survey"
+	hud.survey.reset(hud.size)
+	await _frame()
+	_check(not hud.console.stack.visible and "outpost" in _keys() and "military" not in _keys(), "New Game should cover the console")
+	hud.menu = ""
+	await _frame()
+	_check(hud.console.stack.visible and "military" in _keys(), "Going back should show the console in the next frame")
+
+
+func _next_game() -> void:
+	var g := StandIn.new("base")
+	await _open(g)
+	g.events.clear()
+	g.alert("attack", g.of("refinery"))
+	hud.console.hear(g.events)
+	hud.view.sites = [g.of("factory").id]
+	await _frame()
+	_check("train/tank" in _keys(), "Something of the first game should be on the screen")
+	var camera := Camera.new()
+	camera.size = Vector2(1600, 900)
+	hud.size = camera.size
+	var next := StandIn.new("opening")
+	orders = Commands.new(next, camera)
+	hud.setup(next, orders, camera, Packs.new())
+	_check(hud.get_children().filter(func(node): return node is Control).size() == 1, "The canvases of the first game are still there")
+	await _frame()
+	_check("build/refinery" in _keys() and "train/tank" not in _keys() and hud.marker_positions.is_empty(), "A loaded game should show itself and nothing else")
+	_check(_says("stock", "850"), "A loaded game should show its own money")
+	# The wave modes and the title draw on the hud itself.
+	var mission := Mission.new({}, Mission.IDLE, true)
+	hud.setup(mission, Orders.new(mission, camera), camera, Packs.new())
+	hud.queue_redraw()
+	await process_frame
+	_check(hud.console == null and hud.get_children().all(func(node): return not node is Control), "A wave mode still carries the console")
+	_check("works" in _keys() and "military" not in _keys(), "A wave mode should draw its own sidebar")
+	_check(hud.hit(_region("works").get_center()) == "works", "A wave mode should answer as before")
+
+
+# --- What is shown is true -------------------------------------------------------
+
+## Everything on the screen, part by part, next to a complete new drawing.
+func _agree(what: String) -> void:
+	# The slowest part has its turn once in thirty frames.
+	await _frames(31)
+	var seen := {}
+	for part in hud.console.stack._parts:
+		seen[part.name] = [part.texts.duplicate(true), part.regions.duplicate(true)]
+	var areas: Array = hud.regions.duplicate(true)
+	hud.console.refresh()
+	await _frame()
+	for part in hud.console.stack._parts:
+		_check(seen[part.name][0] == part.texts, "%s: %s shows something old" % [what, part.name])
+		_check(seen[part.name][1] == part.regions, "%s: %s offers something old" % [what, part.name])
+	_check(areas == hud.regions, what + ": the areas differ from a full drawing")
+
+
+## Change one thing at a time without telling the console.
+func _truth() -> void:
+	for pair in [["city", ""], ["city", "refinery"], ["military", ""], ["military", "barracks"], ["defense", ""], ["defense", "bunker"], ["defense", "tesla"]]:
+		var g := StandIn.new("base")
+		await _open(g)
+		hud.console.open(pair[0])
+		if pair[1] != "":
+			hud.view.sites = [g.of(pair[1]).id]
+		for change in _changes(g):
+			change[1].call()
+			await _agree("%s with %s after %s" % [pair[0], pair[1] if pair[1] else "nothing", change[0]])
+	var g := StandIn.new("base")
+	await _open(g)
+	hud.view.army = g.player_units()
+	for change in _changes(g):
+		change[1].call()
+		await _agree("the army after " + change[0])
+	g = StandIn.new("base")
+	await _open(g)
+	hud.view.army = [g.of("tank").id]
+	for change in _changes(g):
+		change[1].call()
+		await _agree("a tank after " + change[0])
+	g = StandIn.new("base")
+	await _open(g)
+	hud.console.open("defense")
+	hud.view.placing = "missile"
+	for change in _changes(g):
+		change[1].call()
+		await _agree("a card in hand after " + change[0])
+	g = StandIn.new("base")
+	await _open(g)
+	hud.view.sites = [g.structures.filter(func(b): return b.raising == 1)[0].id]
+	for change in _changes(g):
+		change[1].call()
+		await _agree("a site after " + change[0])
+
+
+## Every number the console reads, alone. One that nobody watches would stay old.
+func _numbers() -> void:
+	var g := StandIn.new("base")
+	await _open(g)
+	for key in ["credits", "alloy", "supply", "demand", "crew_used", "crew_total", "builders_used", "builders_total", "per_minute", "strike_ticks"]:
+		g.player.set(key, g.player.get(key) + (135 if key in ["credits", "strike_ticks", "per_minute"] else 1))
+		await _agree("One more of " + key)
+	for kind in ["hq", "vanguard"]:
+		g.of(kind).hp *= 0.6
+		await _agree("Damage to " + kind)
+	g.phase = "won"
+	await _agree("Victory")
+	g.outposts.append(1)
+	await _agree("A lookout")
+	g.scouted.clear()
+	await _agree("A lost trace")
+	hud.speed = 3
+	await _agree("Speed")
+	hud.muted = true
+	await _agree("Mute")
+	hud.view.targeting = true
+	await _agree("Aiming a strike")
+
+
+func _changes(g) -> Array:
+	var works: Dictionary = g.of("factory")
+	return [
+		["spending", func(): g.player.credits = 260],
+		["a power cut", func():
+			g.player.supply = 100
+			g.player.dark = [works.id]
+			works.working = false
+			works.why = "Low power"],
+		["a hit", func(): for b in g.structures: b.hp = ceili(b.hp * 0.5)],
+		["progress", func():
+			for b in g.structures:
+				b.work = minf(1.0, b.work + 0.07) if b.raising else b.work
+				if not b.queue.is_empty():
+					b.progress[0] = 0.9],
+		["a loss", func(): g.structures.erase(g.of("radar"))],
+		["a truck", func():
+			g.trucks[0].state = "loading"
+			g.trucks[0].cargo = 0.8],
+		["wounds", func(): for u in g.units: u.hp = ceili(u.hp * 0.6)],
+		["promotion", func(): for u in g.units: u.level = 3],
+		["a full Bunker", func(): g.of("bunker").garrison.append(g.of("rocket").id)],
+		["a new order", func(): g.of("tank").order = {"type": "attack", "target": g.of("hq", "rival").id, "pos": Vector2.ZERO}],
+		["recruits", func(): g.spawn(g.player, "tank", Terrain.START[0])],
+		["war and peace", func(): g.phase = "prep"],
+		["new orders", func(): g.player.orders.state.enabled = false],
+	]
+
+
+## A real battle, looked at in the middle. Nothing may lag behind it.
+func _battle() -> void:
+	var stage := Stage.new("highland-reach", Vector2(2140, 1450))
+	stage.battlefield()
+	stage.open(true)
+	var g := stage.game
+	await _open(g)
+	hud.view.army = g.player.units.map(func(u): return u.id)
+	var most := 0
+	for round in 4:
+		hud.console.open(Rulebook.TABS[round % 3])
+		var drawn := await _play(g, 60)
+		for part in ["cards", "stock", "tabs", "dock", "panel", "muster", "forces", "bases"]:
+			_check(drawn[part] <= 24, "A second of battle draws %s %d times" % [part, drawn[part]])
+		await _agree("Battle %d" % round)

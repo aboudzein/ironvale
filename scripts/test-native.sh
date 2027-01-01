@@ -65,6 +65,7 @@ suites=(
   client
   skirmish_client
   console
+  console_pace
 )
 for suite in "${suites[@]}"; do
   run native --script "res://tests/${suite}_test.gd"
