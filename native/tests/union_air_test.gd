@@ -228,7 +228,7 @@ func _repeated_passes() -> void:
 func _inherited() -> void:
 	Terrain.use_map(Terrain.decode(preload("res://maps/twin-lakes.json").data))
 	var make := func(_g, _s): return Commander.new()
-	for version in ["011", "012"]:
+	for version in ["011", "012", "013"]:
 		var file := FileAccess.open("res://tests/fixtures/skirmish-%s/late.iv" % version, FileAccess.READ)
 		var g := Save.restore(bytes_to_var(file.get_buffer(file.get_32())), make)
 		check(g != null and g.rival.commander != null, "Restore the released 0.%s commander" % version.substr(1))
@@ -236,6 +236,7 @@ func _inherited() -> void:
 			continue
 		g.update(2)
 		var st: Dictionary = g.rival.commander.state
+		check(not st.has("sea"), "An inland save keeps its inland orders")
 		check(st.air.field and (st.plan.sites.any(func(site): return site.kind == "airfield") or "airfield" in st.plan.pending),
 			"Plan a runway after loading the old battle")
 		var saved := Save.capture(g)

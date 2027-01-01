@@ -10,6 +10,7 @@ func _initialize() -> void:
 	_starts()
 	_ports()
 	_warnings()
+	_submerging()
 	_union_crossing()
 	print("Union sea: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
@@ -82,6 +83,26 @@ func _warnings() -> void:
 	check(hull.order.type == "attack" and hull.order.target == rig.id, "The promised submarine sails")
 
 
+func _submerging() -> void:
+	Terrain.use_map(Terrain.decode(Bay.data))
+	var g := Game.new({"style": "shadow"})
+	var s = g.rival
+	var ai: Commander = s.commander
+	var hull := g.spawn(s, "submarine", EAST + Vector2.LEFT * 240)
+	var contact := g.spawn(g.player, "submarine", EAST + Vector2.LEFT * 440)
+	g.refresh(s, true)
+	g.player.declare_war()
+	g.tick = 31
+	contact.hidden = false
+	ai._observe(g, s)
+	Navy.step(s, ai.state)
+	check(ai.next_attack().get("target") == contact.id, "A surfaced submarine is a valid target")
+	g.tick += 60
+	contact.hidden = true
+	Navy.step(s, ai.state)
+	check(not ai.next_attack() and hull.order.type != "attack", "Lose the target as soon as it dives")
+
+
 func _union_crossing() -> void:
 	Terrain.use_map(Terrain.decode(Bay.data))
 	var g := Game.new({"style": "shadow", "rival_size": "medium"})
@@ -107,6 +128,7 @@ func _union_crossing() -> void:
 		return
 	g.update(23)
 	check(craft.order.type == "unload" and craft.moving, "Cross after twenty seconds")
+	var crossing: Dictionary = ai.state.sea.mission.duplicate(true)
 	var saved := Save.capture(g)
 	var twin := Save.restore(bytes_to_var(var_to_bytes(saved)), func(_g, _s): return Commander.new())
 	check(twin != null and twin.rival.commander.next_attack() == ai.next_attack(), "Save a crossing")
@@ -121,3 +143,12 @@ func _union_crossing() -> void:
 		var u := g.find(id)
 		return u and not u.inside and u.order.target == hq.id), "All four walk off and press the announced target")
 	check(Save.capture(g) == Save.capture(twin), "The restored landing follows the same orders")
+	# Replay the review with one casualty on the beach.
+	if not ai.state.sea.has("ashore"):
+		return
+	s.hold(ids)
+	g.remove(g.find(ids.pop_front()))
+	ai.state.sea.erase("ashore")
+	ai.state.sea.mission = crossing
+	Navy.step(s, ai.state)
+	check(ids.all(func(id): return g.find(id).order.target == hq.id), "Survivors still advance after a beach casualty")

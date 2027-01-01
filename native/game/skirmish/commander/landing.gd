@@ -94,8 +94,12 @@ static func prepare(s, state: Dictionary) -> void:
 		if m.has("beach") and not m["in"]:
 			if not craft.aboard:
 				sea.ashore = now
-				if s.attack(sea.troops, m.target) != "":
-					s.guard(sea.troops, m.pos)
+				# One casualty between unloading and the next review must
+				# not invalidate the group's order.
+				var ids: Array = sea.troops.filter(func(id): return s.units.any(func(u):
+					return u.id == id and not u.retreating and not u.inside and not u.refitting))
+				if ids and s.attack(ids, m.target) != "":
+					s.guard(ids, m.pos)
 				sea.erase("mission")
 				s.move([craft.id], sea.shipyard + Terrain.shore(sea.shipyard).normal * 320 / Terrain.GROUND)
 			elif craft.order.type != "unload":

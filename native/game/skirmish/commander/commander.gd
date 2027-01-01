@@ -61,7 +61,9 @@ func restore(data: Dictionary) -> bool:
 		return false
 	if not Ports.valid(data.get("sea", {})) or not Sorties.valid(data.get("air", {})):
 		return false
-	if not Navy.valid(data.get("sea", {})):
+	if data.has("sea") and (not Terrain.coastal or not Navy.valid(data.sea)):
+		return false
+	if Navy.pending(data) and (data.has("countdown") or data.get("air", {}).get("flight", {}).get("in", 0)):
 		return false
 	if not data.get("expected", 0) is int or data.get("expected", 0) < 0:
 		return false
@@ -229,9 +231,10 @@ func _send(ids: Array, target: int, pos: Vector2) -> void:
 func _dispatch(s) -> void:
 	var order: Dictionary = state.messengers.pop_front()
 	var ids := []
+	var passengers: Array = state.get("sea", {}).get("troops", [])
 	for u in s.units:
 		if u.id in order.ids and not u.inside and not u.retreating and not u.refitting:
-			if u.id in state.get("sea", {}).get("troops", []):
+			if u.id in passengers:
 				continue
 			if order.target and u.kind == "flaktrack":
 				# A Track cannot fire at a ground target. Sending one
@@ -435,8 +438,9 @@ func _field(g, s) -> void:
 	var siege := []
 	var scouts := []
 	var defenders := []
+	var passengers: Array = state.get("sea", {}).get("troops", [])
 	for u in s.units:
-		if u.id in state.get("sea", {}).get("troops", []):
+		if u.id in passengers:
 			continue
 		if u.layer != "ground" or u.kind == "operator" or u.inside or u.retreating or u.refitting or u.order.type == "enter":
 			continue
