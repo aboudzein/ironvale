@@ -39,16 +39,19 @@ static func _ready(u: Dictionary) -> bool:
 	return not u.retreating and u.order.type not in ["attack", "repair"] and u.hp * 2 >= u.max_hp
 
 
-static func _objective(s, kind: String, start: Vector2) -> Dictionary:
+static func _objective(s, ship: Dictionary) -> Dictionary:
+	var start: Vector2 = ship.pos
 	var best := INF
 	var target := {}
 	for b in s.scouted.values():
 		var score := Terrain.distance(start, b.pos)
-		if kind == "submarine":
+		if ship.kind == "submarine":
 			if b.kind != "offshore":
 				continue
 		else:
-			if b.fort or Terrain.shore(b.pos).distance > 700:
+			# A gun fires from the centre of a hull that must fit in the
+			# water. Use the ship's current range, including Long Barrels.
+			if b.fort or (not Terrain.water(b.pos) and Terrain.shore(b.pos).distance + ship.radius > ship.range - 2):
 				continue
 			if b.kind == "coastal" and s.weapon_owner(b) != s.id:
 				score -= 4000
@@ -61,7 +64,7 @@ static func _objective(s, kind: String, start: Vector2) -> Dictionary:
 		if score < best:
 			best = score
 			target = b
-	if not target and kind == "submarine":
+	if not target and ship.kind == "submarine":
 		for c in s.contacts():
 			if c.kind in Ports.HULLS and Terrain.distance(c.pos, start) < best:
 				best = Terrain.distance(c.pos, start)
@@ -122,7 +125,7 @@ static func step(s, state: Dictionary) -> void:
 	for u in s.ships:
 		if u.kind not in ["submarine", "frigate"] or not _ready(u):
 			continue
-		var target := _objective(s, u.kind, u.pos)
+		var target := _objective(s, u)
 		if target:
 			sea.mission = {"ids": [u.id], "target": target.id, "pos": target.pos, "in": NOTICE}
 			return

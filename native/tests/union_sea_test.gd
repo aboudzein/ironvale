@@ -13,6 +13,7 @@ func _initialize() -> void:
 	_warnings()
 	_submerging()
 	_battery()
+	_gun_range()
 	_union_crossing()
 	print("Union sea: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
@@ -120,6 +121,19 @@ func _battery() -> void:
 	var plan := {"sea": {"shipyard": EAST, "sighted": true}, "limit": 14, "goal": 0}
 	Ports.train(s, {"shipyard": [dock]}, {"boat": 1}, plan)
 	check(dock.queue == ["frigate"], "Shell a known battery before buying another submarine")
+
+
+func _gun_range() -> void:
+	Terrain.use_map(Terrain.decode(Bay.data))
+	var g := _bay()
+	var s = g.rival
+	var frigate := g.spawn(s, "frigate", EAST + Vector2.LEFT * 220)
+	var target := g.structure(g.player, "power", WEST - Vector2.RIGHT * 662)
+	s.scouted.clear()
+	Fog.remember(s, target)
+	check(not Navy._objective(s, frigate), "Leave clearance for the hull before promising a bombardment")
+	frigate.range = 805
+	check(Navy._objective(s, frigate).get("id") == target.id, "Long Barrels bring the same target into reach")
 
 
 func _union_crossing() -> void:
