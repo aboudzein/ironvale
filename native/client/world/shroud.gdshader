@@ -11,7 +11,10 @@ float noise2(vec2 p) {
 	vec2 f = fract(p);
 	vec2 base = floor(p);
 	f = f * f * (3.0 - 2.0 * f);
-	vec4 dots = dot(base, vec2(17.21, 41.73)) + vec4(0.0,17.21,41.73,58.94);
+	// Neighbours have to work out a corner they share in the same way, or rounding gives
+	// them different numbers and the fog gets straight edges.
+	vec2 weigh = vec2(17.21, 41.73);
+	vec4 dots = vec4(dot(base, weigh), dot(base + vec2(1.0, 0.0), weigh), dot(base + vec2(0.0, 1.0), weigh), dot(base + vec2(1.0, 1.0), weigh));
 	vec4 n = fract(sin(dots) * 43758.5);
 	return mix(mix(n.x, n.y, f.x), mix(n.z, n.w, f.x), f.y);
 }
