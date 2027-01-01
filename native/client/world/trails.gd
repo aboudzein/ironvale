@@ -77,6 +77,7 @@ void fragment() {
 # One bounded instance buffer per effect. The shaders animate the instances
 # using simulation time. Expire old slots before the short GPU clock wraps.
 class Batch extends MultiMeshInstance3D:
+	static var _programs := {}
 	var _expiry := PackedFloat64Array()
 	var _life: float
 	var _next := 0
@@ -85,8 +86,11 @@ class Batch extends MultiMeshInstance3D:
 	func _init(shape: Mesh, source: String, capacity: int, lifetime: float) -> void:
 		_life = lifetime
 		_expiry.resize(capacity)
-		var program := Shader.new()
-		program.code = source
+		# One program for each effect, or every new match compiles its own.
+		if not _programs.has(source):
+			_programs[source] = Shader.new()
+			_programs[source].code = source
+		var program: Shader = _programs[source]
 		var paint := ShaderMaterial.new()
 		paint.shader = program
 		paint.set_shader_parameter("life", lifetime)

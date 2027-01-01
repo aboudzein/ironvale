@@ -82,6 +82,7 @@ suites=(
   sky
   marks
   wing
+  rehearsal
   client
   skirmish_client
   console

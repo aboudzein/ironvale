@@ -278,8 +278,12 @@ func chosen() -> void:
 
 ## An airstrike on armour that is attacking the base.
 func airstrike() -> void:
+	var home := _stage.put("player", "airfield", 560, 330, 1)
+	_stage.put("rival", "hq", -1900, 900)
+	for i in 2:
+		_stage.based(home, "jet", i)
 	siege()
-	_cues = [[1.0, _bomb.bind(Vector2(-900, 0))]]
+	_cues = [[0.5, _bomb.bind(Vector2(-900, 0))]]
 
 
 func _bomb(at: Vector2) -> void:

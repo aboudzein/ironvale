@@ -17,7 +17,6 @@ const Cinder = preload("res://client/models/cinder.gd")
 const Detail = preload("res://client/terrain/detail.gd")
 const Flight = preload("res://game/skirmish/jobs/flight.gd")
 const Forge = preload("res://client/models/forge.gd")
-const Jet = preload("jet.gd")
 const Library = preload("res://client/models/library.gd")
 const Missiles = preload("res://game/skirmish/jobs/anti_air.gd")
 const Pool = preload("res://client/world/wear/pool.gd")
@@ -40,17 +39,13 @@ const BURN := 16.0
 ## Seconds from release to impact, by the weapon's look, for rounds already in
 ## flight when a game is loaded. The game says how much is left.
 const FLIGHTS := {"missile": 0.32, "barrage": 0.54, "mortar": 0.83, "launcher": 0.30, "bomb": 0.2}
-## Jets cross the field this fast, in metres a second, and this far up.
-const PASS := 30.0
-const ALTITUDE := 3.1
-const BOMBS := 9
 ## Flak goes off this close around its target, or this far behind it, in metres.
 const NEAR := 0.30
 const LATE := 1.05
 ## Bombs are seen falling for this long, and land this long after the game has
 ## counted them.
 const DROP := 0.5
-const BOMBS_ABOARD := 6
+const BOMBS := 6
 const APART := 32.0
 const LANDS := 0.2
 
@@ -68,7 +63,6 @@ var _paints: Array[ShaderMaterial] = []
 var _ending: Array = []
 var _scar := -1
 var _next_scar := 0
-var _jets: Array[Dictionary] = []
 var _hunters: Array[Hunter] = []
 var _dice := RandomNumberGenerator.new()
 var _started := false
@@ -227,7 +221,6 @@ func present(events: Array, clock: float) -> void:
 		match event.type:
 			"shot": _shoot(event, clock)
 			"shield": _shield(event, clock)
-			"strike": _strike(event, clock)
 	_incoming.clear()
 	_hunt(clock)
 	for paint in _paints:
@@ -239,7 +232,6 @@ func present(events: Array, clock: float) -> void:
 			_ending.pop_back()
 	for pool: Pool in [_lines, _bodies, _shells, _marks]:
 		pool.flush()
-	_fly(clock)
 
 
 ## Rounds in the air when the game was saved carry on from where they were.
@@ -453,7 +445,7 @@ func _salvo(from: Vector3, to: Vector3, flight: float, clock: float, near: bool,
 func release(craft, run: Dictionary, clock: float) -> void:
 	var axis: Vector2 = ((run.to - run.from) * Terrain.GROUND).normalized()
 	var along: float = ((craft.spot - run.to) * Terrain.GROUND).dot(axis)
-	while craft.let < BOMBS_ABOARD:
+	while craft.let < BOMBS:
 		var goes: float = craft.let * APART - Flight.RELEASE
 		if along < goes + craft.speed * Camera.UNITS * (LANDS - DROP):
 			return
@@ -652,57 +644,6 @@ func _shield(event: Dictionary, clock: float) -> void:
 	if source != event.pos:
 		var emitter := Camera.ground(source, 0.9)
 		_line(BEAM, emitter, at + (emitter - at).normalized() * size * 0.9, clock, 0.1, 0.42, 0.030, Color("57c8ff"), 0.25)
-
-
-# Airstrike --------------------------------------------------------------------
-
-## Two jets cross along the line from the caller's headquarters and the bombs
-## walk through the circle behind them.
-func _strike(event: Dictionary, clock: float) -> void:
-	if event.has("ids"):
-		# These two really fly there. wing.gd has them, and each bomb is a shot.
-		return
-	if not _game.sees(event.pos):
-		return
-	var at := Camera.ground(event.pos)
-	var side = _game.player if event.get("side", "player") == "player" else _game.rival
-	var home: Dictionary = _game.find(side.hq)
-	var way := Vector3(1, 0, -0.45)
-	if not home.is_empty() and home.pos != event.pos:
-		way = at - Camera.ground(home.pos)
-	way = Vector3(way.x, 0, way.z).normalized()
-	var across := way.cross(Vector3.UP)
-	for i in 2:
-		var jet := Jet.create()
-		add_child(jet)
-		jet.scale = Vector3.ONE * 1.25
-		jet.visible = false
-		_jets.append({"node": jet, "over": clock + 0.22 + i * 0.16, "at": at + across * (i * 2 - 1) * 0.72, "way": way})
-	var reach := 1.45
-	for i in BOMBS:
-		var along := (float(i) / (BOMBS - 1) * 2.0 - 1.0) * reach
-		var spot := at + way * along + across * (0.62 * (1 if i % 2 else -1) + _dice.randf_range(-0.2, 0.2))
-		var when := clock + 0.24 + i * 0.055
-		_body(spot + Vector3(0, ALTITUDE, 0) - way * 1.2, spot, when - 0.22, 0.22, 0.07, 0.17, 0.0)
-		_blast(spot + Vector3(0, 0.05, 0), when, 0.92 if i % 3 else 1.15, {})
-	wear.air.throw(at, clock + 0.35, 16, 1.3, Color("57493a"), 5.0, 0.07, 3.0)
-
-
-func _fly(clock: float) -> void:
-	for i in range(_jets.size() - 1, -1, -1):
-		var jet := _jets[i]
-		var t: float = clock - jet.over
-		if t > 1.1:
-			jet.node.free()
-			_jets.remove_at(i)
-			continue
-		jet.node.visible = t > -0.6
-		# They pull up and bank away once the bombs are gone.
-		var climb := maxf(0.0, t - 0.1)
-		jet.node.position = jet.at + jet.way * PASS * t + Vector3.UP * (ALTITUDE + climb * climb * 3.2)
-		var ahead: Vector3 = (jet.way * PASS + Vector3.UP * climb * 6.4).normalized()
-		var side: Vector3 = ahead.cross(Vector3.UP).normalized()
-		jet.node.basis = (Basis(ahead, side.cross(ahead), side) * Basis(Vector3.RIGHT, smoothstep(0.0, 0.9, t) * 0.7)).scaled_local(Vector3.ONE * 1.25)
 
 
 ## Rows in use, for tests and timings.

@@ -31,6 +31,7 @@ const Grip = preload("grip.gd")
 const Grounds = preload("grounds.gd")
 const Marks = preload("marks.gd")
 const Ranks = preload("ranks.gd")
+const Rehearsal = preload("rehearsal.gd")
 const Shroud = preload("res://client/world/shroud.gd")
 const Signals = preload("signals.gd")
 const Streets = preload("res://client/terrain/streets.gd")
@@ -55,6 +56,8 @@ var wire := Wire.new()
 var grip := Grip.new()
 var veil := Veil.new()
 var clock := 0.0
+## A field without land, light and fog, for rehearsal.gd.
+var bare := false
 var _game
 var _camera: Camera
 var _terrain := Valley.new()
@@ -70,6 +73,8 @@ var _planning := false
 var _survey_land: Valley
 var _survey_cover: Streets
 var _survey_revision := -1
+var _rehearsal: Rehearsal
+var _curtain: Curtain
 
 
 func setup(game, camera: Camera) -> void:
@@ -85,13 +90,16 @@ func setup(game, camera: Camera) -> void:
 	_camera = camera
 	_stamp = game.time
 	clock = game.time
-	Daylight.shine(self)
+	if not bare:
+		Daylight.shine(self)
 	lens.projection = Camera3D.PROJECTION_ORTHOGONAL
 	lens.keep_aspect = Camera3D.KEEP_HEIGHT
 	_camera.apply_to(lens)
 	add_child(lens)
 	lens.make_current()
-	for layer: Node in [_terrain, grounds, estate, ranks, wing, fire, crowd, grip, veil, _ghost]:
+	if not bare:
+		add_child(_terrain)
+	for layer: Node in [grounds, estate, ranks, wing, fire, crowd, grip, veil, _ghost]:
 		add_child(layer)
 	grounds.setup(_terrain.ground_cover)
 	estate.signals = signals
@@ -112,10 +120,18 @@ func setup(game, camera: Camera) -> void:
 	fire.setup(game)
 	_ghost.setup(game, grounds)
 	_cargo.assign(_crates(self))
-	add_child(shroud)
+	if not bare:
+		add_child(shroud)
 	add_child(wire)
 	add_child(marks)
 	marks.setup(game, camera, self)
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE and bare:
+		# These never joined the scene, so nobody else lets go of them.
+		_terrain.free()
+		shroud.free()
 
 
 static func _crates(land: Node3D) -> Array:
@@ -135,9 +151,53 @@ func model_for_pick(id: Variant) -> Node3D:
 	return model if model else ranks.model_for_pick(id)
 
 
-## Prepare the next model a match can need. Returns false when all are ready.
+## Prepare the next thing a match can need, and say whether more are left. Call it once
+## a frame after setup(), whatever kind of game it is. Until it returns false the field
+## covers itself and shows how far it is, and present() does nothing. So hold the game.
+## The rest of the building models follow one by one while the match is running.
 func warm() -> bool:
-	return estate.warm()
+	if _curtain == null:
+		_curtain = Curtain.new()
+		_curtain.camera = _camera
+		add_child(_curtain)
+		if not Rehearsal.played:
+			_reveal(false)
+			_rehearsal = Rehearsal.new()
+			add_child(_rehearsal)
+			return true
+	if _rehearsal:
+		_curtain.share = _rehearsal.progress()
+		_curtain.queue_redraw()
+		if _rehearsal.play():
+			return true
+		_rehearsal.free()
+		_rehearsal = null
+		_reveal(true)
+		lens.make_current()
+		# The match itself is drawn behind the curtain as well before it opens.
+		return true
+	if _curtain.last > 0:
+		_curtain.last -= 1
+		return true
+	_curtain.free()
+	_curtain = null
+	return false
+
+
+## Covers the battlefield while it is being prepared. The sidebar lies over it.
+class Curtain extends Node2D:
+	const FONT = preload("res://assets/fonts/BarlowCondensed-Bold.ttf")
+	var camera: Camera
+	var share := 1.0
+	var last := 2
+
+	func _draw() -> void:
+		var field := camera.field_rect()
+		draw_rect(Rect2(Vector2.ZERO, get_viewport_rect().size), Color("0b1319"))
+		var at := field.get_center().round()
+		draw_string(FONT, at + Vector2(-150, -16), "PREPARING THE BATTLEFIELD", HORIZONTAL_ALIGNMENT_CENTER, 300, 20, Color("aebcc4"))
+		draw_rect(Rect2(at - Vector2(110, 0), Vector2(220, 3)), Color("2a3a44"))
+		draw_rect(Rect2(at - Vector2(110, 0), Vector2(roundf(220.0 * share), 3)), Color("81eaff"))
 
 
 func backdrop() -> void:
@@ -173,12 +233,16 @@ func _reveal(on: bool) -> void:
 
 
 func present(view: Dictionary, events: Array, dt: float) -> void:
+	if _rehearsal:
+		return
 	if _planning:
 		_planning = false
 		_survey_land.free()
 		_survey_land = null
 		_survey_revision = -1
 		_reveal(true)
+	if _curtain == null and not bare:
+		estate.warm()
 	if _game.phase in ["won", "lost"]:
 		# Results stop the mission on the last shot. Let the headquarters burn
 		# and come down behind them.
@@ -203,7 +267,8 @@ func present(view: Dictionary, events: Array, dt: float) -> void:
 	crowd.present(estate, clock)
 	_land()
 	_ghost.present(view)
-	shroud.present(_game.intel, _camera)
+	if not bare:
+		shroud.present(_game.intel, _camera)
 	wire.present(signals, estate, ranks, _camera, clock)
 	marks.present(view, events, clock)
 

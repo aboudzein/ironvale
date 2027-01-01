@@ -481,6 +481,11 @@ func _passes() -> void:
 	for unit: Dictionary in _game.player.aircraft:
 		if not unit.run.is_empty() and (unit.order.type == "strike" or _attention(unit)):
 			_lane(unit.run.from, unit.run.to, RED)
+		elif unit.order.type == "strike" and unit.flight == "flying":
+			# On their way to the strike the player has called in.
+			var at := _camera.to_screen(unit.order.pos)
+			Ink.ellipse(_brush, at, 22.0, Terrain.ASPECT, DARK, 5.0)
+			Ink.ellipse(_brush, at, 22.0, Terrain.ASPECT, RED, 2.2)
 
 
 func _lane(from: Vector2, to: Vector2, tint: Color) -> void:
