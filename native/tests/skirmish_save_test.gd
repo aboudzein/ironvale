@@ -1,4 +1,5 @@
 extends SceneTree
+const Union = preload("res://game/skirmish/commander/commander.gd")
 const Save = preload("res://game/skirmish/save.gd")
 const Game = preload("res://game/skirmish/skirmish.gd")
 const Terrain = preload("res://game/terrain.gd")
@@ -45,6 +46,7 @@ func _initialize() -> void:
 	g.player.orders.plan("barracks", Terrain.START[0] - Vector2(0, 245))
 	g.update(4.173)
 	_replay(g)
+	_gate_crossings()
 	_combat()
 	_ruins()
 	print("Skirmish saves: %d passed, %d failed" % [passed, failed])
@@ -147,3 +149,38 @@ func _ruins() -> void:
 	data.rival.lost.barracks = 1
 	data.ruins[0].work = NAN
 	check(Save.restore(data) == null, "Reject invalid collapse progress")
+
+
+func _gate_crossings() -> void:
+	var factory := func(_g, _s): return Union.new()
+	var g := Game.new({"seed": 5})
+	var s := g.player
+	s.credits = 20000
+	g.structure(s, "barracks", Vector2(1987, 1461))
+	var bunker := g.structure(s, "bunker", Terrain.START[0] - Vector2(0, 350))
+	var rifle := g.spawn(s, "rifle", bunker.pos + Vector2(110, 0))
+	g.refresh(s, true)
+	check(s.enter([rifle.id], bunker.id) == "", "Send squad to Bunker")
+	check(s.sell(s.trucks[0].home) == "" and s.place("refinery", Vector2(2240, 1637)) == "", "Long ore road")
+	g.update(40)
+	var road: Array = s.trucks[0].rig.path
+	var cross: Vector2 = road[0].lerp(road[1], 0.6)
+	var heading: float = ((road[1] - road[0]) * Terrain.GROUND).angle()
+	check(s.place("gate", cross, heading + PI / 2) == "", "Gate across ore road")
+	g.update(6)
+	var gate: Dictionary = s.buildings.back()
+	var offset := Vector2.from_angle(heading) * 45 / Terrain.GROUND
+	var tank := g.spawn(s, "tank", cross - offset)
+	g.refresh(s, true)
+	g.update(Game.TICK)
+	check(s.move([tank.id], cross + offset) == "" and tank.path.size() == 1, "Drive through gate")
+	check(gate.working and rifle.inside == bunker.id and s.trucks[0].rig.path.size() == 2 and g.rival.commander != null,
+			"Working gate and occupied Bunker in commander match")
+	var clock := RandomNumberGenerator.new()
+	clock.seed = 1105
+	s.declare_war()
+	for i in 32:
+		var data := Save.capture(g)
+		var copy := Save.restore(bytes_to_var(var_to_bytes(data)), factory)
+		check(copy != null and data == Save.capture(copy), "Gate crossing checkpoint at tick %d" % g.tick)
+		g.update(clock.randi_range(1, 240) * Game.TICK)

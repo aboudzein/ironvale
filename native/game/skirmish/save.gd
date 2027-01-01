@@ -165,6 +165,10 @@ static func _structures(g: Game, d: Dictionary) -> bool:
 					if Terrain.distance(p, q) < gap:
 						return false
 		b.merge(row, true)
+		# Both unit and haul paths are checked before the full grid is rebuilt.
+		# Gates draw no power and are passable as soon as they are on and ready.
+		if b.jobs.has("gate"):
+			b.working = b.ready and b.on
 	return g.player.hq > 0 and g.rival.hq > 0
 
 
