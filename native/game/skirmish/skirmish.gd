@@ -1,0 +1,242 @@
+extends RefCounted
+## A match owns all authoritative state. Arrays and the id index reference
+## the same records. Appending and erasing preserve permanent id order.
+const Rules = preload("res://game/rules.gd")
+const Buildings = preload("res://game/catalogs/structures.gd")
+const Units = preload("res://game/catalogs/units.gd")
+const Targets = preload("res://game/spatial/targets.gd")
+const Terrain = preload("res://game/terrain.gd")
+const Faction = preload("side.gd")
+const Start = preload("start.gd")
+const Fog = preload("fog.gd")
+const Builders = preload("jobs/builders.gd")
+const Power = preload("jobs/power.gd")
+const Wall = preload("jobs/wall.gd")
+const Gate = preload("jobs/gate.gd")
+const TICK := Rules.TICK
+
+var mode := "skirmish"
+var phase := "prep"
+var tick := 0
+var time := 0.0
+var config := {"seed": 1, "rival_size": "medium", "style": "armor", "outpost": true}
+var rng := RandomNumberGenerator.new()
+var deployment_error := ""
+var player := Faction.new(self, "player", "Vale Command")
+var rival := Faction.new(self, "rival", "Cinder Union")
+var sides := [player, rival]
+var structures := []
+var units := []
+var trucks := []
+var ruins := []
+var shots := []
+var claimed := []
+var outposts: Array = player.outposts
+var events := []
+var intel := player.intel
+var scouted := player.scouted
+var _bank := 0.0
+var _next_id := 1
+var _records := {}
+var _alerts := []
+
+
+func _init(options := {}, site := Rules.IDLE) -> void:
+	config.merge(options, true)
+	rng.seed = config.seed
+	site = options.get("site", site)
+	config.outpost = site == Rules.IDLE
+	deployment_error = Start.setup(self, site)
+	if deployment_error == "":
+		for s in sides:
+			refresh(s, true)
+		_observe()
+
+
+func side(owner: String) -> Faction:
+	return player if owner == "player" else rival
+
+
+func enemy(owner: String) -> Faction:
+	return rival if owner == "player" else player
+
+
+func sees(pos: Vector2) -> bool:
+	return player.sees(pos)
+
+
+func detected(pos: Vector2) -> bool:
+	return player.detected(pos)
+
+
+func find(id: int) -> Dictionary:
+	return _records.get(id, {})
+
+
+func finished() -> bool:
+	return phase == "won" or phase == "lost" or deployment_error != ""
+
+
+func event(s: Faction, type: String, data := {}) -> void:
+	data.type = type
+	data.side = s.id
+	events.append(data)
+
+
+func describe(record: Dictionary) -> Dictionary:
+	return {"id": record.id, "site": record.id, "pos": record.pos, "kind": record.kind, "level": record.level}
+
+
+func alert(kind: String, record: Dictionary) -> void:
+	for a in _alerts:
+		if a.kind == kind and a.owner == record.owner and Terrain.distance(a.pos, record.pos) <= 600:
+			return
+	_alerts.append({"owner": record.owner, "kind": kind, "pos": record.pos, "until": tick + 480})
+	event(side(record.owner), "alert", {"kind": kind, "pos": record.pos, "id": record.id})
+
+
+func register(s: Faction, record: Dictionary, group: Array, local: Array) -> void:
+	record.id = _next_id
+	record.owner = s.id
+	_records[_next_id] = record
+	_next_id += 1
+	group.append(record)
+	local.append(record)
+
+
+func structure(s: Faction, kind: String, pos: Vector2, angle := 0.0, ready := true) -> Dictionary:
+	var spec := Buildings.spec(kind)
+	var stats := Buildings.stats(kind)
+	var b := {
+		"kind": kind, "pos": pos, "angle": angle, "radius": spec.radius, "armor": "building",
+		"level": 1, "hp": stats.health, "max_hp": stats.health, "ready": false,
+		"work": 0.0, "raising": 1, "spent": 0, "on": true, "powered": false, "working": false,
+		"why": "Under construction", "wait": "", "stats": stats, "jobs": spec.jobs,
+		"group": spec.get("group", "production"), "cooldown": 0.0, "charge": 0,
+		"queue": [], "progress": [], "garrison": [], "links": [], "open": 0.0,
+		"rally": Rules.IDLE, "mending": false, "style": "vale" if s == player else "cinder",
+		"fort": kind in ["wall", "gate"], "slots": Wall.slots(kind, pos, angle),
+		"retry": 0, "truck": 0, "lost": false,
+	}
+	register(s, b, structures, s.buildings)
+	if kind == "hq":
+		s.hq = b.id
+	if b.fort:
+		s.forts.append(b)
+	else:
+		s.size += 1
+	if ready:
+		finish_site(b)
+	return b
+
+
+func finish_site(b: Dictionary) -> void:
+	b.level = b.raising
+	b.spent += Buildings.price(b.kind, b.level)
+	b.ready = true
+	b.raising = 0
+	b.work = 1.0
+	var stats := Buildings.stats(b.kind, b.level)
+	b.hp += stats.health - b.max_hp
+	b.max_hp = stats.health
+	b.charge += stats.shield - b.stats.shield if b.level > 1 else stats.shield
+	b.stats = stats
+	while b.progress.size() < stats.get("lines", 0):
+		b.progress.append(0.0)
+	if b.kind == "hq":
+		var v := find(side(b.owner).vanguard)
+		if v:
+			v.level = b.level
+			v.damage = Units.stats("vanguard", b.level).damage
+
+
+func spawn(s: Faction, kind: String, pos: Vector2, angle := 0.0) -> Dictionary:
+	var level: int = find(s.hq).level if kind == "vanguard" else 1
+	var u := Units.stats(kind, level)
+	u.level = level
+	u.merge({
+		"kind": kind, "pos": pos, "angle": angle, "aim": angle, "hp": u.health, "max_hp": u.health,
+		"moving": false, "path": [], "destination": Rules.IDLE, "post": pos, "inside": 0,
+		"order": {"type": "hold", "target": 0, "pos": pos}, "refitting": false, "refit_progress": 0.0,
+		"mending": false, "retreating": false, "slow": 0.0, "cooldown": 0.0, "breach": 0,
+	})
+	register(s, u, units, s.units)
+	if kind == "vanguard":
+		s.vanguard = u.id
+	return u
+
+
+func remove(record: Dictionary) -> void:
+	var s := side(record.owner)
+	_records.erase(record.id)
+	if record.has("ready"):
+		structures.erase(record)
+		s.buildings.erase(record)
+		if record.fort:
+			s.forts.erase(record)
+		else:
+			s.size -= 1
+		for line in s.projects.duplicate():
+			line.erase(record.id)
+			if line.is_empty():
+				s.projects.erase(line)
+		if record.truck:
+			remove(find(record.truck))
+	elif record.has("home"):
+		trucks.erase(record)
+		s.trucks.erase(record)
+	else:
+		units.erase(record)
+		s.units.erase(record)
+		if record.id == s.vanguard:
+			s.vanguard = 0
+			s.recovery = 3600
+
+
+func refresh(s: Faction, layout := false) -> void:
+	Power.refresh(self, s)
+	Builders.assign(self, s)
+	if layout:
+		Wall.links(s)
+		s.intel.reset(s)
+		index_field(s)
+
+
+func index_field(s: Faction) -> void:
+	var records := s.buildings + s.intel.mobiles + s.trucks
+	records.sort_custom(func(a, b): return a.id < b.id)
+	s.field = Targets.new(records)
+
+
+func _observe() -> void:
+	Fog.observe(player, rival)
+	Fog.observe(rival, player)
+
+
+func update(dt: float) -> void:
+	if finished() or not is_finite(dt) or dt <= 0:
+		return
+	_bank += dt
+	while _bank + 1e-10 >= TICK and not finished():
+		_bank -= TICK
+		tick += 1
+		time = tick * TICK
+		_step()
+
+
+func _step() -> void:
+	while not _alerts.is_empty() and _alerts[0].until <= tick:
+		_alerts.pop_front()
+	while not ruins.is_empty() and ruins[0].at + 60 <= time:
+		ruins.pop_front()
+	for s in sides:
+		if s.commander != null:
+			s.commander.tick(self, s)
+		if s.last_cuts != s.orders.cuts:
+			refresh(s)
+		Builders.step(self, s)
+		s.intel.advance()
+		for b in s.forts:
+			if b.jobs.has("gate"):
+				Gate.step(s, b)
+	_observe()

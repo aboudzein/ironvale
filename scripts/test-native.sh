@@ -18,7 +18,7 @@ run() {
 run native --import
 run native --script res://tests/maps_test.gd -- "$PWD"/examples/maps/*.json
 run native --script res://tests/rival_test.gd -- "$PWD"/examples/maps/*.json
-for suite in architecture skirmish_catalogs spacing vision targeting simulation extensions army industry models library grounds city large_city save_slots wave_save behavior defenses haul_routes hauling terrain selection dispatch automation planning_input factions assault faction_save rival_presentation client skirmish_client; do
+for suite in architecture skirmish_catalogs skirmish_base spacing vision targeting simulation extensions army industry models library grounds city large_city save_slots wave_save behavior defenses haul_routes hauling terrain selection dispatch automation planning_input factions assault faction_save rival_presentation client skirmish_client; do
   run native --script "res://tests/${suite}_test.gd"
 done
 
@@ -28,7 +28,10 @@ mkdir -p "$scratch/rules/tests"
 printf 'config_version=5\n' > "$scratch/rules/project.godot"
 cp -R native/{contracts,game,maps} "$scratch/rules/"
 cp native/tests/{simulation,factions}_test.gd "$scratch/rules/tests/"
+cp native/game/structures/district.gd "$scratch/rules/game/structures/annex.gd"
+cp native/tests/skirmish_extra_test.gd "$scratch/rules/tests/"
 run "$scratch/rules" --import
+run "$scratch/rules" --script res://tests/skirmish_extra_test.gd
 run "$scratch/rules" --script res://tests/simulation_test.gd
 run "$scratch/rules" --script res://tests/factions_test.gd
 

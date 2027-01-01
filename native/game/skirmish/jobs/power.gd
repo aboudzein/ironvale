@@ -1,0 +1,77 @@
+extends RefCounted
+## Demand includes curtailed loads. Within each group the oldest site
+## disconnects first, and a restored plant re-evaluates the complete grid.
+const Crew = preload("crew.gd")
+const Rules = preload("res://game/rules.gd")
+
+
+static func group(b: Dictionary) -> String:
+	if b.jobs.has("weapon"):
+		return "guns"
+	if b.jobs.has("shield"):
+		return "shields"
+	if b.jobs.has("radar"):
+		return "radar"
+	return b.get("group", "production")
+
+
+static func refresh(game, side) -> void:
+	var low: bool = not side.dark.is_empty()
+	side.dark.clear()
+	side.supply = 0
+	side.demand = 0
+	var loads := {}
+	for b in side.buildings:
+		b.powered = b.ready and b.on
+		if not b.powered:
+			continue
+		if b.stats.power <= 0:
+			side.supply -= b.stats.power
+		else:
+			side.demand += b.stats.power
+			var category := group(b)
+			if not loads.has(category):
+				loads[category] = []
+			loads[category].append(b)
+	var excess: int = side.demand - side.supply
+	for category in side.orders.cuts:
+		if excess <= 0:
+			break
+		for b in loads.get(category, []):
+			b.powered = false
+			side.dark.append(b.id)
+			excess -= b.stats.power
+			if excess <= 0:
+				break
+	side.builders_total = 0
+	side.rate = 1.0
+	side.radars.clear()
+	side.shields.clear()
+	side.tax = 0
+	for b in side.buildings:
+		b.working = b.ready and b.on and b.powered
+		b.why = reason(b)
+		if b.working:
+			side.builders_total = mini(3, side.builders_total + b.stats.get("builders", 0))
+			side.rate = maxf(side.rate, b.stats.get("rate", 1.0))
+			side.tax += b.stats.get("income", 0)
+			if b.jobs.has("radar"):
+				side.radars.append(b)
+			if b.jobs.has("shield"):
+				side.shields.append(b)
+	Crew.count(side)
+	if low != (not side.dark.is_empty()):
+		game.event(side, "power", {"low": not low})
+		if not low:
+			game.alert("power", game.find(side.dark[0]))
+	side.last_cuts = side.orders.cuts.duplicate()
+
+
+static func reason(b: Dictionary) -> String:
+	if not b.ready:
+		return "Under construction"
+	if not b.on:
+		return "Switched off"
+	if not b.powered:
+		return "Low power"
+	return b.wait

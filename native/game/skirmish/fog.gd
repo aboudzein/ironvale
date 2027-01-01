@@ -1,0 +1,47 @@
+extends "res://game/recon.gd"
+## There is no permanent Vanguard slot. All observers can disappear.
+var mobiles := []
+
+
+func reset(side) -> void:
+	_clear_live()
+	for b in side.buildings:
+		if not b.ready or b.stats.sight <= 0:
+			continue
+		var reach: float = b.stats.sight
+		if b.kind == "hq":
+			reach += 35.0 * (b.level - 1) + 295.0 * (Terrain.regional_scale() - 1.0)
+		elif b.jobs.has("weapon") and not b.stats.has("spot"):
+			reach = maxf(reach, b.stats.range + 110)
+		_change(b.pos, reach)
+	for i in side.outposts:
+		_change(Terrain.CAMPS[i], POST_RADIUS)
+	mobiles = side.units.filter(func(u): return not u.inside)
+	for i in mobiles.size():
+		_sync(i, mobiles[i].pos, mobiles[i].sight)
+	revision += 1
+
+
+func advance() -> void:
+	var changed := false
+	for i in mobiles.size():
+		var p: Vector2 = mobiles[i].pos
+		if p == _positions[i] or Vector2i(p / CELL) == Vector2i(_positions[i] / CELL):
+			continue
+		if not changed:
+			full_refresh = false
+			changed_cells.clear()
+			changed = true
+		_sync(i, p, mobiles[i].sight)
+	if changed:
+		_finish_changes()
+		revision += 1
+
+
+static func observe(side, enemy) -> void:
+	for b in enemy.buildings:
+		if side.sees(b.pos):
+			side.scouted[b.id] = b.duplicate(true)
+	for id in side.scouted.keys():
+		if side.sees(side.scouted[id].pos) and side.game.find(id).is_empty():
+			side.scouted.erase(id)

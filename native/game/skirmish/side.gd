@@ -1,0 +1,209 @@
+extends RefCounted
+## Match-owned side. Commanders attach to side.commander and implement
+## tick(game, side). Use side.intel, side.detected and side.scouted for
+## reconnaissance, and the commands here for every order.
+const Builders = preload("jobs/builders.gd")
+const Radar = preload("jobs/radar.gd")
+const Wall = preload("jobs/wall.gd")
+const Orders = preload("orders.gd")
+const Fog = preload("fog.gd")
+const Rules = preload("res://game/rules.gd")
+const Terrain = preload("res://game/terrain.gd")
+const Targets = preload("res://game/spatial/targets.gd")
+const NOT_YET := "Not available yet"
+var _match: WeakRef
+var game:
+	get: return _match.get_ref()
+var id: String
+var name: String
+var hq := 0
+var credits := 850
+var alloy := 12
+var supply := 0
+var demand := 0
+var dark := []
+var last_cuts := []
+var crew_used := 0
+var crew_total := 0
+var builders_used := 0
+var builders_total := 0
+var rate := 1.0
+var earned := 0
+var per_minute := 0
+var tax := 0
+var orders := Orders.new()
+var size := 0
+var commander
+var buildings := []
+var units := []
+var trucks := []
+var forts := []
+var active := []
+var projects := []
+var radars := []
+var shields := []
+var field := Targets.new([])
+var intel := Fog.new()
+var outposts := []
+var scouted := {}
+var strike_ticks := 0
+var vanguard := 0
+var recovery := 0
+
+
+func _init(g, owner: String, title: String) -> void:
+	_match = weakref(g)
+	id = owner
+	name = title
+
+
+func sees(pos: Vector2) -> bool:
+	return intel.visible(pos)
+
+
+func detected(pos: Vector2) -> bool:
+	return sees(pos) or Radar.contact(self, pos)
+
+
+func missing(kind: String) -> Array:
+	return Builders.missing(self, kind)
+
+
+func _building(site: int) -> Dictionary:
+	var b: Dictionary = game.find(site)
+	if game.finished() or b.get("owner") != id or not b.has("ready"):
+		return {}
+	return b
+
+
+func waiting(site: int) -> String:
+	return _building(site).get("why", "Select your own building")
+
+
+func problem(kind: String, pos: Vector2, angle := 0.0) -> String:
+	return Builders.problem(game, self, kind, pos, angle, [])
+
+
+func place(kind: String, pos: Vector2, angle := 0.0) -> String:
+	return Builders.place(game, self, kind, [pos], angle)
+
+
+func wall_line(start: Vector2, end: Vector2) -> Array:
+	return Wall.line(self, start, end)
+
+
+func place_wall(start: Vector2, end: Vector2) -> String:
+	return Builders.place(game, self, "wall", wall_line(start, end), ((end - start) * Terrain.GROUND).angle())
+
+
+func upgrade(site: int) -> String:
+	var b := _building(site)
+	return Builders.upgrade(game, self, b) if b else "Select your own building"
+
+
+func cancel(site: int) -> String:
+	var b := _building(site)
+	return Builders.cancel(game, self, b) if b else "Select your own building"
+
+
+func sell(site: int) -> String:
+	var b := _building(site)
+	if not b or site == hq:
+		return "Choose a building other than headquarters"
+	if b.raising or not b.queue.is_empty() or not b.garrison.is_empty():
+		return "Cancel work and empty the building first"
+	if b.working and b.stats.has("crew") and crew_total - b.stats.crew < crew_used:
+		return "Provide housing for the displaced crew first"
+	var refund := floori(b.spent * 0.75 * b.hp / b.max_hp)
+	credits += refund
+	var data: Dictionary = game.describe(b)
+	data.amount = refund
+	game.event(self, "sell", data)
+	game.remove(b)
+	game.refresh(self, true)
+	return ""
+
+
+func switch(site: int) -> String:
+	var b := _building(site)
+	if not b or not b.ready or site == hq:
+		return "Choose a finished building other than headquarters"
+	b.on = not b.on
+	game.refresh(self, b.jobs.has("gate"))
+	return ""
+
+
+func rebuild(site: int) -> String:
+	for ruin in game.ruins:
+		if ruin.id == site and ruin.owner == id:
+			if not buildings.any(func(b): return b.working and b.jobs.has("builders") and b.id != hq):
+				return "Requires a working Engineering Yard"
+			var result := place(ruin.kind, ruin.pos, ruin.angle)
+			if result == "":
+				game.ruins.erase(ruin)
+			return result
+	return "Choose one of your ruins"
+
+
+func declare_war() -> String:
+	if game.phase != "prep":
+		return "Ceasefire has ended"
+	game.phase = "combat"
+	game.event(self, "war")
+	return ""
+
+
+func train(_site: int, _unit: String) -> String:
+	return NOT_YET
+
+
+func untrain(_site: int) -> String:
+	return NOT_YET
+
+
+func rally(_site: int, _pos: Vector2) -> String:
+	return NOT_YET
+
+
+func move(_ids: Array, _pos: Vector2) -> String:
+	return NOT_YET
+
+
+func guard(_ids: Array, _pos: Vector2) -> String:
+	return NOT_YET
+
+
+func attack(_ids: Array, _target: int) -> String:
+	return NOT_YET
+
+
+func hold(_ids: Array) -> String:
+	return NOT_YET
+
+
+func strike(_pos: Vector2) -> String:
+	return NOT_YET
+
+
+func repair(_site: int) -> String:
+	return NOT_YET
+
+
+func enter(_ids: Array, _bunker: int) -> String:
+	return NOT_YET
+
+
+func leave(_bunker: int) -> String:
+	return NOT_YET
+
+
+func mend(_ids: Array, _target: int) -> String:
+	return NOT_YET
+
+
+func capture(_ids: Array, _target: int) -> String:
+	return NOT_YET
+
+
+func refit(_unit: int) -> String:
+	return NOT_YET

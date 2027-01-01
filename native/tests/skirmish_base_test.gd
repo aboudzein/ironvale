@@ -1,0 +1,62 @@
+extends SceneTree
+const Game = preload("res://game/skirmish/skirmish.gd")
+const Terrain = preload("res://game/terrain.gd")
+const Rules = preload("res://game/rules.gd")
+var passed := 0
+var failed := 0
+
+
+func _check(ok: bool, label: String) -> void:
+	if ok:
+		passed += 1
+	else:
+		failed += 1
+		push_error(label)
+
+
+func _initialize() -> void:
+	var start := Game.new({}, Terrain.START[0])
+	_check(start.player.size == 1 and start.player.credits == 3150, "Custom site budget")
+	var g := Game.new()
+	_check(g.deployment_error == "" and g.player.size == 5 and g.rival.size == 8, "Outpost")
+	_check(g.rival.supply == 100 and g.rival.demand == 70 and g.player.demand == 50, "Grid")
+	_check(g.player.sees(Terrain.START[0]) and not g.rival.sees(Terrain.START[0]), "Independent fog")
+	var p := g.player
+	var at := Terrain.START[0] - Vector2(0, 245)
+	_check(p.missing("bunker") == ["barracks"] and p.place("bunker", at) != "", "Prerequisites")
+	_check(p.place("barracks", at) == "" and p.builders_used == 1, "Paid site")
+	var first: Dictionary = p.buildings.back()
+	g.update(5)
+	_check(is_equal_approx(first.work, 0.375) and p.missing("bunker") != [], "Unfinished")
+	_check(p.place("power", at + Vector2(220, 0)) != "", "One crew")
+	_check(p.cancel(first.id) == "" and p.credits == 700 and not g.find(first.id), "Refund")
+	_check(p.place("barracks", at) == "" and p.buildings.back().id > first.id, "Never reuse ids")
+	g.update(800 * Game.TICK)
+	var b: Dictionary = p.buildings.back()
+	_check(b.working and p.missing("bunker").is_empty(), "Ready")
+	p.credits = 5000
+	_check(p.upgrade(b.id) == "" and b.working and b.raising == 2 and b.level == 1, "Old level remains")
+	g.update(640 * Game.TICK)
+	_check(b.level == 2 and b.hp == 5000 and b.working, "Upgraded")
+	_check(p.place("yard", at + Vector2(220, 0)) == "", "Yard")
+	g.update(2000 * Game.TICK)
+	var yard: Dictionary = p.buildings.back()
+	_check(p.builders_total == 2 and p.upgrade(yard.id) == "" and p.upgrade(b.id) == "", "Parallel jobs")
+	g.update(1600 * Game.TICK)
+	_check(yard.level == 2 and p.rate == 1.25 and b.level == 3, "Crew speed")
+	_check(p.switch(yard.id) == "" and p.builders_total == 1 and p.rate == 1.0, "Yard offline")
+	_check(p.switch(yard.id) == "" and p.builders_total == 2, "Yard online")
+	var plant: Dictionary = p.buildings[3]
+	p.orders.cuts = ["guns", "production", "radar", "shields", "research", "hackers", "trade"]
+	_check(p.switch(plant.id) == "" and p.dark[0] == p.buildings[1].id, "Choose guns first")
+	p.orders.cuts = Rules.CUTS.duplicate()
+	g.update(Game.TICK)
+	_check(p.dark[0] == p.buildings[4].id and p.supply == 40, "Production first")
+	_check(p.switch(plant.id) == "" and p.dark.is_empty() and b.working, "Grid recovers")
+	var cash := p.credits
+	b.hp = b.max_hp / 2
+	_check(p.sell(b.id) == "" and p.credits == cash + 450, "Damaged sale")
+	_check(g.rival.sell(p.hq) != "" and p.refit(p.vanguard) != "", "Command bounds")
+	_check(g.events.all(func(e): return e.has("side")), "Event ownership")
+	print("Skirmish construction: %d passed, %d failed" % [passed, failed])
+	quit(1 if failed else 0)

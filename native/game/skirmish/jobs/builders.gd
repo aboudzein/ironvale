@@ -1,0 +1,155 @@
+extends RefCounted
+## Each line of wall sections shares one crew. If a Yard falls the oldest
+## jobs continue and the others keep their paid progress.
+const Buildings = preload("res://game/catalogs/structures.gd")
+const Power = preload("power.gd")
+const Terrain = preload("res://game/terrain.gd")
+const Wall = preload("wall.gd")
+
+
+static func missing(side, kind: String) -> Array:
+	var result: Array = Buildings.spec(kind).get("needs", []).duplicate()
+	for b in side.buildings:
+		if b.ready:
+			result.erase(b.kind)
+	return result
+
+
+static func problem(g, side, kind: String, pos: Vector2, angle: float, replace: Array) -> String:
+	var spec := Buildings.spec(kind)
+	if g.finished():
+		return "Match complete"
+	if spec.is_empty() or kind == "hq" or not is_finite(angle):
+		return "Invalid structure"
+	if not side.intel.known(pos):
+		return "Scout this area first"
+	var needs := missing(side, kind)
+	if not needs.is_empty():
+		return "Requires " + Buildings.spec(needs[0]).name
+	if side.builders_used >= side.builders_total:
+		return "All construction crews are busy"
+	if side.credits < spec.price:
+		return "Insufficient credits"
+	var fort := kind in ["wall", "gate"]
+	for p in Wall.slots(kind, pos, angle):
+		if Terrain.blocked(p, spec.radius):
+			return "Terrain obstructed"
+		for i in Terrain.SUPPLIES.size():
+			if i not in g.claimed and Terrain.distance(p, Terrain.SUPPLIES[i]) < spec.radius + 40:
+				return "Collect supplies first"
+		for b in g.structures:
+			for q in b.slots:
+				var distance := Terrain.distance(p, q)
+				if kind == "gate" and b.kind == "wall" and b.owner == side.id and distance < 8 and b.raising == 0:
+					replace.append(b)
+					continue
+				var spacing: float = 39.99 if fort and b.fort and b.owner == side.id else spec.radius + b.radius + 8
+				if distance < spacing:
+					return "Site occupied"
+		for u in g.units:
+			if not u.inside and Terrain.distance(u.pos, p) < spec.radius + u.radius:
+				return "Unit in the way"
+	if not replace.is_empty() and replace.size() != 3:
+		return "Align the gate with three finished wall sections"
+	return ""
+
+
+static func place(g, side, kind: String, points: Array, angle: float) -> String:
+	if points.is_empty():
+		return "Choose an empty section"
+	var replace := []
+	for p in points:
+		var error := problem(g, side, kind, p, angle, replace)
+		if error != "":
+			return error
+	var cost := Buildings.price(kind) * points.size()
+	if side.credits < cost:
+		return "Insufficient credits"
+	for old in replace:
+		g.remove(old)
+	side.credits -= cost
+	var line := []
+	for p in points:
+		var b: Dictionary = g.structure(side, kind, p, angle, false)
+		line.append(b.id)
+		g.event(side, "build", g.describe(b))
+	side.projects.append(line)
+	g.refresh(side, true)
+	return ""
+
+
+static func upgrade(g, side, b: Dictionary) -> String:
+	if b.raising:
+		return "Already under construction"
+	if b.level == 3:
+		return "Maximum level"
+	if side.builders_used >= side.builders_total:
+		return "All construction crews are busy"
+	var needs := missing(side, b.kind)
+	if not needs.is_empty():
+		return "Requires " + Buildings.spec(needs[0]).name
+	var cost := Buildings.price(b.kind, b.level + 1)
+	if side.credits < cost:
+		return "Insufficient credits"
+	side.credits -= cost
+	b.raising = b.level + 1
+	b.work = 0.0
+	side.projects.append([b.id])
+	assign(g, side)
+	g.event(side, "upgrade", g.describe(b))
+	return ""
+
+
+static func cancel(g, side, b: Dictionary) -> String:
+	if not b.raising:
+		return "Nothing under construction"
+	for line in side.projects.duplicate():
+		if b.id not in line:
+			continue
+		for id in line.duplicate():
+			var site: Dictionary = g.find(id)
+			side.credits += floori(Buildings.price(site.kind, site.raising) * (1.0 - site.work) + 1e-8)
+			if not site.ready:
+				g.remove(site)
+			else:
+				site.raising = 0
+				site.work = 1.0
+				side.projects.erase(line)
+	g.refresh(side, true)
+	return ""
+
+
+static func assign(g, side) -> void:
+	side.builders_used = mini(side.projects.size(), side.builders_total)
+	side.active.clear()
+	for i in side.projects.size():
+		var line: Array = side.projects[i]
+		var b: Dictionary = g.find(line[0])
+		if i < side.builders_used:
+			side.active.append(b)
+			b.why = Power.reason(b)
+		else:
+			b.why = "Waiting for a construction crew"
+	side.active.sort_custom(func(a, b): return a.id < b.id)
+
+
+static func step(g, side) -> void:
+	if side.active.is_empty():
+		return
+	var changed := false
+	for b in side.active:
+		b.work += side.rate / (Buildings.price(b.kind, b.raising) * 2.0)
+		if b.work < 1.0 - 1e-10:
+			continue
+		for line in side.projects:
+			if line.front() == b.id:
+				line.pop_front()
+				if line.is_empty():
+					side.projects.erase(line)
+				break
+		g.finish_site(b)
+		g.event(side, "built", g.describe(b))
+		g.alert("ready", b)
+		changed = true
+	if changed:
+		g.refresh(side, true)
