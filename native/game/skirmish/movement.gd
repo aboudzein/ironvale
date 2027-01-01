@@ -150,7 +150,16 @@ static func step(g, u: Dictionary, breaches: Dictionary) -> void:
 	elif changed and u.moving:
 		var planner: Routes = g.planner(u.owner, u.radius)
 		if not planner.valid_path(u.pos, u.path):
-			follow(u, planner.route(u.pos, u.destination))
+			var path: Array = planner.route(u.pos, u.destination)
+			if not path and u.order.type in ["move", "guard"]:
+				path = planner.nearby(u.pos, u.destination)
+				if not path:
+					stop(u)
+					g.event(side, "blocked", g.describe(u))
+					g.alert("blocked", u)
+				elif not u.chasing:
+					u.post = path.back()
+			follow(u, path)
 	if u.moving:
 		var before: Vector2 = u.pos
 		Routes.advance(u, u.path, u.speed * g.TICK * (0.6 if u.slow > 0 else 1.0))

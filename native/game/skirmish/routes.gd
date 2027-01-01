@@ -25,6 +25,30 @@ func route(origin: Vector2, goal: Vector2) -> Array[Vector2]:
 	return super(origin, goal)
 
 
+# Search the formation's three-ring neighbourhood when a building
+# covers its destination. Check connectivity before spending a route
+# search, so a sealed pocket cannot trigger hundreds of AStar calls.
+func nearby(origin: Vector2, goal: Vector2) -> Array:
+	_first = INVALID
+	var start := _anchor(origin)
+	if start == INVALID:
+		return []
+	var center := Vector2i(goal / CELL)
+	var best := 300.0
+	var point := Vector2.INF
+	for y in range(center.y - 10, center.y + 11):
+		for x in range(center.x - 10, center.x + 11):
+			var cell := Vector2i(x, y)
+			if not _bounds.has_point(cell) or _grid.is_point_solid(cell):
+				continue
+			var candidate := _grid.get_point_position(cell)
+			var distance := Terrain.distance(goal, candidate)
+			if distance < best and _regions.connected(_grid, start, cell):
+				best = distance
+				point = candidate
+	return route(origin, point) if point.is_finite() else []
+
+
 # A large selection often shares most of a long detour. Reuse a
 # corridor only within this command and vehicle radius. Each new link
 # is checked against the current obstacles. Paths have private arrays

@@ -20,6 +20,7 @@ func _initialize() -> void:
 	_masks()
 	_formation()
 	_gate_range()
+	_covered_goal()
 	print("Skirmish route cache: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
 
@@ -108,3 +109,29 @@ func _gate_range() -> void:
 		var plan := planner.breach(u.pos, center + Vector2(250, 0), u.range - 2)
 		_check(plan.get("breach") == gate.id and plan.path and Terrain.distance(plan.path.back(), center) <= u.range,
 				kind + " can fire on the middle of a gate after a breach approach")
+
+
+func _covered_goal() -> void:
+	var goal := Vector2(8000, 3700)
+	for action in ["move", "guard", "sealed"]:
+		var g := Game.new({"commander": false})
+		var s := g.player
+		var u := g.spawn(s, "tank", goal - Vector2(900, 0))
+		g.refresh(s, true)
+		_check(s.call("move" if action == "sealed" else action, [u.id], goal) == "", "Open destination")
+		g.update(0.5)
+		var site := g.structure(s, "district", goal)
+		if action == "sealed":
+			for i in 12:
+				g.structure(s, "wall", u.pos + Vector2.from_angle(i * TAU / 12) * 110 / Terrain.GROUND)
+		g.refresh(s, true)
+		g.update(8)
+		if action == "sealed":
+			_check(not u.moving and u.order.type == "hold" and g.events.any(
+					func(e): return e.type == "alert" and e.kind == "blocked" and e.id == u.id),
+					"Hold and report an isolated vehicle")
+		else:
+			var d := Terrain.distance(u.pos, goal)
+			_check(d >= site.radius + u.radius and d < site.radius + u.radius + 45 and u.post == u.pos \
+					and u.order.type == ("guard" if action == "guard" else "hold"),
+					"Find the closest open ground for a covered " + action)
