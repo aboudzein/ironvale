@@ -9,7 +9,8 @@ const Units = preload("units.gd")
 const Damage = preload("res://game/skirmish/damage.gd")
 const HEALTH := {"city": 1600, "military": 4000, "defense": 2000}
 const JOBS := ["power", "income", "crew", "truck", "produce", "builders", "mend",
-	"garrison", "weapon", "shield", "radar", "recover", "wall", "gate", "hack", "research", "veil", "trade", "pads", "dock", "rig"]
+	"garrison", "weapon", "shield", "radar", "recover", "wall", "gate", "hack", "research", "veil", "trade", "pads", "dock", "rig",
+	"scan", "silo", "bastion", "intercept"]
 const LISTS := ["units", "aims", "spots"]
 static var _scripts := {}
 static var _packs := {}

@@ -17,7 +17,7 @@ func _check(ok: bool, label: String) -> void:
 
 
 func _initialize() -> void:
-	_check(Buildings.ids().size() == 29 and Units.ids().size() == 16, "Rules missing")
+	_check(Buildings.ids().size() == 34 and Units.ids().size() == 16, "Rules missing")
 	_signals()
 	_check(Buildings.stats("shipyard").units == Units.ids("shipyard"), "Shipyard production menu")
 	_check(Buildings.stats("coastal", 3).barrels == 2 and Buildings.stats("coastal", 2).sonar == 600, "Battery upgrades")

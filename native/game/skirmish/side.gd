@@ -421,3 +421,59 @@ func hostile_guns() -> Array:
 			result.append(b)
 	result.sort_custom(func(a, b): return a.id < b.id)
 	return result
+
+
+func countdowns() -> Array:
+	return []
+
+
+func missiles() -> Array:
+	return []
+
+
+func scans() -> Array:
+	return []
+
+
+func domes() -> Array:
+	return []
+
+
+func craters() -> Array:
+	return []
+
+
+func caught(pos: Vector2, reach: float) -> Array:
+	var ids := []
+	for b in buildings:
+		if Terrain.distance(pos, b.pos) <= reach:
+			ids.append(b.id)
+	return ids
+
+
+func scannable(_station: int, _pos: Vector2) -> String:
+	return "Not ready yet"
+
+
+func scan(station: int, pos: Vector2) -> String:
+	return scannable(station, pos)
+
+
+func fireable(_silo: int, _pos: Vector2) -> String:
+	return "Not ready yet"
+
+
+func fire_silo(silo: int, pos: Vector2) -> String:
+	return fireable(silo, pos)
+
+
+func protectable(_projector: int, _pos: Vector2, _ids := []) -> String:
+	return "Not ready yet"
+
+
+func protect(projector: int, pos: Vector2, ids := []) -> String:
+	return protectable(projector, pos, ids)
+
+
+func ration(_battery: int, _on: bool) -> String:
+	return "Not ready yet"

@@ -6,29 +6,8 @@ const Buildings = preload("res://game/catalogs/structures.gd")
 const Soldiers = preload("res://game/catalogs/units.gd")
 const RATE := 30.0
 const HEALTH := {"city": 1600, "military": 4000, "defense": 2000}
-## Those planned for 0.15.
-const BUILDINGS := {
-	"reactor": {"name": "Fusion Reactor", "tab": "city", "order": 80, "price": 2000, "power": -400, "radius": 100.0, "sight": 450.0,
-		"class": "city", "needs": ["lab"], "text": "Powers a huge base. Deals 1,500 damage around it when it is destroyed.",
-		"adds": ["400 power", "550 power", "700 power"], "facts": [["POWER", "power"], ["BLAST", "blast"]],
-		"jobs": {"power": {"power": [-400, -550, -700], "blast": 1500}}},
-	"satellite": {"name": "Satellite Station", "tab": "military", "order": 80, "price": 2000, "power": 60, "radius": 90.0, "sight": 450.0,
-		"class": "military", "needs": ["lab"], "text": "Looks at any place on the map.",
-		"adds": ["Scans every 90 seconds", "Scans every 60 seconds", "Shows the entire map"], "facts": [["WIDTH", "range"], ["WAIT", "delay"]],
-		"jobs": {"scan": {"range": 900, "delay": [90, 60, 60]}}},
-	"silo": {"name": "Missile Silo", "tab": "military", "order": 90, "price": 5000, "power": 80, "radius": 100.0, "sight": 450.0,
-		"class": "military", "needs": ["satellite"], "text": "Hits any place once, after a countdown both sides can see.",
-		"adds": ["A missile every 5 minutes", "A missile every 4 minutes", "A missile every 3 minutes"], "facts": [["DAMAGE", "damage"], ["BLAST", "range"]],
-		"jobs": {"launch": {"damage": 3000, "range": 350}}},
-	"bastion": {"name": "Bastion Projector", "tab": "military", "order": 100, "price": 3000, "power": 70, "radius": 86.0, "sight": 450.0,
-		"class": "military", "needs": ["lab"], "text": "Makes everything in a circle untouchable for a moment.",
-		"adds": ["12 seconds", "15 seconds", "18 seconds"], "facts": [["SECONDS", "lasts"], ["RANGE", "range"]],
-		"jobs": {"bastion": {"lasts": [12, 15, 18], "range": 350}}},
-	"interceptor": {"name": "Interceptor Battery", "tab": "defense", "order": 150, "price": 1500, "power": 35, "radius": 68.0, "sight": 450.0,
-		"class": "defense", "needs": ["lab"], "text": "Shoots down missiles, rockets and bombs.",
-		"adds": ["Three rounds", "Four rounds", "Five rounds"], "facts": [["ROUNDS", "rounds"], ["RANGE", "range"]],
-		"jobs": {"intercept": {"rounds": [3, 4, 5], "range": 500}}},
-}
+## Kept for tests which inject extra buildings.
+const BUILDINGS := {}
 
 
 class Book extends RefCounted:
@@ -79,8 +58,7 @@ class Units extends Book:
 		return spec(id).price / RATE
 
 
-## The rules files know the sea on every map. `complete` adds every building planned
-## after 0.14, which makes 32.
+## Include any trial buildings as well as the built-in catalog.
 static func structures(complete := false) -> Structures:
 	var book := Structures.new()
 	for id in Buildings.ids():

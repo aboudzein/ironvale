@@ -217,6 +217,13 @@ func structure(s: Faction, kind: String, pos: Vector2, angle := 0.0, ready := tr
 		"breaches": [], "spell": {}, "applied": [], "project": "", "research": 0.0, "finished": [],
 		"trade": "hold", "freight": [], "replacements": 0,
 	}
+	if b.jobs.has("silo"):
+		b.clock = stats.build * 60
+		b.paid = true
+	if b.jobs.has("scan") or b.jobs.has("bastion"):
+		b.ready_in = 0
+	if b.jobs.has("intercept"):
+		b.ration = false
 	if stats.has("barrels"):
 		b.second = 0
 	if b.jobs.has("dock"):
