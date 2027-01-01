@@ -90,6 +90,7 @@ func advance(g) -> void:
 		match rig.state:
 			"outbound", "returning":
 				_drive(rig, g.TICK * (0.6 if t.slow > 0 else 1.0))
+				g.side(t.owner).field.moved(t.pos, rig.pos)
 			"loading":
 				rig.angle = rotate_toward(rig.angle, _bearing(rig.pos, rig.ore), g.TICK * 4.6)
 				rig.work += 1

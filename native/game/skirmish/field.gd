@@ -4,6 +4,13 @@ extends "res://game/spatial/targets.gd"
 ## Stop each scan at the best mobile already found, without sorting a copy.
 
 
+# Reuse the grid while records stay in their cells. Exact distances use
+# live positions. Roster changes always replace the entire field.
+func moved(before: Vector2, after: Vector2) -> void:
+	if not _buckets.is_empty() and (before * Terrain.GROUND / CELL).floor() != (after * Terrain.GROUND / CELL).floor():
+		_buckets.clear()
+
+
 func preferred(origin: Vector2, reach: float) -> Dictionary:
 	var bounds := _bounds(origin, reach)
 	var building := {}

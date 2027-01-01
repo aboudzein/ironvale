@@ -219,5 +219,11 @@ func _preferred() -> void:
 		for i in range(2, n):
 			records[i].hp = 0
 		_check(index.preferred(center, 150).id == 1 and not index.preferred(center, 100), "First site inside true reach")
+		var start: Vector2 = records[2].pos
+		records[2].pos = center + Vector2(1800, 0)
+		records[2].hp = 10
+		index.moved(start, records[2].pos)
+		_check(index.preferred(records[2].pos, 50).id == 3, "Follow mobiles across bucket boundaries")
+		records[2].pos = start
 		for r in records:
 			r.hp = 10

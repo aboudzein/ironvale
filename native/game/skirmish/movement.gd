@@ -120,7 +120,9 @@ static func step(g, u: Dictionary) -> void:
 		var planner := Routes.new(Routes.obstacles(g, u.owner), u.radius)
 		follow(u, planner.route(u.pos, u.destination))
 	if u.moving:
+		var before: Vector2 = u.pos
 		Routes.advance(u, u.path, u.speed * g.TICK * (0.6 if u.slow > 0 else 1.0))
+		side.field.moved(before, u.pos)
 		if u.path.is_empty():
 			follow(u, [])
 			if u.order.type == "move":

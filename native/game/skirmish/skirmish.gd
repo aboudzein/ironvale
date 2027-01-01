@@ -294,7 +294,6 @@ func _step() -> void:
 	fleet.advance(self)
 	for s in sides:
 		s.intel.advance()
-		s.field = Targets.new(s.field_records)
 		if tick % Mend.PULSE == 0:
 			Mend.step(self, s)
 		for b in s.forts:
