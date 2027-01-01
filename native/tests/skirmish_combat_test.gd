@@ -18,6 +18,7 @@ func _check(ok: bool, label: String) -> void:
 
 func _initialize() -> void:
 	Terrain.use_map(Terrain.decode(preload("res://maps/highland-reach.json").data))
+	_preferred()
 	_losses()
 	_fire()
 	_salvo()
@@ -29,7 +30,7 @@ func _initialize() -> void:
 
 
 func _losses() -> void:
-	var g := Game.new()
+	var g := Game.new({"commander": false})
 	var s := g.player
 	var truck: Dictionary = s.trucks[0]
 	while truck.state != "returning" and g.tick < 1200:
@@ -61,7 +62,7 @@ func _losses() -> void:
 
 
 func _fire() -> void:
-	var g := Game.new()
+	var g := Game.new({"commander": false})
 	var center := Vector2(8000, 3700)
 	var a := g.spawn(g.player, "tank", center)
 	var b := g.spawn(g.rival, "tank", center + Vector2(250, 0))
@@ -89,7 +90,7 @@ func _fire() -> void:
 
 
 func _salvo() -> void:
-	var g := Game.new()
+	var g := Game.new({"commander": false})
 	var at := Vector2(8000, 3700)
 	var s := g.rival
 	g.structure(s, "power", at - Vector2(510, 0))
@@ -111,7 +112,7 @@ func _salvo() -> void:
 
 
 func _support() -> void:
-	var g := Game.new()
+	var g := Game.new({"commander": false})
 	var p := g.player
 	var at := Vector2(8000, 3700)
 	var mortar := g.structure(p, "mortar", at)
@@ -154,7 +155,7 @@ func _support() -> void:
 
 func _wall() -> void:
 	var h := Terrain.START[0]
-	var g := Game.new({}, h)
+	var g := Game.new({"commander": false}, h)
 	var s := g.player
 	_check(s.place("power", h + Vector2(0, 420)) == "", "Plant site")
 	g.update(10)
@@ -195,9 +196,28 @@ func _wall() -> void:
 
 func _finish() -> void:
 	for win in [true, false]:
-		var g := Game.new()
+		var g := Game.new({"commander": false})
 		var s := g.rival if win else g.player
 		Weapon.hit(g, g.find(s.hq), 10000, g.enemy(s.id).hq)
 		Weapon.resolve(g)
 		g.update(30)
 		_check(g.phase == ("won" if win else "lost") and g.tick == 0, "Terminal phase")
+
+
+func _preferred() -> void:
+	var field := preload("res://game/skirmish/field.gd")
+	var center := Vector2(8000, 3700)
+	var records := []
+	for i in 48:
+		var offset := Vector2(140 if i % 2 == 0 else -140, 0)
+		records.append({"id": i + 1, "hp": 10, "armor": "building" if i < 2 else "heavy", "pos": center + offset})
+	for n in [4, 48]:
+		var index = field.new(records.slice(0, n))
+		_check(index.preferred(center, 150).id == 3, "Mobile first across buckets")
+		records[2].hp = 0
+		_check(index.preferred(center, 150).id == 4, "Ignore casualties in the same tick")
+		for i in range(2, n):
+			records[i].hp = 0
+		_check(index.preferred(center, 150).id == 1 and not index.preferred(center, 100), "First site inside true reach")
+		for r in records:
+			r.hp = 10

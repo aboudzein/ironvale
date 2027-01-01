@@ -129,7 +129,7 @@ func _combat() -> void:
 
 
 func _ruins() -> void:
-	var g := Game.new()
+	var g := Game.new({"commander": false})
 	var b := g.structure(g.rival, "barracks", Terrain.START[0] + Vector2(0, 800), 0.0, false)
 	b.work = 0.375
 	Weapon.hit(g, b, 5000, g.player.hq)

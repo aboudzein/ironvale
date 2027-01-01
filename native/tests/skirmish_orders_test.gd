@@ -15,7 +15,7 @@ func check(ok: bool, label: String) -> void:
 
 
 func _initialize() -> void:
-	var g := Game.new()
+	var g := Game.new({"commander": false})
 	var s := g.player
 	var o := s.orders
 	var p := Terrain.START[0] - Vector2(0, 245)

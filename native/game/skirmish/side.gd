@@ -15,7 +15,7 @@ const Wall = preload("jobs/wall.gd")
 const Orders = preload("orders.gd")
 const Fog = preload("fog.gd")
 const Terrain = preload("res://game/terrain.gd")
-const Targets = preload("res://game/spatial/targets.gd")
+const Targets = preload("field.gd")
 var _match: WeakRef
 var game:
 	get: return _match.get_ref()

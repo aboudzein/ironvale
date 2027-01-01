@@ -56,7 +56,7 @@ func _initialize() -> void:
 	var copy := store.resume_match({}, maps, 3, _commander)
 	check(copy != null and Save.capture(copy) == Save.capture(converted), "Commander restored")
 	Terrain.use_map(maps.find("highland-reach"))
-	var g := Game.new()
+	var g := Game.new({"commander": false})
 	g.update(2.125)
 	check(store.save(g, 4), "New Skirmish")
 	var slots := store.list_slots()

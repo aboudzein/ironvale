@@ -4,7 +4,7 @@ extends RefCounted
 const Rules = preload("res://game/rules.gd")
 const Buildings = preload("res://game/catalogs/structures.gd")
 const Units = preload("res://game/catalogs/units.gd")
-const Targets = preload("res://game/spatial/targets.gd")
+const Targets = preload("field.gd")
 const Terrain = preload("res://game/terrain.gd")
 const Faction = preload("side.gd")
 const Start = preload("start.gd")
@@ -283,7 +283,8 @@ func _step() -> void:
 			Refit.step(self, u)
 			continue
 		if not u.inside:
-			Movement.step(self, u)
+			if u.moving or u.order.type == "attack" or u.slow > 0:
+				Movement.step(self, u)
 			if u.order.type == "enter":
 				Garrison.arrive(self, u)
 			elif u.order.type == "capture" and not u.moving:

@@ -42,6 +42,8 @@ static func _choose(g, u: Dictionary, stats: Dictionary, mobile: bool) -> Dictio
 	var priority: String = stats.get("priority", "")
 	var minimum: float = stats.get("minimum", 0)
 	var indirect: bool = stats.get("spot", false)
+	if not priority and not minimum and not indirect and (not mobile or not u.breach):
+		return foe.field.preferred(u.pos, stats.range)
 	for t in foe.field.candidates(u.pos, stats.range):
 		if t.hp <= 0:
 			continue

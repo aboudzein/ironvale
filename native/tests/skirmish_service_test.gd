@@ -28,7 +28,7 @@ func _initialize() -> void:
 
 
 func _bunker(owner: String) -> void:
-	var g := Game.new()
+	var g := Game.new({"commander": false})
 	var s := g.side(owner)
 	var b := g.structure(s, "bunker", AT)
 	var a := g.spawn(s, "rifle", AT - Vector2(220, 0))
@@ -56,7 +56,7 @@ func _bunker(owner: String) -> void:
 
 
 func _repairs(owner: String) -> void:
-	var g := Game.new()
+	var g := Game.new({"commander": false})
 	var s := g.side(owner)
 	var b := g.structure(s, "power", AT)
 	var e := g.spawn(s, "engineer", AT + Vector2(200, 0))
@@ -103,7 +103,7 @@ func _repairs(owner: String) -> void:
 
 
 func _capture(owner: String) -> void:
-	var g := Game.new()
+	var g := Game.new({"commander": false})
 	var s := g.side(owner)
 	var enemy := g.enemy(owner)
 	var b := g.structure(enemy, "factory", AT)
@@ -123,7 +123,7 @@ func _capture(owner: String) -> void:
 
 
 func _return(owner: String) -> void:
-	var g := Game.new()
+	var g := Game.new({"commander": false})
 	var s := g.side(owner)
 	g.structure(s, "depot", AT)
 	g.structure(s, "barracks", AT + Vector2(0, 400))
@@ -144,7 +144,7 @@ func _return(owner: String) -> void:
 
 
 func _refit(owner: String) -> void:
-	var g := Game.new()
+	var g := Game.new({"commander": false})
 	var s := g.side(owner)
 	var tank := g.spawn(s, "tank", AT)
 	var rifle := g.spawn(s, "rifle", AT + Vector2(120, 0))
