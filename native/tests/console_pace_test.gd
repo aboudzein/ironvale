@@ -89,6 +89,7 @@ func _run() -> void:
 	await _numbers()
 	await _wires()
 	await _desks()
+	await _intruder_left()
 	await _battle()
 	hud.free()
 	Rulebook.structures = Rulebook.Buildings
@@ -740,3 +741,28 @@ func _battle() -> void:
 		for part in ["cards", "stock", "tabs", "dock", "panel", "muster", "forces", "bases"]:
 			_check(drawn[part] <= 24, "A second of battle draws %s %d times" % [part, drawn[part]])
 		await _agree("Battle %d" % round)
+
+
+func _intruder_left() -> void:
+	var stage := Stage.new("highland-reach")
+	stage.put("player", "hq", 0, 0)
+	var plant := stage.put("player", "power", -250, 0)
+	var desk := stage.put("player", "bureau", 250, 0)
+	stage.put("rival", "hq", 1200, 0)
+	stage.put("rival", "power", 1100, 220)
+	var enemy := stage.put("rival", "bureau", 900, 0)
+	stage.hacker(desk)
+	var guest := stage.hacker(enemy, "investigate", plant, "breaking", 0.2)
+	stage.open()
+	var g := stage.game
+	await _open(g)
+	var warning := hud.console.alerts
+	var off := _region("shut/%d" % plant.id).get_center()
+	var guard := _region("defend").get_center()
+	_check(hud.hit(guard) == "defend" and hud.hit(off) != "block", "The player can answer a live break-in")
+	hud.pointer = warning._rows[0].get_center()
+	g.rival.unhack(guest.id)
+	_check(hud.hit(guard) == "block" and hud.hit(off) == "block", "A departed intruder should not accept an answer")
+	await _frame()
+	_check(warning.notes.is_empty() and not _region("defend").has_area(), "The break-in should disappear on the first frame after leaving")
+	await _frames(4)

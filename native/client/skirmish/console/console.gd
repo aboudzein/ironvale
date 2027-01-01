@@ -601,7 +601,11 @@ func still(key: String) -> String:
 		"train", "cancel_job", "upgrade", "sell", "switch", "repair", "halt", "rally", "leave", "research", "abandon", "trade": there = h.view.sites.any(_ours)
 		"op": there = not seated().is_empty()
 		"hacker", "unhack", "dismiss": there = hackers().any(func(each): return each.id == id)
-		"recruit", "shut", "wake": there = _ours(id)
+		"recruit": there = _ours(id)
+		"wake": there = _ours(id) and not game.find(id).on
+		"shut": there = _ours(id) and not game.find(id).breaches.is_empty()
+		"defend": there = alerts.notes.any(func(note):
+			return note.kind == "breach" and _ours(note.id) and not game.find(note.id).breaches.is_empty())
 		"incoming": there = not _reports.is_empty()
 		"refit", "hold", "guard", "enter", "mend", "capture": there = h.view.army.any(_ours)
 	return key if there else "block"

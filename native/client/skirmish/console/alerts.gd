@@ -44,14 +44,15 @@ func tick(c) -> void:
 			return not c.game.find(note.id).is_empty()
 		return note.kind == "lost" or not note.id or c.game.find(note.id).get("owner") == c.side.id)
 	_beat = (_beat + 1) % BEAT
-	if _beat == 0 or _rows.is_empty():
+	if _beat == 0 or _rows.is_empty() or notes.any(func(note):
+			return note.kind == "breach" and c.game.find(note.id).get("breaches", []).size() != note.count):
 		_watch(c)
 	var now := Time.get_ticks_msec()
 	if c.h.menu == "" and _last > 0:
 		advance(minf((now - _last) / 1000.0, 0.1))
 	_last = now
 	# An alert the commander is reading must not vanish under the pointer.
-	for i in _rows.size() if c.h.menu == "" else 0:
+	for i in mini(_rows.size(), notes.size()) if c.h.menu == "" else 0:
 		if _rows[i].has_point(c.h.pointer):
 			notes[i].at = maxf(notes[i].at, _clock - LIFE + FADE + 1.0)
 
@@ -59,7 +60,7 @@ func tick(c) -> void:
 ## Follow every intruder, and notice those that were there before this screen was.
 func _watch(c) -> void:
 	for b: Dictionary in c.mine:
-		if not b.get("breaches", []).is_empty() and c.game.find(b.id) and not notes.any(func(note): return note.kind == "breach" and note.id == b.id):
+		if b.owner == c.side.id and not b.get("breaches", []).is_empty() and c.game.find(b.id) and not notes.any(func(note): return note.kind == "breach" and note.id == b.id):
 			_add(c, {"type": "alert", "kind": "breach", "id": b.id, "pos": b.pos})
 	for note: Dictionary in notes.duplicate():
 		if note.kind != "breach":
