@@ -107,6 +107,8 @@ static func _unchanged(a: Dictionary, b: Dictionary) -> bool:
 			and a.rally == b.rally and a.retry == b.retry and a.truck == b.truck and a.lost == b.lost \
 			and a.project == b.project and a.research == b.research and a.trade == b.trade \
 			and a.replacements == b.replacements and a.freight == b.freight and a.finished == b.finished \
+			and (not b.has("pads") or (a.pads == b.pads and a.booked == b.booked)) \
+			and (not b.has("rounds") or a.rounds == b.rounds) \
 			and a.queue == b.queue and a.progress == b.progress and a.garrison == b.garrison and a.links == b.links
 
 
@@ -116,6 +118,9 @@ static func remember(side, b: Dictionary, remote := false) -> void:
 	var copy := b.duplicate()
 	for key in ["queue", "progress", "garrison", "links", "finished", "freight"]:
 		copy[key] = b[key].duplicate()
+	if b.has("pads"):
+		copy.pads = b.pads.duplicate()
+		copy.booked = b.booked.duplicate()
 	copy.breaches = []
 	copy.spell = {}
 	# A signal reveals a site, not the projects, cargo and queues behind
@@ -123,6 +128,9 @@ static func remember(side, b: Dictionary, remote := false) -> void:
 	if remote and not side.sees(b.pos):
 		Research.building(copy, [])
 		copy.queue.clear()
+		if b.has("pads"):
+			copy.pads.fill(0)
+			copy.booked.clear()
 		copy.progress.fill(0.0)
 		copy.garrison.clear()
 		copy.freight.clear()

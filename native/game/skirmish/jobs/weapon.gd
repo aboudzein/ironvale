@@ -34,6 +34,11 @@ static func _loss_kind(record: Dictionary) -> String:
 
 static func _impact(g, shot: Dictionary) -> void:
 	var foe = g.enemy(shot.side)
+	if shot.weapon == "bomb":
+		for t in foe.field.candidates(shot.to, shot.splash + 135):
+			if t.hp > 0 and Terrain.distance(shot.to, t.pos) <= shot.splash + t.radius:
+				hit(g, t, Damage.amount("bomb", t.armor, shot.damage), shot.id, shot.side)
+		return
 	for t in foe.field.candidates(shot.to, shot.splash):
 		if t.id == shot.id or t.hp <= 0 or Terrain.distance(shot.to, t.pos) > shot.splash:
 			continue
@@ -47,7 +52,7 @@ static func _choose(g, u: Dictionary, stats: Dictionary, mobile: bool) -> Dictio
 	var foe = g.enemy(owner)
 	if mobile and u.order.type == "attack":
 		var focus: Dictionary = g.find(u.breach if u.breach else u.order.target)
-		if focus and focus.owner != u.owner and focus.hp > 0 and not focus.get("inside", 0) \
+		if focus and focus.armor != "air" and focus.owner != u.owner and focus.hp > 0 and not focus.get("inside", 0) \
 				and (focus.id == u.order.target or g.weapon_owner(focus) != owner) \
 				and Terrain.distance(u.pos, focus.pos) <= stats.range:
 			return focus
@@ -212,7 +217,7 @@ static func resolve(g) -> void:
 			g.ruins.append(ruin)
 			g.event(side, "collapse", data)
 			changed[side.id] = true
-		elif record.has("home"):
+		elif record.has("rig"):
 			var home: Dictionary = g.find(record.home)
 			home.lost = true
 			if record.kind == "freight":
@@ -223,6 +228,11 @@ static func resolve(g) -> void:
 			data.kind = _loss_kind(record)
 			g.event(side, "truck_lost", data)
 		else:
+			if record.layer == "air":
+				data.layer = "air"
+				data.angle = record.angle
+				if record.flight == "circling" and not record.left:
+					data.why = "fuel"
 			g.event(side, "destroy", data)
 		if not changed.has(side.id):
 			changed[side.id] = false

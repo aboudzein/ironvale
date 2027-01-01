@@ -59,7 +59,7 @@ static func problem(g, side, kind: String, pos: Vector2, angle: float, replace: 
 		if planning:
 			continue
 		for u in g.units:
-			if not u.inside and Terrain.distance(u.pos, p) < spec.radius + u.radius:
+			if u.layer == "ground" and not u.inside and Terrain.distance(u.pos, p) < spec.radius + u.radius:
 				if u.owner == side.id or side.sees(u.pos):
 					return "Unit in the way"
 				hidden = true

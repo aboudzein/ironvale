@@ -1,4 +1,6 @@
 extends RefCounted
+const Flight = preload("jobs/flight.gd")
+const Pads = preload("jobs/pads.gd")
 ## Match-owned side. Commanders attach to side.commander and implement
 ## tick(game, side). Use side.intel, side.detected and side.scouted for
 ## reconnaissance, and the commands here for every order.
@@ -64,6 +66,8 @@ var veils := []
 var shields := []
 var field_records := []
 var field := Targets.new([])
+var sky := Targets.new([])
+var aircraft := []
 var intel := Fog.new()
 var outposts := []
 var scouted := {}
@@ -148,6 +152,8 @@ func sell(site: int) -> String:
 	var b := _building(site)
 	if not b or site == hq:
 		return "Choose a building other than headquarters"
+	if b.jobs.has("pads") and aircraft.any(func(u): return u.home == site and u.armor == "light"):
+		return "Aircraft are on the pads"
 	if b.raising or b.project or not b.queue.is_empty() or not b.garrison.is_empty():
 		return "Cancel work and empty the building first"
 	if b.working and b.stats.has("crew") and crew_total - b.stats.crew < crew_used:
@@ -212,19 +218,39 @@ func rally(site: int, pos: Vector2) -> String:
 
 
 func move(ids: Array, pos: Vector2) -> String:
-	return Movement.order(game, self, ids, "move", pos)
+	return Flight.order(game, self, ids, "move", pos)
 
 
 func guard(ids: Array, pos: Vector2) -> String:
-	return Movement.order(game, self, ids, "guard", pos)
+	return Flight.order(game, self, ids, "guard", pos)
 
 
 func attack(ids: Array, target: int) -> String:
-	return Movement.order(game, self, ids, "attack", Vector2.ZERO, target)
+	return Flight.order(game, self, ids, "attack", Vector2.ZERO, target)
 
 
 func hold(ids: Array) -> String:
-	return Movement.order(game, self, ids, "hold", Vector2.ZERO)
+	return Flight.order(game, self, ids, "hold", Vector2.ZERO)
+
+
+func patrol(ids: Array, from: Vector2, to: Vector2) -> String:
+	return Flight.order(game, self, ids, "patrol", from, 0, to)
+
+
+func home(ids: Array) -> String:
+	return Flight.order(game, self, ids, "home", Vector2.ZERO)
+
+
+func armed_in(aircraft_id: Variant) -> int:
+	var u: Dictionary = game.find(aircraft_id) if aircraft_id is int else (aircraft_id if aircraft_id is Dictionary else {})
+	if u.get("owner") != id or u.get("flight") != "parked":
+		return -1
+	if u.arms >= 1.0:
+		return 0
+	var b := _building(u.home)
+	if not b or not Pads.operating(b):
+		return -1
+	return ceili((u.cooldown if u.kind == "jet" else (1.0 - u.arms) * u.arm) - 1e-9)
 
 
 func strike(pos: Vector2) -> String:

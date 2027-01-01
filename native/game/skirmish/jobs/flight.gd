@@ -1,0 +1,279 @@
+extends RefCounted
+## Air orders retain their destination through a trip home. No aircraft
+## enters a ground navigation grid, including when it is on its pad.
+const Terrain = preload("res://game/terrain.gd")
+const Rules = preload("res://game/rules.gd")
+const Pads = preload("pads.gd")
+const Damage = preload("../damage.gd")
+const Movement = preload("../movement.gd")
+const PASS := 500.0
+const RELEASE := 80.0
+
+
+static func order(g, s, ids: Array, action: String, pos: Vector2, target := 0, to := Rules.IDLE) -> String:
+	if g.finished():
+		return "Match complete"
+	var ground := []
+	var air := []
+	for id in ids:
+		if not id is int:
+			return "Select your own units"
+		var u: Dictionary = g.find(id)
+		if u.get("owner") != s.id or not u.has("order"):
+			return "Choose available units of your own"
+		if u.layer == "ground":
+			ground.append(id)
+		elif id not in air:
+			air.append(id)
+	if not ids:
+		return "Select units first"
+	if action in ["patrol", "home"] and ground:
+		return "Only aircraft can do that"
+	if action == "patrol" and (not Terrain.inside(to) or to == pos):
+		return "Choose two different points on the map"
+	if action in ["move", "guard", "patrol"] and not Terrain.inside(pos):
+		return "Outside the map"
+	if air and action == "attack":
+		if g.phase != "combat":
+			return "Declare war first"
+		var foe := Movement._known(g, s, target)
+		if not foe:
+			return "Scout an enemy target first"
+		if foe.armor == "air" and air.any(func(id): return g.find(id).kind != "drone"):
+			return "Choose a ground target"
+		pos = foe.pos
+	# Ground formation search can fail. Leave the whole selection untouched
+	# until it has succeeded.
+	if ground:
+		var why := Movement.order(g, s, ground, action, pos, target)
+		if why:
+			return why
+	air.sort()
+	var offsets := _places(pos, air.size()) if action in ["move", "guard", "patrol"] else []
+	for i in air.size():
+		var u: Dictionary = g.find(air[i])
+		var goal: Vector2 = offsets[i] if offsets else pos
+		u.order = {"type": action, "target": target, "pos": goal}
+		if action == "patrol":
+			u.order.to = (to + (goal - pos)).clamp(Vector2.ZERO, Terrain.WORLD)
+		if action in ["hold", "home"]:
+			u.order.pos = u.pos
+		u.run = {}
+		u.chasing = false
+		if u.flight != "circling":
+			u.post = goal
+		u.retreating = u.flight == "landing" or not u.home or not u.arms
+	return ""
+
+
+static func _places(goal: Vector2, count: int) -> Array:
+	var points := []
+	for ring in range(count + 1):
+		var slots := maxi(1, ring * 6)
+		for i in slots:
+			var p := goal + Vector2.from_angle(TAU * i / slots) * (90 * ring) / Terrain.GROUND
+			if Terrain.inside(p):
+				points.append(p)
+				if points.size() == count:
+					return points
+	return points
+
+
+static func _park(g, u: Dictionary, b: Dictionary) -> void:
+	u.pos = Pads.spot(b, u.pad)
+	u.flight = "parked"
+	u.height = 0.0
+	u.armor = "light"
+	u.angle = b.angle
+	u.destination = Rules.IDLE
+	u.moving = false
+	u.retreating = false
+	Pads.signal_event(g, u, "landed")
+	g.index_field(g.side(u.owner))
+
+
+static func step(g, s, u: Dictionary) -> void:
+	var before: Vector2 = u.pos
+	var b: Dictionary = g.find(u.home)
+	var climb: float = g.TICK / (1.0 if u.kind == "drone" else 1.5)
+	if not b:
+		if u.flight != "circling":
+			Pads.orphan(g, s, u, u.pos)
+		if not u.home and not Pads.assign(g, s, u):
+			u.left -= 1
+			if u.left <= 0:
+				u.hp = 0
+				g.dead.append(u)
+				return
+			u.height = minf(1.0, u.height + climb)
+			_circle(g, u, u.post)
+			s.sky.moved(before, u.pos)
+			return
+		b = g.find(u.home)
+	if u.flight == "rolling":
+		var pad := Pads.spot(b, u.pad)
+		var delta: Vector2 = (u.pos - b.pos) * Terrain.GROUND
+		var lane := Vector2.from_angle(b.angle)
+		var turn: Vector2 = b.pos + lane * ((pad - b.pos) * Terrain.GROUND).dot(lane) / Terrain.GROUND
+		var next := turn if absf(delta.dot(lane) - ((turn - b.pos) * Terrain.GROUND).dot(lane)) > 0.01 else pad
+		_move(u, next, 65.0 * g.TICK)
+		s.field.moved(before, u.pos)
+		if u.pos == pad:
+			_park(g, u, b)
+		return
+	if u.flight == "parked":
+		Pads.service(g, b, u)
+		if not Pads.operating(b) or u.arms < 1.0 or u.order.type in ["hold", "home"]:
+			return
+		Pads.launch(g, u)
+	if u.flight == "landing":
+		u.height = maxf(0.0, u.height - climb)
+		if u.height < 1e-9:
+			_park(g, u, b)
+		return
+	u.height = minf(1.0, u.height + climb)
+	if u.kind == "gunship":
+		u.cooldown = maxf(0.0, u.cooldown - g.TICK)
+	if u.run:
+		_pass(g, u)
+	elif u.retreating or u.order.type in ["hold", "home"] or u.arms <= 0:
+		u.destination = Pads.spot(b, u.pad)
+		if _toward(g, u, u.destination):
+			u.flight = "landing"
+	else:
+		_mission(g, s, u)
+	s.sky.moved(before, u.pos)
+
+
+static func _move(u: Dictionary, goal: Vector2, stride: float) -> void:
+	var delta: Vector2 = (goal - u.pos) * Terrain.GROUND
+	u.angle = delta.angle()
+	u.pos = goal if delta.length() <= stride else u.pos + delta.normalized() * stride / Terrain.GROUND
+
+
+static func _toward(g, u: Dictionary, goal: Vector2) -> bool:
+	u.destination = goal
+	var delta: Vector2 = (goal - u.pos) * Terrain.GROUND
+	var stride: float = u.speed * g.TICK
+	if delta.length() <= stride:
+		u.pos = goal
+		u.moving = false
+		return true
+	var turn: float = u.speed / u.turn if u.kind == "jet" else TAU
+	u.angle = rotate_toward(u.angle, delta.angle(), turn * g.TICK)
+	# Slow on a tight approach, so a point inside the turning circle
+	# cannot trap the aircraft in a permanent orbit.
+	var error := absf(angle_difference(u.angle, delta.angle()))
+	if u.kind != "jet" or delta.length() < 520:
+		stride *= maxf(0, cos(error))
+	u.moving = stride > 0
+	u.pos = (u.pos + Vector2.from_angle(u.angle) * stride / Terrain.GROUND).clamp(Vector2.ZERO, Terrain.WORLD)
+	return false
+
+
+static func _circle(g, u: Dictionary, center: Vector2) -> void:
+	var radius: float = u.get("turn", 110.0)
+	var offset: Vector2 = (u.pos - center) * Terrain.GROUND
+	if offset.length() > radius * 1.5:
+		_toward(g, u, center)
+		return
+	var angle: float = offset.angle() if offset.length_squared() > 0.01 else u.angle
+	var goal := center + Vector2.from_angle(angle + 0.55) * radius / Terrain.GROUND
+	_toward(g, u, goal.clamp(Vector2.ZERO, Terrain.WORLD))
+
+
+static func _target(g, s, u: Dictionary, origin: Vector2, reach: float) -> Dictionary:
+	for t in g.enemy(s.id).field.candidates(origin, reach):
+		if t.hp > 0 and Terrain.distance(origin, t.pos) <= reach and s.sees(t.pos):
+			return t
+	return {}
+
+
+static func _mission(g, s, u: Dictionary) -> void:
+	var action: String = u.order.type
+	var goal: Vector2 = u.order.pos
+	var enemy := {}
+	if action == "attack":
+		enemy = Movement._known(g, s, u.order.target)
+		if enemy and enemy.hp > 0 and (enemy.armor != "air" or u.kind == "drone"):
+			goal = enemy.pos
+			u.order.pos = goal
+		elif s.sees(goal):
+			u.order = {"type": "guard", "target": 0, "pos": goal}
+			return
+	elif action == "patrol" and u.chasing:
+		goal = u.order.to
+	if u.kind != "drone" and g.phase == "combat" and u.height >= 1.0 - 1e-9:
+		if action != "attack":
+			var origin: Vector2 = u.pos if action == "patrol" else goal
+			enemy = _target(g, s, u, origin, 500 if u.kind == "jet" else u.range + Movement.LEASH)
+		if u.kind == "jet" and (enemy or action in ["attack", "strike"]):
+			_line_up(g, u, enemy.pos if enemy else goal)
+			return
+		if u.kind == "gunship" and enemy:
+			_engage(g, u, enemy, goal)
+			return
+	if action == "patrol":
+		if _toward(g, u, goal):
+			u.chasing = not u.chasing
+	elif u.kind == "gunship":
+		_toward(g, u, goal)
+	else:
+		_circle(g, u, goal)
+
+
+static func _engage(g, u: Dictionary, t: Dictionary, goal: Vector2) -> void:
+	var delta: Vector2 = (u.pos - t.pos) * Terrain.GROUND
+	var at: Vector2 = t.pos + delta.limit_length(220) / Terrain.GROUND
+	if u.order.type in ["move", "guard"]:
+		at = goal + ((at - goal) * Terrain.GROUND).limit_length(Movement.LEASH) / Terrain.GROUND
+	_toward(g, u, at)
+	if u.cooldown > 1e-9 or Terrain.distance(u.pos, t.pos) > u.range or not g.side(u.owner).sees(t.pos):
+		return
+	u.aim = u.pos.angle_to_point(t.pos)
+	u.cooldown = u.interval
+	u.arms = maxf(0.0, u.arms - u.interval / u.endurance)
+	g.Weapon._shot(g, u, "rocket", u.pos, t)
+	g.Weapon.hit(g, t, Damage.amount(u.weapon, t.armor, u.damage), u.id)
+
+
+# Pick a straight approach from inside the map, even for corner targets.
+# Once committed the pilot flies the pass, without tracking under fog.
+static func _line_up(g, u: Dictionary, target: Vector2) -> void:
+	var bearing: float = ((u.pos - target) * Terrain.GROUND).angle()
+	for i in 16:
+		var turn := ceili(i * 0.5) * (-1 if i % 2 else 1)
+		var approach := Vector2.from_angle(bearing + turn * TAU / 16.0)
+		var start: Vector2 = target + approach * PASS / Terrain.GROUND
+		if not Terrain.inside(start):
+			continue
+		if _toward(g, u, start):
+			u.run = {"from": start, "to": target, "dropped": 0}
+			u.angle = (-approach).angle()
+			u.moving = true
+		return
+
+
+static func _pass(g, u: Dictionary) -> void:
+	var axis: Vector2 = ((u.run.to - u.run.from) * Terrain.GROUND).normalized()
+	var along: float = ((u.pos - u.run.to) * Terrain.GROUND).dot(axis) + u.speed * g.TICK
+	u.pos = (u.run.to + axis * along / Terrain.GROUND).clamp(Vector2.ZERO, Terrain.WORLD)
+	u.destination = u.run.to
+	while u.run.dropped < 6:
+		var distance: float = -RELEASE + u.run.dropped * 32.0
+		if distance > along and u.pos != u.pos.clamp(Vector2.ONE, Terrain.WORLD - Vector2.ONE):
+			along = RELEASE
+		if distance > along:
+			break
+		var impact: Vector2 = (u.run.to + axis * distance / Terrain.GROUND).clamp(Vector2.ZERO, Terrain.WORLD)
+		var shot: Dictionary = g.Weapon._shot(g, u, "bomb", u.pos, {"pos": impact, "id": u.order.target}, 0.2).duplicate()
+		shot.merge({"damage": 100, "weapon": "bomb", "splash": u.splash})
+		g.shots.append(shot)
+		u.run.dropped += 1
+		u.arms = 0.0
+		u.cooldown = float(u.arm)
+	if u.run.dropped == 6:
+		u.run = {}
+		u.retreating = true
+		if u.order.type == "strike":
+			u.order = {"type": "home", "target": 0, "pos": u.pos}

@@ -7,7 +7,7 @@ static func step(side, b: Dictionary) -> void:
 	var near: bool = b.spell.has("open")
 	if b.working:
 		for u in side.field.candidates(b.pos, 120.0):
-			if u.armor != "building" and Terrain.distance(u.pos, b.pos) <= 120:
+			if u.get("layer") != "air" and u.armor != "building" and Terrain.distance(u.pos, b.pos) <= 120:
 				near = true
 				break
 	b.open = move_toward(b.open, 1.0 if near else 0.0, 0.1)
@@ -18,7 +18,7 @@ static func step(side, b: Dictionary) -> void:
 static func close(g, side, b: Dictionary) -> bool:
 	var disconnected := false
 	for u in side.units + side.trucks:
-		if u.get("inside", 0) or not _overlaps(b, u.pos, u.radius):
+		if u.get("layer") == "air" or u.get("inside", 0) or not _overlaps(b, u.pos, u.radius):
 			continue
 		var routes := Routes.new(Routes.obstacles(g, side.id, b.id), u.radius)
 		var previous: Vector2 = u.pos

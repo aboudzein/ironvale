@@ -1,4 +1,5 @@
 extends RefCounted
+const Pads = preload("jobs/pads.gd")
 ## The squad is consumed only if the target still qualifies on arrival.
 const Research = preload("jobs/research.gd")
 const Movement = preload("movement.gd")
@@ -43,6 +44,8 @@ static func arrive(g, u: Dictionary) -> void:
 		old.projects.erase([b.id])
 		b.raising = 0
 		b.work = 1.0
+	if b.jobs.has("pads"):
+		Pads.evacuate(g, b)
 	b.project = ""
 	b.research = 0.0
 	b.trade = "hold"
@@ -78,7 +81,7 @@ static func arrive(g, u: Dictionary) -> void:
 	s.scouted.erase(b.id)
 	g.remove(u)
 	for other in s.units:
-		if other.order.target == b.id or other.breach == b.id:
+		if other.layer == "ground" and (other.order.target == b.id or other.breach == b.id):
 			Movement.stop(other)
 	if b.jobs.has("gate"):
 		Gate.close(g, old, b)

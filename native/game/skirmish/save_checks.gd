@@ -304,7 +304,7 @@ static func routes(g) -> void:
 		var planners := {}
 		var moved := false
 		for u in side.units:
-			if u.inside:
+			if u.inside or u.layer == "air":
 				continue
 			if not planners.has(u.radius):
 				planners[u.radius] = Routes.new(layout, u.radius - CLEARANCE_EPSILON)

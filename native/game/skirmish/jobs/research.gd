@@ -122,9 +122,9 @@ static func unit(side, u: Dictionary) -> void:
 	u.range = stats.range
 	if u.kind in ["siege", "frigate"]:
 		u.range *= side.boost("barrels")
-	u.interval = stats.interval * side.boost("loaders")
+	u.interval = stats.interval if u.layer == "air" else stats.interval * side.boost("loaders")
 	u.cooldown = minf(u.cooldown, u.interval)
-	if u.armor in ["light", "heavy"]:
+	if u.layer == "ground" and u.armor in ["light", "heavy"]:
 		vehicle(side, u, stats.health)
 		u.health = u.max_hp
 

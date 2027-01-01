@@ -23,6 +23,7 @@ run native --script res://tests/skirmish_match_test.gd -- "$PWD/examples/maps/fo
 suites=(
   architecture
   skirmish_catalogs
+  skirmish_air
   skirmish_base
   skirmish_routes
   skirmish_industry

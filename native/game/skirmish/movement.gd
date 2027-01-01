@@ -80,7 +80,7 @@ static func order(g, side, ids: Array, type: String, pos: Vector2, target := 0) 
 static func _formation(g, side, selected: Dictionary, group: Array, pos: Vector2) -> Dictionary:
 	var reserved := []
 	for u in side.units:
-		if not selected.has(u.id):
+		if u.layer == "ground" and not selected.has(u.id):
 			reserved.append(u.destination if u.moving else u.pos)
 	var routes := {}
 	var planners := {}
@@ -226,7 +226,7 @@ static func approach(g, side, ids: Array, target: Dictionary, type: String, capa
 		var u: Dictionary = g.find(id)
 		if u.get("owner") != side.id or not u.has("order") or u.inside or u.refitting:
 			return "Choose available units of your own"
-		if capability and capability not in u.can:
+		if u.layer != "ground" or (capability and capability not in u.can):
 			return "Choose a squad that can do this"
 		var path := contact_path(g, u, target)
 		if path.is_empty():

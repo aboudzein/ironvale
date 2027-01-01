@@ -1,4 +1,6 @@
 extends RefCounted
+const Flight = preload("jobs/flight.gd")
+const Pads = preload("jobs/pads.gd")
 ## A match owns all authoritative state. Arrays and the id index reference
 ## the same records. Appending and erasing preserve permanent id order.
 const Rules = preload("res://game/rules.gd")
@@ -186,6 +188,13 @@ func structure(s: Faction, kind: String, pos: Vector2, angle := 0.0, ready := tr
 		"breaches": [], "spell": {}, "applied": [], "project": "", "research": 0.0, "finished": [],
 		"trade": "hold", "freight": [], "replacements": 0,
 	}
+	if b.jobs.has("pads"):
+		b.pads = []
+		b.booked = []
+	if stats.has("rounds"):
+		b.rounds = 0
+	if stats.get("look") == "flak":
+		b.bursts = 0
 	register(s, b, structures, s.buildings)
 	if b.jobs.has("weapon"):
 		shooters.append(b)
@@ -233,6 +242,11 @@ func finish_site(b: Dictionary) -> void:
 	b.hp += stats.health - b.max_hp
 	b.max_hp = stats.health
 	b.charge += stats.shield - b.stats.shield if b.level > 1 else stats.shield
+	if b.jobs.has("pads"):
+		while b.pads.size() < stats.pads:
+			b.pads.append(0)
+	if stats.has("rounds"):
+		b.rounds += stats.rounds - (b.stats.rounds if b.level > 1 else 0)
 	b.stats = stats
 	if side(b.owner).researched:
 		Research.building(b, side(b.owner).researched)
@@ -258,10 +272,15 @@ func spawn(s: Faction, kind: String, pos: Vector2, angle := 0.0, restoring := fa
 	}, true)
 	if s.researched:
 		Research.unit(s, u)
+	if u.layer == "air":
+		Pads.initialize(u)
+		s.aircraft.append(u)
+	elif u.weapon == "flak":
+		u.bursts = 0
 	register(s, u, units, s.units)
 	if not restoring and "hack" in u.can:
 		Hack.create(self, s, 0, u.id)
-	if u.damage:
+	if u.damage and u.layer == "ground":
 		shooters.append(u)
 	if kind == "vanguard":
 		s.vanguard = u.id
@@ -277,6 +296,8 @@ func remove(record: Dictionary) -> void:
 	_records.erase(record.id)
 	shooters.erase(record)
 	if record.has("ready"):
+		if record.jobs.has("pads"):
+			Pads.evacuate(self, record)
 		gate_walls.erase(record.id)
 		structures.erase(record)
 		s.buildings.erase(record)
@@ -292,7 +313,7 @@ func remove(record: Dictionary) -> void:
 			remove(find(record.truck))
 		for id in record.freight.duplicate():
 			remove(find(id))
-	elif record.has("home"):
+	elif record.has("rig"):
 		if record.kind == "freight" and find(record.home):
 			find(record.home).freight.erase(record.id)
 		trucks.erase(record)
@@ -303,6 +324,9 @@ func remove(record: Dictionary) -> void:
 			if bunker:
 				bunker.garrison.erase(record.id)
 			record.inside = 0
+		if record.layer == "air":
+			Pads.release(self, record)
+			s.aircraft.erase(record)
 		units.erase(record)
 		s.units.erase(record)
 		if record.id == s.vanguard:
@@ -324,7 +348,11 @@ func refresh(s: Faction, layout := false) -> void:
 
 
 func index_field(s: Faction) -> void:
-	var records := s.buildings + s.intel.mobiles + s.trucks
+	var ground := s.intel.mobiles
+	if s.aircraft:
+		ground = ground.filter(func(u): return u.armor != "air")
+	s.sky = Targets.new(s.aircraft.filter(func(u): return u.armor == "air"))
+	var records := s.buildings + ground + s.trucks
 	records.sort_custom(func(a, b): return a.id < b.id)
 	s.field_records = records
 	s.field = Targets.new(records)
@@ -373,6 +401,9 @@ func _step() -> void:
 	var arrivals := []
 	var breaches := {}
 	for u in units:
+		if u.layer == "air":
+			Flight.step(self, side(u.owner), u)
+			continue
 		if u.refitting:
 			Refit.step(self, u)
 			continue
@@ -400,6 +431,8 @@ func _step() -> void:
 			if war_ticks % 1800 == 0:
 				Shield.step(s)
 		Weapon.step(self)
+	elif dead:
+		Weapon.resolve(self)
 	_observe()
 
 

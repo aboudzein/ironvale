@@ -105,7 +105,7 @@ static func _service(g, side, b: Dictionary) -> void:
 	var reach: float = b.stats.reach if infantry else BAY_REACH
 	var bays: int = b.stats.get("bays", 0)
 	for t in side.field.candidates(b.pos, reach):
-		if not t.has("order") or t.hp >= t.max_hp or t.mending or t.refitting or t.moving:
+		if not t.has("order") or t.layer == "air" or t.hp >= t.max_hp or t.mending or t.refitting or t.moving:
 			continue
 		if (t.armor == "soldier") != infantry or Terrain.distance(b.pos, t.pos) > reach:
 			continue
@@ -153,7 +153,7 @@ static func _crew(g, side) -> void:
 
 static func _retreat(g, side) -> void:
 	for u in side.units:
-		if u.inside or u.refitting:
+		if u.layer == "air" or u.inside or u.refitting:
 			continue
 		if u.retreating:
 			var site: Dictionary = g.find(u.order.target)

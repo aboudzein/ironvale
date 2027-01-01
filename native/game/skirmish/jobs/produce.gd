@@ -1,4 +1,5 @@
 extends RefCounted
+const Pads = preload("pads.gd")
 const Units = preload("res://game/catalogs/units.gd")
 const Terrain = preload("res://game/terrain.gd")
 const Rules = preload("res://game/rules.gd")
@@ -15,6 +16,8 @@ static func train(side, b: Dictionary, kind: String) -> String:
 		return b.why
 	if b.level < spec.level:
 		return "Upgrade to level %d" % spec.level
+	if b.jobs.has("pads") and Pads.available(b) < 0:
+		return "Every pad is taken"
 	if b.queue.size() >= QUEUE:
 		return "Production queue full"
 	if side.credits < spec.price:
@@ -27,6 +30,8 @@ static func train(side, b: Dictionary, kind: String) -> String:
 	side.alloy -= spec.alloy
 	side.crew_used += spec.crew
 	b.queue.append(kind)
+	if b.jobs.has("pads"):
+		b.booked.append(Pads.available(b))
 	return ""
 
 
@@ -34,6 +39,8 @@ static func cancel(side, b: Dictionary) -> String:
 	if not b or b.queue.is_empty():
 		return "Nothing queued"
 	var spec := Units.spec(b.queue.pop_back())
+	if b.jobs.has("pads"):
+		b.booked.pop_back()
 	side.credits += spec.price
 	side.alloy += spec.alloy
 	side.crew_used -= spec.crew
@@ -55,6 +62,8 @@ static func rally(b: Dictionary, pos: Vector2) -> String:
 
 
 static func rollout(g, side, b: Dictionary, kind: String) -> bool:
+	if b.jobs.has("pads"):
+		return Pads.roll(g, side, b, kind)
 	var radius: float = Units.spec(kind).radius
 	var planner: Routes = g.planner(side.id, radius)
 	var doors := []
@@ -96,7 +105,7 @@ static func _rally(side, u: Dictionary, point: Vector2) -> bool:
 # Leave guards, refits and any units with pending orders alone.
 static func _clear_door(g, side, b: Dictionary, doors: Array, radius: float) -> void:
 	for u in side.units:
-		if u.inside or u.moving or u.refitting or u.retreating or u.order.type != "hold":
+		if u.layer != "ground" or u.inside or u.moving or u.refitting or u.retreating or u.order.type != "hold":
 			continue
 		if not doors.any(func(p): return Terrain.distance(u.pos, p) < radius + u.radius + 8):
 			continue
@@ -110,7 +119,7 @@ static func _clear_door(g, side, b: Dictionary, doors: Array, radius: float) -> 
 
 static func _occupied(g, p: Vector2, radius: float) -> bool:
 	for u in g.units:
-		if not u.inside and (Terrain.distance(u.pos, p) < radius + u.radius + 8 \
+		if u.layer == "ground" and not u.inside and (Terrain.distance(u.pos, p) < radius + u.radius + 8 \
 				or (u.moving and Terrain.distance(u.destination, p) < radius + u.radius + 8)):
 			return true
 	for i in Terrain.SUPPLIES.size():
