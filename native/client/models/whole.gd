@@ -54,6 +54,7 @@ void vertex() {
 
 static var _meshes := {}
 static var _paint: ShaderMaterial
+static var _followers := {}
 static var _table: Table
 static var _stale: Array = []
 
@@ -251,6 +252,23 @@ static func paint() -> ShaderMaterial:
 		_table = Table.new(SPAN)
 		_paint.set_shader_parameter(&"table", _table.texture)
 	return _paint
+
+
+## A material with this shader that moves every part as the paint does. Anything laid
+## over a building needs it, or it stays behind in the pose the mesh was baked in. On
+## a mesh that was not joined it changes nothing.
+##
+## The shader must not have instance uniforms of its own. All materials of one node
+## share the numbers behind them, and `line` has to come first in each.
+static func follower(source: Shader) -> ShaderMaterial:
+	paint()
+	if not _followers.has(source):
+		_followers[source] = Shader.new()
+		_followers[source].code = source.code.replace("void vertex() {", MOVES)
+	var laid := ShaderMaterial.new()
+	laid.shader = _followers[source]
+	laid.set_shader_parameter(&"table", _table.texture)
+	return laid
 
 
 # Posing --------------------------------------------------------------------------

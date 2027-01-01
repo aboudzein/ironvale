@@ -17,6 +17,7 @@ const Camera = preload("res://client/input/camera.gd")
 const Coat = preload("res://client/models/coat.gd")
 const Forge = preload("res://client/models/forge.gd")
 const Library = preload("res://client/models/library.gd")
+const Whole = preload("res://client/models/whole.gd")
 const MASK = preload("grip_mask.gdshader")
 const EDGE = preload("grip_edge.gdshader")
 const GLOW = preload("grip_glow.gdshader")
@@ -33,8 +34,10 @@ class Grip:
 	var spells: Array = []
 	var own := false
 	var model: Node3D
-	var mask: ShaderMaterial
-	var edge: ShaderMaterial
+	# One pair of coats for a joined building and one for a part that stands alone,
+	# each made when it is first needed.
+	var masks := {}
+	var edges: Array[ShaderMaterial] = []
 	var clad: Array[MeshInstance3D] = []
 	var props: Array[Node3D] = []
 	# What has to hear the time, and what sits on a turret that turns.
@@ -96,9 +99,12 @@ func _hold(hold, actor, clock: float) -> void:
 			work = maxf(work, guest.work)
 		if work != grip.work:
 			grip.work = work
-			grip.edge.set_shader_parameter(&"work", work)
-	grip.edge.set_shader_parameter(&"clock", clock)
-	grip.mask.set_shader_parameter(&"clock", clock)
+			for edge in grip.edges:
+				edge.set_shader_parameter(&"work", work)
+	for edge in grip.edges:
+		edge.set_shader_parameter(&"clock", clock)
+	for mask: ShaderMaterial in grip.masks.values():
+		mask.set_shader_parameter(&"clock", clock)
 	for glow in grip.glows:
 		glow.set_shader_parameter(&"clock", clock)
 	if grip.tips:
@@ -116,25 +122,14 @@ func _free(grip: Grip) -> void:
 func _dress(hold, actor) -> Grip:
 	var grip := Grip.new()
 	var tint := MINE if hold.own else THEIRS
-	var inside: bool = hold.inside
 	var top: float = Library.height(actor.kind, maxi(1, actor.level))
 	grip.model = actor.node
-	grip.edge = ShaderMaterial.new()
-	grip.edge.shader = EDGE
-	grip.edge.render_priority = 2
-	grip.edge.set_shader_parameter("tint", tint)
-	grip.edge.set_shader_parameter("top", top)
-	grip.edge.set_shader_parameter("way", (STANDS if inside else CLIMBS) if hold.own else (BEATS if inside else BLINKS))
-	grip.mask = ShaderMaterial.new()
-	grip.mask.shader = MASK
-	grip.mask.render_priority = 1
-	grip.mask.next_pass = grip.edge
-	grip.mask.set_shader_parameter("tint", tint)
-	grip.mask.set_shader_parameter("top", top)
-	grip.mask.set_shader_parameter("wash", 0.0 if hold.own or not inside else 0.05)
 	for part: MeshInstance3D in actor.node.find_children("*", "MeshInstance3D", true, false):
 		if _solid(part):
-			part.material_overlay = grip.mask
+			var joined := part.name == &"Whole"
+			if not grip.masks.has(joined):
+				_mix(grip, joined, hold, tint, top)
+			part.material_overlay = grip.masks[joined]
 			grip.clad.append(part)
 	for guest in hold.guests:
 		if guest.state == "connected":
@@ -142,11 +137,42 @@ func _dress(hold, actor) -> Grip:
 	return grip
 
 
+## The mask and the edge behind it. Only those of a joined building read the table, so
+## that a gun with moving barrels keeps the numbers of its own.
+func _mix(grip: Grip, joined: bool, hold, tint: Color, top: float) -> void:
+	var edge := _coat(EDGE, joined, 2)
+	edge.set_shader_parameter("tint", tint)
+	edge.set_shader_parameter("top", top)
+	edge.set_shader_parameter("way", (STANDS if hold.inside else CLIMBS) if hold.own else (BEATS if hold.inside else BLINKS))
+	var mask := _coat(MASK, joined, 1)
+	mask.next_pass = edge
+	mask.set_shader_parameter("tint", tint)
+	mask.set_shader_parameter("top", top)
+	mask.set_shader_parameter("wash", 0.0 if hold.own or not hold.inside else 0.05)
+	mask.set_shader_parameter("scan", float("investigate" in hold.spells))
+	grip.masks[joined] = mask
+	grip.edges.append(edge)
+
+
+static func _coat(shader: Shader, joined: bool, order: int) -> ShaderMaterial:
+	var paint := Whole.follower(shader) if joined else ShaderMaterial.new()
+	if not joined:
+		paint.shader = shader
+	paint.render_priority = order
+	return paint
+
+
+## Everything painted, which is one mesh for nearly every building. The parts joined in
+## it are still there as nodes, but they draw nothing. A battery's gun has a finish of
+## its own, which only adds the recoil.
+##
 ## Cloth and slag move in shaders of their own, and an outline can't follow them. The
 ## vehicle on a line comes and goes, half cut and in a skin of its own.
 static func _solid(part: MeshInstance3D) -> bool:
-	return part.name != &"Contact" and part.get_parent().name != &"Workpiece" and part.mesh.surface_get_material(0) == Coat.stock() \
-		and (part.material_override == null or part.material_override == Coat.material())
+	if part.name == &"Contact" or part.get_parent().name == &"Workpiece" or part.has_meta(&"joined"):
+		return false
+	var paint := part.mesh.surface_get_material(0)
+	return (paint == Coat.stock() or paint == Whole.paint() or part.name == &"Turret") and (part.material_override == null or part.material_override == Coat.worn(paint))
 
 
 func _mark(grip: Grip, op: String, actor, tint: Color, top: float) -> void:
@@ -180,8 +206,6 @@ func _mark(grip: Grip, op: String, actor, tint: Color, top: float) -> void:
 		"siphon":
 			var coins := _light(grip, COINS, GOLD, _card())
 			coins.transform = Transform3D(Basis.from_scale(Vector3(0.24, 0.42, 1)), at + Vector3(0, top + 0.34, 0))
-		"investigate":
-			grip.mask.set_shader_parameter("scan", 1.0)
 
 
 func _light(grip: Grip, shape: int, tint: Color, mesh: Mesh) -> MeshInstance3D:

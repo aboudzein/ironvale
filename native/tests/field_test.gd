@@ -719,10 +719,10 @@ func _breaches() -> void:
 	_play(stage, field, TICK * 2)
 	_check(field.grip.find(gun.id).model == field.estate.find(gun.id).node and field.grip.find(gun.id).clad[0].material_overlay != null, "The new model isn't marked")
 	# A paused game holds the picture.
-	var before := [field.grip.find(gun.id).edge.get_shader_parameter("clock"), field.grip.count()]
+	var before := [field.grip.find(gun.id).edges[0].get_shader_parameter("clock"), field.grip.count()]
 	for i in 3:
 		field.present(Marks.blank(), [], 0.0)
-	_check([field.grip.find(gun.id).edge.get_shader_parameter("clock"), field.grip.count()] == before, "A break-in goes on while the game is paused")
+	_check([field.grip.find(gun.id).edges[0].get_shader_parameter("clock"), field.grip.count()] == before, "A break-in goes on while the game is paused")
 	field.free()
 
 
