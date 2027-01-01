@@ -2,7 +2,7 @@
 
 [Play on desktop](#play-on-desktop) · [Skirmish](#play-a-skirmish) · [Buildings](#what-you-can-build) · [How a base works](#how-a-base-works) · [Hackers](#hack-and-be-hacked) · [Aircraft](#fight-in-the-air) · [Standing orders](#standing-orders) · [Wave modes](#no-rush-and-classic) · [Controls](#controls) · [Maps](MAPS.md) · [Roadmap](ROADMAP.md) · [Make an extension](native/EXTENSIONS.md) · [Architecture](ARCHITECTURE.md) · [Contribute](CONTRIBUTING.md)
 
-![A Vale Command base in Skirmish, with its sidebar, guns on the west side and tanks forming up](.github/skirmish.jpg)
+![A Vale Command base in Skirmish, with its sidebar, jets on the pads of an Airfield and guns against tanks and aircraft](.github/skirmish.jpg)
 
 Ironvale is an open-source 3D real-time strategy game built in Godot. Build a base, wall it in, run it with standing orders, hack your rival, bomb them from the air and destroy the Cinder Union before it destroys you. It runs offline on Linux and Apple silicon Macs.
 
@@ -118,7 +118,7 @@ Build an **Airfield** and train aircraft there. They fly straight over walls, hi
 
 Press **O** and the base looks after itself while you fight.
 
-![The standing orders page, with army targets, building levels, hackers, research, rules and the order of power cuts](.github/standing-orders.jpg)
+![The first page of the standing orders, with army targets, building levels, rules and the order of power cuts. A second page is for aircraft, hackers and trade](.github/standing-orders.jpg)
 
 - **Army targets.** Set how many of each unit you want. Losses are replaced until you have them again.
 - **Building levels.** Choose the level each kind of building should reach.
