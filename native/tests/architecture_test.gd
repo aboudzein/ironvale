@@ -30,6 +30,9 @@ func _check(ok: bool, message: String) -> void:
 
 
 func _initialize() -> void:
+	# Intel's driver rounds a vertex differently in the pass for depth than in the one for
+	# color, and then draws neither. Half of the buildings in 0.13 had holes there.
+	_check(not ProjectSettings.get_setting("rendering/driver/depth_prepass/enable"), "A depth pre-pass leaves holes in models on Intel graphics")
 	_fixtures()
 	var files := {}
 	for layer in ALLOWED:

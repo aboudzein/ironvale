@@ -79,6 +79,8 @@ A [match](native/game/skirmish/skirmish.gd) owns two [sides](native/game/skirmis
 
 A graphics card compiles a shader the first time something is drawn with it, and that can take longer than several frames. [rehearsal.gd](native/client/skirmish/rehearsal.gd) therefore draws one of everything into a small hidden picture beforehand: in quiet moments of the menus, then behind the loading picture. Anything new that is drawn in its own way needs a step there, and its [test](native/tests/rehearsal_test.gd) names what is missing.
 
+The depth pre-pass is off. Intel's driver rounds vertices differently in that pass than in the one for color, and the surfaces in between are never drawn. Software drawing and Apple chips don't show it, so look at new models on a real Linux machine as well.
+
 The [console](native/client/skirmish/console/) reads cards, hints and panels from the rules files. [commands.gd](native/client/skirmish/commands.gd) turns clicks and keys into commands and holds what belongs to the screen, such as the selection and control groups.
 
 The [match tests](native/tests/skirmish_match_test.gd) play whole games on the bundled maps and Foundry Plains, and [union-matches.sh](scripts/union-matches.sh) runs tournaments between commanders.
