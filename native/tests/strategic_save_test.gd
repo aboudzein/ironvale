@@ -57,6 +57,13 @@ func _replay_strategic(owner: String) -> void:
 		var bad := data.duplicate(true)
 		bad.strategic.launches[0].merge(patch, true)
 		check(Save.restore(bad) == null, "Reject corrupt flight")
+	for field in ["sweeps", "shields"]:
+		var bad := data.duplicate(true)
+		bad.strategic[field][0].radius = 99999
+		check(Save.restore(bad) == null, "Reject altered circle " + field)
+		bad = data.duplicate(true)
+		bad.strategic[field][0].left = 6000
+		check(Save.restore(bad) == null, "Reject altered duration " + field)
 	g.events.clear()
 	for i in 391:
 		g.update(Game.TICK)

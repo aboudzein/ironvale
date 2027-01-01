@@ -41,6 +41,22 @@ static func _circle(row: Variant) -> bool:
 	return row is Dictionary and Check.point(row.get("pos")) and Check.integer(row.get("radius"), 0, 100000)
 
 
+# A source may have been destroyed or upgraded since it was used.
+# Check the shape and duration against the installed levels, including packs.
+static func _effect(g, row: Dictionary, job: String) -> bool:
+	var source: Dictionary = g.find(row.id)
+	var kinds: Array = [source.kind] if source else Buildings.ids()
+	for kind in kinds:
+		if not Buildings.spec(kind).get("jobs", {}).has(job):
+			continue
+		for level in [1, 2, 3]:
+			var stats := Buildings.stats(kind, level)
+			var radius: int = stats.reach if job == "bastion" else (0 if stats.all else stats.width)
+			if row.radius == radius and row.left <= stats.lasts * 60:
+				return true
+	return false
+
+
 static func restore(g, data: Variant) -> bool:
 	if not data is Dictionary or not data.get("sticks") is Dictionary:
 		return false
@@ -56,7 +72,7 @@ static func restore(g, data: Variant) -> bool:
 				continue
 			if r.get("side") not in Check.OWNERS or not Check.integer(r.get("left"), 1, 360000):
 				return false
-			if key != "launches" and not _circle(r):
+			if key != "launches" and (not _circle(r) or not _effect(g, r, "scan" if key == "sweeps" else "bastion")):
 				return false
 	if g.phase != "combat" and (data.launches or data.sticks):
 		return false
@@ -76,7 +92,7 @@ static func restore(g, data: Variant) -> bool:
 	for scar in data.scars:
 		if not Check.point(scar.get("pos")) or not Check.number(scar.get("at"), last, g.time) or g.find(scar.id) \
 				or scar.get("kind") not in ["reactor", "missile"] or not Check.number(scar.get("reach"), 1, 100000) \
-				or not scar.get("seen") is Array or not scar.seen.all(func(owner): return owner in Check.OWNERS) \
+				or not scar.get("seen") is Array or not scar.seen or scar.seen.size() > 2 or not scar.seen.all(func(owner): return owner in Check.OWNERS) \
 				or not scar.get("domes") is Array or not scar.domes.all(_circle):
 			return false
 		last = scar.at
