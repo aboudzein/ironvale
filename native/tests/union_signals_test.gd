@@ -281,3 +281,10 @@ func _forward_bureau() -> void:
 	var copy := Commander.new()
 	_check(copy.restore(ai.snapshot()) and replacement.pos in copy.state.started and b.pos not in copy.state.started,
 			"Keep the forward building site across a save")
+	g.finish_site(replacement)
+	g.refresh(s, true)
+	s.credits = 600
+	_check(s.recruit(replacement.id) == "" and s.hack(s.hackers[0].id, "defend") == "",
+			"Seat a defender first after a breach")
+	Signals._staff(s, copy.state, target)
+	_check(s.hackers.size() == 2 and s.credits == 0, "Fund the missing reading after two operator losses")

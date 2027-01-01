@@ -1,6 +1,7 @@
 extends RefCounted
 ## Decide from our own alerts, crew, and the buildings on our map.
 const Base = preload("base.gd")
+const Buildings = preload("res://game/catalogs/structures.gd")
 const Terrain = preload("res://game/terrain.gd")
 
 
@@ -68,28 +69,40 @@ static func guard(s, state: Dictionary, hire := true) -> void:
 		state.next_switch = now + 900
 
 
+# Shadow needs a reading early. Other styles can afford to try the
+# farther approaches, but should not keep sacrificing field operators.
+static func stranded(s, state: Dictionary) -> bool:
+	return state.offensive and not state.has("report") and s.lost.get("operator", 0) >= (2 if state.style == "shadow" else 6)
+
+
 # After losing both approaches, move the Bureau onto explored ground.
 # Keep the same slot in the plan and pay for the replacement through
 # normal construction. A traced Bureau here is much easier to attack.
+static func forward_site(s, state: Dictionary, site: Dictionary, target: Vector2) -> Vector2:
+	var back: Vector2 = ((site.pos - target) * Terrain.GROUND).normalized()
+	var reach: int = Buildings.stats("bureau").reach
+	for distance in [reach - 80, reach - 430]:
+		for turn in [0.0, 0.4, -0.4, 0.8, -0.8, 1.2, -1.2]:
+			var p: Vector2 = target + back.rotated(turn) * distance / Terrain.GROUND
+			if s.intel.known(p) and Base.clear(p, site.radius, state.plan.sites) and not s.problem("bureau", p):
+				return p
+	return site.pos
+
+
 static func _relocate(s, state: Dictionary, b: Dictionary, target: Vector2) -> bool:
-	if b.queue or s.builders_used >= s.builders_total or s.credits < Base.Buildings.price("bureau"):
+	if b.queue or s.builders_used >= s.builders_total or s.credits < Buildings.price("bureau"):
 		return false
-	var back: Vector2 = ((b.pos - target) * Terrain.GROUND).normalized()
 	for site in state.plan.sites:
 		if site.pos != b.pos or site.kind != "bureau":
 			continue
-		for distance in [b.stats.reach - 80, b.stats.reach - 430]:
-			for turn in [0.0, 0.4, -0.4, 0.8, -0.8, 1.2, -1.2]:
-				var p: Vector2 = target + back.rotated(turn) * distance / Terrain.GROUND
-				if not s.intel.known(p) or not Base.clear(p, b.radius, state.plan.sites) or s.problem("bureau", p):
-					continue
-				if s.sell(b.id) != "":
-					return false
-				state.started.erase(site.pos)
-				site.pos = p
-				if s.place("bureau", p) == "":
-					state.started.append(p)
-				return true
+		var p := forward_site(s, state, site, target)
+		if p == site.pos or s.sell(b.id) != "":
+			return false
+		state.started.erase(site.pos)
+		site.pos = p
+		if s.place("bureau", p) == "":
+			state.started.append(p)
+		return true
 	return false
 
 
@@ -98,8 +111,7 @@ static func _staff(s, state: Dictionary, objective: Dictionary) -> void:
 		if b.kind != "bureau" or not b.working:
 			continue
 		if Terrain.distance(b.pos, objective.pos) > b.stats.reach:
-			if state.style == "shadow" and not state.has("report") and s.lost.get("operator", 0) >= 2 \
-					and objective.id == state.goal and _relocate(s, state, b, objective.pos):
+			if objective.id == state.goal and stranded(s, state) and _relocate(s, state, b, objective.pos):
 				return
 			# Do not keep paying for an operator to scout the same defended lane.
 			if state.has("report") and s.lost.get("operator", 0) >= 2 and not state.wave:
@@ -109,7 +121,10 @@ static func _staff(s, state: Dictionary, objective: Dictionary) -> void:
 		else:
 			var wanted := 2 if state.style == "shadow" or state.get("breached") else 1
 			var seats: int = s.hackers.filter(func(h): return h.seat == b.id).size()
-			if seats < wanted and s.credits >= (1000 if seats else 300):
+			# A defender may already occupy the first seat in a rebuilt
+			# Bureau. Get the missing reading before saving for another tank.
+			var urgent := stranded(s, state)
+			if seats < wanted and s.credits >= (1000 if seats and not urgent else 300):
 				s.recruit(b.id)
 		return
 

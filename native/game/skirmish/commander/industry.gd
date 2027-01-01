@@ -3,6 +3,7 @@ extends RefCounted
 const Buildings = preload("res://game/catalogs/structures.gd")
 const Projects = preload("res://game/catalogs/projects.gd")
 const Siege = preload("siege.gd")
+const Signals = preload("signals.gd")
 const Units = preload("res://game/catalogs/units.gd")
 const Terrain = preload("res://game/terrain.gd")
 const RESTORE := ["power", "refinery", "factory", "barracks", "district", "yard",
@@ -68,6 +69,15 @@ static func _build(s, state: Dictionary, by_kind: Dictionary, occupied: Dictiona
 			if Buildings.spec(kind).power > maxi(0, spare):
 				_power(s, plants)
 				return
+			# A destroyed Bureau is already paid for in the replacement
+			# budget. Rebuild within reach if the operators never got in.
+			if kind == "bureau" and Signals.stranded(s, state) and s.scouted.has(state.goal) \
+					and s.credits >= Buildings.price(kind):
+				var target: Vector2 = s.scouted[state.goal].pos
+				if Terrain.distance(site.pos, target) > Buildings.stats(kind).reach:
+					var p := Signals.forward_site(s, state, site, target)
+					state.started[state.started.find(site.pos)] = p
+					site.pos = p
 			if _place(s, state, site) or s.credits < Buildings.price(kind):
 				return
 	if spare < 0:
