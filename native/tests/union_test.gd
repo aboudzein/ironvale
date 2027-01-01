@@ -432,6 +432,12 @@ func _standoff() -> void:
 			"Exploit a captured foothold to split the enemy guard")
 	s.size = st.limit
 	st.messengers.clear()
+	st.erase("wings")
+	st.forming = true
+	Siege.assemble(g, s, st, ai._send)
+	_check(not st.forming and st.messengers.size() == st.wave.size() and st.messengers.all(
+			func(order): return order.target == st.goal), "Change course when flanking leaves headquarters intact")
+	st.messengers.clear()
 	st.style = "shadow"
 	st.forming = true
 	st.erase("wings")

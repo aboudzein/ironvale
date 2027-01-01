@@ -468,12 +468,18 @@ func _field(g, s) -> void:
 			var target: Dictionary = s.scouted[state.goal]
 			var fresh := siege.filter(func(id): return id not in state.wave)
 			if target.hp * 3 < target.max_hp * 2 and fresh.size() >= 2:
-				var post: Vector2 = state.approach
-				for pos in state.last_positions.values():
-					if Terrain.distance(pos, target.pos) < Terrain.distance(post, target.pos):
-						post = pos
 				state.wave.append_array(fresh)
-				_send(fresh, 0, post)
+				if reserve and state.style == "armor":
+					# The same short approach as the leading armor. Give
+					# each gun its own order in case one route is blocked.
+					for id in fresh:
+						_send([id], state.goal, target.pos)
+				else:
+					var post: Vector2 = state.approach
+					for pos in state.last_positions.values():
+						if Terrain.distance(pos, target.pos) < Terrain.distance(post, target.pos):
+							post = pos
+					_send(fresh, 0, post)
 		_fight(g, s, scouts)
 		return
 	if not state.initial and state.raid and g.tick >= state.sweep:

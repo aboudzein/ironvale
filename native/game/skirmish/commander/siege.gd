@@ -202,6 +202,14 @@ static func assemble(g, s, state: Dictionary, send: Callable) -> void:
 		# Use it to split the defense instead of circling the base.
 		if s.size > state.limit and not state.guarded:
 			rear_assault = false
+		# If repeated flanking moves have barely scratched headquarters,
+		# send the large battery straight in from its forward position.
+		if rear_assault and state.limit == 22 and g.time >= REINFORCE and state.sortie >= 4 \
+				and target.hp * 3 >= target.max_hp * 2:
+			state.forming = false
+			state.reason = "Break through from the forward battery"
+			_focus(state, target, send)
+			return
 		# Skip the long detour past a recalled guard when only a
 		# few hits are needed. Forward armor already turns straight in.
 		# Large can cover both approaches with its second production line.
