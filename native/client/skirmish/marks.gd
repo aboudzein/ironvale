@@ -1,0 +1,661 @@
+extends Node2D
+## What a commander needs to know, drawn flat over the field: selection, health,
+## orders, ranges, rally points, the ghost's price or problem, warnings over
+## buildings that stand still, and where something just happened. Sizes are in
+## screen pixels, so everything stays sharp at every zoom and camera turn.
+##
+## `view` is what the player is doing. Commands writes it, and field.gd, ghost.gd
+## and this file read it:
+##
+##   selected   ids of selected units or buildings, of either side
+##   hover      the id under the pointer, or 0
+##   pointer    the map point under the mouse, or (-1, -1)
+##   marquee    a box being dragged, in screen pixels
+##   placing    the building in hand, or ""     valid, issue   whether it fits, and why not
+##   angle      radians, for a gate             from           where a wall drag began, or (-1, -1)
+##   targeting  choosing an airstrike target
+##   rallying   choosing a rally point          planning       marking sites for standing orders
+##   intent     what a right click would do here: move, attack, guard, mend, repair,
+##              capture, enter, rally, or "" when it would do nothing
+##   hint       a line of help for the current mode, or ""
+const Arsenal = preload("res://client/models/arsenal.gd")
+const Camera = preload("res://client/input/camera.gd")
+const Combat = preload("res://game/combat.gd")
+const Effects = preload("res://client/world/effects.gd")
+const Ghost = preload("ghost.gd")
+const Glyphs = preload("glyphs.gd")
+const Ink = preload("res://client/world/ink.gd")
+const Library = preload("res://client/models/library.gd")
+const Structures = preload("res://game/catalogs/structures.gd")
+const Terrain = preload("res://game/terrain.gd")
+const Units = preload("res://game/catalogs/units.gd")
+const FONT = preload("res://assets/fonts/BarlowCondensed-Bold.ttf")
+const BODY = preload("res://assets/fonts/Barlow-SemiBold.ttf")
+const CYAN := Color("81eaff")
+const GOLD := Color("ffca54")
+const GREEN := Color("8df9a3")
+const AMBER := Color("ffb443")
+const RED := Color("ff6c59")
+const MUTED := Color("aebcc4")
+const DARK := Color("101b24dc")
+const TINTS := {"move": CYAN, "attack": RED, "guard": GREEN, "mend": GREEN, "repair": GREEN, "capture": GOLD, "enter": GOLD, "rally": GOLD, "hold": CYAN}
+const FORTS := ["wall", "gate"]
+## A unit keeps its bar this long after the last hit.
+const SORE := 5.0
+const PING := 3.2
+const NOWHERE := Vector2(-1, -1)
+
+var _game
+var _camera: Camera
+var _field
+var _view := {}
+var _clock := 0.0
+var _hurt := {}
+var _pings: Array[Dictionary] = []
+var _notes: Array[Dictionary] = []
+
+
+static func blank() -> Dictionary:
+	return {"selected": [], "hover": 0, "pointer": NOWHERE, "marquee": Rect2(), "placing": "", "angle": 0.0,
+		"from": NOWHERE, "valid": false, "issue": "", "targeting": false, "planning": false, "rallying": false,
+		"intent": "", "hint": ""}
+
+
+func setup(game, camera: Camera, field) -> void:
+	_game = game
+	_camera = camera
+	_field = field
+
+
+func present(view: Dictionary, events: Array, clock: float) -> void:
+	_view = view
+	_clock = clock
+	for event: Dictionary in events:
+		match event.type:
+			"hit": _hurt[event.id] = clock
+			"alert":
+				if event.side == "player":
+					_pings.append({"pos": event.pos, "kind": event.kind, "start": clock})
+			"delivery", "pickup":
+				if event.side == "player":
+					_note(event.pos, "+%d" % event.amount, GOLD if event.type == "delivery" else GREEN)
+			"refitted":
+				if event.side == "player":
+					_note(event.pos, "Mk %d fitted" % event.level, GOLD)
+			"taken":
+				if event.side == "player":
+					_note(event.pos, Structures.spec(event.kind).name + " captured", GOLD)
+			"trained":
+				if event.side == "player":
+					_note(event.pos, Units.spec(event.kind).name + " ready", CYAN)
+	_pings = _pings.filter(func(ping: Dictionary) -> bool: return clock - ping.start < PING)
+	_notes = _notes.filter(func(note: Dictionary) -> bool: return clock - note.start < 1.5)
+	queue_redraw()
+
+
+func _note(pos: Vector2, text: String, tint: Color) -> void:
+	_notes.append({"pos": pos, "text": text, "tint": tint, "start": _clock})
+
+
+func _draw() -> void:
+	if _view.is_empty():
+		return
+	var open: bool = not _camera.inspecting
+	_supplies()
+	if open:
+		_contacts()
+		_blueprints()
+		_choices()
+		_standing()
+	for note in _notes:
+		Effects._label(self, _camera.to_screen(note.pos, 0.4), (_clock - note.start) / 1.5, note.text, note.tint)
+	if open:
+		_placement()
+	_alerts()
+	var box: Rect2 = _view.marquee
+	if box.has_area():
+		draw_rect(box, Color(CYAN, 0.12))
+		draw_rect(box, CYAN, false, 1.75)
+	_pointer()
+
+
+# Lookups ----------------------------------------------------------------------
+
+func _record(id: int) -> Dictionary:
+	var found: Dictionary = _game.find(id)
+	return found if not found.is_empty() else _game.scouted.get(id, {})
+
+
+## Where something is drawn this frame, which is between two ticks for a unit.
+func _spot(record: Dictionary) -> Vector2:
+	if not record.has("ready"):
+		var actor = _field.ranks.find(record.id)
+		if actor:
+			return actor.spot
+	return record.pos
+
+
+func _shown(record: Dictionary) -> bool:
+	return record.owner == "player" or _game.sees(record.pos) or _game.scouted.has(record.id)
+
+
+func _roof(record: Dictionary) -> float:
+	if record.has("ready"):
+		return Library.height(record.kind, maxi(1, record.level))
+	return 0.34 if record.get("kind", "") in ["rifle", "rocket", "engineer"] else (0.62 if record.has("home") else 0.50)
+
+
+func _on_field(at: Vector2, margin := 60.0) -> bool:
+	return _camera.field_rect().grow(margin).has_point(at)
+
+
+# Ground marks -----------------------------------------------------------------
+
+func _ring(pos: Vector2, radius: float, tint: Color, fill := 0.0, dashes := false) -> void:
+	if radius <= 0.0:
+		return
+	var at := _camera.to_screen(pos)
+	var r := radius * _camera.zoom
+	draw_set_transform(at, 0, Vector2(1, Terrain.ASPECT))
+	if fill > 0.0:
+		draw_circle(Vector2.ZERO, r, Color(tint, fill))
+	if dashes:
+		# Keep the dashes the same length on screen at any zoom.
+		var count := clampi(roundi(r * TAU / 26.0), 12, 220)
+		for i in count:
+			var start := TAU * i / count
+			draw_arc(Vector2.ZERO, r, start, start + TAU / count * 0.58, 5, DARK, 4.5, true)
+			draw_arc(Vector2.ZERO, r, start, start + TAU / count * 0.58, 5, tint, 2.0, true)
+	else:
+		draw_circle(Vector2.ZERO, r, Color("121f2985"), false, 4.5, true)
+		draw_circle(Vector2.ZERO, r, tint, false, 2.0, true)
+	draw_set_transform_matrix(Transform2D.IDENTITY)
+
+
+## Four corners around a footprint, turned like the building itself.
+func _corners(pos: Vector2, half: Vector2, turn: float, tint: Color, strong: bool) -> void:
+	var points := PackedVector2Array()
+	for corner: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
+		points.append(_camera.to_screen(pos + (corner * half).rotated(-turn) / Terrain.GROUND))
+	for i in 4:
+		var at := points[i]
+		var arms := PackedVector2Array([at.lerp(points[(i + 3) % 4], 0.24), at, at.lerp(points[(i + 1) % 4], 0.24)])
+		draw_polyline(arms, DARK, 6.0 if strong else 4.0, true)
+		draw_polyline(arms, tint, 2.6 if strong else 1.5, true)
+
+
+func _brackets(record: Dictionary, tint: Color, strong: bool) -> void:
+	if not record.has("ready"):
+		var radius: float = 34.0 if record.get("kind", "") in ["rifle", "rocket", "engineer"] else (58.0 if record.get("kind", "") == "siege" else 50.0)
+		var at := _camera.to_screen(_spot(record))
+		var r := maxf(radius * _camera.zoom, 9.0)
+		draw_set_transform(at, 0, Vector2(1, Terrain.ASPECT))
+		for i in 4:
+			var start := PI * 0.5 * i + PI * 0.25 - 0.52
+			draw_arc(Vector2.ZERO, r, start, start + 1.04, 10, DARK, 5.0 if strong else 3.5, true)
+			draw_arc(Vector2.ZERO, r, start, start + 1.04, 10, tint, 2.4 if strong else 1.4, true)
+		draw_set_transform_matrix(Transform2D.IDENTITY)
+	elif record.kind in FORTS:
+		_corners(record.pos, Vector2(82 if record.kind == "gate" else 30, 24), -record.angle, tint, strong)
+	else:
+		_corners(record.pos, Vector2.ONE * (record.radius + 6.0), Arsenal.YAW, tint, strong)
+
+
+func _choices() -> void:
+	if _view.placing != "" or _view.targeting:
+		return
+	var chosen := []
+	for id: int in _view.selected:
+		var record := _record(id)
+		if not record.is_empty() and _shown(record):
+			chosen.append(record)
+	var single: bool = chosen.size() == 1
+	var squad := chosen.filter(func(record: Dictionary) -> bool: return record.has("order") and record.owner == "player")
+	_orders(squad)
+	for record: Dictionary in chosen:
+		if single:
+			_reach(record)
+		_brackets(record, CYAN if record.owner == "player" else RED, true)
+		if record.has("rally") and record.owner == "player" and record.rally != NOWHERE:
+			_rally(record)
+	var hover := _record(_view.hover)
+	if not hover.is_empty() and _view.hover not in _view.selected and _shown(hover):
+		_brackets(hover, Color(CYAN if hover.owner == "player" else RED, 0.85), false)
+
+
+## What the one selected thing can reach: fire, repairs, sight, cover or the haul.
+func _reach(record: Dictionary) -> void:
+	var at := _spot(record)
+	if record.has("order"):
+		_ring(at, record.get("range", 0.0), CYAN, 0.05)
+		return
+	if record.has("home"):
+		return
+	var stats: Dictionary = record.stats
+	var live: bool = record.working
+	if stats.get("reach", 0) > 0:
+		_ring(at, stats.reach, GREEN, 0.05, true)
+	if stats.get("range", 0) > 0:
+		var wide: bool = record.kind == "radar"
+		_ring(at, stats.range, CYAN if live else RED, 0.0 if wide else 0.06, wide or record.kind == "shield")
+	if stats.get("minimum", 0) > 0:
+		_ring(at, stats.minimum, RED, 0.05)
+	if record.kind == "bunker" and not record.garrison.is_empty():
+		var far := 0.0
+		for id: int in record.garrison:
+			far = maxf(far, _game.find(id).get("range", 0.0))
+		_ring(at, far + stats.get("bonus", 50), CYAN, 0.06)
+	var truck: Dictionary = _game.find(record.get("truck", 0))
+	if not truck.is_empty() and Terrain.inside(truck.dock):
+		var start := _camera.to_screen(truck.dock)
+		for point: Vector2 in _field.estate.route(truck).slice(1):
+			var end := _camera.to_screen(point)
+			_path(start, end, GOLD, 0.9)
+			start = end
+		_ring(truck.ore, 73, GOLD)
+
+
+func _path(start: Vector2, end: Vector2, tint: Color, alpha: float) -> void:
+	draw_dashed_line(start, end, Color(DARK, alpha * 0.8), 4.0, 9, true, true)
+	draw_dashed_line(start, end, Color(tint, alpha), 1.9, 9, true, true)
+
+
+## Each unit's route in the colour of its order, ending in the order's own mark.
+## A large group shares one line, or the field disappears under them.
+func _orders(units: Array) -> void:
+	var ends := {}
+	var many: bool = units.size() > 8
+	var middle := Vector2.ZERO
+	for unit: Dictionary in units:
+		middle += _spot(unit) / units.size()
+	for unit: Dictionary in units:
+		var type: String = unit.order.type
+		var target := _record(unit.order.target)
+		if type == "hold" or (not unit.moving and target.is_empty()):
+			continue
+		var tint: Color = TINTS.get(type, CYAN)
+		var goal: Vector2 = target.pos if not target.is_empty() and _shown(target) else (unit.destination if unit.moving else unit.order.pos)
+		if not many:
+			var start := _camera.to_screen(_spot(unit))
+			for point: Vector2 in unit.path:
+				var end := _camera.to_screen(point)
+				_path(start, end, tint, 0.85)
+				start = end
+			if not target.is_empty():
+				_path(start, _camera.to_screen(goal, 0.15), tint, 0.5)
+		var key := [type, unit.order.target if not target.is_empty() else unit.order.pos]
+		if not ends.has(key):
+			ends[key] = [goal if many or not target.is_empty() else unit.destination, tint, target]
+		if target.is_empty() and unit.moving:
+			var spot := _camera.to_screen(unit.destination)
+			Ink.ellipse(self, spot, 7.0, Terrain.ASPECT, Color(DARK, 0.8), 4.0)
+			Ink.ellipse(self, spot, 7.0, Terrain.ASPECT, tint, 1.8)
+	for key: Array in ends:
+		var tint: Color = ends[key][1]
+		var target: Dictionary = ends[key][2]
+		var at := _camera.to_screen(ends[key][0])
+		if many:
+			_path(_camera.to_screen(middle), at, tint, 0.9)
+		if target.is_empty():
+			Ink.ellipse(self, at, 15.0 + 5.0 * sin(_clock * 4.0), Terrain.ASPECT, tint, 1.8)
+			Glyphs.badge(self, key[0], at - Vector2(0, 26), 20.0, tint)
+		else:
+			var beat := 4.0 + 3.0 * sin(_clock * 5.0)
+			_brackets(target, tint, true)
+			Glyphs.badge(self, key[0], _camera.to_screen(target.pos, _roof(target)) - Vector2(0, 34 + beat * 0.5), 24.0, tint)
+
+
+func _rally(record: Dictionary) -> void:
+	var door: Vector3 = _field.estate.doorway(record.id)
+	var start := _camera.to_screen(record.pos)
+	if door.is_finite():
+		start = _camera.to_screen(Vector2(door.x, door.z * Terrain.ASPECT) * Camera.UNITS)
+	_path(start, _camera.to_screen(record.rally), GOLD, 0.9)
+	_flag(_camera.to_screen(record.rally), GOLD)
+
+
+func _flag(at: Vector2, tint: Color) -> void:
+	Ink.ellipse(self, at, 13, Terrain.ASPECT, DARK)
+	Ink.ellipse(self, at, 13, Terrain.ASPECT, tint, 2)
+	var tip := at - Vector2(0, 36)
+	draw_line(at, tip, DARK, 5, true)
+	draw_line(at, tip, tint, 2, true)
+	var cloth := PackedVector2Array([tip, tip + Vector2(23, 6), tip + Vector2(0, 14)])
+	draw_colored_polygon(cloth, tint)
+	cloth.append(tip)
+	draw_polyline(cloth, DARK, 1.5, true)
+
+
+## Sites and the rally point marked for standing orders, in building order.
+func _blueprints() -> void:
+	var orders: Object = _game.player.orders
+	var plans: Variant = orders.get("plans")
+	if plans is Array:
+		for i in plans.size():
+			var plan: Dictionary = plans[i]
+			var at := _camera.to_screen(plan.pos)
+			var spec := Structures.spec(plan.kind)
+			if spec.is_empty() or not _on_field(at, 120.0) or not _game.intel.known(plan.pos):
+				continue
+			var gone: bool = _view.planning and _view.placing == "" and Terrain.distance(_view.pointer, plan.pos) <= spec.radius
+			var tint := RED if gone else CYAN
+			_ring(plan.pos, spec.radius, tint, 0.10, true)
+			var title: String = "REMOVE" if gone else spec.name.to_upper()
+			var room: bool = FONT.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 40 < spec.radius * 2.0 * _camera.zoom
+			_plate(at, "%d   %s" % [i + 1, title] if room or gone else str(i + 1), tint)
+	var rally: Variant = orders.get("rally")
+	if rally is Vector2 and Terrain.inside(rally) and _game.intel.known(rally):
+		_flag(_camera.to_screen(rally), GOLD)
+
+
+# Health and state -------------------------------------------------------------
+
+func _standing() -> void:
+	for record: Dictionary in _game.structures:
+		if record.owner == "player" or _game.sees(record.pos):
+			_building(record)
+	for record: Dictionary in _game.units:
+		if not record.inside and (record.owner == "player" or _game.sees(record.pos)):
+			_mobile(record)
+	for record: Dictionary in _game.trucks:
+		if Terrain.inside(record.pos) and (record.owner == "player" or _game.sees(record.pos)):
+			_mobile(record)
+	var hover := _record(_view.hover)
+	if not hover.is_empty() and not _game.sees(hover.pos) and hover.owner != "player" and _game.scouted.has(hover.id):
+		_name(hover, _camera.to_screen(hover.pos, _roof(hover)) - Vector2(0, 14), "LAST SEEN")
+
+
+func _attention(record: Dictionary) -> bool:
+	return _view.hover == record.id or record.id in _view.selected
+
+
+func _building(record: Dictionary) -> void:
+	var fort: bool = record.kind in FORTS
+	var top := _camera.to_screen(record.pos, _roof(record) + 0.06)
+	if not _on_field(top, 90.0):
+		return
+	var focus := _attention(record)
+	var damaged: bool = record.hp < record.max_hp
+	var own: bool = record.owner == "player"
+	var wide := clampf(record.radius * 0.95 * _camera.zoom, 26.0, 130.0) if not fort else clampf(44.0 * _camera.zoom, 16.0, 60.0)
+	var y := top.y - 8.0
+	if focus or (damaged and (not fort or _clock - _hurt.get(record.id, -INF) < SORE)):
+		_bar(Vector2(top.x, y), wide, float(record.hp) / record.max_hp, own, _clock - _hurt.get(record.id, -INF))
+		if record.level > 1 and not fort:
+			_pips(Vector2(top.x + wide * 0.5 + 6, y), record.level)
+		y -= 9.0
+	elif own and record.level > 1 and not fort and _camera.zoom > 0.55:
+		_pips(_camera.to_screen(record.pos) + Vector2(record.radius * 0.94, record.radius * 0.30) * _camera.zoom, record.level)
+	if not own:
+		if focus and _view.hover == record.id:
+			_name(record, Vector2(top.x, y), "")
+		return
+	# Progress of a site or upgrade in gold, and of the unit being made in blue.
+	if record.raising > 0 and not fort:
+		_progress(Vector2(top.x, y), wide, record.work, GOLD)
+		y -= 9.0
+	elif not record.queue.is_empty() and not record.progress.is_empty():
+		_progress(Vector2(top.x, y), wide, record.progress[0], RED if record.why == "Exit blocked" else CYAN)
+		y -= 9.0
+	if record.kind == "shield" and record.working and (focus or record.charge < record.stats.shield):
+		_cells(Vector2(top.x, y - 1), record.stats.shield, record.charge, CYAN)
+		y -= 11.0
+	elif record.kind == "bunker" and (focus or not record.garrison.is_empty()):
+		_cells(Vector2(top.x, y - 1), record.stats.get("slots", 2), record.garrison.size(), GREEN)
+		y -= 11.0
+	var sign := _trouble(record)
+	if sign != "":
+		var size := clampf(30.0 * sqrt(_camera.zoom), 17.0, 30.0)
+		var tint := GREEN if sign == "mend" else AMBER
+		var beat := 1.0 if sign == "mend" else 0.82 + 0.18 * sin(_clock * 4.5)
+		Glyphs.badge(self, sign, Vector2(top.x, y - size * 0.5 - 2), size, Color(tint, beat))
+		y -= size + 6.0
+		if focus and record.why != "":
+			_plate(Vector2(top.x, y - 10), record.why, AMBER)
+			y -= 24.0
+	if _view.hover == record.id and record.id not in _view.selected:
+		_name(record, Vector2(top.x, y), "")
+
+
+## One sign for the thing that matters most over a building of the player.
+static func _trouble(record: Dictionary) -> String:
+	if record.mending:
+		return "mend"
+	if record.kind in FORTS:
+		return ""
+	if record.raising > 0:
+		return "crew" if "crew" in record.why else ""
+	if not record.on:
+		return "off"
+	if not record.powered:
+		return "power"
+	return "blocked" if record.why != "" else ""
+
+
+func _mobile(record: Dictionary) -> void:
+	var at := _spot(record)
+	var top := _camera.to_screen(at, _roof(record) + 0.05)
+	if not _on_field(top):
+		return
+	var focus := _attention(record)
+	var own: bool = record.owner == "player"
+	var sore: float = _clock - _hurt.get(record.id, -INF)
+	var y := top.y - 5.0
+	var wide := clampf(46.0 * _camera.zoom, 18.0, 62.0)
+	if focus or record.hp < record.max_hp:
+		_bar(Vector2(top.x, y), wide, float(record.hp) / record.max_hp, own, sore)
+		if record.level > 1 and (focus or _camera.zoom > 0.7):
+			_pips(Vector2(top.x + wide * 0.5 + 5, y), record.level)
+		y -= 9.0
+	if record.get("refitting", false):
+		_progress(Vector2(top.x, y), wide, record.refit_progress, GOLD)
+		y -= 9.0
+	if record.has("home") and focus and record.cargo > 0.0:
+		_progress(Vector2(top.x, y), wide, record.cargo, GOLD)
+		y -= 9.0
+	if own and (record.get("mending", false) or record.get("retreating", false)):
+		var size := clampf(22.0 * sqrt(_camera.zoom), 14.0, 22.0)
+		Glyphs.badge(self, "mend" if record.mending else "retreat", Vector2(top.x, y - size * 0.5 - 1), size, GREEN if record.mending else AMBER)
+		y -= size + 4.0
+	if _view.hover == record.id and record.id not in _view.selected:
+		_name(record, Vector2(top.x, y), "")
+
+
+## Classic health bar in notches. It flashes white on a hit.
+func _bar(at: Vector2, width: float, share: float, own: bool, sore: float) -> void:
+	var r := Rect2((at - Vector2(width * 0.5, 5)).round(), Vector2(roundf(width), 4))
+	draw_rect(r.grow(1.5), Color("0b1218e6"))
+	draw_rect(r, Color("39201e"))
+	var tint := GREEN if share > 0.66 else (AMBER if share > 0.33 else RED)
+	if not own:
+		tint = Color("ff8a72") if share > 0.33 else Color("ff5340")
+	tint = tint.lerp(Color.WHITE, clampf(1.0 - sore / 0.16, 0.0, 1.0) * 0.75)
+	draw_rect(Rect2(r.position, Vector2(maxf(1.0, roundf(r.size.x * share)), 4)), tint)
+	if width < 30.0:
+		return
+	draw_rect(Rect2(r.position, Vector2(maxf(1.0, roundf(r.size.x * share)), 1)), Color(1, 1, 1, 0.28))
+	var notches := int(width / 9.0)
+	for i in range(1, notches):
+		var x := roundf(r.position.x + r.size.x * i / notches)
+		draw_rect(Rect2(x, r.position.y, 1, 4), Color("0b121899"))
+
+
+func _progress(at: Vector2, width: float, share: float, tint: Color) -> void:
+	var r := Rect2((at - Vector2(width * 0.5, 4)).round(), Vector2(roundf(width), 3))
+	draw_rect(r.grow(1.5), Color("0b1218e6"))
+	draw_rect(r, Color(tint, 0.18))
+	draw_rect(Rect2(r.position, Vector2(roundf(r.size.x * clampf(share, 0.0, 1.0)), 3)), tint)
+
+
+func _cells(at: Vector2, count: int, full: int, tint: Color) -> void:
+	var step := clampf(13.0 * _camera.zoom, 6.0, 14.0)
+	var start := (at - Vector2(count * step * 0.5, 6)).round()
+	draw_rect(Rect2(start, Vector2(count * step, 6)).grow(1.5), Color("0b1218e6"))
+	for i in count:
+		draw_rect(Rect2(start + Vector2(i * step + 1, 0), Vector2(step - 2, 6)), tint if i < full else Color("46545f"))
+
+
+## Chevrons for the second and third level.
+func _pips(at: Vector2, level: int) -> void:
+	for i in level - 1:
+		var tip := (at + Vector2(3, -3 - i * 4.5)).round()
+		var line := PackedVector2Array([tip + Vector2(-4, 3), tip, tip + Vector2(4, 3)])
+		draw_polyline(line, DARK, 5.0, true)
+		draw_polyline(line, GOLD, 2.0, true)
+
+
+func _plate(at: Vector2, text: String, tint: Color, size := 15) -> Rect2:
+	var wide := FONT.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+	var r := Rect2((at - Vector2(wide * 0.5 + 8, size * 0.5 + 4)).round(), Vector2(roundf(wide) + 16, size + 7))
+	var field := _camera.field_rect().grow(-6)
+	r.position = r.position.clamp(field.position, field.end - r.size)
+	draw_rect(r, DARK)
+	draw_rect(Rect2(r.position, Vector2(2, r.size.y)), tint)
+	draw_string(FONT, r.position + Vector2(8, size + 1), text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, tint)
+	return r
+
+
+func _name(record: Dictionary, at: Vector2, note: String) -> void:
+	var title := "Ore Truck"
+	if record.has("ready"):
+		title = Structures.spec(record.kind).name
+	elif not record.has("home"):
+		title = Units.spec(record.kind).name
+	if record.owner != "player":
+		title = "Union " + title
+	if note != "":
+		title += "   " + note
+	_plate(at - Vector2(0, 12), title.to_upper(), Color.WHITE if record.owner == "player" else Color("ffb3a3"))
+
+
+# Contacts, supplies and alerts ------------------------------------------------
+
+func _contacts() -> void:
+	for record: Dictionary in _game.units:
+		if record.owner == "player" or record.inside or _game.sees(record.pos):
+			continue
+		var at := _camera.to_screen(record.pos)
+		if _on_field(at) and _game.detected(record.pos):
+			var pulse := fposmod(_clock * 0.72 + record.pos.x * 0.0008, 1.0)
+			var fade := 1.0 - smoothstep(0.15, 1.0, pulse)
+			Ink.haze(self, at, Vector2.ONE * 15, Color(RED, fade * 0.58))
+			draw_circle(at, 3, Color(RED, 0.33 + fade * 0.67), true, -1, true)
+			draw_arc(at, 4 + 10 * pulse, 0, TAU, 22, Color(RED, fade), 1.4, true)
+
+
+func _supplies() -> void:
+	for i in Terrain.SUPPLIES.size():
+		var pos: Vector2 = Terrain.SUPPLIES[i]
+		if i in _game.claimed or not _game.sees(pos):
+			continue
+		var at := _camera.to_screen(pos, 0.76) + Vector2(0, 2 * sin(_clock * 2.6 + i))
+		if _on_field(at):
+			draw_circle(at, 10, DARK, true, -1, true)
+			draw_arc(at, 10, 0, TAU, 28, GREEN, 1.5, true)
+			for way: Vector2 in [Vector2.DOWN, Vector2.RIGHT]:
+				draw_line(at - 5 * way, at + 5 * way, GREEN, 2.8, true)
+	for id: int in _view.selected:
+		if "lookout" in _game.find(id).get("can", []):
+			for i in Terrain.CAMPS.size():
+				if _game.intel.known(Terrain.CAMPS[i]):
+					_ring(Terrain.CAMPS[i], 72, CYAN if i in _game.outposts else GOLD)
+			break
+
+
+## Rings that close in on a place where something just happened. The console and
+## the threat markers point to places off the screen.
+func _alerts() -> void:
+	for ping in _pings:
+		var age: float = _clock - ping.start
+		var tint: Color = {"ready": GREEN, "blocked": AMBER, "power": AMBER}.get(ping.kind, RED)
+		var at := _camera.to_screen(ping.pos)
+		if _camera.inspecting or not _on_field(at, 100.0):
+			continue
+		var fade := 1.0 - smoothstep(PING - 0.8, PING, age)
+		for i in 2:
+			var u := fposmod(age * 0.9 - i * 0.28, 1.0)
+			if age * 0.9 - i * 0.28 > 0.0:
+				Ink.ellipse(self, at, lerpf(92.0, 26.0, u), Terrain.ASPECT, Color(tint, fade * sin(u * PI)), 3.0)
+
+
+# The ghost and the pointer ----------------------------------------------------
+
+func _placement() -> void:
+	var pos: Vector2 = _view.pointer
+	if _view.targeting and Terrain.inside(pos):
+		_ring(pos, Combat.STRIKE_RADIUS, RED, 0.10)
+		var at := _camera.to_screen(pos)
+		for way: Vector2 in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
+			draw_line(at + way * 7, at + way * 23, RED, 3, true)
+		return
+	if _view.placing == "" or not Terrain.inside(pos):
+		return
+	var spec := Structures.spec(_view.placing)
+	if spec.is_empty():
+		return
+	var stats := Structures.stats(_view.placing)
+	var tint := GREEN if _view.valid else RED
+	var fort: bool = _view.placing in FORTS
+	if spec.jobs.has("truck"):
+		for seam: Vector2 in Terrain.ORE:
+			if _game.intel.known(seam):
+				_ring(seam, 74, GOLD)
+	if not _game.intel.known(pos):
+		_plate(_camera.to_screen(pos) + Vector2(0, 34), "Scout this area first", RED)
+		return
+	if stats.get("range", 0) > 0:
+		_ring(pos, stats.range, tint, 0.0 if spec.jobs.has("radar") else 0.06)
+	if stats.get("minimum", 0) > 0:
+		_ring(pos, stats.minimum, RED, 0.04)
+	var foot := _camera.to_screen(pos) + Vector2(0, (spec.radius * Terrain.ASPECT) * _camera.zoom + 22)
+	var price: int = spec.price
+	var title: String = spec.name
+	if not fort:
+		_ring(pos, spec.radius + 5, tint)
+	elif _view.placing == "wall":
+		var count: int = Ghost.line(_game, _view).size()
+		title = "%d section%s" % [count, "" if count == 1 else "s"]
+		price *= count
+		foot.y -= 4
+	if _view.valid:
+		_price(foot, title, price)
+	else:
+		_plate(foot, _view.issue if _view.issue != "" else "Can't build here", RED, 16)
+
+
+func _price(at: Vector2, title: String, price: int) -> void:
+	var affordable: bool = _game.player.credits >= price
+	var left := FONT.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
+	var sum := "%d" % price
+	var right := FONT.get_string_size(sum, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
+	var r := Rect2((at - Vector2((left + right + 44) * 0.5, 12)).round(), Vector2(roundf(left + right) + 44, 24))
+	draw_rect(r, DARK)
+	draw_string(FONT, r.position + Vector2(9, 18), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color.WHITE)
+	var coin := r.position + Vector2(left + 23, 12)
+	draw_circle(coin, 5, GOLD, true, -1, true)
+	draw_circle(coin, 2.6, Color("a87718"), false, 1.2, true)
+	draw_string(FONT, r.position + Vector2(left + 33, 18), sum, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, GOLD if affordable else RED)
+
+
+func _pointer() -> void:
+	if _view.rallying and Terrain.inside(_view.pointer):
+		_flag(_camera.to_screen(_view.pointer), GREEN if _view.valid else RED)
+	var intent: String = _view.get("intent", "")
+	if intent != "" and intent != "move" and Terrain.inside(_view.pointer):
+		var at := _camera.to_screen(_view.pointer) + Vector2(20, 24)
+		var tint: Color = TINTS.get(intent, CYAN)
+		Glyphs.badge(self, intent, at, 22.0, tint)
+		draw_string_outline(FONT, at + Vector2(16, 6), intent.to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, 5, DARK)
+		draw_string(FONT, at + Vector2(16, 6), intent.to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, tint)
+	var hint: String = _view.get("hint", "")
+	if hint == "":
+		return
+	var field := _camera.field_rect()
+	var wide := minf(BODY.get_string_size(hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x, field.size.x - 120)
+	var bar := Rect2(Vector2(field.get_center().x - (wide + 82) * 0.5, field.end.y - 57).round(), Vector2(wide + 82, 36))
+	draw_rect(bar, DARK)
+	draw_rect(Rect2(bar.position, Vector2(4, 36)), GOLD if _view.rallying else CYAN)
+	draw_string(BODY, bar.position + Vector2(16, 24), hint, HORIZONTAL_ALIGNMENT_LEFT, wide + 4, 16, Color.WHITE)
+	var key := Rect2(bar.end - Vector2(49, 29), Vector2(38, 22))
+	draw_rect(key, Color.WHITE, false, 1)
+	draw_string(FONT, key.position + Vector2(0, 16), "ESC", HORIZONTAL_ALIGNMENT_CENTER, 38, 15, Color.WHITE)
