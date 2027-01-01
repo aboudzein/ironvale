@@ -226,6 +226,10 @@ func on_event(event: String, payload: Dictionary) -> void:
 			var caught: bool = payload.events.any(func(change: Dictionary) -> bool:
 				return change.type == "hack" and change.state == "cut" and change.get("side", "player") == "player")
 			for change in payload.events:
+				# A ship leaving the slip also completes its training.
+				if change.type == "trained" and payload.events.any(func(other: Dictionary) -> bool:
+					return other.type == "launched" and other.id == change.id):
+					continue
 				var cue := _cue(change)
 				if cue == "found" and caught:
 					continue

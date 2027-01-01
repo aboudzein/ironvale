@@ -50,6 +50,17 @@ func _run() -> void:
 		_check(audio._clips.has("flyby") and audio._cue({"type": "strike", "side": "player", "ids": [1, 2]}) != "strike", "Jets that only take off don't explode yet")
 		_check(audio._cue({"type": "surfaced", "side": "rival", "why": "sonar"}) == "sonar", "Nobody hears that a submarine was found")
 		_check(audio._cue({"type": "surfaced", "side": "player", "why": "shot"}) == "", "A submarine that fires sounds like one that was found")
+		if AudioServer.get_driver_name() != "Dummy":
+			var trained := {"type": "trained", "id": 7, "kind": "boat", "side": "player"}
+			var launch := {"type": "launched", "id": 7, "kind": "boat", "side": "player"}
+			var combat := {"events": [trained, launch]}
+			modules.dispatch("combat", combat)
+			_check(audio._last.has("engines") and audio._last.has("horn") and audio._last.size() == 2, "A launch also sounds like a building")
+			var voices: int = audio._next
+			modules.dispatch("combat", combat)
+			_check(audio._next == voices, "Repeated launches drown out other sounds")
+			modules.dispatch("start", {"mode": "skirmish", "wave": 1})
+			_check(audio._last.is_empty() and audio._voices.all(func(v): return not v.playing), "A launch outlasted the match")
 		for key: String in audio._clips:
 			var loud := 0
 			for at in range(0, audio._clips[key].data.size() - 1, 2):
