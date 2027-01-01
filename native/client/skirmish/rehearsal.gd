@@ -39,6 +39,7 @@ const Herd = preload("herd.gd")
 const Installation = preload("res://client/world/installation.gd")
 const Library = preload("res://client/models/library.gd")
 const Ruin = preload("res://client/world/wear/ruin.gd")
+const Ships = preload("res://client/models/ships.gd")
 const Tracks = preload("tracks.gd")
 const Veil = preload("veil.gd")
 const Wear = preload("res://client/world/wear/wear.gd")
@@ -49,7 +50,7 @@ const Workshop = preload("res://client/world/workshop.gd")
 ## building the player chooses and puts up.
 const EARLY := ["hall", "gun", "rows", "vehicle", "truck", "ore", "yard", "people", "air", "tracks", "ghost", "site"]
 ## Everything else, in the order a match is likely to come to it.
-const LATE := ["squad", "upgrade", "tracers", "rounds", "scars", "shield", "union", "line", "sparks", "screens", "aircraft", "shade", "refit", "wreck", "truck_wreck", "scorch", "grip", "edge", "glow", "wire", "veil"]
+const LATE := ["squad", "ship", "upgrade", "tracers", "rounds", "scars", "shield", "union", "line", "sparks", "screens", "aircraft", "shade", "refit", "wreck", "truck_wreck", "scorch", "grip", "edge", "glow", "wire", "veil"]
 ## Seconds the pointer has to rest before a step, and between two of them.
 const RESTS := 0.35
 const APART := 0.25
@@ -290,6 +291,10 @@ func _screens() -> void:
 
 func _aircraft() -> void:
 	_herd(Aircraft.create("jet", Forge.BLUE), false)
+
+
+func _ship() -> void:
+	_herd(Ships.create("boat", Forge.BLUE), false)
 
 
 func _shade() -> void:
