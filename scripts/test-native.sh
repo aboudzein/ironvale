@@ -31,6 +31,7 @@ suites=(
   targeting
   simulation
   extensions
+  skirmish_modules
   army
   industry
   models

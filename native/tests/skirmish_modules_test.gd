@@ -1,0 +1,56 @@
+extends SceneTree
+## Use discovery like the app so source modules remain optional.
+const Modules = preload("res://kernel/modules.gd")
+var passed := 0
+var failed := 0
+
+
+func _check(ok: bool, label: String) -> void:
+	if ok:
+		passed += 1
+	else:
+		failed += 1
+		push_error(label)
+
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+
+func _run() -> void:
+	var modules := Modules.new()
+	modules.setup(root)
+	_check(modules.errors.is_empty(), "Load optional modules")
+	modules.dispatch("start", {"mode": "skirmish", "wave": 1})
+	var audio = root.get_node_or_null("Module_sound")
+	if audio:
+		var sounds := []
+		for change in [
+			{"type": "built"}, {"type": "alert", "kind": "attack"}, {"type": "power", "low": true},
+			{"type": "collapse"}, {"type": "shot", "kind": "rifle"}, {"type": "shot", "kind": "launcher"},
+			{"type": "trained", "kind": "engineer"},
+		]:
+			change.side = "player"
+			var cue: String = audio._cue(change)
+			_check(audio._clips.has(cue) and audio._clips[cue].data not in sounds, "Distinct effect for " + str(change))
+			sounds.append(audio._clips[cue].data)
+		_check(audio._cue({"type": "power", "low": false}) == "", "Restored power cannot sound like a power cut")
+		_check(audio._cue({"type": "built", "side": "rival"}) == "", "No announcement of hidden construction")
+		_check(audio._cue({"type": "shot", "kind": "tesla"}) == "tesla", "Wave gun cues remain available")
+	var threats = root.get_node_or_null("Module_threats")
+	if threats:
+		var state := {"hq": Vector2(90, 100), "hostiles": [Vector2(240, 300)]}
+		var attack := {"type": "alert", "side": "player", "kind": "attack", "pos": Vector2(50, 300)}
+		var hidden := {"type": "alert", "side": "rival", "kind": "lost", "pos": Vector2(700, 600)}
+		modules.dispatch("combat", {"events": [attack, hidden]})
+		var markers: Array = threats.map_markers(state)
+		_check(markers.size() == 3 and markers[0].pos == attack.pos, "Show the local warning first")
+		_check(markers[1].pos == state.hq and markers[2].pos == state.hostiles[0], "Keep known objectives")
+		threats._until = 0
+		_check(threats.map_markers(state).size() == 2, "Warning expires")
+		modules.dispatch("combat", {"events": [attack]})
+		modules.dispatch("start", {"mode": "classic", "wave": 1})
+		_check(threats.map_markers(state).size() == 2, "Clear warnings on a new game")
+	modules.shutdown()
+	print("Skirmish modules: %d passed, %d failed" % [passed, failed])
+	quit(1 if failed else 0)
