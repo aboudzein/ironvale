@@ -77,9 +77,12 @@ printf '%s\n' "${matches[@]}" | xargs -P "${JOBS:-4}" -n 5 bash -c '
     flyer=rival
     defender=player
     if (($3 % 2 == 0)); then flyer=player; defender=rival; fi
-    for config in open covered both; do
+    # Replay the same starts, first with neither wing and then changing
+    # one purchasing decision at a time.
+    for config in ground open covered both; do
       flags=("$flyer-flies")
-      if [[ $config != open ]]; then flags+=("$defender-covers"); fi
+      if [[ $config == ground ]]; then flags=(ground-only); fi
+      if [[ $config == covered || $config == both ]]; then flags+=("$defender-covers"); fi
       if [[ $config == both ]]; then flags+=("$defender-flies"); fi
       pair="${file%.log}-$config.log"
       scripts/union-matches.sh "$@" "${flags[@]}" > "$pair" 2>&1 || status=1

@@ -135,7 +135,7 @@ func _initialize() -> void:
 			quit(2)
 			return
 	_geometry(g)
-	var trial := "rival-flies" in args or "player-flies" in args
+	var trial := "rival-flies" in args or "player-flies" in args or "ground-only" in args
 	var paired := "rival-hacks" in args or "player-hacks" in args
 	if trial:
 		g.rival.commander = AirTrial.new(style, size, "rival", Array(args))
