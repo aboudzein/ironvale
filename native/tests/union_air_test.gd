@@ -1,0 +1,139 @@
+extends "res://tests/skirmish_air_test.gd"
+const Commander = preload("res://game/skirmish/commander/commander.gd")
+const Base = preload("res://game/skirmish/commander/base.gd")
+const Sorties = preload("res://game/skirmish/commander/sorties.gd")
+const Fog = preload("res://game/skirmish/fog.gd")
+
+
+func _initialize() -> void:
+	Terrain.use_map(Terrain.decode(preload("res://maps/highland-reach.json").data))
+	_plans()
+	_orders()
+	_air_losses()
+	print("Union air: %d passed, %d failed" % [passed, failed])
+	quit(1 if failed else 0)
+
+
+func _plans() -> void:
+	for size in ["small", "medium", "large"]:
+		var g := Game.new({"style": "air", "rival_size": size})
+		var s := g.rival
+		var ai: Commander = s.commander
+		var old := ai.snapshot()
+		check(not old.has("air") and ai.restore(old), "Load the old plan")
+		ai._observe(g, s)
+		check(not ai.state.air.get("field"), "First tank keeps its place")
+		g.spawn(s, "tank", ai.state.plan.apron)
+		ai._observe(g, s)
+		check("airfield" in ai.state.plan.pending, "Buy the runway after the first tank")
+		var jet := g.spawn(g.player, "jet", Terrain.START[0])
+		ai._observe(g, s)
+		check(not ai.state.air.get("flak"), "Do not anticipate a hidden jet")
+		jet.pos = ai.state.plan.apron
+		ai._observe(g, s)
+		check(ai.state.air.flak and ai.state.air.tracks, "Order cover immediately on sight")
+		g.spawn(g.player, "jet", jet.pos)
+		ai._observe(g, s)
+		while ai.state.plan.pending:
+			Base.advance(ai.state.plan)
+		var sites: Array = ai.state.plan.sites.map(func(b): return b.kind)
+		check(sites.size() <= ai.state.limit and sites.count("skyguard") == 1 and "airfield" in sites,
+			"Fit one missile battery and a runway on " + size)
+		check(sites.count("flak") == (0 if size == "small" else 1), "No redundant batteries")
+		check(ai.restore(ai.snapshot()), "Restore the revised plan")
+
+
+func _orders() -> void:
+	var f := _base("rival")
+	var g: Game = f.g
+	var s = f.s
+	var b: Dictionary = f.b
+	b.raising = 2
+	g.finish_site(b)
+	g.refresh(s, true)
+	for kind in ["drone", "jet", "jet", "gunship"]:
+		check(s.train(b.id, kind) == "", "Pay for " + kind)
+	g.update(120)
+	check(s.strike_ready() != "", "Respect the truce")
+	var ai := Commander.new("air", "large")
+	ai.prepare(g, s)
+	var target := g.structure(g.player, "power", AT + Vector2(1000, 0))
+	g.spawn(s, "scout", target.pos + Vector2(420, 0))
+	g.refresh(s, true)
+	g._observe()
+	g.spawn(g.player, "operator", ai.state.plan.apron)
+	g.refresh(g.player, true)
+	Fog.remember(g.player, g.find(s.hq))
+	var spy: int = g.player.hackers[0].id
+	check(g.player.hack(spy, "investigate", s.hq) == "", "Open a connection")
+	g.update(8)
+	s.commander = ai
+	g.player.declare_war()
+	ai._observe(g, s)
+	var a: Dictionary = ai.state.air
+	a.ready = g.tick - 39 * 60
+	Sorties.step(s, ai.state)
+	check(ai.next_attack().is_empty(), "No attack during the first minute")
+	check(s.aircraft[0].order.type == "patrol", "Keep the drone up")
+	s.commander = null
+	g.update(1)
+	s.commander = ai
+	Sorties.step(s, ai.state)
+	var reported := {"size": 3, "by": "air", "in": 20, "pos": target.pos, "target": target.id}
+	check(g.player.reading(spy).get("attack") == reported, "Investigate sees jets and Gunship")
+	var raw := Save.capture(g)
+	var twin := Save.restore(bytes_to_var(var_to_bytes(raw)), func(_g, _s): return Commander.new())
+	check(twin != null and twin.rival.commander.next_attack() == reported, "Restore a pending raid")
+	if not twin:
+		return
+	for second in 20:
+		for game in [g, twin]:
+			var brain = game.rival.commander
+			game.rival.commander = null
+			game.update(1)
+			game.rival.commander = brain
+			Sorties.step(game.rival, brain.state)
+		reported["in"] -= 1
+		check(ai.next_attack() == reported and twin.rival.commander.next_attack() == reported, "Countdown %d" % second)
+	check(g.events.any(func(e): return e.type == "strike" and e.pos == target.pos and e.ids.size() == 2),
+		"Pair dispatched through the strike command")
+	check(s.aircraft[3].order.target == target.id and s.aircraft[3].order.type == "attack", "Gunship on the same objective")
+	check(Save.capture(g) == Save.capture(twin), "Same state after departure")
+	s.commander = null
+	g.update(1)
+	check(s.aircraft.all(func(u): return u.flight == "flying"), "Four aircraft in flight")
+	for i in 35:
+		g.update(1)
+		Sorties.step(s, ai.state)
+	check(g.events.filter(func(e): return e.type == "airborne" and e.kind == "jet").size() == 2,
+		"Rearming cannot launch an unannounced pass")
+
+
+func _air_losses() -> void:
+	var g := Game.new({"style": "air"})
+	var s := g.rival
+	var st: Dictionary = s.commander.state
+	st.air = {"ready": 0}
+	var pos: Vector2 = st.plan.apron
+	var pair := [g.spawn(s, "jet", pos), g.spawn(s, "jet", pos + Vector2.RIGHT * 100)]
+	var escort := g.spawn(s, "gunship", pos)
+	Sorties.track(s, st.air)
+	g.remove(pair[0])
+	Sorties.track(s, st.air)
+	check(not st.air.losses[0].closed, "One loss is not a pattern")
+	g.remove(pair[1])
+	Sorties.track(s, st.air)
+	check(st.air.losses[0].closed and escort.order.type == "home", "Recall the survivor")
+	check(s.commander.restore(s.commander.snapshot()), "Restore losses")
+	st = s.commander.state
+	g.tick += 3600
+	var gun := g.structure(g.player, "skyguard", pos + Vector2.LEFT * 200)
+	gun.working = true
+	Fog.remember(s, gun)
+	Sorties.step(s, st)
+	check(not st.air.losses.is_empty(), "Stay out while the battery remains")
+	g.remove(gun)
+	g.refresh(g.player, true)
+	g._observe()
+	Sorties.step(s, st)
+	check(st.air.losses.is_empty(), "Return after seeing the battery is gone")

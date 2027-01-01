@@ -41,6 +41,7 @@ suites=(
   skirmish_slots
   union
   union_signals
+  union_air
   spacing
   vision
   targeting
