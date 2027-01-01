@@ -156,7 +156,7 @@ static func obstacles(game, owner: String, ignore := 0) -> Array:
 		if b.id == ignore or (b.owner == owner and b.jobs.has("gate") and b.working):
 			continue
 		for p in b.slots:
-			result.append({"pos": p, "radius": b.radius, "id": b.id, "owner": b.owner, "hp": b.hp})
+			result.append({"pos": p, "center": b.pos, "radius": b.radius, "id": b.id, "owner": b.owner, "hp": b.hp})
 	return result
 
 
@@ -212,7 +212,7 @@ func breach(origin: Vector2, goal: Vector2, reach: float) -> Dictionary:
 				distance = d
 				struck = b
 		if struck:
-			return {"path": approach(origin, path, struck.pos, reach), "breach": struck.id}
+			return {"path": approach(origin, path, struck.center, reach), "breach": struck.id}
 		path.append(point)
 		previous = point
 	return {}

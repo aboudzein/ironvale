@@ -19,6 +19,7 @@ func _initialize() -> void:
 	_connections()
 	_masks()
 	_formation()
+	_gate_range()
 	print("Skirmish route cache: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
 
@@ -92,3 +93,18 @@ func _formation() -> void:
 	_check(p.attack(ids, g.rival.hq) == "", "Long group assault")
 	_check(p.units.slice(1).all(func(u): return u.moving and planner.valid_path(u.pos, u.path)),
 			"Assault routes reach a firing position")
+
+
+func _gate_range() -> void:
+	var g := Game.new({"commander": false})
+	var center := Vector2(8000, 3700)
+	var gate := g.structure(g.rival, "gate", center)
+	# A nearly broken gate makes the straight route through the end
+	# slot cheaper than walking around, even on an open test field.
+	gate.hp = 1
+	for kind in ["rifle", "rocket"]:
+		var u := g.spawn(g.player, kind, center - Vector2(450, 0))
+		var planner := Routes.new(Routes.obstacles(g, u.owner), u.radius, u.owner)
+		var plan := planner.breach(u.pos, center + Vector2(250, 0), u.range - 2)
+		_check(plan.get("breach") == gate.id and plan.path and Terrain.distance(plan.path.back(), center) <= u.range,
+				kind + " can fire on the middle of a gate after a breach approach")
