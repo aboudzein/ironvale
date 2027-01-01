@@ -19,6 +19,7 @@ func _check(ok: bool, message: String) -> void:
 
 func _initialize() -> void:
 	_rules()
+	_manifests()
 	print("Pack buildings: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
 
@@ -42,3 +43,43 @@ func _rules() -> void:
 			var bad := rule.duplicate(true)
 			bad[key] = 1000000
 			_check(not Buildings.valid(bad), kind + " accepted excessive " + key)
+
+
+const Manifest = preload("res://kernel/manifest.gd")
+const Extensions = preload("res://kernel/extensions.gd")
+const Catalog = preload("res://game/catalog.gd")
+
+
+func _entry(kind: String) -> Dictionary:
+	var entry := Buildings.spec(kind).duplicate(true)
+	entry.merge({"id": kind, "model": kind, "color": "c0ffee"})
+	return entry
+
+
+func _data(entries: Array) -> Dictionary:
+	return {"api": 2, "id": "test", "version": "1.0.0", "name": "New Works",
+		"description": "A test district.", "buildings": entries}
+
+
+func _parse(entries: Array) -> Dictionary:
+	return Manifest.parse(JSON.stringify(_data(entries)))
+
+
+func _manifests() -> void:
+	for kind in Schema.MODELS:
+		var pack := _parse([_entry(kind)])
+		_check(not pack.has("error"), kind + " " + pack.get("error", ""))
+		if pack.has("error"):
+			continue
+		var id: String = "test." + kind
+		var rule: Dictionary = pack.structures[id]
+		_check(rule.name == Buildings.spec(kind).name and rule.pack == "New Works", "Missing display names")
+		_check(rule.price is int and rule.radius is float and JSON.parse_string(JSON.stringify(rule.jobs)) == JSON.parse_string(JSON.stringify(Buildings.spec(kind).jobs)), "Changed stats for " + id)
+		_check(not Catalog.create(pack.structures, true).has(id), "Leaked into No Rush " + id)
+	for kind in ["hq", "wall", "gate"]:
+		var entry := _entry(kind)
+		entry.model = "barracks"
+		_check(_parse([entry]).has("error"), "Accepted " + kind)
+	var first := _entry("yard")
+	_check(_parse([first, first]).has("error"), "Duplicated building id")
+	_check(_parse([first, {"script": "res://game/rules.gd"}]).has("error"), "Invalid entry admitted a partial pack")
