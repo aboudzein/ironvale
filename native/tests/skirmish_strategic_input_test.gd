@@ -1,11 +1,9 @@
 extends "res://tests/skirmish_input_test.gd"
-## Use real input and the match's selection, with a record of every command
-## sent across the boundary. A preview or an early click must spend nothing.
+## Real commands from control events, with a small desk for the map rectangle
+## and alert places. No wait in the suite depends on the machine's speed.
 const Rules = preload("res://game/rules.gd")
 const CENTER := Vector2(6260, 3440)
-const MAP := Vector2(1420, 96)
 const BUTTON := Vector2(1440, 400)
-var recorder: Recorder
 var warning := ""
 
 
@@ -17,45 +15,12 @@ class Desk extends Console:
 		return places.get(key, Rules.IDLE)
 
 
-class Recorder:
-	var id := "player"
-	var buildings := []
-	var calls := []
-	var issue := ""
-	var busy := 0
-
-	func scannable(_id, _pos):
-		return issue
-
-	func fireable(_id, _pos):
-		return issue
-
-	func protectable(site, _pos, _ids := []):
-		return "Recharging" if site == busy else issue
-
-	func scan(site, pos):
-		calls.append(["scan", site, pos])
-		return issue
-
-	func protect(site, pos, ids := []):
-		calls.append(["protect", site, pos, ids])
-		return issue
-
-	func fire_silo(site, pos):
-		calls.append(["fire_silo", site, pos])
-		return issue
-
-	func ration(site, on):
-		calls.append(["ration", site, on])
-		return issue
-
-
 func _initialize() -> void:
 	Terrain.use_map(Terrain.decode(preload("res://maps/highland-reach.json").data))
-	for point in [MAP, Vector2(384, 280)]:
-		_aim("scan", "scan", point)
-		_aim("protect", "bastion", point)
-		_missile(point)
+	for on_map in [true, false]:
+		_aim("scan", "satellite", on_map)
+		_aim("protect", "bastion", on_map)
+		_missile(on_map)
 	_cancel()
 	_group()
 	_alerts()
@@ -67,7 +32,11 @@ func map_point(at: Vector2) -> Vector2:
 	return (at - hud.map_rect.position) / hud.map_rect.size * Terrain.WORLD
 
 
-func _field(job: String) -> Dictionary:
+func _mini(pos: Vector2) -> Vector2:
+	return hud.map_rect.position + pos / Terrain.WORLD * hud.map_rect.size
+
+
+func _field(kind: String) -> Dictionary:
 	game = Game.new({"commander": false})
 	camera = Camera.new()
 	camera.center = CENTER
@@ -76,12 +45,12 @@ func _field(job: String) -> Dictionary:
 	hud.edge = camera.field_rect().end.x
 	orders = Commands.new(game, camera)
 	orders.message.connect(func(text, bad): warning = text if bad else "")
-	recorder = Recorder.new()
-	recorder.buildings = game.player.buildings
-	orders.side = recorder
-	var b := game.structure(game.player, "power", CENTER)
-	b.jobs = {job: {}}
+	var s := game.player
+	game.structure(s, "reactor", CENTER + Vector2(0, 320))
+	var b := game.structure(s, kind, CENTER)
+	game.refresh(s, true)
 	_click(camera.anchor())
+	_check(orders.view.sites == [b.id], "Pick " + kind)
 	return b
 
 
@@ -89,32 +58,50 @@ func _world(at: Vector2) -> Vector2:
 	return map_point(at) if at.x >= hud.edge else camera.to_world(at)
 
 
-func _aim(key: String, job: String, at: Vector2) -> void:
-	var b := _field(job)
+func _aim(key: String, kind: String, on_map: bool) -> void:
+	var b := _field(kind)
+	var s := game.player
 	var v := orders.view
 	hud.card = key
 	_click(BUTTON)
+	var at := _mini(CENTER + Vector2(50, 45)) if on_map else Vector2(490, 340)
 	var target := _world(at)
-	orders.track(target, hud.map_rect.size if at == MAP else Vector2.ZERO)
+	orders.track(target, hud.map_rect.size if on_map else Vector2.ZERO)
 	_check(v.aim == key and v.valid and v.pointer == target and orders.map_target(), "Aim " + key)
-	recorder.issue = "Out of reach"
-	orders.track(target)
+	if key == "protect":
+		var far := _mini(game.find(game.rival.hq).pos)
+		orders.track(map_point(far), hud.map_rect.size)
+		_click(far)
+		_check(not v.valid and warning == s.protectable(b.id, map_point(far)) and v.aim == key and not s.domes(), "Reject distant shield")
 	_click(at)
-	_check(not v.valid and warning == recorder.issue and v.aim == key and not recorder.calls, "Reject " + key)
-	recorder.issue = ""
-	_click(at)
-	_check(recorder.calls == [[key, b.id, target] + ([[]] if key == "protect" else [])], "Send " + key)
+	var records := s.scans() if key == "scan" else s.domes()
+	_check(records.size() == 1 and records[0].pos == target and b.ready_in > 0, "Send " + key)
 	_check(not orders.aiming() and camera._aim == Rules.IDLE and v.sites == [b.id], "Keep selection and camera")
+	_press(KEY_KP_ENTER)
+	_check(not orders.aiming() and warning.contains("Recharging"), "Report recharge from keypad Enter")
+	b.ready_in = 0
 	_press(KEY_KP_ENTER)
 	_check(v.aim == key, "Keypad Enter starts " + key)
 	_press(KEY_ESCAPE)
 	_check(not orders.aiming() and v.sites == [b.id], "Cancel " + key)
 
 
-func _missile(at: Vector2) -> void:
+func _ready_silo() -> Dictionary:
 	var b := _field("silo")
 	hud.card = "fire_silo"
+	_press(KEY_ENTER)
+	_check(not orders.aiming() and warning == game.player.fireable(b.id, CENTER), "No peacetime launch")
+	game.player.declare_war()
+	b.clock = 1
+	game.update(Game.TICK)
+	return b
+
+
+func _missile(on_map: bool) -> void:
+	var b := _ready_silo()
+	var s := game.player
 	var v := orders.view
+	var at := _mini(game.find(game.rival.hq).pos) if on_map else Vector2(384, 280)
 	var target := _world(at)
 	_press(KEY_ENTER)
 	_check(v.aim == "fire_silo" and v.zero == Rules.IDLE, "Enter starts aiming without designating")
@@ -129,65 +116,73 @@ func _missile(at: Vector2) -> void:
 	orders._confirm_after = 0
 	_button(at, false)
 	_click(at, MOUSE_BUTTON_LEFT, false, true)
-	_check(not recorder.calls and v.zero == target, "Reject doubles, early confirmations and held clicks")
-	var moved := at + Vector2(17, 7)
+	_check(not s.missiles() and v.zero == target, "Reject doubles, early confirmations and held clicks")
+	var moved := at + Vector2(2, 1)
 	_click(moved)
 	_press(KEY_ENTER)
-	_check(v.zero == _world(moved) and orders.waiting_to_fire() and not recorder.calls, "Repin and restart the wait")
+	_check(v.zero == _world(moved) and orders.waiting_to_fire() and not s.missiles(), "Repin and restart the wait")
 	orders._confirm_after = 0
 	orders.track(target)
 	_press(KEY_ENTER)
-	_check(recorder.calls == [["fire_silo", b.id, _world(moved)]] and not orders.aiming() and v.zero == Rules.IDLE,
+	_check(s.missiles().size() == 1 and s.missiles()[0].to == _world(moved) and not orders.aiming() and v.zero == Rules.IDLE,
 			"Enter fires exactly once at the pin even when the pointer moves")
 	for confirm in [at, BUTTON]:
+		b.clock = 0
 		_click(BUTTON)
 		_click(at)
 		orders._confirm_after = 0
 		_click(confirm)
-		_check(recorder.calls.back() == ["fire_silo", b.id, target] and not orders.aiming(), "Click to confirm the pinned point")
-	_check(recorder.calls.size() == 3, "One missile per confirmation")
+		_check(s.missiles().back().to == target and not orders.aiming(), "Click to confirm the pinned point")
+	_check(s.missiles().size() == 3, "One missile per confirmation")
 
 
 func _cancel() -> void:
-	var b := _field("silo")
-	for cancel in ["escape", "right", "lost", "power"]:
+	var b := _ready_silo()
+	var at := _mini(CENTER)
+	for cancel in ["escape", "right", "power", "lost"]:
 		_press(KEY_ENTER)
-		_click(MAP)
+		_click(at)
+		_check(orders.view.zero == map_point(at), "Pin target before " + cancel)
 		orders._confirm_after = 0
 		match cancel:
 			"escape": _press(KEY_ESCAPE)
-			"right": _click(MAP, MOUSE_BUTTON_RIGHT)
+			"right": _click(at, MOUSE_BUTTON_RIGHT)
 			"lost":
-				_button(MAP, true)
-				b.owner = "rival"
-				_button(MAP, false)
-				b.owner = "player"
-				orders._focus(b.id)
+				_button(at, true)
+				game.remove(b)
+				_button(at, false)
 			"power":
-				recorder.issue = "No power"
+				game.player.switch(b.id)
 				_press(KEY_ENTER)
-		_check(not orders.aiming() and orders.view.zero == Rules.IDLE and not recorder.calls, "Cancel missile on " + cancel)
+				game.player.switch(b.id)
+		_check(not orders.aiming() and orders.view.zero == Rules.IDLE and not game.player.missiles(), "Cancel missile on " + cancel)
 
 
 func _group() -> void:
-	var b := _field("intercept")
-	b.ration = true
+	var battery := _field("interceptor")
+	var previous: bool = battery.ration
 	_press(KEY_ENTER)
-	_check(recorder.calls == [["ration", b.id, false]], "Enter toggles the selected battery")
-	b.jobs = {"bastion": {}}
-	recorder.busy = b.id
-	var other := game.structure(game.player, "power", CENTER + Vector2(0, 300))
-	other.jobs = b.jobs
-	var a := game.spawn(game.player, "rifle", CENTER + Vector2(200, 0))
-	var c := game.spawn(game.player, "rifle", CENTER + Vector2(300, 0))
-	orders._selection(true, [a.id, c.id])
+	_check(battery.ration != previous, "Enter toggles the selected battery")
+	var s := game.player
+	var first := game.structure(s, "bastion", CENTER + Vector2(-300, 0))
+	var other := game.structure(s, "bastion", CENTER + Vector2(0, -300))
+	first.ready_in = 100
+	var a := game.spawn(s, "rifle", CENTER + Vector2(200, 0))
+	var c := game.spawn(s, "rifle", CENTER + Vector2(300, 0))
+	game.refresh(s, true)
+	_click(camera.to_screen(a.pos))
+	_click(camera.to_screen(c.pos), MOUSE_BUTTON_LEFT, true)
 	_press(KEY_ENTER)
+	_check(s.domes().size() == 1 and s.domes()[0].id == other.id and s.domes()[0].pos == (a.pos + c.pos) / 2,
+			"A ready projector shields the selection")
 	orders.cancel()
-	_check(recorder.calls.back() == ["protect", other.id, (a.pos + c.pos) / 2, [a.id, c.id]], "A ready projector follows a copy of the selection")
+	s.move([a.id, c.id], CENTER + Vector2(520, 0))
+	game.update(1)
+	_check(s.domes().size() == 1 and s.domes()[0].pos.distance_to((a.pos + c.pos) / 2) < 5, "Shield follows after deselection")
 
 
 func _alerts() -> void:
-	_field("scan")
+	_field("satellite")
 	hud.places = {"alert": CENTER, "alert/silo": CENTER + Vector2(80, 40)}
 	_press(KEY_BACKSPACE)
 	_check(camera._aim == CENTER, "Jump to the announced impact")
