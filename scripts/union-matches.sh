@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 if [[ $# -gt 0 ]]; then
   map="native/maps/$1.json"
   [[ -f "$map" ]] || map="examples/maps/$1.json"
-  [[ -f "$map" && $# == 5 ]] || { echo 'Expected map size seed Union-style player-policy' >&2; exit 2; }
+  [[ -f "$map" && $# -ge 5 ]] || { echo 'Expected map size seed Union-style player-policy [time] [swap]' >&2; exit 2; }
   shift
   exec "${GODOT:-godot}" --headless --path native --script res://tests/union_match.gd -- "$PWD/$map" "$@"
 fi

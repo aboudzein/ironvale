@@ -1,5 +1,8 @@
 extends SceneTree
 ## Headless, command-only sparring. See scripts/union-matches.sh.
+const Base = preload("res://game/skirmish/commander/base.gd")
+const Routes = preload("res://game/skirmish/routes.gd")
+const Rules = preload("res://game/rules.gd")
 const Game = preload("res://game/skirmish/skirmish.gd")
 const Commander = preload("res://game/skirmish/commander/commander.gd")
 const Terrain = preload("res://game/terrain.gd")
@@ -40,6 +43,12 @@ func _initialize() -> void:
 		quit(2)
 		return
 	var g := Game.new({"seed": seed, "rival_size": size, "style": style})
+	if "swap" in args:
+		g = _swapped(g)
+		if not g:
+			quit(2)
+			return
+	_geometry(g)
 	g.rival.commander = Timed.new(g.rival.commander)
 	if player in Commander.STYLES:
 		g.player.commander = Timed.new(Commander.new(player, size))
@@ -50,16 +59,40 @@ func _initialize() -> void:
 	else:
 		g.player.declare_war()
 	print("BEGIN ", args)
+	var timing := "time" in args
+	var samples := PackedInt64Array()
+	var worst := 0
+	var peak := 0
 	for second in 2400:
 		if player == "rush":
 			_opening(g)
 		elif second == (300 if player == "builder" else 540) and g.phase == "prep":
 			g.player.declare_war()
-		g.update(1)
+		if timing:
+			for frame in 60:
+				var start := Time.get_ticks_usec()
+				g.update(Game.TICK)
+				var duration := Time.get_ticks_usec() - start
+				samples.append(duration)
+				if duration > peak:
+					peak = duration
+					worst = g.tick
+				if duration > 8000:
+					print("SLOW ", g.tick, " ", duration, "us ", g.layout_revision, " ", g.events.back().type if g.events else "-")
+				if g.finished():
+					break
+		else:
+			g.update(1)
 		_log(g, second)
 		g.events.clear()
 		if g.finished():
 			break
+	if timing:
+		samples.sort()
+		print("TICKS us median=%d p95=%d p99=%d p99.9=%d peak=%d tick=%d over16ms=%d" % [
+			samples[ceili(g.tick * 0.5) - 1], samples[ceili(g.tick * 0.95) - 1],
+			samples[ceili(g.tick * 0.99) - 1], samples[ceili(g.tick * 0.999) - 1], peak, worst,
+			samples.size() - samples.bsearch(16001)])
 	var timer = g.rival.commander
 	print("RESULT %s %s %d %s %s %s %.2f mean=%.2fus peak=%dus over1ms=%d ticks=%d" % [
 		map.id, size, seed, style, player, g.phase, g.time, float(timer.cost) / g.tick,
@@ -128,3 +161,48 @@ func _log(g, second: int) -> void:
 			print(stamp, s.id, " sites ", s.size, " credits ", s.credits, " alloy ", s.alloy,
 				" crew ", s.crew_used, "/", s.crew_total, " power ", s.supply - s.demand,
 				" HQ ", g.find(s.hq).get("hp", 0), " goal ", st.goal, " need ", st.need)
+
+
+# Reverse the HQ positions while retaining each side's opening inventory,
+# budget, commander and seed. Map geometry, ore and fog rules stay fixed.
+func _swapped(original: Game) -> Game:
+	var g := Game.new(original.config, Rules.IDLE, true)
+	var west: Vector2 = original.find(original.player.hq).pos
+	var east: Vector2 = original.find(original.rival.hq).pos
+	var opening := Base.opening(west, [])
+	var outpost := Base.opening(east, opening.get("sites", []))
+	if opening.get("sites", []).size() < 8 or outpost.get("sites", []).size() < 8:
+		push_error("Could not exchange opening footprints")
+		return null
+	for i in Rules.OUTPOST.size():
+		g.structure(g.player, Rules.OUTPOST[i], outpost.sites[[0, 5, 6, 1, 2][i]].pos)
+	for b in opening.sites:
+		g.structure(g.rival, b.kind, b.pos)
+	g.spawn(g.player, "vanguard", outpost.apron)
+	g.spawn(g.rival, "vanguard", opening.apron)
+	for s in g.sides:
+		g.refresh(s, true)
+	g.fleet.discover(g)
+	g.fleet.plan(g)
+	g._observe()
+	g.rival.commander = Commander.new()
+	g.rival.commander.prepare(g, g.rival)
+	return g
+
+
+func _geometry(g: Game) -> void:
+	for s in g.sides:
+		var home: Vector2 = g.find(s.hq).pos
+		var apron: Vector2 = g.find(s.vanguard).pos
+		var foe := g.find(g.enemy(s.id).hq)
+		var routes := Routes.new(Routes.obstacles(g, s.id, foe.id), 40)
+		var open := 0
+		for y in range(-7, 8):
+			for x in range(-7, 8):
+				var offset := Vector2(x, y) * 100
+				if offset.length() <= 700 and not Terrain.blocked(home + offset / Terrain.GROUND, 82):
+					open += 1
+		var t: Dictionary = s.trucks[0]
+		var path := routes.route(apron, foe.pos)
+		print("BASE ", s.id, " ", home, " open=", open, " ore=", roundi(Terrain.distance(g.find(t.home).pos, t.ore)),
+			" haul=", roundi(Routes.length_from(t.dock, t.rig.path)), " approach=", roundi(Routes.length_from(apron, path)))
