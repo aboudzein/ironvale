@@ -35,6 +35,7 @@ suites=(
   industry
   models
   library
+  fort
   grounds
   city
   large_city
