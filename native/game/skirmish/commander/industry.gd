@@ -109,8 +109,12 @@ static func step(s, state: Dictionary) -> void:
 			by_kind[b.kind] = []
 		by_kind[b.kind].append(b)
 		occupied[b.pos] = true
-		if b.jobs.has("produce") and b.rally != state.plan.apron:
-			s.rally(b.id, state.plan.apron)
+		if b.jobs.has("produce"):
+			var post: Vector2 = state.plan.apron
+			if b.kind == "factory":
+				post = state.plan.get("battery", post)
+			if b.rally != post:
+				s.rally(b.id, post)
 		for kind in b.queue:
 			counts[kind] = counts.get(kind, 0) + 1
 	for u in s.units:

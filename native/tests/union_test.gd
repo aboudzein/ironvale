@@ -33,6 +33,7 @@ func _initialize() -> void:
 	_inherited()
 	_wings()
 	_lakeside()
+	_standoff()
 	_services()
 	print("Union command: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
@@ -279,3 +280,50 @@ func _lakeside() -> void:
 		for b in plan.sites:
 			if b.kind in ["factory", "district"]:
 				_check(Terrain.distance(b.pos, plan.threat) > 960, "Shelter Housing and Vehicle Works")
+		var st: Dictionary = g.player.commander.state
+		g.player.declare_war()
+		g.time = 1440.0
+		g.tick = 1440 * 60
+		var old: Vector2 = plan.apron
+		g.player.commander._field(g, g.player)
+		_check(plan.get("regrouped") and plan.apron != old and not Siege.forward(g.player, st),
+				"Keep new siege vehicles away from the contested lane")
+		_check(Siege.strength(g.player, st, 4) == 4, "Break a long recruiting deadlock")
+		g.time = 1800.0
+		g.tick = 1800 * 60
+		st.sortie = 2
+		_check(Siege.strength(g.player, st, 4) >= 7, "Save for a fresh headquarters after two losses")
+		g.player.scouted[st.goal].hp = 1200
+		_check(Siege.strength(g.player, st, 4) == 4, "Finish a wounded headquarters without waiting")
+
+
+func _standoff() -> void:
+	var g := Game.new({"rival_size": "medium"})
+	var s := g.rival
+	g.update(16)
+	g.player.declare_war()
+	g.time = 1680.0
+	g.tick = 1680 * 60
+	var ai: Commander = s.commander
+	var st: Dictionary = ai.state
+	st.plan.erase("threat")
+	st.sortie = 3
+	var home: Vector2 = st.plan.apron
+	for i in 10:
+		g.spawn(s, "siege", home)
+	g.refresh(s, true)
+	ai._field(g, s)
+	_check(st.plan.has("battery") and st.plan.apron == home,
+			"Keep the home guard post when the guns muster forward")
+	_check(st.get("hook") and st.wings[0].ids.size() > st.wings[1].ids.size(),
+			"Lead with a smaller diversion in a long siege")
+	var restored := Commander.new()
+	_check(restored.restore(ai.snapshot()) and restored.snapshot() == ai.snapshot(), "Save the diversion")
+	var broken := ai.snapshot()
+	broken.plan.battery = Vector2.INF
+	_check(not restored.restore(broken), "Reject invalid field assembly points")
+	var hq: Dictionary = g.find(s.hq)
+	Weapon.hit(g, hq, hq.hp * 2 / 3, g.player.hq)
+	ai._field(g, s)
+	_check(not st.wave and st.messengers and st.messengers[0].pos == home,
+			"Even a late push returns to headquarters below half health")

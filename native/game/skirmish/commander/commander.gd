@@ -37,6 +37,10 @@ func restore(data: Dictionary) -> bool:
 		return false
 	if plan.has("threat") and (not plan.threat is Vector2 or not Terrain.inside(plan.threat)):
 		return false
+	if not plan.get("regrouped", false) is bool or not data.get("hook", false) is bool:
+		return false
+	if plan.has("battery") and (not plan.battery is Vector2 or not Terrain.inside(plan.battery)):
+		return false
 	if data.has("wings") and not Siege.valid(data.wings):
 		return false
 	if not plan.get("index") is int or plan.index < 0 or plan.index >= Base.POINTS \
@@ -336,6 +340,7 @@ func _field(g, s) -> void:
 	var full_column := 10 if state.limit == 22 else 7
 	var commit_guard: bool = state.limit == 8 or (state.sortie >= 3 and siege.size() >= full_column)
 	state.escort = defenders.size() - (1 if not commit_guard and s.vanguard in defenders else 0)
+	var forward := Siege.forward(s, state)
 	if g.phase == "combat" and hq.hp * 2 < hq.max_hp:
 		state.reason = "Recall every column to protect headquarters"
 		state.wave.clear()
@@ -345,17 +350,28 @@ func _field(g, s) -> void:
 			_send(available, 0, state.plan.apron)
 			state.defend = g.tick + 600
 		return
+	var reserve := Siege.reserve(s, state)
+	if forward and not state.plan.has("battery"):
+		state.plan.battery = Siege.staging(state.plan, s.scouted[state.goal].pos)
+		_send(siege.filter(func(id): return id not in state.wave), 0, state.plan.battery)
+	if reserve and not state.plan.has("regrouped"):
+		Siege.regroup(state)
+		_send(siege.filter(func(id): return id not in state.wave), 0, state.plan.apron)
 	if g.phase == "combat" and state.danger:
 		if g.tick >= state.defend:
 			var guard: Array = available.filter(func(id): return id not in state.wave and id not in state.raid)
+			if reserve or forward:
+				guard = guard.filter(func(id): return id not in siege)
 			var delta: Vector2 = (state.danger.pos - hq.pos) * Terrain.GROUND
 			_send(guard, 0, hq.pos + delta.limit_length(360) / Terrain.GROUND)
 			state.defend = g.tick + 360
-		if not state.wave:
+		if not state.wave and not reserve and not forward:
 			state.reason = "Intercept a threat to the base or ore convoy"
 			return
 	elif not state.wave:
 		if state.defend and g.tick >= state.defend:
+			if forward:
+				available = available.filter(func(id): return id not in siege)
 			_send(available, 0, state.plan.apron)
 			state.defend = 0
 		else:
