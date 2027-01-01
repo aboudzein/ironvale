@@ -1,0 +1,124 @@
+extends SceneTree
+## Photograph models in the game's own light, camera angle and ground colour.
+## Headless Godot draws nothing, so this needs a display. Xvfb works.
+##
+##   xvfb-run -a -s "-screen 0 1600x900x24" godot --fixed-fps 20 --path native \
+##     --resolution 1600x900 --script "$PWD/scripts/gallery.gd" -- \
+##     --detail=high out=/tmp/yard.png show=yard,barracks
+##
+## Options, all name=value:
+##   show    ids, separated by commas      type    structure (default) or unit
+##   levels  1,2,3                         styles  vale,cinder
+##   zoom    1.0 is the normal game view   yaw     camera turns of 45 degrees
+##   time    animation clock in seconds    frames  also save later frames, 0.25 s apart
+##   state   key:value pairs for the pose, for example working:1,progress:0.6,busy:tank
+##   gap     metres between models         labels  0 hides the captions
+const Library = preload("res://client/models/library.gd")
+const Camera = preload("res://client/input/camera.gd")
+const Battlefield = preload("res://client/world/battlefield.gd")
+const Details = preload("res://client/world/details.gd")
+var _options := {
+	"show": "hq,power,refinery", "type": "structure", "levels": "1,2,3", "styles": "vale",
+	"zoom": "1.0", "yaw": "0", "time": "2.0", "frames": "1", "state": "working:1", "gap": "2.9",
+	"labels": "1", "out": "user://gallery.png",
+}
+
+
+func _initialize() -> void:
+	for argument in OS.get_cmdline_user_args():
+		var pair := argument.split("=", true, 1)
+		if pair.size() == 2 and not pair[0].begins_with("--"):
+			_options[pair[0]] = pair[1]
+	_shoot.call_deferred()
+
+
+func _state() -> Dictionary:
+	var state := {"working": true, "work": 1.0, "shot_age": 100.0, "alive": 5, "doing": "stand"}
+	for pair in _options.state.split(",", false):
+		var parts: PackedStringArray = pair.split(":")
+		var value := parts[1]
+		state[parts[0]] = value.to_float() if value.is_valid_float() else value
+	state.working = bool(state.working)
+	return state
+
+
+func _stage() -> Node3D:
+	# The battlefield lights itself. Borrow that instead of copying the numbers.
+	var stage := Battlefield.new()
+	root.add_child(stage)
+	stage._lighting()
+	var floor := MeshInstance3D.new()
+	var plane := PlaneMesh.new()
+	plane.size = Vector2(160, 160)
+	var turf := StandardMaterial3D.new()
+	turf.albedo_color = Color("6c7a48")
+	turf.roughness = 1.0
+	plane.material = turf
+	floor.mesh = plane
+	stage.add_child(floor)
+	return stage
+
+
+func _shoot() -> void:
+	var stage := _stage()
+	var ids: PackedStringArray = _options.show.split(",", false)
+	var levels: PackedStringArray = _options.levels.split(",", false)
+	var styles: PackedStringArray = _options.styles.split(",", false)
+	var squads: bool = _options.type == "unit"
+	var gap: float = _options.gap.to_float()
+	var state := _state()
+	var models := []
+	var captions := CanvasLayer.new()
+	root.add_child(captions)
+	var middle := Vector2(4000, 4000)
+	var camera := Camera.new()
+	camera.size = root.get_visible_rect().size
+	camera.center = middle
+	camera.zoom = _options.zoom.to_float()
+	camera.yaw = _options.yaw.to_float() * PI / 4.0
+	for row in ids.size() * styles.size():
+		var id := ids[row / styles.size()]
+		var style := styles[row % styles.size()]
+		for column in levels.size():
+			var level := levels[column].to_int()
+			var model := Library.unit(id, level, style) if squads else Library.structure(id, level, style)
+			var offset := Vector2(column - (levels.size() - 1) * 0.5, row - (ids.size() * styles.size() - 1) * 0.5) * gap
+			var at := middle + offset * Vector2(1.0, 0.72) * Camera.UNITS
+			model.position = Camera.ground(at)
+			stage.add_child(model)
+			Details.ground(model, 0.40 if squads else 0.85, "vehicle" if squads else id)
+			models.append(model)
+			if _options.labels == "1":
+				var caption := Label.new()
+				caption.text = "%s %d %s" % [id, level, style if style != "vale" else ""]
+				caption.position = camera.to_screen(at) + Vector2(-40, 62 * camera.zoom)
+				captions.add_child(caption)
+	var lens := Camera3D.new()
+	lens.projection = Camera3D.PROJECTION_ORTHOGONAL
+	lens.keep_aspect = Camera3D.KEEP_HEIGHT
+	stage.add_child(lens)
+	camera.apply_to(lens)
+	lens.make_current()
+	var clock: float = _options.time.to_float()
+	for frame in _options.frames.to_int():
+		for i in models.size():
+			if squads:
+				var pose := state.duplicate()
+				pose.phase = i * 0.37
+				pose.walked = pose.get("speed", 0.0) * clock
+				Library.animate_unit(models[i], pose, clock, 0.05)
+			else:
+				Library.animate(models[i], clock, state)
+		for settle in 4:
+			await process_frame
+		await RenderingServer.frame_post_draw
+		var path: String = _options.out
+		if frame > 0:
+			path = "%s-%d.%s" % [path.get_basename(), frame + 1, path.get_extension()]
+		root.get_texture().get_image().save_png(path)
+		print("Saved ", path)
+		clock += 0.25
+	stage.free()
+	captions.free()
+	await process_frame
+	quit()

@@ -34,8 +34,7 @@ static func building(sprite: String, level: int) -> Node3D:
 		model.set_meta("sprite", sprite)
 	else:
 		model = Arsenal.building(sprite, level, Forge.CRIMSON)
-		for part: MeshInstance3D in model.get_children():
-			part.mesh = Forge.repaint(part.mesh)
+		_repaint(model)
 	match sprite:
 		"hq":
 			_part(model, "Body", "citadel", level)
@@ -58,11 +57,35 @@ static func building(sprite: String, level: int) -> Node3D:
 			mark.transform = Transform3D.IDENTITY
 			for i in 2:
 				_cloth(model, "Banner%d" % i, Vector3(-0.739 + i * 1.18, 0.92, 0.748), Vector2(0.17, 0.42))
-	var mast: Array = MASTS.get(sprite, MASTS[""])
-	_part(model, "Mast", "mast", 1, mast[0], [mast[1]])
-	_cloth(model, "Flag", mast[0] + UP * (mast[1] - mast[2].y * 0.5 - 0.035), mast[2])
+	_fly(model, MASTS.get(sprite, MASTS[""]))
 	animate(model, 0.0)
 	return model
+
+
+## Turn a building made from its own file into the Union's. Its meshes were built
+## in crimson. The flag stands clear of the walls unless the file places it.
+static func dress(model: Node3D, kind: String) -> void:
+	_repaint(model)
+	var file: GDScript = model.get_meta("file")
+	var mast: Array = file.get_script_constant_map().get("MAST", MASTS[""])
+	if mast.is_empty():
+		return
+	_fly(model, mast)
+	# The file describes its parts in its own frame, so undo the stock turn.
+	for label in ["Mast", "Flag"]:
+		var node: Node3D = model.get_node(label)
+		node.transform = Transform3D(Basis(UP, -YAW)) * node.transform
+	model.set_meta("sprite", kind)
+
+
+static func _repaint(model: Node3D) -> void:
+	for part: MeshInstance3D in model.get_children():
+		part.mesh = Forge.repaint(part.mesh)
+
+
+static func _fly(model: Node3D, mast: Array) -> void:
+	_part(model, "Mast", "mast", 1, mast[0], [mast[1]])
+	_cloth(model, "Flag", mast[0] + UP * (mast[1] - mast[2].y * 0.5 - 0.035), mast[2])
 
 
 static func _part(model: Node3D, label: String, method: String, level: int, at := Vector3.ZERO, args := []) -> MeshInstance3D:

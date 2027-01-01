@@ -21,7 +21,7 @@ static func building(kind: String, level: int = 1, tint: Color = Color.WHITE) ->
 	var key := "structure/%s/%d/%s" % [kind, level, team.to_html(false)]
 	if not _cache.has(key):
 		_cache[key] = _structure(kind, level, team)
-	var model := _spawn(kind, _cache[key])
+	var model := spawn(kind, _cache[key])
 	if kind == "factory":
 		production(model, 0.0, "", 0.0, null)
 	return model
@@ -38,7 +38,7 @@ static func vehicle(kind: String, friendly: bool = false, level := 1) -> Node3D:
 		var mount := Vector3(-0.02, 0.361 if kind == "scout" else 0.327, 0)
 		_cache[key] = [_part("Body", chassis), _part("Turret", turret, mount)]
 		_cache[key].append_array(Vehicle.parts(kind, friendly, level))
-	return _spawn(kind, _cache[key])
+	return spawn(kind, _cache[key])
 
 
 static func _part(label: String, assembly: Forge, pos := ZERO, yaw := 0.0) -> Dictionary:
@@ -105,7 +105,8 @@ static func _structure(kind: String, level: int, team: Color) -> Array:
 	return [_part("Body", base, ZERO, YAW), _part("Turret", weapon, UP * 0.378)]
 
 
-static func _spawn(kind: String, parts: Array) -> Node3D:
+## Instance shared meshes as one model. Library uses this for buildings with their own file.
+static func spawn(kind: String, parts: Array) -> Node3D:
 	var model := Node3D.new()
 	model.set_meta("sprite", kind)
 	model.name = kind.capitalize().replace(" ", "")

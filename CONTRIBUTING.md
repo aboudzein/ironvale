@@ -33,6 +33,16 @@ The first line of results covers up to 3,600 ticks of wave 12 on Highland Reach 
 
 Treat each column as a separate workload. These timings exclude rendering, input and route planning. Use the correctness suites to compare results. Machine-specific timing thresholds do not gate a change.
 
+## Preview a model
+
+A building's model is one file in [structures](native/client/models/structures/), and a squad's is one file in [units](native/client/models/units/). The [model library](native/client/models/library.gd) finds them by name, paints the Union's version and animates both. Photograph any model in the game's own light without starting a match.
+
+```sh
+godot --path native --script "$PWD/scripts/gallery.gd" -- show=factory styles=vale,cinder state=working:1,progress:0.6,busy:tank out=/tmp/factory.png
+```
+
+The options are listed at the top of [the script](scripts/gallery.gd). On a machine without a display, run it under Xvfb. The [library suite](native/tests/library_test.gd) checks every file in both folders for sound geometry, size limits and motion that stops with the clock.
+
 ## Sharing work
 
 - Keep each commit focused, independently meaningful and runnable. Explain why a gameplay change helps the player.
