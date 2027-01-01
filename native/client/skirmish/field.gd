@@ -113,6 +113,7 @@ func setup(game, camera: Camera) -> void:
 		add_child(layer)
 	grounds.setup(_terrain.ground_cover)
 	estate.signals = signals
+	estate.fire = fire
 	estate.setup(game, camera)
 	ranks.wear = estate.wear
 	ranks.doorway = estate.doorway
@@ -132,6 +133,7 @@ func setup(game, camera: Camera) -> void:
 	fire.ranks = ranks
 	fire.wing = wing
 	fire.armada = armada
+	ranks.armada = armada
 	fire.setup(game)
 	_ghost.setup(game, grounds)
 	_cargo.assign(_crates(self))

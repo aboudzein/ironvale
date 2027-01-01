@@ -786,7 +786,7 @@ func navy() -> void:
 	for i in 8:
 		var owner: String = fleet[i].owner
 		_stage.side(owner).move([fleet[i].id], _stage.middle + Vector2((-120 if owner == "player" else 160) + (i % 2) * 90, -200 + (i % 4) * 130))
-	_cues = [[1.6, func() -> void: _stage.game.Weapon.hit(_stage.game, fleet[5], 9999, 0)]]
+	_cues = [[2.6, func() -> void: _stage.game.Weapon.hit(_stage.game, fleet[5], 9999, 0)]]
 
 
 ## Both harbours of Kestrel Sound with everything that stands at the water: shipyards on
@@ -858,3 +858,41 @@ func harbor() -> void:
 	_stage.explore("player")
 	_stage.open(true)
 	_cues = [[0.5, func() -> void: _stage.game.Weapon.hit(_stage.game, yards[2], 99999, 0)]]
+
+
+## Troops go over the ramp: one craft that fills up at the beach, and one whose soldiers
+## walk ashore. Use map=kestrel-sound.
+func landing() -> void:
+	_capitals()
+	var coast := Terrain.shore(Terrain.START[0])
+	_stage.middle = coast.pos
+	var out: Vector2 = coast.normal
+	var along := out.orthogonal()
+	var craft := []
+	for i in 2:
+		var shore := Terrain.shore(_stage.middle + along * (i * 320 - 160) / Terrain.GROUND)
+		var at: Vector2 = shore.pos + shore.normal * 54 / Terrain.GROUND - _stage.middle
+		craft.append(_stage.unit("player", "lander", at.x, at.y, {"angle": (-shore.normal / Terrain.GROUND as Vector2).angle()}))
+	var walkers := []
+	for i in 3:
+		var at: Vector2 = (-out * (160 + i * 40) + along * (-230 + i * 60)) / Terrain.GROUND
+		walkers.append(_stage.unit("player", ["rifle", "tank", "rocket"][i], at.x, at.y).id)
+	for kind: String in ["tank", "rifle", "engineer"]:
+		craft[1].aboard.append(_stage.unit("player", kind, 0, 0, {"inside": craft[1].id, "pos": craft[1].pos}).id)
+	_stage.explore("player")
+	_stage.open()
+	var game = _stage.game
+	_cues = [[0.3, func() -> void: print("load ", game.player.load(craft[0].id, walkers))],
+		[0.6, func() -> void: print("unload ", game.player.unload(craft[1].id, craft[1].pos))]]
+
+
+## A submarine of the player's on two targets: torpedoes on their way, a hit and a miss.
+func torpedoes() -> void:
+	_stage.put("player", "hq", -5600, -2400)
+	_stage.put("rival", "hq", -5600, 2400)
+	_stage.unit("player", "submarine", -230, 40)
+	_stage.unit("player", "submarine", -200, 190)
+	_stage.unit("rival", "frigate", 50, 0, {"hp": 9000, "max_hp": 9000})
+	_stage.unit("rival", "boat", 40, 230, {"hp": 9000, "max_hp": 9000})
+	_stage.explore("player")
+	_stage.open(true)

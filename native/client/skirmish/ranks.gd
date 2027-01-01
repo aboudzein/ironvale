@@ -42,6 +42,11 @@ const SHADE := {"scout": 0.40, "tank": 0.40, "vanguard": 0.40, "siege": 0.48}
 const MARCH_OUT := 1.15
 const FALL := 3.4
 const DUCK := 0.55
+## Seconds over the ramp of a Landing Craft, either way.
+const WADES := 1.1
+## Four units fit on a craft because its hold shows them small. On the ramp they shrink
+## and grow on the way.
+const STOWED := 0.42
 ## Below this zoom a soldier is a few pixels tall, and poses on every other frame.
 const SMALL := 0.55
 ## Seconds for soldiers to lower their rifles and turn about, and for the fallen
@@ -84,6 +89,9 @@ class Actor:
 	var volley := 0
 	var gate := Vector3.INF
 	var released := -INF
+	# The ramp it came down, and when.
+	var ramp := Vector3.INF
+	var landed := -INF
 	var door := Vector3.INF
 	var rig: Installation
 	var next: Node3D
@@ -132,6 +140,7 @@ var herd := Herd.new()
 var tracks := Tracks.new()
 ## Set by the field: wear owns smoke, sparks and wrecks.
 var wear
+var armada
 ## Field Operators at work, with the map point their dish looks at. Set by the field.
 var dishes := {}
 ## Given a building id, the place its new units come from, or INF.
@@ -232,10 +241,14 @@ func present(events: Array, now: float, show_at: float, dt: float) -> void:
 	span = _game.time - _from
 	blend = clampf((show_at - _from) / maxf(span, 0.0001), 0.0, 1.0)
 	var released := {}
+	var ashore := {}
 	for event: Dictionary in events:
 		match event.type:
 			"trained": released[event.id] = event.get("site", 0)
 			"left": released[event.id] = event.bunker
+			"ashore":
+				for id: int in event.ids:
+					ashore[id] = event.craft
 			"shot":
 				var shooter: Actor = _actors.get(event.id)
 				if shooter:
@@ -243,7 +256,7 @@ func present(events: Array, now: float, show_at: float, dt: float) -> void:
 					shooter.volley += 1
 					shooter.asleep = false
 			"destroy", "truck_lost": _lose(event, clock)
-			"hit", "entered", "refit":
+			"hit", "entered", "refit", "boarded":
 				# Nothing else would tell a sleeper that it was sent for, or a squad
 				# that it lost somebody. A vehicle only burns once it is gone.
 				var sleeper: Actor = _actors.get(event.id)
@@ -281,6 +294,10 @@ func present(events: Array, now: float, show_at: float, dt: float) -> void:
 			_moved_on = true
 			if released.has(unit.id):
 				_release(actor, released[unit.id], clock)
+			elif ashore.has(unit.id):
+				actor.ramp = armada.deck(ashore[unit.id], clock, true)
+				actor.landed = clock
+				actor.yaw = -Vector2(actor.at.x - actor.ramp.x, actor.at.z - actor.ramp.z).angle() if actor.ramp.is_finite() else actor.yaw
 			_visit(actor, unit, clock, dt)
 	_fresh = false
 	if _moved_on:
@@ -479,7 +496,15 @@ func _follow(actor: Actor, unit: Dictionary, dt: float) -> void:
 		actor.after = unit.pos
 	actor.spot = actor.before.lerp(actor.after, blend)
 	var at := Camera.ground(actor.spot)
-	var step := at.distance_to(Vector3(actor.at.x, 0, actor.at.z))
+	if actor.ramp.is_finite():
+		# It comes off the ramp while the game already has it on the beach.
+		var u := (clock - actor.landed) / WADES
+		if u >= 1.0 or unit.moving:
+			actor.ramp = Vector3.INF
+		else:
+			at = actor.ramp.lerp(at, smoothstep(0.0, 1.0, u))
+			actor.spot = Vector2(at.x, at.z * Terrain.ASPECT) * Camera.UNITS
+	var step := Vector2(at.x - actor.at.x, at.z - actor.at.z).length()
 	actor.at = at
 	if dt > 0.0:
 		step = minf(step, dt * 6.0)
@@ -504,11 +529,13 @@ func _march(actor: Actor, unit: Dictionary, clock: float, dt: float) -> void:
 	if unit.mending or not actor.weld.is_empty():
 		_mended(actor, unit, clock)
 	# It stands where the game has it, with nothing left to finish.
-	var placed: bool = not unit.moving and not unit.mending and actor.before == actor.after and actor.pace < 0.01
+	var placed: bool = not actor.ramp.is_finite() and not unit.moving and not unit.mending and actor.before == actor.after and actor.pace < 0.01
 	if actor.squad:
 		_squad(actor, unit, clock, dt, age, shown, placed)
 		return
 	var place := Transform3D(Basis(Vector3.UP, actor.yaw), actor.at)
+	if actor.ramp.is_finite():
+		place.basis = place.basis.scaled(Vector3.ONE * lerpf(STOWED, 1.0, clampf((clock - actor.landed) / WADES, 0.0, 1.0)))
 	if actor.gate.is_finite():
 		placed = false
 		var u := (clock - actor.released) / Workshop.ROLLOUT_SECONDS
@@ -594,7 +621,7 @@ func _squad(actor: Actor, unit: Dictionary, clock: float, dt: float, age: float,
 	if _camera.zoom < SMALL and not changed and not actor.veiled and not actor.asleep and (_frame + actor.id) % 2:
 		return
 	var doing := "stand"
-	if unit.moving or actor.door.is_finite():
+	if unit.moving or actor.door.is_finite() or actor.ramp.is_finite():
 		doing = "walk"
 	elif age < 0.9:
 		doing = "fire"
@@ -633,15 +660,22 @@ func _signal() -> void:
 
 ## A squad that entered a Bunker this frame runs the last steps and drops in.
 func _duck(actor: Actor, unit: Dictionary, clock: float) -> void:
-	if not actor.squad:
-		return
 	var shelter: Dictionary = _game.find(unit.inside)
 	if shelter.is_empty():
 		return
+	var deck: Vector3 = armada.deck(shelter.id, clock) if Armada.sails(shelter) else Vector3.INF
+	if not actor.squad and not deck.is_finite():
+		_dismiss(actor)
+		_actors.erase(actor.id)
+		_moved_on = true
+		return
 	_actors.erase(actor.id)
 	_moved_on = true
-	actor.node.visible = true
-	_fallen.append({"actor": actor, "start": clock, "life": DUCK, "into": Camera.ground(shelter.pos)})
+	if actor.squad:
+		actor.node.visible = true
+	else:
+		_unrig(actor)
+	_fallen.append({"actor": actor, "start": clock, "life": WADES if deck.is_finite() else DUCK, "into": deck if deck.is_finite() else Camera.ground(shelter.pos)})
 
 
 func _mended(actor: Actor, unit: Dictionary, clock: float) -> void:
@@ -730,15 +764,31 @@ func _bury(clock: float, dt: float) -> void:
 			_dismiss(actor)
 			_fallen.remove_at(i)
 		elif not _window.has_point(_sight * actor.spot):
-			actor.node.visible = false
+			if actor.squad:
+				actor.node.visible = false
+			else:
+				herd.leave(actor.stall)
+		elif not actor.squad:
+			_board(actor, row.into, u, clock, dt)
 		elif row.has("into"):
 			actor.node.visible = true
 			actor.node.position = actor.at.lerp(row.into, smoothstep(0.0, 1.0, u))
+			if row.life == WADES:
+				actor.node.scale = Vector3.ONE * lerpf(1.0, 0.6, u)
 			actor.walked += actor.at.distance_to(row.into) / DUCK * dt
 			_drill(actor, "enter", clock, 100.0)
 		else:
 			actor.node.visible = true
 			_drill(actor, "stand", clock, 100.0)
+
+
+## A vehicle drives over the ramp onto the deck.
+func _board(actor: Actor, deck: Vector3, u: float, clock: float, dt: float) -> void:
+	var way := Vector2(deck.x - actor.at.x, deck.z - actor.at.z)
+	actor.yaw = lerp_angle(actor.yaw, -way.angle(), 1.0 - exp(-9.0 * dt))
+	actor.walked += way.length() / WADES * dt
+	_arrange(actor, Transform3D(Basis(Vector3.UP, actor.yaw).scaled(Vector3.ONE * lerpf(1.0, STOWED, u)), actor.at.lerp(deck, smoothstep(0.0, 1.0, u))), 0.5, 0.0, clock)
+	herd.enter(actor.stall)
 
 
 # Trucks -----------------------------------------------------------------------

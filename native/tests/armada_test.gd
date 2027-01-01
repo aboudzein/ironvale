@@ -31,7 +31,7 @@ func _initialize() -> void:
 
 
 func _run() -> void:
-	for test: Callable in [_kinds, _sail, _sink, _secret, _dive, _hold, _still, _shore, _battery, _plots]:
+	for test: Callable in [_kinds, _sail, _sink, _secret, _dive, _hold, _still, _shore, _slip, _battery, _plots, _wakes, _torpedo, _ramp, _fleet]:
 		test.call()
 		await process_frame
 	print("Armada: %d passed, %d failed" % [_passed, _failed])
@@ -239,7 +239,9 @@ func _hold() -> void:
 		var unit := stage.unit("player", kind, 0, 0, {"inside": craft.id})
 		craft.aboard.append(unit.id)
 	stage.game.event(stage.game.player, "boarded", {"craft": craft.id, "id": craft.aboard[1], "ids": craft.aboard, "pos": craft.pos})
-	_play(stage, field, 1.0)
+	_play(stage, field, 0.5)
+	_check(ship.cargo == Ships.hold(["rifle"]), "With the second one on the ramp, the hold shows %d" % ship.cargo)
+	_play(stage, field, 0.7)
 	_check(ship.cargo == Ships.hold(["rifle", "tank"]) and ship.tool == 1.0, "Two on board show as %d, with the ramp at %.1f" % [ship.cargo, ship.tool])
 	_play(stage, field, 4.0)
 	_check(ship.tool == 0.0, "The ramp stays down")
@@ -282,6 +284,27 @@ func _shore() -> void:
 	var hall := Library.structure("hq")
 	_check(absf(field.estate.find(stage.game.player.hq).node.rotation.y - hall.rotation.y) < 0.001, "Another building turned with it")
 	hall.free()
+	field.free()
+
+
+## A hull that slides down the slip throws up the water when its bow gets there.
+func _slip() -> void:
+	var stage := _sea()
+	var shore := Terrain.shore(Terrain.WORLD * Vector2(0.4, 0.5))
+	var yard := stage.put("player", "shipyard", shore.pos.x - SEA.x, shore.pos.y - SEA.y, 1, {"angle": shore.normal.angle()})
+	yard.merge({"queue": ["frigate"], "progress": [0.89]}, true)
+	stage.open()
+	var field := _raise(stage)
+	field._camera.center = yard.pos
+	_play(stage, field, TICK * 2)
+	var air = field.estate.wear.air
+	var calm: int = air.count()
+	yard.progress = [0.92]
+	_play(stage, field, TICK * 2)
+	var wet: int = air.count()
+	_check(wet > calm, "The ship goes into the water without a splash")
+	_play(stage, field, 0.3)
+	_check(air.count() <= wet, "It splashes again and again")
 	field.free()
 
 
@@ -340,4 +363,103 @@ func _plots() -> void:
 	_check(wear._ruins.size() == 2, "%d of 2 ruins" % wear._ruins.size())
 	_check(not wear._ruins[rig.id][0]._heap.visible and not wear._ruins[rig.id][0]._mark.visible, "Rubble floats on the sea")
 	_check(wear._ruins[yard.id][0]._heap.visible, "A Shipyard leaves no rubble")
+	field.free()
+
+
+## A ship under way leaves foam and one at rest doesn't. Neither does one under water,
+## whoever it belongs to. Nothing is left over when the last one has gone.
+func _wakes() -> void:
+	for kind: String in Ships.KINDS:
+		var stage := _sea()
+		var unit := stage.unit("player", kind, -200, 0)
+		stage.open()
+		var field := _raise(stage)
+		_play(stage, field, 1.0)
+		_check(field.fire.count() == 0, "A %s at rest leaves %d pieces of foam" % [kind, field.fire.count()])
+		stage.game.player.move([unit.id], stage.middle + Vector2(300, 0))
+		_play(stage, field, 2.0)
+		_check((field.fire.count() > 4) != unit.get("hidden", false), "A %s%s leaves %d pieces of foam" % [kind, " under water" if unit.get("hidden", false) else "", field.fire.count()])
+		stage.hurt(unit, 0.2)
+		_play(stage, field, 0.5)
+		_check((field.estate.wear.air.count() > 0) != unit.get("hidden", false), "A %s that burns has %d puffs" % [kind, field.estate.wear.air.count()])
+		stage.game.remove(unit)
+		_play(stage, field, 8.0)
+		_check(field.fire.count() == 0 and field.estate.wear.air.count() == 0 and field.armada.herd.rows() == 0,
+			"The %s left %d rows, %d puffs" % [kind, field.fire.count(), field.estate.wear.air.count()])
+		field.free()
+
+
+## As many lines of bubbles as the game has torpedoes in sight, each where its torpedo is.
+func _torpedo() -> void:
+	var stage := _sea()
+	stage.unit("player", "submarine", -140, 0)
+	var prey := stage.unit("rival", "frigate", 130, 0, {"hp": 9000, "max_hp": 9000})
+	stage.open(true)
+	var field := _raise(stage)
+	var most := 0
+	var off := 0.0
+	for i in 200:
+		_play(stage, field, TICK)
+		var running: Array = stage.game.shots.filter(func(shot: Dictionary) -> bool: return shot.kind == "torpedo" and stage.game.sees(shot.pos))
+		most = maxi(most, running.size())
+		if field.fire._runners.size() != running.size():
+			off = INF
+		for k in mini(running.size(), field.fire._runners.size()):
+			off = maxf(off, field.fire._runners[k].at.distance_to(Camera.ground(running[k].pos, Armada.WATER)))
+	_check(most >= 1 and off < 0.05, "%d torpedoes at most, drawn %.2f m beside themselves" % [most, off])
+	_check(prey.hp < 9000, "The torpedo never arrives")
+	field.free()
+
+
+## Soldiers and vehicles go over the ramp, and come back the same way without a jump.
+func _ramp() -> void:
+	var stage := _sea()
+	var shore := Terrain.shore(stage.middle)
+	var out: Vector2 = shore.normal / Terrain.GROUND
+	var craft := stage.unit("player", "lander", 0, 0, {"pos": shore.pos + out * 54})
+	var walkers := []
+	for kind: String in ["rifle", "tank"]:
+		walkers.append(stage.unit("player", kind, 0, 0, {"pos": shore.pos - out * (60 + walkers.size() * 40)}))
+	stage.open()
+	var field := _raise(stage)
+	field._camera.center = shore.pos
+	_play(stage, field, 0.2)
+	for unit: Dictionary in walkers:
+		unit.inside = craft.id
+		unit.pos = craft.pos
+		craft.aboard.append(unit.id)
+		stage.game.event(stage.game.player, "boarded", {"craft": craft.id, "id": unit.id, "ids": [unit.id], "pos": craft.pos})
+	_play(stage, field, TICK * 2)
+	_check(field.ranks._fallen.size() == 2, "%d of 2 are on the ramp" % field.ranks._fallen.size())
+	_play(stage, field, 2.0)
+	_check(field.ranks._fallen.is_empty() and field.ranks.find(walkers[1].id) == null and field.ranks.herd.rows() == 0, "Somebody is still standing on the beach")
+	var foot: Vector3 = field.armada.deck(craft.id, field.clock, true)
+	for i in 2:
+		walkers[i].inside = 0
+		walkers[i].pos = shore.pos - out * (60 + i * 90)
+	craft.aboard.clear()
+	stage.game.event(stage.game.player, "ashore", {"craft": craft.id, "ids": walkers.map(func(unit: Dictionary) -> int: return unit.id), "pos": shore.pos})
+	_play(stage, field, TICK * 2)
+	for unit: Dictionary in walkers:
+		var actor = field.ranks.find(unit.id)
+		_check(actor != null and actor.at.distance_to(foot) < 0.2, "A %s is ashore before it has left the craft" % unit.kind)
+	_play(stage, field, 2.0)
+	for unit: Dictionary in walkers:
+		_check(field.ranks.find(unit.id).at.distance_to(Camera.ground(unit.pos)) < 0.02, "A %s never arrives on the beach" % unit.kind)
+	field.free()
+
+
+## Forty ships under way: four calls for each side, and everything else in calls that
+## were there before.
+func _fleet() -> void:
+	var stage := _sea()
+	var all := []
+	for i in 40:
+		all.append(stage.unit("player", Ships.KINDS[i % 4], -700 + (i % 10) * 150, -400 + (i / 10) * 220))
+	stage.open()
+	var field := _raise(stage)
+	for unit: Dictionary in all:
+		unit.merge({"moving": true, "path": [unit.pos + Vector2(400, 0)], "destination": unit.pos + Vector2(400, 0)}, true)
+	_play(stage, field, 1.5)
+	_check(field.armada.herd.count() == 4 and field.armada.herd.rows() == 40, "40 ships take %d calls" % field.armada.herd.count())
 	field.free()

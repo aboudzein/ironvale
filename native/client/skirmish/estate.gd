@@ -54,6 +54,9 @@ const OPENS := 0.7
 ## be for it to go down again, in map units.
 const WAKES := 1.2
 const LOSES := 80.0
+## The bow of a ship on the slip meets the water here, in its progress and along the slip.
+const DIPS := 0.91
+const MOUTH := 1.05
 
 
 class Actor:
@@ -88,6 +91,7 @@ class Actor:
 	var roused := false
 	# An Airfield's hangar door, and the last look at who stands on its pads.
 	var hangar := false
+	var slides := false
 	var door := 0.0
 	var opened := 0.0
 	var plumes: Array = []
@@ -165,6 +169,7 @@ var moved := 0
 var patients: Array[Dictionary] = []
 ## Set by the field: signals.gd.
 var signals
+var fire
 var _held := {}
 var _seats := {}
 var _sight := []
@@ -579,6 +584,12 @@ func _show(record: Dictionary, live: bool, clock: float, dt: float) -> bool:
 	elif live and not record.queue.is_empty() and not record.progress.is_empty():
 		pose.busy = record.queue[0]
 		pose.progress = record.progress.max()
+	if actor.kind == "shipyard":
+		var slides: bool = pose.busy != "" and pose.progress >= DIPS
+		if slides and not actor.slides and actor.first != _frame:
+			for side: float in [-0.16, 0.16]:
+				fire.splash(actor.node.to_global(Vector3(MOUTH, 0.0, side)), clock, 0.8)
+		actor.slides = slides
 	actor.serves = live and pose.busy == "" and _serving.has(record.id)
 	if actor.serves:
 		pose.busy = _serving[record.id]

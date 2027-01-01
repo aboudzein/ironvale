@@ -26,7 +26,7 @@ const TRACER = preload("tracer.gdshader")
 const ROUND = preload("round.gdshader")
 const SCAR = preload("scar.gdshader")
 const RIPPLE = preload("ripple.gdshader")
-enum { STREAK, TRAIL, BOLT, FLARE, GLOW, BEAM, WAKE }
+enum { STREAK, TRAIL, BOLT, FLARE, GLOW, BEAM, WAKE, FOAM }
 ## Seconds of a wake that one row covers.
 const LINK := 0.1
 ## A link that is laid ahead reaches this many seconds. Lay the next before it ends.
@@ -37,6 +37,7 @@ const CROWDED := 2600
 const CROWDED_LIGHT := 900
 const SCARS := 96
 const BURN := 16.0
+const SLICK := 30.0
 ## Seconds from release to impact, by the weapon's look, for rounds already in
 ## flight when a game is loaded. The game says how much is left.
 const FLIGHTS := {"missile": 0.32, "barrage": 0.54, "mortar": 0.83, "launcher": 0.30, "bomb": 0.2}
@@ -66,6 +67,7 @@ var _ending: Array = []
 var _scar := -1
 var _next_scar := 0
 var _hunters: Array[Hunter] = []
+var _runners: Array[Runner] = []
 var _dice := RandomNumberGenerator.new()
 var _started := false
 var _crowded := CROWDED_LIGHT if Detail.light else CROWDED
@@ -136,9 +138,13 @@ func _body(from: Vector3, to: Vector3, birth: float, flight: float, girth: float
 
 
 func _burn(at: Vector3, birth: float, size: float, heat: float) -> void:
+	_stain(at, birth, size, heat, BURN)
+
+
+func _stain(at: Vector3, birth: float, size: float, heat: float, lasts: float) -> void:
 	if _scar < 0:
 		_scar = _marks.take(SCARS)
-	_marks.write(_scar + _next_scar, Vector3(birth, BURN, size), Vector3(_dice.randf(), heat, 0), Vector3.ZERO,
+	_marks.write(_scar + _next_scar, Vector3(birth, lasts, size), Vector3(_dice.randf(), heat, 0), Vector3.ZERO,
 		Vector3(at.x, 0.0068 + _next_scar * 0.00001, at.z), Color.WHITE, Color(0, 0, 0, 0))
 	_next_scar = (_next_scar + 1) % SCARS
 
@@ -158,6 +164,9 @@ class Wake:
 	var link := LINK
 	# Black smoke from one that is about to go, with fire where it begins.
 	var grave := false
+	# Foam lies on the water. How fast it opens to each side, and whether it boils.
+	var spread := 0.0
+	var boils := false
 
 
 func wake(from: Vector3, yaw: float, clock: float, wide: float, tint: Color, life: float) -> Wake:
@@ -173,6 +182,20 @@ func wake(from: Vector3, yaw: float, clock: float, wide: float, tint: Color, lif
 	return trail
 
 
+## The same for the water behind a ship.
+func foam(from: Vector3, yaw: float, clock: float, wide: float, spread: float, boils: bool, life: float) -> Wake:
+	var trail := wake(from, yaw, clock, wide, Color("eef6f8"), life)
+	trail.spread = spread
+	trail.boils = boils
+	return trail
+
+
+## What a ship leaves on the water: oil for half a minute, and planks.
+func flotsam(at: Vector3, clock: float, size: float, seed: float) -> void:
+	_stain(Vector3(at.x, 0.0, at.z), clock, size, 0.0, SLICK)
+	wear.air.throw(at, clock, 7, size * 0.5, Color("7a5c3a"), seed, 0.06, SLICK * 0.7)
+
+
 ## It is at `to` now, heading for `yaw`. `straight` for something that only spins.
 func stretch(trail: Wake, to: Vector3, yaw: float, clock: float, straight := false) -> void:
 	var age := clock - trail.since
@@ -180,7 +203,7 @@ func stretch(trail: Wake, to: Vector3, yaw: float, clock: float, straight := fal
 		return
 	var way := to - trail.from
 	var bow := 0.0 if straight else clampf(angle_difference(trail.yaw, yaw), -1.0, 1.0) * way.length() * 0.125
-	_lines.write(trail.row, Vector3(trail.since, age, age + trail.life), Vector3(trail.wide, 0.0, bow), Vector3(WAKE, trail.seed, 2.0 if trail.grave else 1.0),
+	_lines.write(trail.row, Vector3(trail.since, age, age + trail.life), Vector3(trail.wide, trail.spread, bow), _kind(trail),
 		trail.from, trail.tint, Color(way.x, way.y, way.z, 0.0))
 	if age >= trail.link:
 		_ending.append([clock + trail.life, _lines, trail.row])
@@ -191,14 +214,20 @@ func stretch(trail: Wake, to: Vector3, yaw: float, clock: float, straight := fal
 
 
 ## The next link starts here. Where it ends is a guess, `ahead` along the turn it is in
-## after REACH seconds, and the next one puts that right. So nothing has to be written
+## after `reach` seconds, and the next one puts that right. So nothing has to be written
 ## in between.
-func link(trail: Wake, at: Vector3, ahead: Vector3, yaw: float, turn: float, clock: float) -> void:
+func link(trail: Wake, at: Vector3, ahead: Vector3, yaw: float, turn: float, clock: float, reach := REACH) -> void:
 	if clock > trail.since:
 		trail.link = 0.0
 		stretch(trail, at, yaw, clock)
-	_lines.write(trail.row, Vector3(clock, REACH, REACH + trail.life), Vector3(trail.wide, 0.0, turn * REACH * ahead.length() * 0.125),
-		Vector3(WAKE, trail.seed, 2.0 if trail.grave else 1.0), at, trail.tint, Color(ahead.x, ahead.y, ahead.z, 0.0))
+	_lines.write(trail.row, Vector3(clock, reach, reach + trail.life), Vector3(trail.wide, trail.spread, turn * reach * ahead.length() * 0.125),
+		_kind(trail), at, trail.tint, Color(ahead.x, ahead.y, ahead.z, 0.0))
+
+
+static func _kind(trail: Wake) -> Vector3:
+	if trail.spread > 0.0:
+		return Vector3(FOAM, trail.seed, 2.0 if trail.boils else 1.0)
+	return Vector3(WAKE, trail.seed, 2.0 if trail.grave else 1.0)
 
 
 ## Nothing more comes after this. What hangs in the air fades by itself.
@@ -225,6 +254,8 @@ func present(events: Array, clock: float) -> void:
 			"shield": _shield(event, clock)
 	_incoming.clear()
 	_hunt(clock)
+	if Terrain.coastal:
+		_run(clock)
 	for paint in _paints:
 		paint.set_shader_parameter("clock", clock)
 	for i in range(_ending.size() - 1, -1, -1):
@@ -287,6 +318,9 @@ func _shoot(event: Dictionary, clock: float, fresh := true) -> void:
 		"bomb": _bomb(event, gun, from, clock, far)
 		"flak": _flak(event, from, clock, near, far, target)
 		"skyguard": _rail(from, goal, clock, near)
+		"torpedo":
+			if near:
+				splash(from, clock, 0.35)
 		"missile": _rocket_shot(from, to, clock, event.flight, 0.55, 0.15, near, far, target, 0.95, fresh)
 		"barrage": _salvo(from, to, event.flight, clock, near, far, target, fresh)
 		"mortar": _lob(from, to, event.flight, clock, near, far, fresh)
@@ -412,7 +446,9 @@ func _blast(at: Vector3, when: float, size: float, target: Dictionary, dirt := t
 	if _hard(target) and target.has("ready"):
 		air.burst("puff", at, when + 0.02, size * 2.0, seed + 3.0, Color("9a938688"), 0.7)
 	elif wet(at):
-		splash(at, when + 0.02, size * 0.6)
+		# A shell on a hull is a hit. Only a heavy one also throws up the sea.
+		if size > 0.6:
+			splash(at, when + 0.02, size * 0.6)
 	elif dirt and target.is_empty() or at.y < 0.13 or size > 0.6:
 		air.burst("puff", Vector3(at.x, 0.05, at.z), when + 0.02, size * 2.6, seed + 4.0, Color("8d7a58a0"))
 		_burn(at, when, size * 1.25, 1.0 if size > 0.5 else 0.5)
@@ -426,8 +462,9 @@ static func wet(at: Vector3) -> bool:
 ## What falls into the sea throws up a column of water and leaves nothing behind.
 func splash(at: Vector3, when: float, size: float) -> void:
 	var foot := Vector3(at.x, Armada.WATER + 0.02, at.z)
-	wear.air.burst("splash", foot, when, clampf(size * 1.5, 0.5, 1.8), _dice.randf() * 60.0)
-	wear.air.burst("puff", foot, when + 0.05, size * 2.2, _dice.randf() * 60.0, Color("d5e2e8a0"), 0.7)
+	wear.air.burst("splash", foot, when, clampf(size * 1.3, 0.4, 1.6), _dice.randf() * 60.0)
+	wear.air.burst("drops", foot, when, clampf(size * 1.2, 0.4, 1.5), _dice.randf() * 60.0)
+	wear.air.burst("puff", foot, when + 0.05, size * 1.4, _dice.randf() * 60.0, Color("d5e2e860"), 0.5)
 
 
 ## An explosion with no ground under it.
@@ -538,6 +575,65 @@ func _flak(event: Dictionary, from: Vector3, clock: float, near: bool, far: bool
 			wear.air.burst("flak", spot, when + flight, _dice.randf_range(0.8, 1.15), _dice.randf() * 60.0)
 	if near:
 		_line(GLOW, Vector3(from.x, 0.02, from.z), from, clock, 0.1, 0.12, 0.6, Color("ffa04a"))
+
+
+## A torpedo under water. All that shows is the line of bubbles behind it.
+class Runner:
+	var shot: Dictionary
+	var at := Vector3.ZERO
+	var yaw := 0.0
+	var trail: Wake
+	var due := 0.0
+
+
+## Every torpedo that runs through water the player can see, in the game's order, like
+## the missiles above.
+func _run(clock: float) -> void:
+	var next := 0
+	for shot: Dictionary in _game.shots:
+		if shot.kind != "torpedo":
+			continue
+		while next < _runners.size() and not is_same(_runners[next].shot, shot):
+			_reach(_runners[next], clock)
+			_runners.remove_at(next)
+		if not _game.sees(shot.pos):
+			if next < _runners.size():
+				cut(_runners[next].trail, clock)
+				_runners.remove_at(next)
+			continue
+		var at := Camera.ground(shot.pos, Armada.WATER + 0.01)
+		if next == _runners.size():
+			var fresh := Runner.new()
+			fresh.shot = shot
+			fresh.at = at
+			fresh.yaw = -((shot.to - shot.pos) * Terrain.GROUND as Vector2).angle()
+			fresh.trail = foam(at, fresh.yaw, clock, 0.035, 0.035, true, 1.9)
+			fresh.trail.tint = Color("f4fbfd")
+			_runners.append(fresh)
+		var runner := _runners[next]
+		if at.distance_to(runner.at) > 0.001:
+			runner.yaw = -Vector2(at.x - runner.at.x, at.z - runner.at.z).angle()
+			runner.at = at
+		stretch(runner.trail, at, runner.yaw, clock)
+		next += 1
+	while next < _runners.size():
+		_reach(_runners.pop_back(), clock)
+
+
+## It has hit, or it has run out and nothing is there.
+func _reach(runner: Runner, clock: float) -> void:
+	cut(runner.trail, clock)
+	var target: Dictionary = _game.find(runner.shot.target)
+	if runner.shot.get("tracking", false) and runner.shot.flight < 0.05:
+		var at := runner.at
+		var ship = armada.find(runner.shot.target)
+		if ship:
+			at = ship.at
+		splash(at, clock, 1.3)
+		wear.air.burst("flash", at + Vector3(0, 0.12, 0), clock, 0.8, _dice.randf() * 60.0)
+		_line(GLOW, Vector3(at.x, 0.02, at.z), at, clock, 0.1, 0.22, 1.6, Color("ffb46a"))
+	elif target.is_empty() or not runner.shot.get("tracking", false):
+		wear.air.burst("puff", runner.at, clock, 0.6, _dice.randf() * 60.0, Color("e6f0f390"), 0.5)
 
 
 func _rail(from: Vector3, goal: Vector3, clock: float, near: bool) -> void:

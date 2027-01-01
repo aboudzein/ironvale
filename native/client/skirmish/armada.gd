@@ -28,6 +28,8 @@ const SWING := {"boat": 2.6, "lander": 1.5, "submarine": 1.3, "frigate": 1.1}
 ## Seconds from the surface to the bottom, and for a submarine to go under.
 const FOUNDERS := {"boat": 4.0, "lander": 5.0, "submarine": 4.5, "frigate": 7.0}
 const DIVES := 1.4
+const HURT := Ships.HURT
+const SINKING := Ships.SINKING
 ## Seconds to let a ramp down, and how long it stays down after somebody used it.
 const RAMPS := 0.8
 const IDLES := 2.5
@@ -41,6 +43,13 @@ const ACROSS := 1.0 / Camera.UNITS
 const DOWN := 1.0 / (Camera.UNITS * Terrain.ASPECT)
 ## One that just sails is looked at closely on one frame in so many.
 const SELDOM := 4
+## Foam: seconds between two links of it, and how far each is laid ahead. Slower than
+## this, in metres a second, a hull leaves nothing on the water.
+const LINKS := 0.3
+const REACH := 0.5
+const CREEPS := 0.18
+## Half the width of each hull at the stern, in metres.
+const HIPS := {"boat": 0.07, "lander": 0.15, "submarine": 0.04, "frigate": 0.09}
 
 
 class Vessel:
@@ -67,8 +76,17 @@ class Vessel:
 	var health := 1.0
 	var cargo := 0
 	var phase := 0.0
+	# The crest from the bow and the boil behind the stern, and when they go on.
+	var crest = null
+	var boil = null
+	var due := 0.0
+	var fumes: Array[Dictionary] = []
+	var burns := 0
+	var smoked := Vector3.INF
 	var shot := -INF
 	var used := -INF
+	# When those who are still on the ramp arrive, by id.
+	var boarding := {}
 	var volley := 0
 	var veiled := true
 	# Only for one that the game or the player has lost.
@@ -126,6 +144,16 @@ func present(events: Array, clock: float, dt: float) -> void:
 				var craft: Vessel = _vessels.get(event.craft)
 				if craft:
 					craft.used = clock
+					# Whoever boards is on the ramp for a moment, and not in the hold yet.
+					if event.type == "boarded":
+						craft.boarding[event.id] = clock + ranks.WADES * 0.9
+			"launched":
+				# It has slid down the slip, and the water makes room.
+				if _game.sees(event.pos):
+					var at := Camera.ground(event.pos, WATER)
+					var out: Vector3 = Basis(Vector3.UP, Bores.yaw(_game.find(event.id).get("angle", 0.0))).z
+					for side: float in [-1.0, 1.0]:
+						fire.splash(at + out * side * 0.22, clock, 0.5)
 			"destroy":
 				if _vessels.has(event.id):
 					_lose(event.id, clock)
@@ -161,6 +189,8 @@ func _muster() -> void:
 			here[unit.id] = true
 	for id: int in _vessels.keys():
 		if not here.has(id):
+			_calm(_vessels[id], ranks.clock)
+			_clear(_vessels[id], ranks.clock)
 			herd.leave(_vessels[id].stall)
 			_vessels.erase(id)
 
@@ -221,10 +251,16 @@ func _follow(unit: Dictionary, clock: float, dt: float) -> void:
 	if (_frame + unit.id) % SELDOM == 0 or ship.veiled:
 		_tend(ship, unit)
 	if ship.veiled:
+		_calm(ship, clock)
+		_clear(ship, clock)
 		herd.leave(ship.stall)
 		return
 	_work(ship, unit, clock, dt)
 	_pose(ship, clock, 0.0)
+	if clock >= ship.due or ship.crest == null:
+		_foam(ship, clock)
+	if ship.health < HURT or ship.burns:
+		_smoke(ship, clock)
 
 
 ## What changes slowly, or can be a few frames late.
@@ -234,7 +270,12 @@ func _tend(ship: Vessel, unit: Dictionary) -> void:
 	if not ship.veiled and unit.moving:
 		ship.swell = _swell(ship.spot)
 	if unit.has("aboard"):
-		ship.cargo = Ships.hold(unit.aboard.map(func(id: int) -> String: return _game.find(id).get("kind", "tank")))
+		var kinds: Array[String] = []
+		for id: int in unit.aboard:
+			if ranks.clock >= ship.boarding.get(id, -INF):
+				ship.boarding.erase(id)
+				kinds.append(_game.find(id).get("kind", "tank"))
+		ship.cargo = Ships.hold(kinds)
 
 
 static func _swell(pos: Vector2) -> float:
@@ -264,6 +305,70 @@ func _work(ship: Vessel, unit: Dictionary, clock: float, dt: float) -> void:
 	ship.aim = lerp_angle(ship.aim, bearing, 1.0 - exp(-(14.0 if age < 0.4 else 3.0) * dt))
 
 
+## The bow throws up a crest that opens to both sides, and the screws leave a boil. Each
+## piece is laid ahead along the turn the ship is in. Under water there is neither.
+func _foam(ship: Vessel, clock: float) -> void:
+	ship.due = clock + LINKS
+	if ship.speed < CREEPS or ship.risen < 0.4:
+		_calm(ship, clock)
+		return
+	var fast: float = clampf(ship.speed * 0.8, 0.15, 1.6)
+	var turned := Basis(Vector3.UP, ship.yaw)
+	var bow := ship.at + turned * Vector3(Ships.points(ship.kind, "bow")[0].x, 0.0, 0.0)
+	var stern := ship.at + turned * (Ships.points(ship.kind, "stern")[0] as Vector3)
+	var ahead: Vector3 = Basis(Vector3.UP, ship.yaw + ship.turn * REACH * 0.5).x * ship.speed * REACH
+	if ship.crest == null:
+		ship.crest = fire.foam(bow, ship.yaw, clock, 0.02, 0.30 * fast, false, 1.5)
+		ship.boil = fire.foam(stern, ship.yaw, clock, HIPS.get(ship.kind, 0.08), 0.05, true, 3.6)
+	ship.crest.tint.a = clampf(0.45 + fast * 0.45, 0.0, 1.0)
+	ship.boil.tint.a = clampf(0.35 + fast * 0.45, 0.0, 0.9)
+	fire.link(ship.crest, bow, ahead, ship.yaw, ship.turn, clock, REACH)
+	fire.link(ship.boil, stern, ahead, ship.yaw, ship.turn, clock, REACH)
+
+
+## The water closes behind it. What is there already comes to rest by itself.
+func _calm(ship: Vessel, clock: float) -> void:
+	if ship.crest == null:
+		return
+	var here := ship.at
+	var turned := Basis(Vector3.UP, ship.yaw)
+	fire.stretch(ship.crest, here + turned * Vector3(Ships.points(ship.kind, "bow")[0].x, 0.0, 0.0), ship.yaw, clock)
+	fire.stretch(ship.boil, here + turned * (Ships.points(ship.kind, "stern")[0] as Vector3), ship.yaw, clock)
+	fire.cut(ship.crest, clock)
+	fire.cut(ship.boil, clock)
+	ship.crest = null
+	ship.boil = null
+
+
+## Smoke where its model says that it burns, more of it the worse it is.
+func _smoke(ship: Vessel, clock: float) -> void:
+	var burns := 0 if ship.health >= HURT or ship.risen < 0.4 else (2 if ship.health < SINKING else 1)
+	var places := Ships.points(ship.kind, "smoke")
+	var lies := place(ship, clock)
+	if burns != ship.burns:
+		_clear(ship, clock)
+		ship.burns = burns
+		if burns:
+			ship.smoked = lies * (places[0] as Vector3)
+			ship.fumes.append(wear.air.plume("smoke" if burns == 1 else "soot", ship.smoked, clock, 0.8, 0.75))
+			if burns == 2:
+				ship.fumes.append(wear.air.plume("flame", ship.smoked, clock, 1.0, 0.7))
+	elif burns:
+		var at: Vector3 = lies * (places[0] as Vector3)
+		# A plume moves as a whole, which shows less in small steps than it costs.
+		if at.distance_to(ship.smoked) > 0.03:
+			ship.smoked = at
+			for plume in ship.fumes:
+				wear.air.move(plume, at)
+
+
+func _clear(ship: Vessel, clock: float) -> void:
+	for plume in ship.fumes:
+		wear.air.stop(plume, clock)
+	ship.fumes.clear()
+	ship.burns = 0
+
+
 func _pose(ship: Vessel, clock: float, sunk: float) -> void:
 	visited += 1
 	var time := clock + ship.phase
@@ -284,11 +389,24 @@ func muzzle(ship: Vessel, _to: Vector3) -> Vector3:
 	return place(ship, ranks.clock) * Ships.muzzle(ship.kind, ship.aim, ship.tool, ship.volley)
 
 
+## Where whoever boards last will stand, or steps off the ramp, in metres.
+func deck(id: int, clock: float, ramp := false) -> Vector3:
+	var ship: Vessel = _vessels.get(id)
+	if ship == null:
+		return Vector3.INF
+	var places := Ships.points(ship.kind, "ramp" if ramp else "hold")
+	if places.is_empty():
+		return ship.at
+	return place(ship, clock) * (places[0 if ramp else clampi(ship.unit.get("aboard", []).size() - 1, 0, places.size() - 1)] as Vector3)
+
+
 # Gone -------------------------------------------------------------------------
 
 ## Out of sight it is gone at once. One that dives in plain sight goes down right there.
 func _vanish(ship: Vessel, clock: float) -> void:
 	_vessels.erase(ship.id)
+	_calm(ship, clock)
+	_clear(ship, clock)
 	if ship.veiled or not ship.unit.get("hidden", false) or not _game.sees(ship.spot):
 		herd.leave(ship.stall)
 		return
@@ -305,6 +423,8 @@ func _lose(id: int, clock: float) -> void:
 		herd.leave(ship.stall)
 		return
 	ship.unit = {}
+	_calm(ship, clock)
+	_clear(ship, clock)
 	ship.founders = true
 	ship.since = clock
 	ship.long = FOUNDERS.get(ship.kind, 5.0)
@@ -312,6 +432,13 @@ func _lose(id: int, clock: float) -> void:
 	wear.air.burst("flash", ship.at + Vector3(0, 0.15, 0), clock, 1.0, ship.phase)
 	wear.air.burst("ball", ship.at + Vector3(0, 0.15, 0), clock, 0.7, ship.phase + 1.0, Color.TRANSPARENT, 0.7)
 	wear.air.burst("sparks", ship.at + Vector3(0, 0.15, 0), clock, 0.9, ship.phase + 2.0)
+	# The stern goes under first, and the last air comes up where it was.
+	var stern: Vector3 = ship.at - Basis(Vector3.UP, ship.yaw).x * Ships.file(ship.kind).LENGTH * 0.4
+	var source: Dictionary = wear.air.plume("soot", ship.at + Vector3(0, 0.12, 0), clock, 1.0, 0.9)
+	wear.air.stop(source, clock + ship.long * 0.55)
+	for i in 3:
+		fire.splash(stern, clock + ship.long * (0.25 + i * 0.22), 0.45)
+	fire.flotsam(ship.at, clock + ship.long * 0.5, Ships.file(ship.kind).LENGTH * 0.75, ship.phase)
 
 
 func _leave(ship: Vessel, clock: float, dt: float) -> bool:
