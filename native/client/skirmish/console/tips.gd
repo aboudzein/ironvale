@@ -95,6 +95,8 @@ static func draw(c) -> void:
 		_:
 			if key == "enter" and Rulebook.coastal():
 				card(h, "ENTER    /    J", [["text", "Pick a Bunker with room, or a Landing Craft. Only squads can go into a Bunker. A craft carries vehicles as well."]])
+			elif key == "unload" and not c.squad().all(Fleet.sails):
+				card(h, Squad.WORDS[key], [["text", ORDERS[key]]])
 			elif ORDERS.has(key):
 				card(h, Squad.WORDS[key] + "    /    " + Keys.SPOKEN.get(Keys.LETTERS[key], Keys.LETTERS[key]), [["text", ORDERS[key]]])
 			elif LINES.has(key):

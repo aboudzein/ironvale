@@ -1304,6 +1304,10 @@ func _ships() -> void:
 	await _drawn()
 	_check("unload" in _keys() and "hold" in _keys() and "patrol" in _keys(), "Tanks and craft together keep their orders")
 	_check(hud.texts.filter(func(item): return item[0] == "J").is_empty(), "With tanks in hand J means boarding")
+	hud.pointer = _region("unload").get_center()
+	await _drawn()
+	_check(_says("Put everyone ashore") and not _says("UNLOAD    /    J"), "The mixed selection hint must not promise J will unload")
+	hud.pointer = Vector2(-1, -1)
 	# How many don't go, in the right word, with a clock where there is no room for more.
 	hud.view.army = _ids(_own(g))
 	await _drawn()
