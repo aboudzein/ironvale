@@ -120,6 +120,7 @@ func plan(g) -> void:
 				b.why = Power.reason(b, side)
 				pair[0]._pickups.erase(b.pos)
 				continue
+			# A lost truck may spend the standing order reserve to restart ore income.
 			side.credits -= REPLACEMENT
 			b.lost = false
 		if not t:

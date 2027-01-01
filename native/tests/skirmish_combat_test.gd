@@ -37,6 +37,9 @@ func _losses() -> void:
 	while truck.state != "returning" and g.tick < 1200:
 		g.update(Game.TICK)
 	_check(truck.cargo == 1.0, "Loaded truck")
+	s.orders.change("auto/enabled/on")
+	s.orders.change("auto/reserve/2000")
+	s.credits = 600
 	var bank := s.credits
 	var id := s.vanguard
 	Weapon.hit(g, truck, 200, g.rival.hq)
