@@ -23,6 +23,11 @@ cp native/assets/fonts/OFL.txt "$resources/BARLOW-OFL.txt"
 /usr/bin/codesign --force --sign - --timestamp=none "$app"
 /usr/bin/codesign --verify --strict "$app"
 "$app/Contents/MacOS/Ironvale" --headless --quit-after 4
+# Count what the packaged game can find against what is in the source. Release
+# builds refuse outside scripts, so the editor opens the package instead.
+"$godot" --headless --main-pack "$resources/Ironvale.pck" --script "$PWD/scripts/check-package.gd" -- \
+  $(ls native/game/structures/*.gd | wc -l) $(ls native/game/units/*.gd | wc -l) \
+  $(ls native/client/models/{structures,units}/*.gd | wc -l)
 /usr/bin/ditto -c -k --keepParent "$app" "$scratch/Ironvale-macOS-arm64.zip"
 mv "$scratch/Ironvale-macOS-arm64.zip" dist/
 echo "Mac build ready in $PWD/dist/Ironvale-macOS-arm64.zip"
