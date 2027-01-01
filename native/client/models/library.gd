@@ -146,8 +146,9 @@ static func animate(model: Node3D, time: float, state: Dictionary) -> void:
 			screens.set_instance_shader_parameter(&"feed", Vector3(1.0, state.get("hackers", 0), float(state.get("working", false))))
 		return
 	_pose(model, time, state)
-	if model.has_meta(&"whole"):
-		model.get_meta(&"whole").update()
+	var whole: Variant = model.get_meta(&"whole", false)
+	if whole:
+		whole.update()
 
 
 static func _pose(model: Node3D, time: float, state: Dictionary) -> void:

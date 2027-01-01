@@ -196,7 +196,7 @@ func _army() -> void:
 		var figures: Company = army.squads[block]
 		_check(figures._block == block and figures.is_visible_in_tree(), "A squad lost its place in the ranks")
 		var at: int = figures._line * Company.TEXELS
-		_check(Company._table.cells[at].w == figures.global_position.x and Company._table.cells[at + 3].x == figures.get_parent().get_meta("crew")._gait.x,
+		_check(Company._table.cells[at + 3].x == figures.global_position.x and Company._table.cells[at + 4].x == figures.get_parent().get_meta("crew")._gait.x,
 			"A squad walks in another one's boots")
 	for squad in squads:
 		squad.free()

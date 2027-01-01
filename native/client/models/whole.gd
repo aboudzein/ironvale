@@ -20,10 +20,11 @@ const Coat = preload("res://client/models/coat.gd")
 const Table = preload("res://client/models/table.gd")
 ## Parts that somebody turns without going through Library.animate.
 const WATCHED: Array[StringName] = [&"Turret"]
-## Parts in one line of the table, with four texels each: three rows of the move
-## away from the baked pose, and one that finds the height within the part.
+## Parts in one line of the table, with five texels each: the four columns of the
+## move away from the baked pose, and a row that finds the height within the part.
 const PARTS := 32
-const SPAN := PARTS * 4
+const EACH := 5
+const SPAN := PARTS * EACH
 const SPECK := 0.001
 ## How far past the baked pose an arm, a roof or a crane may reach, in metres.
 const REACH := 0.45
@@ -34,16 +35,14 @@ void vertex() {
 	float home = VERTEX.y;
 	float lean = NORMAL.y;
 	if (CUSTOM1.x > 0.5 && line > -0.5) {
-		ivec2 at = ivec2(int(CUSTOM1.x - 0.5) * 4, int(line + 0.5));
-		vec4 a = texelFetch(table, at, 0);
-		vec4 b = texelFetch(table, at + ivec2(1, 0), 0);
-		vec4 c = texelFetch(table, at + ivec2(2, 0), 0);
-		vec4 from = texelFetch(table, at + ivec2(3, 0), 0);
+		ivec2 at = ivec2(int(CUSTOM1.x - 0.5) * 5, int(line + 0.5));
+		mat3 turn = mat3(texelFetch(table, at, 0).xyz, texelFetch(table, at + ivec2(1, 0), 0).xyz, texelFetch(table, at + ivec2(2, 0), 0).xyz);
+		vec3 move = texelFetch(table, at + ivec2(3, 0), 0).xyz;
+		vec4 from = texelFetch(table, at + ivec2(4, 0), 0);
 		vec4 here = vec4(VERTEX, 1.0);
 		home = dot(from, here);
 		lean = dot(normalize(from.xyz), NORMAL);
-		VERTEX = vec3(dot(a, here), dot(b, here), dot(c, here));
-		mat3 turn = transpose(mat3(a.xyz, b.xyz, c.xyz));
+		VERTEX = turn * VERTEX + move;
 		if (abs(determinant(turn)) > 0.0) {
 			// Lamps breathe, cables stretch and legs shear, so normals need the cofactors.
 			NORMAL = normalize(mat3(cross(turn[1], turn[2]), cross(turn[2], turn[0]), cross(turn[0], turn[1])) * NORMAL);
@@ -62,12 +61,15 @@ var _parts: Array[MeshInstance3D] = []
 # A part that hangs from another one, or null.
 var _bearers: Array = []
 var _homes: Array[Transform3D] = []
+# What update() saw last time, and the parts that also depend on a bearer.
 var _poses: Array[Transform3D] = []
+var _there: Array[bool] = []
+var _hung := PackedInt32Array()
+var _rode := {}
 var _shown := PackedByteArray()
 var _loose := PackedByteArray()
 # The body turns in a few of the older buildings. Everything here is seen from it.
 var _into := Transform3D.IDENTITY
-var _turned := false
 var _line := -1
 var _bare := false
 
@@ -122,25 +124,27 @@ func _adopt(model: Node3D, fixed: Array[MeshInstance3D], key: Array) -> void:
 	if not fixed.is_empty() and fixed[0].transform != Transform3D.IDENTITY:
 		transform = fixed[0].transform
 		_into = transform.affine_inverse()
-		_turned = true
 	var free := Coat.loose(model)
+	var stood: Array[Transform3D] = []
 	for i in _parts.size():
 		var part := _parts[i]
 		var home := _place(i)
 		if not _visible(i):
 			home.basis = home.basis.scaled_local(Vector3.ONE * SPECK)
 		_homes.append(home.affine_inverse())
-		_poses.append(home)
-		_shown.append(int(_visible(i)))
+		stood.append(home)
+		_shown.append(0)
+		_there.append(part.visible)
+		_poses.append(part.transform)
+		if _bearers[i]:
+			_hung.append(i)
+			_rode[i] = _bearers[i].transform
 		_loose.append(int(Coat.is_loose(part, free)))
 		var row := _homes[i]
-		_table.cells[_line * SPAN + i * 4 + 3] = Vector4(row.basis.x.y, row.basis.y.y, row.basis.z.y, row.origin.y)
-		if _shown[i]:
-			_write(i, Transform3D.IDENTITY)
-		else:
-			_shown[i] = 1
+		_table.cells[_line * SPAN + i * EACH + 4] = Vector4(row.basis.x.y, row.basis.y.y, row.basis.z.y, row.origin.y)
+		_pass_on(i)
 	if not _meshes.has(key):
-		_meshes[key] = _merge(fixed)
+		_meshes[key] = _merge(fixed, stood)
 	mesh = _meshes[key]
 	custom_aabb = mesh.get_aabb().grow(REACH)
 	set_instance_shader_parameter(&"line", float(_line))
@@ -152,15 +156,14 @@ func _adopt(model: Node3D, fixed: Array[MeshInstance3D], key: Array) -> void:
 			part.set_script(Watched)
 			part.whole = weakref(self)
 			part.set_notify_local_transform(true)
-	update()
 
 
-func _merge(fixed: Array[MeshInstance3D]) -> ArrayMesh:
+func _merge(fixed: Array[MeshInstance3D], stood: Array[Transform3D]) -> ArrayMesh:
 	var pieces := []
 	for part in fixed:
 		pieces.append([part.mesh, Transform3D.IDENTITY])
 	for i in _parts.size():
-		pieces.append([_parts[i].mesh, _poses[i]])
+		pieces.append([_parts[i].mesh, stood[i]])
 	return merge(pieces, fixed.size())
 
 
@@ -273,41 +276,59 @@ func _place(i: int) -> Transform3D:
 	var at := _parts[i].transform
 	if _bearers[i]:
 		at = _bearers[i].transform * at
-	return _into * at if _turned else at
+	return _into * at
 
 
-## Pass on every part that has moved, appeared or gone since the last time.
+## Pass on every part that has moved, appeared or gone since the last time. Most
+## have not, so that is the short way through.
 func update() -> void:
+	var cells := _table.cells
+	var first := _line * SPAN
 	for i in _parts.size():
 		var part := _parts[i]
-		var shown := part.visible and not (_bare and _loose[i])
-		if _bearers[i]:
-			shown = shown and _bearers[i].visible
-		if not shown:
-			if _shown[i]:
-				_shown[i] = 0
-				var at := _line * SPAN + i * 4
-				_table.cells[at] = Vector4.ZERO
-				_table.cells[at + 1] = Vector4.ZERO
-				_table.cells[at + 2] = Vector4.ZERO
-				_table.dirty = true
+		var there := part.visible
+		if not there and not _there[i]:
 			continue
-		var pose := part.transform if not _turned and not _bearers[i] else _place(i)
-		if not _shown[i] or pose != _poses[i]:
-			_shown[i] = 1
-			_poses[i] = pose
-			_write(i, pose * _homes[i])
+		var at := part.transform
+		if there == _there[i] and at == _poses[i]:
+			continue
+		_there[i] = there
+		_poses[i] = at
+		if not there or _bare or _bearers[i]:
+			_pass_on(i)
+			continue
+		# What _pass_on() does, without the calls. This runs for every moving part of
+		# every building in view. The engine lays the matrix out faster than a script.
+		var move := Projection(_into * at * _homes[i])
+		var cell := first + i * EACH
+		cells[cell] = move.x
+		cells[cell + 1] = move.y
+		cells[cell + 2] = move.z
+		cells[cell + 3] = move.w
+		_shown[i] = 1
+		_table.dirty = true
+	for i in _hung:
+		var bearer: Node3D = _bearers[i]
+		if bearer.transform != _rode[i] or (bearer.visible and _there[i] and not (_bare and _loose[i])) != (_shown[i] == 1):
+			_rode[i] = bearer.transform
+			_pass_on(i)
 
 
-func _write(i: int, move: Transform3D) -> void:
-	var at := _line * SPAN + i * 4
-	var x := move.basis.x
-	var y := move.basis.y
-	var z := move.basis.z
-	_table.cells[at] = Vector4(x.x, y.x, z.x, move.origin.x)
-	_table.cells[at + 1] = Vector4(x.y, y.y, z.y, move.origin.y)
-	_table.cells[at + 2] = Vector4(x.z, y.z, z.z, move.origin.z)
+func _pass_on(i: int) -> void:
+	var cells := _table.cells
+	var at := _line * SPAN + i * EACH
+	var shown := _visible(i) and not (_bare and _loose[i])
+	_shown[i] = int(shown)
 	_table.dirty = true
+	if shown:
+		var move := Projection(_place(i) * _homes[i])
+		cells[at] = move.x
+		cells[at + 1] = move.y
+		cells[at + 2] = move.z
+		cells[at + 3] = move.w
+	else:
+		for k in 4:
+			cells[at + k] = Vector4.ZERO
 
 
 ## Is this part in the picture?
@@ -319,11 +340,8 @@ func shows(part: Node) -> bool:
 ## Where the table puts a part, seen from the model.
 func stands(part: Node3D) -> Transform3D:
 	var i := _parts.find(part)
-	var at := _line * SPAN + i * 4
-	var a := _table.cells[at]
-	var b := _table.cells[at + 1]
-	var c := _table.cells[at + 2]
-	var move := Transform3D(Vector3(a.x, b.x, c.x), Vector3(a.y, b.y, c.y), Vector3(a.z, b.z, c.z), Vector3(a.w, b.w, c.w))
+	var at := _line * SPAN + i * EACH
+	var move := Transform3D(Projection(_table.cells[at], _table.cells[at + 1], _table.cells[at + 2], _table.cells[at + 3]))
 	return transform * move * _homes[i].affine_inverse()
 
 
@@ -336,4 +354,5 @@ func wake() -> void:
 ## Leave out soldiers, cargo and hooks, on a building site and in a ruin.
 func strip(bare: bool) -> void:
 	_bare = bare
-	update()
+	for i in _parts.size():
+		_pass_on(i)

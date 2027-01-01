@@ -6,7 +6,7 @@ extends MultiMeshInstance3D
 ## of a table where the squad stands and what it is doing. So a whole squad walks
 ## by writing that one line.
 const Table = preload("res://client/models/table.gd")
-const TEXELS := 6
+const TEXELS := 7
 ## Rows carry their line in steps this tall. Nobody stands higher than half of it.
 const STEP := 16.0
 const FIRST := 8
@@ -14,14 +14,14 @@ const EVERYWHERE := AABB(Vector3(-200, -5, -200), Vector3(800, 30, 800))
 const PLACE := """	mat4 post = MODEL_MATRIX;
 	int line = int(floor(post[3].y / 16.0 + 0.5));
 	post[3].y -= float(line) * 16.0;
-	mat4 squad = transpose(mat4(texelFetch(table, ivec2(0, line), 0), texelFetch(table, ivec2(1, line), 0),
-		texelFetch(table, ivec2(2, line), 0), vec4(0.0, 0.0, 0.0, 1.0)));
+	mat4 squad = mat4(texelFetch(table, ivec2(0, line), 0), texelFetch(table, ivec2(1, line), 0),
+		texelFetch(table, ivec2(2, line), 0), texelFetch(table, ivec2(3, line), 0));
 	MODELVIEW_MATRIX = VIEW_MATRIX * squad * post;
 	MODELVIEW_NORMAL_MATRIX = mat3(MODELVIEW_MATRIX);
 """
-const TELL := """	vec4 gait = texelFetch(table, ivec2(3, line), 0);
-	vec4 act = texelFetch(table, ivec2(4, line), 0);
-	float twist = texelFetch(table, ivec2(5, line), 0).x;
+const TELL := """	vec4 gait = texelFetch(table, ivec2(4, line), 0);
+	vec4 act = texelFetch(table, ivec2(5, line), 0);
+	float twist = texelFetch(table, ivec2(6, line), 0).x;
 """
 
 static var _table: Table
@@ -160,20 +160,19 @@ func _settle(here: bool) -> void:
 
 
 func _stand() -> void:
-	var at := global_transform
+	var cells := _table.cells
 	var cell := _line * TEXELS
-	var x := at.basis.x
-	var y := at.basis.y
-	var z := at.basis.z
-	_table.cells[cell] = Vector4(x.x, y.x, z.x, at.origin.x)
-	_table.cells[cell + 1] = Vector4(x.y, y.y, z.y, at.origin.y)
-	_table.cells[cell + 2] = Vector4(x.z, y.z, z.z, at.origin.z)
+	var at := Projection(global_transform)
+	cells[cell] = at.x
+	cells[cell + 1] = at.y
+	cells[cell + 2] = at.z
+	cells[cell + 3] = at.w
 	_table.dirty = true
 
 
 ## What the squad is doing. `what` counts from 0: gait, act and twist.
 func tell(what: int, value: Vector4) -> void:
-	_table.cells[_line * TEXELS + 3 + what] = value
+	_table.cells[_line * TEXELS + 4 + what] = value
 	_table.dirty = true
 
 
