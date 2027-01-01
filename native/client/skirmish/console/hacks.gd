@@ -155,7 +155,9 @@ static func face(c) -> Array:
 	var list := [c.building().get("id", 0), c.building().get("level", 0), c.building().get("why", ""), each.get("id", 0), c.parting(), c.h.view.get("hack", {}), c.h.view.get("aim", ""),
 		c.side.credits >= Rulebook.Operations.PRICE, c.side.crew_used < c.side.crew_total, c.side.boost("ghost")]
 	for seat: Dictionary in c.seated():
-		list.append([seat.hash(), c.manned(seat), c.side.due(seat.id)])
+		# Its bar and its clock run by themselves. See _seat().
+		var now := status(c, seat)
+		list.append([seat.id, seat.op, seat.state, now.title, now.where, now.tint, now.ratio > 0, Rulebook.seconds(now.left).length()])
 	for op in Rulebook.Operations.ids():
 		list.append(c.refusal(op))
 	return list
@@ -217,13 +219,14 @@ static func _seat(c, r: Rect2, each: Dictionary, chosen: bool) -> void:
 	var key := "hacker/%d" % each.id
 	var face := Rect2(r.position, r.size - Vector2(24 if now.busy else 0, 0))
 	var hover: bool = face.has_point(h.pointer)
-	h.box(r, Color("2c3437") if hover or chosen else Color("1b2124"), h.GOLD if chosen else (Color("b9c0c0") if hover else Color("343d40")), 3)
-	_bar(h, r, now)
+	h.below.append(func():
+		c.h.box(r, Color("2c3437") if hover or chosen else Color("1b2124"), c.h.GOLD if chosen else (Color("b9c0c0") if hover else Color("343d40")), 3)
+		_bar(c.h, r, status(c, each)))
 	h.area(face, key)
 	var x := r.position.x + 9
 	var right := r.end.x - (26 if now.busy else 8)
 	if now.left >= 0:
-		right -= Sidebar.figure(h, Rulebook.seconds(now.left), right, r.get_center().y-1, 16 if r.size.y > 24 else 13, now.tint) + 6
+		right -= clock(c, each, right, r.get_center().y-1, 16 if r.size.y > 24 else 13, 6)
 	if r.size.y >= 32:
 		_portrait(c, Rect2(x-4, r.position.y+2, 38, r.size.y-6), each)
 		x += 38
@@ -246,6 +249,16 @@ static func _seat(c, r: Rect2, each: Dictionary, chosen: bool) -> void:
 		h.label(Sidebar.cut(now.where, right-x, 12, h.BODY), x, y, 12, h.MUTED, -1, Sidebar.LEFT, h.BODY)
 	if now.busy:
 		h.button("unhack/%d" % each.id, Rect2(r.end.x-22, r.position.y+1.5, 20, r.size.y-3), "×", false, 17 if r.size.y > 20 else 15)
+
+
+## The seconds that matter to a hacker. They run by themselves, so that every place
+## that shows them changes in the same frame. Returns the room they take.
+static func clock(c, each: Dictionary, right: float, y: float, px: int, gap: float) -> float:
+	c.h.above.append(func():
+		var now := status(c, each)
+		if now.left >= 0:
+			Sidebar.figure(c.h, Rulebook.seconds(now.left), right, y, px, now.tint))
+	return Sidebar.span(Rulebook.seconds(status(c, each).left), px, Sidebar.figures()) + gap
 
 
 static func _bar(h, r: Rect2, now: Dictionary) -> void:
@@ -299,6 +312,7 @@ static func _operation(c, r: Rect2, op: String, slot: int, each: Dictionary) -> 
 	h.area(r, "op/" + op)
 	var tint: Color = Sidebar.QUIET if reason != "" else (h.GOLD if armed else (h.CYAN if running else h.WHITE))
 	var limit := Rulebook.seconds(safe(c, op)) if rules.trace > 0 else "NEVER"
+	var inside: bool = running and each.state == "connected" and rules.trace > 0
 	var title: String = rules.name.to_upper()
 	if r.size.x < 100:
 		var top := r.position.y + minf(9, r.size.y * 0.29)
@@ -307,7 +321,7 @@ static func _operation(c, r: Rect2, op: String, slot: int, each: Dictionary) -> 
 			h.label(tag(reason, r.size.x-21), r.position.x, top, 10, h.GOLD, r.size.x-4, Sidebar.RIGHT)
 		else:
 			glyph(h, op, Vector2(r.position.x+25, top), tint, 0.72)
-			h.label(limit, r.position.x, top, 12, h.MUTED, r.size.x-4, Sidebar.RIGHT, Sidebar.figures())
+			_limit(c, each, inside, limit, Rect2(r.position.x, top, r.size.x-4, 0), 12)
 		h.label(title, r.position.x, r.end.y - minf(9, r.size.y * 0.29), 12, tint, r.size.x, Sidebar.CENTER)
 		return
 	var deep := r.size.y >= 36
@@ -318,9 +332,17 @@ static func _operation(c, r: Rect2, op: String, slot: int, each: Dictionary) -> 
 	if reason != "":
 		h.label(tag(reason, r.size.x-50-Sidebar.span(title, 13)), r.position.x, y, 10, h.GOLD, r.size.x-5, Sidebar.RIGHT)
 	else:
-		h.label(limit, r.position.x, y, 13 if limit != "NEVER" else 11, h.MUTED, r.size.x-6, Sidebar.RIGHT, Sidebar.figures())
+		_limit(c, each, inside, limit, Rect2(r.position.x, y, r.size.x-6, 0), 13 if limit != "NEVER" else 11)
 	if deep:
 		h.label(Sidebar.cut(effect(op), r.size.x-10, 12, h.BODY), r.position.x+6, r.end.y-10, 12, Sidebar.QUIET if reason != "" else h.MUTED, -1, Sidebar.LEFT, h.BODY)
+
+
+## How long there is, or how long there still is for the hacker who is in there.
+static func _limit(c, each: Dictionary, inside: bool, limit: String, r: Rect2, px: int) -> void:
+	if inside:
+		c.h.above.append(func(): _limit(c, each, false, Rulebook.seconds(maxf(0, c.side.due(each.id))), r, px))
+	else:
+		c.h.label(limit, r.position.x, r.position.y, px, c.h.MUTED, r.size.x, Sidebar.RIGHT, Sidebar.figures())
 
 
 ## The eighth button ends what the hacker is doing. Somebody with nothing to do can
@@ -378,17 +400,24 @@ static func intrusion(c, r: Rect2, b: Dictionary) -> void:
 	var worst := foremost(b.breaches)
 	h.box(r, Color("2b1512"), h.RED, 3)
 	prompt(h, Vector2(r.position.x+15, r.get_center().y), h.RED)
-	var left := countdown(worst)
 	var low := r.size.y < 30
 	var top := r.position.y + (r.size.y * 0.5 - 3 if low else r.size.y * 0.5 - 7)
-	var w := Sidebar.figure(h, left, r.end.x-8, top, 13, h.WHITE)
+	var w := Sidebar.span(countdown(worst), 13, Sidebar.figures())
+	h.above.append(func():
+		if b.breaches.is_empty():
+			return
+		var now := foremost(b.breaches)
+		var done: float = now.trace if now.op != "" else now.work
+		var tint: Color = h.GREEN if now.op != "" else h.RED
+		Sidebar.figure(c.h, countdown(now), r.end.x-8, top, 13, h.WHITE)
+		if low:
+			c.h.meter(Rect2(r.position.x + 29, r.end.y-7, r.size.x - 37, 3), done, tint)
+		else:
+			c.h.draw_rect(Rect2(r.position.x+1, r.end.y-3, (r.size.x-2) * done, 2), tint))
 	h.label(Sidebar.cut("HACKED" if worst.op != "" else "BREAK-IN", r.size.x-40-w, 14), r.position.x+29, top, 14, h.RED)
 	var x := r.position.x + 29
-	if low:
-		h.meter(Rect2(x, r.end.y-7, r.end.x-8-x, 3), worst.trace if worst.op != "" else worst.work, h.GREEN if worst.op != "" else h.RED)
-		return
-	h.label(harm(worst.op), x, r.get_center().y+6, 12, h.WHITE, -1, Sidebar.LEFT, h.BODY)
-	h.draw_rect(Rect2(r.position.x+1, r.end.y-3, (r.size.x-2) * (worst.trace if worst.op != "" else worst.work), 2), h.GREEN if worst.op != "" else h.RED)
+	if not low:
+		h.label(harm(worst.op), x, r.get_center().y+6, 12, h.WHITE, -1, Sidebar.LEFT, h.BODY)
 
 
 ## The break-in to talk about when a building has several: one that is connected,

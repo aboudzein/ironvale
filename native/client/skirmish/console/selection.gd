@@ -30,7 +30,7 @@ static func face(c) -> Array:
 		view.get("site_issue", ""), view.valid, c.h.camera.inspecting, c.side.get("rate"),
 		c.brief().get("plans", 0) if view.planning else 0, c.missing(view.placing) if view.placing != "" else [], view.get("hack", {}).hash(), Hacks.safe(c, view.hack.op) if view.get("aim", "") == "hack" else 0.0]
 	for b: Dictionary in c.picked:
-		list.append([b.hash(), c.game.sees(b.pos)] if c.picked.size() == 1 else [b.id, b.hp, b.level, b.raising, b.ready, b.on, b.mending])
+		list.append([_state(b), c.game.sees(b.pos)] if c.picked.size() == 1 else [b.id, b.hp, b.level, b.raising, b.ready, b.on, b.mending])
 	var units: Array = c.squad()
 	for u: Dictionary in units:
 		list.append([u.id, u.hp, u.level])
@@ -56,6 +56,15 @@ static func face(c) -> Array:
 			if b.stats.has("seats"):
 				list.append(c.seated().filter(func(each): return each.op != "").size())
 	return list
+
+
+## A record as a whole, except for the bars that run by themselves.
+static func _state(b: Dictionary) -> Variant:
+	if b.get("breaches", []).is_empty():
+		return b.hash()
+	var still := b.duplicate()
+	still.breaches = Hacks.foremost(b.breaches).op
+	return [still.hash(), Hacks.countdown(Hacks.foremost(b.breaches)).length()]
 
 
 static func draw(c, r: Rect2) -> void:

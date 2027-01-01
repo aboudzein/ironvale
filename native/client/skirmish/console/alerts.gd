@@ -251,7 +251,7 @@ func face(c) -> Array:
 		# A row that has arrived must not look like one that is about to.
 		var moving := old if old < SLIDE else (ceilf(left * 20) if left < FADE else SLIDE)
 		if note.kind == "breach":
-			list.append([note.key, minf(old, SLIDE), note.text, note.detail, note.inside.hash(), _guard])
+			list.append([note.key, minf(old, SLIDE), note.text, note.detail, note.inside.op, _guard])
 			continue
 		var ruin := _ruin(c, note)
 		list.append([note.key, moving, ruin.get("id", 0), ruin and c.side.credits >= Rulebook.structures.price(ruin.kind)])
@@ -276,7 +276,11 @@ func draw(c) -> void:
 		_row(h, Rect2(r.position - Vector2(slide * 60, 0), r.size), note, alpha, hover, i == 0)
 		h.area(r, note.key)
 		if note.kind == "breach":
-			_countdown(h, Rect2(r.position - Vector2(slide * 60, 0), r.size), note, alpha)
+			# It comes in with its row, and runs by itself from then on.
+			if slide > 0:
+				_countdown(c, Rect2(r.position - Vector2(slide * 60, 0), r.size), note.id, alpha)
+			else:
+				h.above.append(func(): _countdown(c, r, note.id, 1.0))
 			_answers(c, Rect2(r.end.x + 5, r.position.y, 104, r.size.y), note)
 		elif note.kind == "shut":
 			h.button("wake/%d" % note.id, Rect2(r.end.x + 5, r.position.y, 104, ROW.y), "SWITCH ON", false, 15)
@@ -318,13 +322,17 @@ static func _row(h, r: Rect2, note: Dictionary, alpha: float, hover: bool, newes
 
 
 ## How long until it happens: first that they are inside, then that they are found.
-static func _countdown(h, r: Rect2, note: Dictionary, alpha: float) -> void:
-	var inside: bool = note.inside.op != ""
-	var tint: Color = h.GREEN if inside else note.tint
-	var text := Hacks.countdown(note.inside)
+static func _countdown(c, r: Rect2, id: int, alpha: float) -> void:
+	var h = c.h
+	var b: Dictionary = c.game.find(id)
+	if b.get("breaches", []).is_empty():
+		return
+	var now := Hacks.foremost(b.breaches)
+	var inside: bool = now.op != ""
+	var text := Hacks.countdown(now)
 	var w := Sidebar.span(text, 13)
 	h.label(text, r.position.x, r.position.y+45, 13, Color(h.WHITE, alpha), r.size.x-9, Sidebar.RIGHT)
-	h.meter(Rect2(r.position.x+48, r.position.y+44, r.size.x-66-w, 3), note.inside.trace if inside else note.inside.work, Color(tint, alpha))
+	h.meter(Rect2(r.position.x+48, r.position.y+44, r.size.x-66-w, 3), now.trace if inside else now.work, Color(h.GREEN if inside else TINTS.breach, alpha))
 
 
 func _answers(c, r: Rect2, note: Dictionary) -> void:

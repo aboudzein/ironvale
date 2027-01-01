@@ -59,8 +59,20 @@ static func place(c) -> Rect2:
 static func face(c) -> Array:
 	var list := [c.h.menu, c.farewells.hash(), c.readings().size()]
 	for each: Dictionary in busy(c):
-		list.append([each.id, each.op, each.target, each.state, each.work, each.trace, c.side.due(each.id), each.id == c.hacker().get("id", 0)])
-	return list
+		var now := Hacks.status(c, each)
+		list.append([each.id, each.op, now.title, now.where, now.tint, Rulebook.seconds(now.left).length()])
+	return list + [_next(c)]
+
+
+## The hacker among those without a line of their own who is due first.
+static func _next(c) -> int:
+	var list := busy(c)
+	var room := _room(c)
+	if list.size() <= room:
+		return 0
+	var rest := list.slice(room - 1)
+	var times := rest.map(func(each): return c.side.due(each.id))
+	return rest[times.find(times.min())].id
 
 
 static func draw(c) -> void:
@@ -96,10 +108,13 @@ static func _row(c, r: Rect2, each: Dictionary) -> void:
 	var h = c.h
 	var now := Hacks.status(c, each)
 	var face := Rect2(r.position, r.size - Vector2(66, 0))
-	_back(h, r, now.tint, face.has_point(h.pointer))
+	var hover: bool = face.has_point(h.pointer)
+	h.below.append(func():
+		var live := Hacks.status(c, each)
+		_back(c.h, r, live.tint, hover)
+		c.h.draw_rect(Rect2(r.position + Vector2(3,1), Vector2((r.size.x - 4) * live.ratio, r.size.y-2)), Color(live.tint, 0.13))
+		c.h.draw_rect(Rect2(r.position.x+3, r.end.y-3, (r.size.x-4) * live.ratio, 2), live.tint))
 	h.area(face, "hacker/%d" % each.id)
-	h.draw_rect(Rect2(r.position + Vector2(3,1), Vector2((r.size.x - 4) * now.ratio, r.size.y-2)), Color(now.tint, 0.13))
-	h.draw_rect(Rect2(r.position.x+3, r.end.y-3, (r.size.x-4) * now.ratio, 2), now.tint)
 	var y := r.get_center().y - 1.0
 	var x := r.position.x + 12
 	h.label(Hacks.callsign(c, each.id), x, y, 14, h.WHITE)
@@ -107,8 +122,7 @@ static func _row(c, r: Rect2, each: Dictionary) -> void:
 	Hacks.glyph(h, each.op, Vector2(x+6, y), now.tint, 0.72)
 	x += 18
 	var right := face.end.x - 4
-	var text := Rulebook.seconds(now.left) if now.left >= 0 else ""
-	right -= Sidebar.figure(h, text, right, y, 16, now.tint) + 7
+	right -= Hacks.clock(c, each, right, y, 16, 7)
 	h.label(now.title, x, y, 13, now.tint)
 	x += Sidebar.span(now.title, 13) + 7
 	h.label(Sidebar.cut(now.where, right-x, 12, h.BODY), x, y, 12, h.MUTED, -1, Sidebar.LEFT, h.BODY)
@@ -119,12 +133,11 @@ static func _row(c, r: Rect2, each: Dictionary) -> void:
 static func _more(c, r: Rect2, list: Array, from: int) -> void:
 	var h = c.h
 	var rest := list.slice(from)
-	var times := rest.map(func(each): return c.side.due(each.id))
-	var least: int = times.min()
+	var next := _next(c)
 	_back(h, r, h.MUTED, r.has_point(h.pointer))
-	h.area(r, "hacker/%d" % rest[times.find(least)].id)
+	h.area(r, "hacker/%d" % next)
 	h.label("AND %d MORE" % rest.size(), r.position.x+12, r.get_center().y-0.5, 14, h.WHITE)
-	h.label("next in %s" % Rulebook.seconds(least), r.position.x, r.get_center().y-0.5, 12, h.MUTED, r.size.x-10, Sidebar.RIGHT, h.BODY)
+	h.above.append(func(): c.h.label("next in %s" % Rulebook.seconds(maxf(0, c.side.due(next))), r.position.x, r.get_center().y-0.5, 12, h.MUTED, r.size.x-10, Sidebar.RIGHT, h.BODY))
 
 
 # --- What investigators read -----------------------------------------------------

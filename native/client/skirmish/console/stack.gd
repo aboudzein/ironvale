@@ -19,6 +19,8 @@ extends Control
 ##   muster   quick buttons                   every 6th
 ##   panel    the selection                   every 3rd if changed, a group every 6th
 ##   goal     the rival HQ on the ground      with the camera
+##   below    what runs under the text        every 4th while a trace or a break-in
+##   above    what runs over it               moves, and with the part it belongs to
 ##   tray     own hackers at work             every 4th while a trace moves
 ##   reading  what investigators read         every 12th while one is connected
 ##   alerts   the stack at the left edge      while one moves, or when one changes
@@ -66,6 +68,7 @@ var _detail := 0
 var _parts := []
 var _panel
 var _arrows
+var _runners := []
 var _pointer := Vector2(-1, -1)
 
 
@@ -90,6 +93,7 @@ func _init(console, hud, canvas: GDScript) -> void:
 	_part("tabs", LOOK, 1, BASE | HAND, func(): Cards.tabs(c, _at.tabs), func(): return Cards.tabs_face(c), _around("tabs"))
 	_part("cards", 12, 11, BASE | HAND, func(): c.deck(_at), func(): return c.deck_face(_at), _around("deck"))
 	_part("goal", 1, 0, 0, func(): Scope.objective(c), func(): return _lens() if Scope.hidden(c) else 0)
+	_part("below", 4, 1, 0, func(): _run(&"below"), func(): return _runs(&"below"))
 	_part("clocks", 3, 0, BASE | HAND, func(): c.clocks(_at), func(): return Cards.clocks_face(c), _around("deck"), true)
 	_part("bench", 4, 3, BASE | HAND, func(): c.bench(_at), func(): return c.bench_face(_at), _around("deck"), true)
 	_part("muster", LOOK, 3, HAND | DETAIL, func(): Muster.draw(c, _at.jump), Callable(), _around("jump"))
@@ -99,11 +103,17 @@ func _init(console, hud, canvas: GDScript) -> void:
 	_part("tray", 4, 1, BASE | HAND, func(): Tray.draw(c), func(): return Tray.face(c), func(): return Tray.place(c), true)
 	_part("reading", 12, 8, BASE | HAND, func(): Tray.reading(c), _intercepts, func(): return Tray.place(c), true)
 	_part("alerts", 1, 0, 0, func(): c.alerts.draw(c), func(): return c.alerts.face(c), func(): return c.alerts.place(), true)
+	_part("above", 4, 1, 0, func(): _run(&"above"), func(): return _runs(&"above"))
 	_part("markers", 1, 0, 0, _draw_arrows, _arrows_face)
 	_part("hint", 12, 6, BASE | HAND, func(): c.hint())
 	_part("notes", 1, 0, 0, _notes, func(): return hud.notices())
 	_panel = get_node("panel")
 	_arrows = get_node("markers")
+	# These paint what the others hand them, so they come last in the frame.
+	_runners = [get_node("below"), get_node("above")]
+	for sheet in _runners:
+		_parts.erase(sheet)
+		_parts.append(sheet)
 
 
 ## Shadows and glows reach a little way out of the place a module has.
@@ -206,8 +216,9 @@ func present() -> void:
 			if sheet.picture:
 				sheet.picture.make(scale, _hud.size)
 	_again = whole
+	var handed := false
 	for sheet in _parts:
-		var must := whole
+		var must: bool = whole or handed and sheet in _runners
 		if moved:
 			var now: Rect2 = sheet.under(pointer)
 			if now != sheet.over or sheet.name == &"hint":
@@ -232,6 +243,19 @@ func present() -> void:
 		sheet.queue_redraw()
 		if sheet.picture:
 			sheet.picture.make(scale, _hud.size)
+			handed = handed or sheet.picture.sparse or sheet == _panel
+
+
+## Paint what the parts have handed over, in the order of the parts.
+func _run(layer: StringName) -> void:
+	for sheet in _parts:
+		for paint: Callable in sheet.get(layer):
+			paint.call()
+
+
+## Nothing running is the same as before. Anything running has moved.
+func _runs(layer: StringName) -> int:
+	return _frame if _parts.any(func(sheet): return not sheet.get(layer).is_empty()) else 0
 
 
 ## What the commander has in hand, whether the base knows it yet or not.

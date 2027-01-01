@@ -25,6 +25,10 @@ var hints := []
 var over := Rect2()
 ## How often it has been drawn, for tests and the benchmark.
 var drawn := 0
+## What keeps running on this part while the rest stays as it is, below its picture
+## and above it. Each one paints itself from the numbers of the moment.
+var below := []
+var above := []
 ## The picture that keeps it, or null for a part that goes straight to the screen.
 var picture
 var _blank := true
@@ -61,6 +65,8 @@ func _init() -> void:
 func _draw() -> void:
 	regions.clear()
 	hints.clear()
+	below.clear()
+	above.clear()
 	_blank = true
 	# Controls behind an open menu stay dark under the pointer.
 	pointer = hud.pointer if hud.menu == "" else NOWHERE
