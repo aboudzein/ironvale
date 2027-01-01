@@ -104,7 +104,7 @@ func cancel() -> void:
 
 func _own(id: int) -> bool:
 	var record: Dictionary = game.find(id)
-	return record.get("owner") == side.id and not record.get("inside", 0)
+	return record.get("owner") == side.id and not record.get("inside", 0) and game.shows(record)
 
 
 func _prune() -> void:
@@ -114,7 +114,7 @@ func _prune() -> void:
 	var group: bool = view.sites.size() > 1
 	for i in range(view.sites.size() - 1, -1, -1):
 		var b: Dictionary = game.find(view.sites[i])
-		if not b or b.owner != side.id and (group or not game.sees(b.pos)):
+		if not b or b.owner != side.id and (group or not game.shows(b)):
 			view.sites.remove_at(i)
 	if view.aim == "hack":
 		var reason := _lost_signal()
@@ -226,7 +226,7 @@ func _focus(id: int) -> void:
 
 func inspect() -> void:
 	var b: Dictionary = game.find(_truck if _truck else _single())
-	if not b or b.owner != side.id:
+	if not b or b.owner != side.id or not game.shows(b):
 		message.emit("Select one of your buildings or units to inspect", false)
 	elif b.has("ready"):
 		camera.inspect(b.pos, 3.05, Library.height(b.kind, b.level) * 0.4)
@@ -266,7 +266,7 @@ func _hit(pos: Vector2) -> Dictionary:
 		for b in records:
 			if b.get("inside", 0) or not Terrain.inside(b.pos):
 				continue
-			if b.owner != side.id and not game.sees(b.pos):
+			if not game.shows(b):
 				continue
 			var above := Aloft.flies(b)
 			if aircraft and not above:
@@ -281,7 +281,7 @@ func _hit(pos: Vector2) -> Dictionary:
 	# Use last-seen positions only. Unseen units and unscouted buildings
 	# must never change the cursor or reveal themselves through targeting.
 	for b in game.scouted.values():
-		if not game.sees(b.pos):
+		if not game.shows(b):
 			var d := _score(rect, b)
 			if d < score:
 				score = d
@@ -294,18 +294,18 @@ func select_area(append: bool) -> void:
 	view.marquee = Rect2()
 	if not rect.has_area():
 		return
-	var units: Array = side.units.filter(func(u): return not u.inside and _score(rect, u) <= 1)
+	var units: Array = side.units.filter(func(u): return not u.inside and game.shows(u) and _score(rect, u) <= 1)
 	if units:
 		_selection(true, units.map(func(u): return u.id), append)
 		return
-	var buildings: Array = side.buildings.filter(func(b): return _score(rect, b) <= 1)
+	var buildings: Array = side.buildings.filter(func(b): return game.shows(b) and _score(rect, b) <= 1)
 	if buildings or not append:
 		_selection(false, buildings.map(func(b): return b.id), append)
 
 
 func _pick(pos: Vector2, append: bool, double: bool) -> void:
 	var b := _hit(pos)
-	if not b or b.owner != side.id and (not b.has("ready") or not game.sees(b.pos)):
+	if not b or b.owner != side.id and (not b.has("ready") or not game.shows(b)):
 		if not append:
 			cancel()
 	elif b.owner != side.id:
@@ -316,7 +316,7 @@ func _pick(pos: Vector2, append: bool, double: bool) -> void:
 		_truck = b.id
 	elif b.has("order") and double:
 		var units: Array = side.units.filter(func(u):
-			return not u.inside and u.kind == b.kind and camera.field_rect().has_point(_screen(u)))
+			return not u.inside and u.kind == b.kind and game.shows(u) and camera.field_rect().has_point(_screen(u)))
 		_selection(true, units.map(func(u): return u.id), append)
 	else:
 		_selection(b.has("order"), [b.id], append, true)
@@ -366,7 +366,7 @@ func _context(b: Dictionary) -> String:
 	if not b:
 		return "move"
 	if b.owner != side.id:
-		if b.get("ready", false) and b.kind != "hq" and b.hp * 4 < b.max_hp and game.sees(b.pos) and _eligible("capture"):
+		if b.get("ready", false) and b.kind != "hq" and b.hp * 4 < b.max_hp and game.shows(b) and _eligible("capture"):
 			return "capture"
 		return "attack"
 	if b.kind == "airfield" and _eligible("home"):
@@ -752,7 +752,7 @@ func track(pos: Vector2, map_size := Vector2.ZERO) -> void:
 	_prune()
 	if camera.inspecting:
 		var inspected: Dictionary = game.find(_truck if _truck else _single())
-		if inspected and inspected.owner == side.id:
+		if inspected and inspected.owner == side.id and game.shows(inspected):
 			var craft = _drawn(inspected)
 			if craft:
 				camera.follow_inspection(craft.spot, Aloft.lift(inspected, craft.up))

@@ -7,6 +7,7 @@ var refusal := ""
 func _initialize() -> void:
 	Terrain.use_map(Terrain.decode(preload("res://tests/fixtures/bay.json").data))
 	_placement()
+	_submarines()
 	print("Skirmish sea input: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
 
@@ -82,3 +83,45 @@ func _placement() -> void:
 	_click(camera.to_screen(battery))
 	_check(s.buildings.back().kind == "coastal" and s.buildings.back().pos.is_equal_approx(battery),
 		"Build on land without snapping the battery to the water")
+
+
+func _submarines() -> void:
+	_field()
+	var s := game.player
+	var point := WEST + Vector2(390, 0)
+	var enemy := game.spawn(game.rival, "submarine", point)
+	var own := game.spawn(s, "submarine", point - Vector2(195, 0))
+	var peer := game.spawn(s, "submarine", point + Vector2(0, 140))
+	for u in [own, peer, enemy]:
+		u.hidden = true
+	game.refresh(s, true)
+	var v := orders.view
+	camera.center = point
+	_check(game.sees(point) and not game.shows(enemy) and game.shows(own), "Clear water can hold an invisible enemy")
+	for turn in 8:
+		camera.yaw = turn * PI / 4
+		var at := camera.to_screen(point)
+		orders.cancel()
+		_click(camera.to_screen(own.pos), MOUSE_BUTTON_LEFT, false, true)
+		_check(v.army == [own.id, peer.id], "Double click sees only friendly submarines")
+		orders.track(point)
+		_check(v.hover == 0 and v.intent == "move" and v.valid and not v.hint and not v.issue, "Hidden target is plain water")
+		var empty := v.duplicate(true)
+		enemy.pos += Vector2(300, 0)
+		orders.track(point)
+		_check(v == empty, "A hidden submarine cannot change the cursor")
+		enemy.pos = point
+		enemy.hidden = false
+		orders.track(point)
+		_check(v.hover == enemy.id and v.intent == "attack", "A detected target can be attacked")
+		enemy.hidden = true
+		_click(at)
+		_press(KEY_I)
+		_check(v.selected.is_empty() and not camera.inspecting, "Do not inspect a contact that submerged before the click")
+		_button(at - Vector2(50, 50), true)
+		_button(at + Vector2(50, 50), false)
+		_check(v.selected.is_empty(), "Boxing only a hidden contact selects nothing")
+		_click(camera.to_screen(peer.pos))
+		_press(KEY_I)
+		orders.track(point)
+		_check(camera.inspecting and v.army == [peer.id], "Follow our own submerged ship")
