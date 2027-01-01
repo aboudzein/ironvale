@@ -35,6 +35,16 @@ static func _pick(record, keys: Array) -> Dictionary:
 	return result
 
 
+# References can outlive a building. Keep identity and version only, never
+# the jobs, model or other rules from a pack.
+static func _require(data: Dictionary, kind: String) -> void:
+	if not kind.contains("."):
+		return
+	var spec := Buildings.spec(kind)
+	if spec.has("pack"):
+		data.get_or_add("packs", {})[kind] = {"name": spec.pack, "version": spec.pack_version}
+
+
 static func capture(g: Game) -> Dictionary:
 	if g.finished():
 		return {}
@@ -53,7 +63,17 @@ static func capture(g: Game) -> Dictionary:
 		row.scouted = {}
 		for id in s.scouted:
 			row.scouted[id] = Upgrades.memory(s.scouted[id])
+			_require(data, s.scouted[id].kind)
 		row.orders = s.orders.snapshot()
+		for plan in row.orders.plans:
+			_require(data, plan.kind)
+		# Every new match lists all buildings at level one. Unused packs
+		# should not be needed to load a match.
+		for kind in row.orders.levels.keys():
+			if kind.contains(".") and row.orders.levels[kind] == 1:
+				row.orders.levels.erase(kind)
+			else:
+				_require(data, kind)
 		row.siren_until = s.siren_until
 		if Terrain.coastal:
 			row.sea_until = s.sea_until
@@ -67,7 +87,12 @@ static func capture(g: Game) -> Dictionary:
 			if not row.commander is Dictionary:
 				return {}
 		data[s.id] = row
+	for shot in g.shots:
+		_require(data, shot.structure_kind)
+	for row in g.ruins + g.strategic.launches:
+		_require(data, row.kind)
 	for b in g.structures:
+		_require(data, b.kind)
 		data.structures.append(_pick(b, BUILDING + Air.site_keys(b) + Strategic.keys(b) + Game.Sea.site_keys(b)))
 	for id in g.gate_walls:
 		data.gate_walls[id] = []
@@ -109,6 +134,13 @@ static func header(d: Dictionary) -> bool:
 static func restore(data: Dictionary, make_commander := Callable()) -> Game:
 	if not header(data) or data.map_id != Terrain.current.id or data.map_digest != Terrain.current.digest:
 		return null
+	if not data.get("packs", {}) is Dictionary:
+		return null
+	for kind in data.get("packs", {}):
+		var need: Variant = data.packs[kind]
+		if not kind is String or not need is Dictionary or not need.get("name") is String \
+				or not need.get("version") is String or Buildings.spec(kind).get("pack_version") != need.version:
+			return null
 	var d := data.duplicate(true)
 	if d.version == 2 and not Upgrades.two_to_three(d):
 		return null

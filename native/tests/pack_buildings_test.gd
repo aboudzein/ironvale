@@ -107,5 +107,47 @@ func _play() -> void:
 				check(gun.damage == wave.damage and gun.range == wave.range and gun.interval == wave.interval, "API 1 gun changed " + kind)
 	# Run the catalog's full lifetime checks on each model as a pack as well.
 	_catalog("player")
+	_saves(extras)
 	Buildings.use_packs(previous)
 	check(not Buildings.spec("test.yard"), "A disabled building survived a new match")
+
+
+func _saves(extras: Dictionary) -> void:
+	Terrain.use_map(Terrain.decode(preload("res://maps/highland-reach.json").data))
+	var g := Game.new({"commander": false})
+	var s := g.player
+	var fresh := Save.capture(g)
+	check(not fresh.has("packs") and s.orders.levels.has("test.yard"), "Unused pack became a dependency")
+	Buildings.use_packs({})
+	check(Save.restore(fresh) != null, "Unused packs prevent restore")
+	Buildings.use_packs(extras)
+	var kind := "test.district"
+	var point: Vector2 = g.find(s.hq).pos + Vector2(380, 0)
+	check(not s.orders.plan(kind, point), "Plan test housing")
+	var planned := Save.capture(g)
+	check(planned.get("packs") == {kind: {"name": "New Works", "version": "1.0.0"}}, "Remember planned housing only")
+	s.orders.plans.clear()
+	g.structure(s, "test.reactor", CENTER)
+	var station := g.structure(s, "test.satellite", CENTER + Vector2(260, 0))
+	var silo := g.structure(s, "test.silo", CENTER - Vector2(260, 0))
+	var dome := g.structure(s, "test.bastion", CENTER + Vector2(0, 260))
+	var battery := g.structure(s, "test.interceptor", CENTER - Vector2(0, 260))
+	g.refresh(s, true)
+	s.declare_war()
+	g.update(Game.TICK)
+	silo.clock = 0
+	check(not s.scan(station.id, CENTER) and not s.protect(dome.id, CENTER) and not s.ration(battery.id, false), "Pack scan, dome and interception")
+	check(not s.fire_silo(silo.id, g.find(g.rival.hq).pos) and not s.sell(silo.id), "Sell silo in flight")
+	var data := Save.capture(g)
+	check(data.packs.size() == 5 and data.packs.has("test.silo"), "Missing launcher in flight")
+	var raw := var_to_bytes(data)
+	var copy := Save.restore(bytes_to_var(raw))
+	check(copy != null and Save.capture(copy) == data, "Restore all strategic pack jobs")
+	check(Extensions.missing_pack(data, extras).is_empty(), "Current pack rejected")
+	Buildings.use_packs({})
+	check(Extensions.missing_pack(data, {}).contains("New Works") and Save.restore(data) == null, "Restore without required rules")
+	check(raw == var_to_bytes(data), "Missing pack changed the save")
+	Buildings.use_packs(extras)
+	var wrong := data.duplicate(true)
+	wrong.packs["test.silo"].version = "1.1.0"
+	check(Save.restore(wrong) == null, "Unexpected version installed")
