@@ -387,6 +387,21 @@ func _standoff() -> void:
 	g.tick = Siege.REINFORCE * 60
 	st.wave = st.wave.slice(0, 2)
 	st.messengers.clear()
+	var survivors: Array = st.wave.duplicate()
+	var exposed: Dictionary = s.scouted[st.goal]
+	exposed.hp = exposed.max_hp / 3
+	ai._field(g, s)
+	var reinforcements: bool = not st.messengers.is_empty()
+	for order in st.messengers:
+		if order.target or order.ids.any(func(id): return id in survivors):
+			reinforcements = false
+		if order.pos != st.approach and order.pos not in st.last_positions.values():
+			reinforcements = false
+	_check(reinforcements and st.wave.size() > 3 and ai.next_attack().size == st.wave.size(),
+			"Send fresh guns through a breach and update the reading without interrupting the survivors")
+	exposed.hp = exposed.max_hp
+	st.wave = survivors
+	st.messengers.clear()
 	ai._fight(g, s, [])
 	_check(not st.wave and not st.messengers, "Prepare reinforcements without calling the last two guns home")
 	st.wave = s.units.slice(0, 6).map(func(u): return u.id)

@@ -454,6 +454,19 @@ func _field(g, s) -> void:
 		else:
 			_scout(g, s)
 	if state.wave:
+		# Keep the survivors firing while fresh guns exploit the opening.
+		# Waiting for a withdrawal here lets the recalled guard rebuild.
+		if forward and g.time >= Siege.REINFORCE and state.target == state.goal and not state.forming \
+				and not state.commit and state.wave.size() <= 3 and g.tick - state.launched >= 5400:
+			var target: Dictionary = s.scouted[state.goal]
+			var fresh := siege.filter(func(id): return id not in state.wave)
+			if target.hp * 2 < target.max_hp and fresh.size() >= 3:
+				var post: Vector2 = state.approach
+				for pos in state.last_positions.values():
+					if Terrain.distance(pos, target.pos) < Terrain.distance(post, target.pos):
+						post = pos
+				state.wave.append_array(fresh)
+				_send(fresh, 0, post)
 		_fight(g, s, scouts)
 		return
 	if not state.initial and state.raid and g.tick >= state.sweep:
