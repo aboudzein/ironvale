@@ -17,6 +17,7 @@ const Battlefield = preload("res://client/world/battlefield.gd")
 const Camera = preload("res://client/input/camera.gd")
 const Orders = preload("res://client/input/orders.gd")
 const Controls = preload("res://client/input/controls.gd")
+const Wear = preload("res://client/world/wear/wear.gd")
 const Hud = preload("res://client/ui/hud.gd")
 
 ## Pictures a second in menus and behind other windows. Without display sync nothing
@@ -196,6 +197,7 @@ func _read_display() -> void:
 			if json.data.get("smooth") is bool and json.data.get("camera_shake") is bool:
 				hud.smooth = json.data.smooth
 				hud.camera_shake = json.data.camera_shake
+	Wear.still = not hud.camera_shake
 	_check_screen_at = 0
 
 
@@ -493,6 +495,7 @@ func action(key: String) -> void:
 				hud.smooth = not hud.smooth
 			else:
 				hud.camera_shake = not hud.camera_shake
+				Wear.still = not hud.camera_shake
 			hud.display_saved = _save_display()
 		"speed": hud.speed = hud.speed % 3 + 1
 		"mute":

@@ -155,14 +155,15 @@ func _pack_names() -> void:
 
 func _display() -> void:
 	var hud = app.hud
-	_check(not hud.smooth and hud.camera_shake, "Use Cool and camera shake on first start")
+	_check(not hud.smooth and hud.camera_shake and not app.Wear.still, "Use Cool and camera shake on first start")
 	_click_action("frame_rate")
 	_click_action("camera_shake")
-	_check(hud.smooth and not hud.camera_shake and hud.display_saved, "Change both switches on the title screen")
+	_check(hud.smooth and not hud.camera_shake and app.Wear.still and hud.display_saved, "Change both switches on the title screen")
 	hud.smooth = false
 	hud.camera_shake = true
+	app.Wear.still = false
 	app._read_display()
-	_check(hud.smooth and not hud.camera_shake, "Remember both choices across starts")
+	_check(hud.smooth and not hud.camera_shake and app.Wear.still, "Remember both choices across starts")
 	var wish: int = app._playing
 	app._playing = 60
 	app._refresh = 144
@@ -178,7 +179,7 @@ func _display() -> void:
 		hud.smooth = true
 		hud.camera_shake = false
 		app._read_display()
-		_check(not hud.smooth and hud.camera_shake, "Use both defaults after damaged display settings")
+		_check(not hud.smooth and hud.camera_shake and not app.Wear.still, "Use both defaults after damaged display settings")
 	var path: String = app.display_path
 	app.display_path = path.path_join("missing/display.json")
 	_click_action("frame_rate")
@@ -319,7 +320,7 @@ func _run() -> void:
 	_pace()
 	_click_action("frame_rate")
 	_click_action("camera_shake")
-	_check(not hud.smooth and hud.camera_shake, "Switch back to Cool with camera shake")
+	_check(not hud.smooth and hud.camera_shake and not app.Wear.still, "Switch back to Cool with camera shake")
 	app.action("extensions")
 	app.action("rescan")
 	if app.game.catalog.has("longbow.battery"):
