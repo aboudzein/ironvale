@@ -526,20 +526,25 @@ func _rail(from: Vector3, goal: Vector3, clock: float, near: bool) -> void:
 	_line(GLOW, Vector3(from.x, 0.02, from.z), from, clock, 0.1, 0.18, 0.9, Color("ffa04a"))
 
 
+func _visible_missile(shot: Dictionary) -> bool:
+	return _game.sees(shot.from) or _game.sees(shot.to)
+
+
 ## Every missile the game has on its way, in the game's order. New ones are at the end
 ## of its list, and one that is missing has hit or lost its prey.
 func _hunt(clock: float) -> void:
 	var next := 0
 	for shot: Dictionary in _game.shots:
-		if not shot.has("homing"):
+		if not shot.has("homing") or not _visible_missile(shot):
 			continue
 		while next < _hunters.size() and not is_same(_hunters[next].shot, shot):
+			# An earlier missile may just have come into sight.
+			if _visible_missile(_hunters[next].shot) and _game.shots.has(_hunters[next].shot):
+				break
 			_expire(_hunters[next], clock)
 			_hunters.remove_at(next)
-		if next == _hunters.size():
-			if not (_game.sees(shot.from) or _game.sees(shot.to)):
-				continue
-			_hunters.append(_hunter(shot, clock))
+		if next == _hunters.size() or not is_same(_hunters[next].shot, shot):
+			_hunters.insert(next, _hunter(shot, clock))
 		_steer(_hunters[next], clock)
 		next += 1
 	while next < _hunters.size():

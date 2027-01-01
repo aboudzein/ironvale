@@ -30,7 +30,7 @@ func _initialize() -> void:
 
 
 func _run() -> void:
-	for test: Callable in [_smooth, _rollout, _asleep, _fog, _vanish, _hidden_pad, _turret, _pass, _hidden_pass, _lost_target, _missiles, _shot_down, _dry, _sides, _still, _many, _marks]:
+	for test: Callable in [_smooth, _rollout, _asleep, _fog, _vanish, _hidden_pad, _turret, _pass, _hidden_pass, _lost_target, _missiles, _hidden_missile, _shot_down, _dry, _sides, _still, _many, _marks]:
 		await test.call()
 		await process_frame
 	print("Wing: %d passed, %d failed" % [_passed, _failed])
@@ -497,4 +497,38 @@ func _vanish() -> void:
 	g.Weapon.resolve(g)
 	_play(stage, field, TICK)
 	_check(not g.sees(jet.pos) and field.wing.falling() == 0, "A crash gives away the jet after the scout leaves")
+	field.free()
+
+
+func _hidden_missile() -> void:
+	const Missiles = preload("res://game/skirmish/jobs/anti_air.gd")
+	var stage := Stage.new("highland-reach", OPEN)
+	stage.put("player", "hq", -1700, 900)
+	stage.put("rival", "hq", 1700, 900)
+	var far := stage.put("rival", "skyguard", 1800, 0)
+	var hidden := stage.craft("rival", "jet", 2200, 0)
+	var gun := stage.put("player", "skyguard", 0, 0)
+	var target := stage.craft("rival", "drone", 300, 0)
+	stage.open(true)
+	var field := _raise(stage)
+	var g := stage.game
+	field.present(Marks.blank(), [], 0.0)
+	# A gun turned against its own side fires in the fog before our gun fires.
+	Missiles.fire(g, far, hidden, far.stats, {})
+	Missiles.fire(g, gun, target, gun.stats, {})
+	field.present(Marks.blank(), g.events, 0.0)
+	var flying: Array = field.fire._hunters.duplicate()
+	_check(flying.size() == 1 and flying[0].shot.homing == target.id, "Only our missile is in sight")
+	field.present(Marks.blank(), [], 0.0)
+	_check(field.fire._hunters == flying, "An unseen launch detonated and replaced a visible missile while paused")
+	var scout := stage.unit("player", "scout", 1800, 150)
+	g.player.intel.reset(g.player)
+	g.refresh(g.player, true)
+	field.present(Marks.blank(), [], 0.0)
+	_check(field.fire._hunters.size() == 2 and field.fire._hunters.back() == flying[0], "Spotting a missile in flight restarted another")
+	g.remove(scout)
+	g.player.intel.reset(g.player)
+	g.refresh(g.player, true)
+	field.present(Marks.blank(), [], 0.0)
+	_check(field.fire._hunters == flying, "Losing sight of an earlier missile restarted another")
 	field.free()
