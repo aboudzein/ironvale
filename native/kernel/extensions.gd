@@ -31,7 +31,10 @@ func discover() -> void:
 	packs.clear()
 	errors.clear()
 	_preferences.clear()
-	if FileAccess.file_exists(_settings_path):
+	var parent := DirAccess.open(_settings_path.get_base_dir())
+	if parent and parent.is_link(_settings_path.get_file()):
+		errors.append("Linked extension settings are unsupported")
+	elif FileAccess.file_exists(_settings_path):
 		var json := JSON.new()
 		if json.parse(FileAccess.get_file_as_string(_settings_path)) == OK and typeof(json.data) == TYPE_DICTIONARY:
 			for key in json.data:
@@ -48,6 +51,10 @@ func discover() -> void:
 func _scan(root: String, origin: String, seen: Dictionary) -> void:
 	if not DirAccess.dir_exists_absolute(root):
 		return
+	var parent := DirAccess.open(root.get_base_dir())
+	if parent and parent.is_link(root.get_file()):
+		errors.append("%s extensions folder is a link" % origin)
+		return
 	var directory := DirAccess.open(root)
 	if directory == null:
 		errors.append("%s extensions folder is inaccessible" % origin)
@@ -57,7 +64,7 @@ func _scan(root: String, origin: String, seen: Dictionary) -> void:
 	children.sort()
 	for child in children:
 		var label := "%s / %s" % [origin, child]
-		if directory.is_link(child):
+		if child.contains("\\") or child.is_absolute_path() or directory.is_link(child):
 			errors.append(label + " — linked folders are unsupported")
 			continue
 		var path := root.path_join(child)
@@ -65,14 +72,29 @@ func _scan(root: String, origin: String, seen: Dictionary) -> void:
 		if source == null or source.is_link(FILE_NAME):
 			errors.append(label + " — inaccessible or linked manifest")
 			continue
-		var file := FileAccess.open(path.path_join(FILE_NAME), FileAccess.READ)
+		var manifest := path.path_join(FILE_NAME)
+		if not FileAccess.file_exists(manifest):
+			errors.append(label + " — missing extension.json")
+			continue
+		var file := FileAccess.open(manifest, FileAccess.READ)
 		if file == null:
 			errors.append(label + " — missing extension.json")
 			continue
 		if file.get_length() > Manifest.MAX_BYTES:
 			errors.append(label + " — manifest exceeds 64 KiB")
 			continue
-		var pack := Manifest.parse(file.get_as_text())
+		var bytes := file.get_buffer(Manifest.MAX_BYTES + 1)
+		file.close()
+		if bytes.size() > Manifest.MAX_BYTES or bytes.has(0):
+			errors.append(label + " — expected UTF-8 JSON of at most 64 KiB")
+			continue
+		if bytes.slice(0, 3) == PackedByteArray([0xef, 0xbb, 0xbf]):
+			bytes = bytes.slice(3)
+		var contents := bytes.get_string_from_utf8()
+		if contents.to_utf8_buffer() != bytes:
+			errors.append(label + " — invalid UTF-8")
+			continue
+		var pack := Manifest.parse(contents)
 		if pack.has("error"):
 			errors.append(label + " — " + pack.error)
 			continue

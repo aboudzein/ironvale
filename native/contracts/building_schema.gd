@@ -125,8 +125,8 @@ static func _parameters(job: String, params: Dictionary, headquarters: bool) -> 
 			if not _special(bounds, value):
 				return "invalid %s.%s" % [job, key]
 			continue
-		if key == "prices" and (not value is Array or value.size() != 3 or value[0] != params.price):
-			return "prices needs three costs starting at price"
+		if key == "prices" and (not value is Array or value.size() != 3):
+			return "prices needs three costs"
 		var levels := (job != "building" or key == "prices") and key != "lot"
 		var values: Array = value if levels and value is Array else [value]
 		if values.size() != (3 if value is Array else 1):
@@ -140,7 +140,9 @@ static func _parameters(job: String, params: Dictionary, headquarters: bool) -> 
 				continue
 			elif not number(n, bounds):
 				return "%s.%s must be %s to %s%s" % [job, key, bounds[0], bounds[1], " (whole)" if bounds[0] is int else ""]
-			elif i and key in CAPACITY and n < values[i - 1]:
+			elif key == "prices" and i == 0 and n != params.price:
+				return "prices must start at price"
+			elif i and (key in CAPACITY or (job == "hack" and key == "reach")) and n < values[i - 1]:
 				return "%s.%s cannot decrease on upgrade" % [job, key]
 	return ""
 

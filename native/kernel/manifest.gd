@@ -43,7 +43,7 @@ static func valid_requirement(kind: Variant, need: Variant) -> bool:
 static func _weapon_error(data: Dictionary) -> String:
 	for key in data:
 		if key not in WEAPON_FIELDS:
-			return "unknown weapon field '%s'" % key
+			return "unknown weapon field '%s'" % key.left(40)
 	if not _identifier(data.get("id")):
 		return "invalid weapon id"
 	if not Schema.label(data.get("name"), 20) or not Schema.label(data.get("description"), 160):
@@ -90,7 +90,35 @@ static func _building_error(entry: Dictionary) -> String:
 	return Schema.error(rule, true)
 
 
+# Reject excessive nesting before handing data to the recursive JSON parser.
+# Brackets inside quoted text (including escaped quotes) are just characters.
+static func _too_deep(text: String) -> bool:
+	var depth := 0
+	var quoted := false
+	var escaped := false
+	for c in text:
+		if escaped:
+			escaped = false
+		elif quoted and c == "\\":
+			escaped = true
+		elif c == '"':
+			quoted = not quoted
+		elif not quoted and c in "[{":
+			depth += 1
+			if depth > 8:
+				return true
+		elif not quoted and c in "]}":
+			depth -= 1
+			if depth < 0:
+				return true
+	return false
+
+
 static func parse(text: String) -> Dictionary:
+	if text.length() > MAX_BYTES or text.to_utf8_buffer().size() > MAX_BYTES:
+		return {"error": "manifest exceeds 64 KiB"}
+	if _too_deep(text):
+		return {"error": "invalid JSON nesting (maximum eight levels)"}
 	var json := JSON.new()
 	if json.parse(text) != OK:
 		return {"error": "invalid JSON on line %d" % json.get_error_line()}

@@ -13,6 +13,7 @@ const Catalog = preload("res://game/catalog.gd")
 func _initialize() -> void:
 	_rules()
 	_manifests()
+	_hostile()
 	_play()
 	print("Pack buildings: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
@@ -186,3 +187,87 @@ func _transients() -> void:
 	data.ruins[0].burn += 1
 	check(Save.restore(data) == null, "Reject an impossibly long fire")
 	Buildings.use_packs(previous)
+
+
+# Exercise each different field, including optional ones, through the public
+# parser. Change one thing in an otherwise playable manifest each time.
+func _mutate(data: Dictionary, fields: Dictionary, key: String, required: bool, title: String) -> void:
+	var old: Variant = fields[key]
+	if required:
+		fields.erase(key)
+		check(Manifest.parse(JSON.stringify(data)).has("error"), "Missing " + title)
+	for value in [null, {}, [], false, -1e25, 1e25, "X".repeat(200), ["res://evil.gd"], [[[]]]]:
+		if value is bool and (old is bool or (old is Array and old and old[0] is bool)):
+			continue
+		if value is Array and value.is_empty() and key in ["needs", "facts", "tips"]:
+			continue
+		if key == "tips" and value is Array and value and value[0] is String:
+			continue  # A path in a tip is just a line of text.
+		fields[key] = value
+		check(Manifest.parse(JSON.stringify(data)).has("error"), "Accepted %s in %s" % [str(value).left(20), title])
+	fields[key] = old
+
+
+func _hostile() -> void:
+	var data := _data([_entry("yard")])
+	data.tips = ["Hello"]
+	for key in data.keys():
+		_mutate(data, data, key, key != "tips", "manifest." + key)
+	var seen := {}
+	for kind in Schema.MODELS:
+		var entry := _entry(kind)
+		if kind == "yard":
+			entry.health = 1500
+			entry.prices = [1000, 800, 1100]
+		data = _data([entry])
+		for key in entry.keys():
+			if not seen.has(key):
+				_mutate(data, entry, key, key not in ["short", "health", "prices", "group", "site"], "building." + key)
+				seen[key] = true
+		for job in entry.jobs.keys():
+			var params: Dictionary = entry.jobs[job]
+			for key in params.keys():
+				var title: String = job + "." + key
+				if not seen.has(title):
+					_mutate(data, params, key, Schema.LIMITS[job].has(key), title)
+					seen[title] = true
+			params.script = "user://evil.gd"
+			check(_parse([entry]).has("error"), "Script in " + job)
+			params.erase("script")
+			entry.jobs[job] = []
+			check(_parse([entry]).has("error"), "Array in place of " + job)
+			entry.jobs[job] = params
+	var valid := JSON.stringify(_data([_entry("yard")]))
+	for depth in [100, 10000]:
+		var deep := "[".repeat(depth) + "0" + "]".repeat(depth)
+		check(Manifest.parse(valid.replace("1000", deep)).get("error", "").contains("nesting"), "Deep array")
+	for bad in ["1e309", "-1e309", "1.5", "0", "-1", "null", "true", '"res://evil.gd"']:
+		check(Manifest.parse(valid.replace("1000", bad)).has("error"), "Invalid price " + bad)
+	for field in ["model", "id", "sprite", "script", "pack", "pack_version", "file", "scene", "path", "resource"]:
+		var entry := _entry("depot")
+		entry[field] = "../outside.gd"
+		check(_parse([entry]).has("error"), "Accepted path in " + field)
+	check(Manifest.parse(valid + " ".repeat(65536)).has("error"), "Oversized text")
+	check(Manifest.parse("é".repeat(33000)).get("error", "").contains("64 KiB"), "Byte limit ignored")
+	check(not Manifest.parse(valid.replace("New Works", 'Works {{"'.json_escape() + "{".repeat(12))).has("error"), "Counted braces in a string")
+	for patch in [{"needs": ["../../outside"]}, {"needs": ["power", "power"]}, {"jobs": {"script": {}}},
+			{"jobs": {"building": {}}}, {"facts": [["SPEED", "script"]]}, {"prices": [[], 10, 30]},
+			{"facts": [["HACK", "units"]]}, {"jobs": {"recover": {"replace": "vanguard", "delay": 60}}}]:
+		var entry := _entry("yard")
+		entry.merge(patch, true)
+		check(_parse([entry]).has("error"), "Invalid field " + str(patch))
+	for patch in [{"units": ["vanguard"]}, {"units": ["jet"]}, {"units": ["boat"]}, {"units": ["res://evil.gd"]},
+			{"lines": [2, 1, 2]}, {"lines": [1, 2]}, {"lines": [1, [2], 3]}, {"lines": [1, 2, 1e25]}]:
+		var entry := _entry("factory")
+		entry.jobs.produce.merge(patch, true)
+		check(_parse([entry]).has("error"), "Invalid production menu " + str(patch))
+	for patch in [{"weapon": "torpedo"}, {"look": "res://evil.gd"}, {"look": "flak"}, {"aims": ["hull", "air"]},
+			{"minimum": 300}, {"range": [400, -1, 800]}, {"interval": [0.3, 0, 0.2]}, {"rounds": 2}, {"salvo": 2}]:
+		var entry := _entry("cannon")
+		entry.jobs.weapon.merge(patch, true)
+		check(_parse([entry]).has("error"), "Invalid weapon " + str(patch))
+	for pair in [["weapon", "radar"], ["weapon", "intercept"], ["silo", "mend"], ["trade", "truck"],
+			["scan", "bastion"], ["pads", "intercept"]]:
+		var entry := _entry({"weapon": "cannon", "scan": "satellite", "silo": "silo", "trade": "freight", "pads": "airfield"}[pair[0]])
+		entry.jobs.merge(_entry({"radar": "radar", "intercept": "interceptor", "mend": "depot", "truck": "refinery", "bastion": "bastion"}[pair[1]]).jobs)
+		check(_parse([entry]).has("error"), "Conflicting jobs " + str(pair))
