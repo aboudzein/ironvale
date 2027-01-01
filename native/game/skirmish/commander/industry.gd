@@ -69,10 +69,10 @@ static func _build(s, state: Dictionary, by_kind: Dictionary, occupied: Dictiona
 			if Buildings.spec(kind).power > maxi(0, spare):
 				_power(s, plants)
 				return
-			# A destroyed Bureau is already paid for in the replacement
-			# budget. Rebuild within reach if the operators never got in.
-			if kind == "bureau" and Signals.stranded(s, state) and s.scouted.has(state.goal) \
-					and s.credits >= Buildings.price(kind):
+			# Rebuilding a traced Bureau is a chance to change sites.
+			# Even a successful probe is too costly after three field losses.
+			if kind == "bureau" and state.offensive and s.scouted.has(state.goal) and s.credits >= Buildings.price(kind) \
+					and (Signals.stranded(s, state) or s.lost.get("operator", 0) >= 3):
 				var target: Vector2 = s.scouted[state.goal].pos
 				if Terrain.distance(site.pos, target) > Buildings.stats(kind).reach:
 					var p := Signals.forward_site(s, state, site, target)
