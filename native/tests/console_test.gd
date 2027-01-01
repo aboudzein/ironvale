@@ -36,6 +36,8 @@ class Packs extends RefCounted:
 class Probe extends "res://client/ui/hud.gd":
 	var texts := []
 	var clipped := []
+	## The part that is writing, or "" for a page.
+	var by := ""
 
 	func _init() -> void:
 		canvas = Canvas
@@ -53,7 +55,7 @@ class Probe extends "res://client/ui/hud.gd":
 		var left := x
 		if w > 0 and align != HORIZONTAL_ALIGNMENT_LEFT:
 			left += (w - wide) * (0.5 if align == HORIZONTAL_ALIGNMENT_CENTER else 1.0)
-		texts.append([text, Rect2(left, y - px * 0.36, wide, px * 0.7)])
+		texts.append([text, Rect2(left, y - px * 0.36, wide, px * 0.7), by])
 
 	func paragraph(text: String, x: float, y: float, w: float, lines := 2, col := MUTED, px := 18, align := HORIZONTAL_ALIGNMENT_LEFT) -> void:
 		super(text, x, y, w, lines, col, px, align)
@@ -64,7 +66,7 @@ class Probe extends "res://client/ui/hud.gd":
 		var shown := BODY.get_multiline_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, w, px, lines)
 		if all.y > shown.y + 1:
 			clipped.append("%s runs past %d lines" % [text, lines])
-		texts.append([text, Rect2(x, y + 3, w, shown.y - 6)])
+		texts.append([text, Rect2(x, y + 3, w, shown.y - 6), by])
 
 	func area(r: Rect2, key: String) -> void:
 		super(r, key)
@@ -78,12 +80,16 @@ class Canvas extends "res://client/skirmish/console/sheet.gd":
 	func label(text: String, x: float, y: float, px := 20, color := WHITE, w := -1.0, align := HORIZONTAL_ALIGNMENT_LEFT, font: Font = DISPLAY) -> void:
 		super(text, x, y, px, color, w, align, font)
 		if hud.menu == "":
+			hud.by = name
 			hud.note_label(text, x, y, px, w, align, font)
+			hud.by = ""
 
 	func paragraph(text: String, x: float, y: float, w: float, lines := 2, col := MUTED, px := 18, align := HORIZONTAL_ALIGNMENT_LEFT) -> void:
 		super(text, x, y, w, lines, col, px, align)
 		if hud.menu == "":
+			hud.by = name
 			hud.note_paragraph(text, x, y, w, lines, px)
+			hud.by = ""
 
 
 func _check(ok: bool, message: String) -> void:
@@ -194,7 +200,8 @@ func _region(key: String) -> Rect2:
 
 
 func _says(text: String) -> bool:
-	return hud.texts.any(func(item): return text in item[0])
+	# No-break spaces look like any other.
+	return hud.texts.any(func(item): return text in str(item[0]).replace("\u00a0", " "))
 
 
 ## Press a region the way the pointer would, and let the console act on it.
@@ -227,8 +234,8 @@ func _inland() -> void:
 					_dry("%s %s %d at %d" % [scene, tab, page + 1, height])
 			if scene in ["base", "air"]:
 				await _dry_selections(g, height)
-			for page in ["orders/1", "orders/2", "economy", "help"]:
-				hud.menu = "directives" if page.begins_with("orders") else page
+			for page in ["orders/1", "orders/2", "economy", "help"] + range(1, 8).map(func(i): return "manual/%d" % i):
+				hud.menu = "directives" if page.begins_with("orders") else ("help" if page.begins_with("manual") else page)
 				c.act(page)
 				await _drawn()
 				_dry("%s, page %s at %d" % [scene, page, height])
@@ -2406,7 +2413,7 @@ func _old_alerts() -> void:
 # --- Keys, New Game, the other modes -------------------------------------------------
 
 ## Every region key has to appear in the table that the input code is written from.
-func _table() -> void:
+func _table(least := 90) -> void:
 	var source := FileAccess.get_file_as_string("res://client/skirmish/console/console.gd")
 	var listed := {}
 	for line in source.split("\n"):
@@ -2415,7 +2422,7 @@ func _table() -> void:
 				listed[word.strip_edges().get_slice("/", 0)] = true
 	for key in _seen:
 		_check(listed.has(key.get_slice("/", 0)), "%s is missing from the key table" % key)
-	_check(_seen.size() > 90, "Only %d keys were drawn" % _seen.size())
+	_check(_seen.size() > least, "Only %d keys were drawn" % _seen.size())
 
 
 func _new_game() -> void:
@@ -2733,6 +2740,7 @@ func _coastal_orders() -> void:
 	await _drawn()
 	_check(_says("Landing Craft") and not _says("Click a Bunker"), "A tank can board a craft but cannot enter a Bunker")
 	hud.menu = "help"
+	hud.console.act("manual/4")
 	await _drawn()
 	_check(_says("sonar") and _says("select the craft"), "The manual explains detection and who must be selected to unload")
 	_clean("Coastal manual")

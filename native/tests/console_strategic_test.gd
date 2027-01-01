@@ -1,0 +1,630 @@
+extends "res://tests/console_test.gd"
+## The third tier on the Skirmish console: clocks that nobody overlooks, a missile on
+## its way, five panels, aiming, warnings about a blast, standing orders, packs and
+## the manual. It reads the screen the same way as console_test.gd.
+const Arsenal = preload("res://client/skirmish/console/arsenal.gd")
+const Doom = preload("res://client/skirmish/console/doom.gd")
+const Manual = preload("res://client/skirmish/console/manual.gd")
+const Standing = preload("res://client/skirmish/console/standing.gd")
+const Keys = preload("res://client/skirmish/console/keys.gd")
+const FIVE := ["reactor", "satellite", "silo", "bastion", "interceptor"]
+const FAR := Vector2(9030, 1700)
+
+
+func _run() -> void:
+	var maps := Maps.new()
+	maps.discover()
+	Terrain.use_map(maps.find("highland-reach"))
+	hud = Probe.new()
+	hud.sound_available = true
+	root.add_child(hud)
+	for height in HEIGHTS:
+		await _panels(height)
+		await _cards(height)
+		await _pages(height)
+	await _clocks()
+	await _secret()
+	await _in_the_air()
+	await _aiming()
+	await _blast()
+	await _cover()
+	await _stopped()
+	await _news()
+	await _by_itself()
+	await _explained()
+	await _packed()
+	await _book()
+	await _dry_land()
+	_table(30)
+	hud.free()
+	Rulebook.structures = Rulebook.Buildings
+	Rulebook.units = Rulebook.Soldiers
+	print("Console strategic: %d passed, %d failed" % [_passed, _failed])
+	quit(1 if _failed else 0)
+
+
+func _start(height := 900, scene := "arsenal") -> StandIn:
+	var g := StandIn.new(scene)
+	_open(g, height).look()
+	g.events.clear()
+	return g
+
+
+func _settle() -> void:
+	await _frames(8)
+	await _drawn()
+
+
+# --- Panels ------------------------------------------------------------------------
+
+## Every state one of the five can be in, and something its panel has to say then.
+func _arsenal_states() -> Dictionary:
+	var pick := func(g, kind: String) -> Dictionary:
+		hud.view.sites = [g.of(kind).id]
+		return g.of(kind)
+	return {
+		"a Reactor": [func(g): pick.call(g, "reactor"), ["BLAST", "300", "IN REACH", "+550"]],
+		"a Reactor beside the HQ": [func(g): pick.call(g, "reactor").pos = g.of("hq").pos + Vector2(260, 0), ["The HQ stands inside its blast"]],
+		"a station that can scan": [func(g): pick.call(g, "satellite").ready_in = 0, ["NEXT SCAN", "READY", "SCAN"]],
+		"a station that waits": [func(g): pick.call(g, "satellite").ready_in = 75 * 60, ["NEXT SCAN", "1:15"]],
+		"a station that looks": [func(g):
+			pick.call(g, "satellite").ready_in = 60 * 60
+			g.scans.append({"id": g.of("satellite").id, "pos": FAR, "radius": 450.0, "left": 11 * 60}), ["LOOKING", "11 s", "Looking from above"]],
+		"a station that shows everything": [func(g):
+			pick.call(g, "satellite")
+			g.scans.append({"id": g.of("satellite").id, "pos": FAR, "radius": 0.0, "left": 4 * 60}), ["LOOKING", "4 s"]],
+		"a Silo at work": [func(g): pick.call(g, "silo"), ["NEXT MISSILE", "1:36", "Building a missile"]],
+		"a Silo with a missile": [func(g): pick.call(g, "silo").clock = 0, ["READY", "The missile is ready"]],
+		"a Silo in peace": [func(g):
+			pick.call(g, "silo").why = "Waits for war"
+			g.phase = "prep", ["Waits for war", "1:36"]],
+		"a Silo in the dark": [func(g): pick.call(g, "silo").merge({"working": false, "powered": false, "why": "Low power"}, true), ["Low power", "1:36"]],
+		"a Silo without money": [func(g):
+			pick.call(g, "silo").merge({"paid": false, "clock": 240 * 60, "why": "Needs 1,500 credits and 12 alloy"}, true)
+			g.player.credits = 900, ["PRICE", "1,500", "12", "Waits for 1,500 credits"]],
+		"a Silo without alloy": [func(g):
+			pick.call(g, "silo").merge({"paid": false, "clock": 240 * 60, "why": "Needs 1,500 credits and 12 alloy"}, true)
+			g.player.alloy = 3, ["PRICE", "Waits for 12 alloy"]],
+		"a Silo somebody has locked": [func(g): pick.call(g, "silo").merge({"why": "Locked by hackers", "locked": true}, true), ["Locked by hackers"]],
+		"a Projector that recharges": [func(g): pick.call(g, "bastion"), ["NEXT SHIELD", "2:20", "Recharging"]],
+		"a Projector that is ready": [func(g): pick.call(g, "bastion").ready_in = 0, ["READY", "Ready to protect"]],
+		"a Projector at work": [func(g):
+			pick.call(g, "bastion")
+			g.domes.append({"id": g.of("bastion").id, "side": "player", "pos": g.of("hq").pos, "radius": 350.0, "left": 9 * 60}), ["HOLDING", "9 s", "Its shield holds"]],
+		"a battery that reloads": [func(g): pick.call(g, "interceptor"), ["SAVE 3", "13 s", "A missile takes 3 rounds"]],
+		"a full battery": [func(g): pick.call(g, "interceptor").merge({"rounds": 4, "cooldown": 0.0}, true), ["SAVE 3", "Can stop a missile"]],
+		"a battery that saves nothing": [func(g): pick.call(g, "interceptor").merge({"ration": false, "rounds": 0}, true), ["SAVE 3"]],
+	}
+
+
+func _panels(height: int) -> void:
+	var scenes := _arsenal_states()
+	for state: String in scenes:
+		var g := _start(height)
+		scenes[state][0].call(g)
+		await _settle()
+		_clean("%s at %d" % [state, height])
+		_whole("%s at %d" % [state, height])
+		for text: String in scenes[state][1]:
+			_check(_says(text), "%s at %d doesn't say %s" % [state, height, text])
+	for level in [1, 2, 3]:
+		for kind: String in FIVE:
+			var g := _start(height)
+			var b := g.of(kind)
+			b.merge({"level": level, "stats": g.book.stats(kind, level)}, true)
+			if b.has("rounds"):
+				b.rounds = b.stats.rounds
+			hud.view.sites = [b.id]
+			await _drawn()
+			_clean("%s of level %d at %d" % [kind, level, height])
+			_whole("%s of level %d at %d" % [kind, level, height])
+
+
+# --- Cards -------------------------------------------------------------------------
+
+## 32 buildings: every name whole on its card, and every card two clicks away.
+func _cards(height: int) -> void:
+	var g := StandIn.new("base", true)
+	var c := _open(g, height)
+	var named := {}
+	for tab in Rulebook.TABS:
+		for page in c.pages(tab):
+			c.open(tab, page)
+			await _drawn()
+			_clean("%s, page %d, at %d" % [tab, page + 1, height])
+			var deck: Rect2 = c.places().deck
+			var words: Array = hud.texts.filter(func(item): return deck.encloses(item[1])).map(func(item): return item[0])
+			for card in c.cards():
+				for kind: String in card:
+					var spec := Rulebook.spec(kind)
+					named[kind] = [str(spec.name).to_upper(), str(spec.get("short", spec.name)).to_upper()].any(func(text): return text in words)
+	_check(named.size() == 33 and named.values().all(func(whole): return whole), "Not whole at %d: %s" % [height, named.keys().filter(func(kind): return not named[kind])])
+
+
+# --- Clocks ------------------------------------------------------------------------
+
+func _clocks() -> void:
+	for height in [720, 900, 1440]:
+		var g := _start(height)
+		var c: Console = hud.console
+		await _settle()
+		_check(_says("YOUR MISSILE") and _says("1:36") and _says("THEIR MISSILE") and _says("2:41"), "Both clocks stand on the field at %d" % height)
+		_clean("Two clocks at %d" % height)
+		# Whatever is selected, armed or open on the left, they stay.
+		for hand in [{"sites": [g.of("factory").id]}, {"placing": "cannon"}, {"army": g.player_units()}]:
+			hud.view.merge(hand, true)
+			await _drawn()
+			_check(_says("YOUR MISSILE") and _says("THEIR MISSILE"), "A clock went away at %d" % height)
+			_clean("Clocks and something in hand at %d" % height)
+			hud.view.merge({"sites": [], "placing": "", "army": []}, true)
+		# The last half minute is larger, and the number alone is as large as a headline.
+		var small := _plate("countdown/%d" % g.of("silo").id)
+		g.of("silo").clock = 30 * 60
+		await _settle()
+		var large := _plate("countdown/%d" % g.of("silo").id)
+		_check(large.get_area() > small.get_area() * 2 and _says("is ready in"), "The last 30 seconds need a larger clock at %d" % height)
+		var digits: Array = hud.texts.filter(func(item): return item[0] == "30" and large.encloses(item[1]))
+		_check(digits.size() == 1 and digits[0][1].size.y > 28, "The last seconds have to be huge at %d" % height)
+		_check(_plate("countdown/%d" % g.of("silo").id).position.y < _plate("countdown/%d" % g.of("silo", "rival").id).position.y, "What is due first comes first")
+		_clean("The last seconds at %d" % height)
+		# The number runs without anybody asking for the whole picture again.
+		g.of("silo").clock = 12 * 60
+		hud.texts.clear()
+		await _frames(12)
+		_check(_says("12"), "The clock stands still at %d" % height)
+		g.of("silo").clock = 0
+		g.of("silo", "rival").clock = 0
+		await _settle()
+		_check(hud.texts.filter(func(item): return item[0] == "READY").size() >= 2, "Both missiles are ready at %d" % height)
+		# One that stands still says so by its color and two bars, and comes last.
+		g.of("silo").merge({"clock": 20 * 60, "working": false}, true)
+		g.of("silo", "rival").clock = 200 * 60
+		await _settle()
+		_check(_says("20 s") and not _says("is ready in"), "A clock that stands still isn't urgent")
+		_check(_plate("countdown/%d" % g.of("silo").id).position.y > _plate("countdown/%d" % g.of("silo", "rival").id).position.y, "A clock that runs comes before one that doesn't")
+		hud.menu = "pause"
+		await _drawn()
+		_check(not _says("THEIR MISSILE"), "A page covers the clocks")
+		hud.menu = ""
+	# Seven Silos don't fill the field.
+	var g := _start(720)
+	for i in 6:
+		g.build(g.rival, "silo", 1, FAR + Vector2(i * 30, 400)).clock = (10 + i) * 60
+	await _settle()
+	_clean("Seven Silos")
+	_check(Doom.place(hud.console).end.y < 420, "Too many clocks for a small window")
+	# In peace, without one, nothing of it is there.
+	g = _start(900, "base")
+	await _settle()
+	_check(not _says("MISSILE") or not _says("YOUR MISSILE"), "No Silo, no clock")
+	_check(hud.regions.all(func(region): return not region[1].begins_with("silo/")), "No Silo, nothing to click")
+
+
+func _plate(zone: String) -> Rect2:
+	for part in hud.console.stack._parts:
+		for hint in part.hints:
+			if hint[1] == zone:
+				return hint[0]
+	return Rect2()
+
+
+## The clock is for everybody, the place only for whoever found it.
+func _secret() -> void:
+	var g := _start()
+	var c: Console = hud.console
+	var foe: Dictionary = g.of("silo", "rival")
+	g.events.append({"type": "alert", "side": "player", "kind": "silo", "id": foe.id, "left": 161})
+	c.hear(g.events)
+	await _settle()
+	c.alerts.advance(1.0)
+	await _drawn()
+	_check(_says("They build a missile") and _says("Ready in 2:41"), "An alert says that it has started")
+	_check(hud.regions.all(func(region): return region[1] != "silo/%d" % foe.id), "A hidden Silo must not have a button")
+	_check(c.place_of("silo/%d" % foe.id) == Console.NOWHERE and c.place_of("alert") == Console.NOWHERE, "Nobody may be taken to a hidden Silo")
+	_check(c.still("silo/%d" % foe.id) == "block", "Not even by an old picture")
+	var clock := _plate("countdown/%d" % foe.id)
+	_check(hud.hit(clock.get_center()) == "block", "The plate still covers the field")
+	hud.pointer = clock.get_center()
+	await _settle()
+	_check(_says("Nobody has found this Silo yet"), "The hint says why one can't go there")
+	_clean("The hint of a clock")
+	hud.pointer = Vector2(-1, -1)
+	var all := JSON.stringify(c.alerts.notes)
+	_check(not all.contains(str(foe.pos)), "An alert carries the place of a hidden Silo")
+	g.scouted[foe.id] = foe.duplicate(true)
+	await _settle()
+	_check(hud.hit(_plate("countdown/%d" % foe.id).get_center()) == "silo/%d" % foe.id and c.place_of("silo/%d" % foe.id) == foe.pos, "Once it is found, its clock leads there")
+	_check(c.place_of("silo/%d" % g.of("silo").id) == g.of("silo").pos, "The own clock leads to the own Silo")
+
+
+func _in_the_air() -> void:
+	for height in [720, 900, 1440]:
+		var g := _start(height)
+		var c: Console = hud.console
+		var near: Dictionary = g.missile(g.rival, g.of("refinery").pos, 500)
+		g.missile(g.player, Vector2(6000, 4300), 130)
+		c.hear(g.events)
+		await _settle()
+		c.alerts.advance(1.0)
+		await _drawn()
+		_check(_says("MISSILE LANDS") and _says("On your Refinery") and _says("9") and _says("YOUR MISSILE LANDS") and _says("3"), "Where and in how many seconds, at %d" % height)
+		_check(_says("Missile on its way") and _says("Our missile is in the air"), "The alerts name them at %d" % height)
+		_clean("Two missiles at %d" % height)
+		_whole("Two missiles at %d" % height)
+		_check(_region("missile/%d" % near.id).get_center().x < hud.size.x - Hud.WIDTH and c.place_of("missile/%d" % near.id) == near.to, "A click goes to where it lands")
+		_check(c.place_of("alert") == near.to or c.place_of("alert") == Vector2(6000, 4300), "So does Backspace")
+		# Five other alerts don't push it out, and it goes when the missile is gone.
+		for b in g.structures.filter(func(b): return b.owner == "player").slice(0, 7):
+			g.alert("attack", b)
+		c.hear(g.events)
+		await _settle()
+		_check(c.alerts.notes[0].kind == "fired" and c.alerts.notes.filter(func(note): return note.kind == "fired").size() == 2, "Nothing swallows the alert of a missile")
+		near.left = 60
+		hud.texts.clear()
+		await _frames(12)
+		_check(_says("1"), "The seconds run at %d" % height)
+		g.missiles.clear()
+		await _settle()
+		_check(not _says("MISSILE LANDS") and not c.alerts.notes.any(func(note): return note.kind == "fired"), "When it has landed nothing of it stays at %d" % height)
+		_check(c.still("missile/%d" % near.id) == "block", "An old picture of it can't be clicked")
+	# Far from everything the banner says so, and a hidden building isn't given away.
+	var g := _start()
+	g.missile(g.player, g.of("silo", "rival").pos, 300)
+	await _settle()
+	_check(_says("Near their Command Center"), "Everybody knows where the HQ is, and it may name that")
+	_check(not _says("Missile Silo"), "The banner gives the enemy Silo away")
+
+
+# --- Aiming ------------------------------------------------------------------------
+
+func _aiming() -> void:
+	for height in HEIGHTS:
+		for row in [["satellite", "scan", "Click any place on the map"], ["silo", "fire_silo", "Click where it should land"], ["bastion", "protect", "Click a place you can see"]]:
+			var g := _start(height)
+			var b := g.of(row[0])
+			b["clock" if row[0] == "silo" else "ready_in"] = 0
+			hud.view.sites = [b.id]
+			await _drawn()
+			_check(hud.hit(_region(row[1]).get_center()) == row[1], "%s has no button at %d" % [row[0], height])
+			_check(hud.console.still(row[1]) == row[1], "The button of %s is dead" % row[0])
+			hud.view.aim = row[1]
+			await _drawn()
+			_check(_says(row[2]), "%s at %d doesn't say what to click" % [row[1], height])
+			_clean("Aiming %s at %d" % [row[1], height])
+			_whole("Aiming %s at %d" % [row[1], height])
+		# The first click pins the place. Then the panel says what the second one does.
+		var g := _start(height)
+		g.of("silo").clock = 0
+		hud.view.sites = [g.of("silo").id]
+		hud.view.aim = "fire_silo"
+		hud.view.zero = FAR
+		await _drawn()
+		_check(_says("Click it again to launch") and _says("AIMED") and _says("On their Command Center"), "The second step has to be announced at %d" % height)
+		_clean("The pinned missile at %d" % height)
+		hud.view.zero = g.of("hq").pos + Vector2(100, 0)
+		await _drawn()
+		_check(_says("It hits your Command Center"), "A missile on the own base needs a warning at %d" % height)
+		_clean("The pinned missile over the own base at %d" % height)
+		_whole("The pinned missile over the own base at %d" % height)
+		hud.view.zero = Vector2(-1, -1)
+		await _drawn()
+		_check(_says("Click where it should land"), "Without a pin it asks for one at %d" % height)
+	var c: Console = hud.console
+	_check(["scan", "fire_silo", "protect"].all(func(key): return Keys.LETTERS[key] == "Enter"), "Enter does what the building is there for")
+	hud.view.sites = []
+	_check(c.still("fire_silo") == "block", "Without its Silo the button is gone")
+
+
+# --- The Reactor -------------------------------------------------------------------
+
+func _blast() -> void:
+	for height in HEIGHTS:
+		var g := _start(height)
+		hud.view.placing = "reactor"
+		hud.view.valid = true
+		hud.view.pointer = g.of("hq").pos + Vector2(250, 0)
+		await _drawn()
+		_check(_says("The HQ stands inside its blast"), "No warning about the HQ at %d" % height)
+		_clean("A Reactor beside the HQ at %d" % height)
+		_whole("A Reactor beside the HQ at %d" % height)
+		hud.view.pointer = g.of("refinery").pos + Vector2(250, 120)
+		await _drawn()
+		_check(_says("Its blast reaches") and not _says("The HQ stands"), "No count of what it would take along at %d" % height)
+		_clean("A Reactor beside a Refinery at %d" % height)
+		hud.view.pointer = Vector2(5200, 6900)
+		await _drawn()
+		_check(not _says("blast reaches") and not _says("inside its blast"), "Out there is nothing to warn about")
+		hud.view.placing = "power"
+		hud.view.pointer = g.of("hq").pos + Vector2(250, 0)
+		await _drawn()
+		_check(not _says("blast"), "A Power Plant doesn't explode")
+		hud.view.placing = ""
+	# The panel counts what is in reach, without itself, by asking the rules.
+	var g := _start()
+	var b := g.of("reactor")
+	hud.view.sites = [b.id]
+	b.pos = g.of("refinery").pos + Vector2(250, 120)
+	await _drawn()
+	var near: Array = g.player.caught(b.pos, 300).filter(func(id): return id != b.id)
+	_check(near.size() > 0 and Arsenal.risk(hud.console, b).value == str(near.size()), "The Reactor counts its neighbors")
+	hud.pointer = _plate("blast").get_center()
+	await _settle()
+	_check(_says("In reach now:") and _says("Refinery"), "The hint names them")
+	hud.pointer = Vector2(-1, -1)
+	# Its card warns before it is built, and no other card does.
+	hud.view.sites = []
+	for pair in [["reactor", true], ["power", false]]:
+		hud.console.open("city")
+		await _drawn()
+		hud.pointer = _region("build/" + pair[0]).get_center()
+		await _settle()
+		_check(_says("When it falls it deals 1,500 damage to everything within 300") == pair[1], "The card of %s is wrong about a blast" % pair[0])
+		hud.pointer = Vector2(-1, -1)
+		await _settle()
+
+
+# --- Shields over units ------------------------------------------------------------
+
+func _cover() -> void:
+	for height in HEIGHTS:
+		for group in ["tank", "all"]:
+			var g := _start(height)
+			hud.view.army = [g.of("tank").id] if group == "tank" else g.player_units()
+			await _drawn()
+			_check(not _region("protect").has_area(), "A Projector that recharges can't protect anybody at %d" % height)
+			g.of("bastion").ready_in = 0
+			await _settle()
+			_check(hud.hit(_region("protect").get_center()) == "protect" and _says("PROTECT"), "%s at %d needs a button for the shield" % [group, height])
+			_clean("PROTECT for %s at %d" % [group, height])
+			_whole("PROTECT for %s at %d" % [group, height])
+			_check(Arsenal.cover(hud.console, hud.console.squad()) == g.of("bastion").id, "It should name the Projector that is ready")
+			g.of("bastion").working = false
+			await _settle()
+			_check(not _region("protect").has_area(), "Without power there is no shield at %d" % height)
+
+
+## The switch of a battery says what it is, and the clock of a Silo nobody can read
+## as running does not run.
+func _stopped() -> void:
+	var g := _start()
+	var b := g.of("interceptor")
+	hud.view.sites = [b.id]
+	await _drawn()
+	_check(hud.hit(_region("ration").get_center()) == "ration" and hud.console.still("ration") == "ration", "Rationing needs a switch")
+	for on in [true, false]:
+		b.ration = on
+		hud.pointer = _region("ration").get_center()
+		await _settle()
+		_check(_says("It keeps its last 3 rounds" if on else "It fires at whatever comes first"), "The switch has to say what it does")
+	hud.pointer = Vector2(-1, -1)
+
+
+# --- Alerts and investigators ------------------------------------------------------
+
+func _news() -> void:
+	var g := _start()
+	var c: Console = hud.console
+	var foe: Dictionary = g.of("silo", "rival")
+	for event in [
+		{"type": "alert", "side": "player", "kind": "silo", "id": foe.id, "left": 0},
+		{"type": "silo", "side": "player", "id": g.of("silo").id, "left": 0, "pos": g.of("silo").pos},
+		{"type": "intercepted", "side": "player", "what": "missile", "pos": Vector2(5000, 3000), "from": Vector2(5000, 3000), "by": g.of("interceptor").id},
+		{"type": "intercepted", "side": "player", "what": "rocket", "pos": Vector2(5000, 3000), "from": Vector2(5000, 3000), "by": g.of("interceptor").id},
+		{"type": "silo", "side": "player", "id": foe.id, "left": 30},
+	]:
+		c.hear([event])
+	await _settle()
+	c.alerts.advance(1.0)
+	await _drawn()
+	_check(c.alerts.notes.size() == 3, "A rocket and half a minute are no alerts: %s" % [c.alerts.notes.map(func(note): return note.text)])
+	_check(_says("Their missile is ready") and _says("Our missile is ready") and _says("Their missile was shot down"), "What happened to missiles stands on the left")
+	_clean("Alerts about missiles")
+	_whole("Alerts about missiles")
+	var tints: Array = c.alerts.TINTS.values()
+	_check(["silo", "fired", "stopped", "armed"].all(func(kind): return tints.count(c.alerts.TINTS[kind]) == 1), "Each alert has a color of its own")
+	_check(c.place_of("alert") == Vector2(5000, 3000), "Backspace goes to the newest one that has a place")
+	# The Silo is gone, and with it what was said about it.
+	g.structures.erase(foe)
+	await _settle()
+	_check(not _says("Their missile is ready"), "An alert about a Silo that fell has to go")
+	# What investigators read about a launch.
+	g = StandIn.new("signals")
+	c = _open(g)
+	for each in g.player.hackers:
+		if each.op == "investigate":
+			each.merge({"state": "connected"}, true)
+	c.look()
+	c.read()
+	var reading: Dictionary = c.readings()
+	_check(not reading.is_empty(), "Somebody should read the enemy's plans")
+	for found in reading.values():
+		found.attack = {"by": "missile", "target": g.of("refinery").id, "pos": g.of("refinery").pos, "in": 41.0}
+	# The reading is asked for anew now and then. Draw this one before that.
+	var sheet = c.stack.get_node("reading")
+	sheet.face = func(): return 0
+	c.stack.refresh()
+	hud.texts.clear()
+	hud.queue_redraw()
+	await process_frame
+	await process_frame
+	_check(_says("NEXT MISSILE") and _says("Aimed at Refinery") and _says("41 s"), "A planned launch names its target")
+
+
+# --- Standing orders ---------------------------------------------------------------
+
+func _by_itself() -> void:
+	for height in HEIGHTS:
+		for scene in ["arsenal", "sea", "base"]:
+			var g := StandIn.new(scene)
+			var c := _open(g, height)
+			hud.menu = "directives"
+			c.act("orders/2")
+			for pair in [["hq", "both"], ["attack", "army"], ["off", "hq"], ["hq", "off"]]:
+				g.player.orders.state.merge({"scan": pair[0], "dome": pair[1]}, true)
+				for notes in [{}, {"scan": "Waiting for the next attack to start", "dome": "Ready again in 120 seconds, for army"}]:
+					g.player.orders.state.notes = notes
+					await _drawn()
+					_clean("Strategic orders %s in %s at %d" % [pair, scene, height])
+					_whole("Strategic orders %s in %s at %d" % [pair, scene, height])
+			_check(_says("A missile is never fired by an order."), "It has to stand there in words, in %s at %d" % [scene, height])
+			for key in ["auto/scan/off", "auto/scan/hq", "auto/scan/attack", "auto/dome/off", "auto/dome/hq", "auto/dome/army", "auto/dome/both"]:
+				_check(hud.hit(_region(key).get_center()) == key, "%s is missing in %s at %d" % [key, scene, height])
+				_check(g.player.orders.change(key) == "" and g.player.orders.report()[key.get_slice("/", 1)] == key.get_slice("/", 2), "%s does nothing" % key)
+			_check(hud.regions.all(func(region): return not region[1].begins_with("auto/") or not ("silo" in region[1] or "ration" in region[1])), "No order may launch a missile")
+			hud.menu = ""
+	# Without the building the page says what is missing, unless the order is off.
+	var g := StandIn.new("base")
+	var c := _open(g)
+	hud.menu = "directives"
+	c.act("orders/2")
+	g.player.orders.state.merge({"scan": "hq", "dome": "off"}, true)
+	await _drawn()
+	_check(_says("Needs a Satellite Station") and not _says("Needs a Bastion Projector"), "An order without its building says so")
+	hud.menu = ""
+
+
+# --- Hints -------------------------------------------------------------------------
+
+func _explained() -> void:
+	for height in [720, 900, 1200]:
+		for row in [["reactor", "blast"], ["satellite", "deed/scan"], ["silo", "deed/fire_silo"], ["bastion", "deed/protect"], ["interceptor", "intercept"], ["interceptor", "ration"], ["", "countdown/"], ["", "incoming_missile"]]:
+			for ready in [false, true]:
+				var g := _start(height)
+				if row[1] == "incoming_missile":
+					g.missile(g.rival, g.of("hq").pos, 600)
+				for clock in ["silo", "satellite", "bastion"]:
+					g.of(clock)["clock" if clock == "silo" else "ready_in"] = 0 if ready else 99 * 60
+				if row[0] != "":
+					hud.view.sites = [g.of(row[0]).id]
+				await _settle()
+				var place := Rect2()
+				for part in hud.console.stack._parts:
+					for hint in part.hints:
+						if hint[1].begins_with(row[1]):
+							place = hint[0]
+				_check(place.has_area(), "Nothing explains %s at %d" % [row, height])
+				hud.pointer = place.get_center()
+				await _settle()
+				var said := _hint_texts()
+				_check(said.size() > 0, "The hint of %s at %d is empty" % [row, height])
+				_check(said.all(func(item): return Rect2(Vector2.ZERO, hud.size).encloses(item[1])), "The hint of %s leaves a %d pixel window" % [row, height])
+				_check(hud.clipped.is_empty(), "The hint of %s at %d cuts off %s" % [row, height, hud.clipped])
+				if row[1] == "countdown/":
+					_check(said.all(func(item): return not item[1].intersects(Doom.place(hud.console))), "The hint of a clock covers the clocks at %d" % height)
+				hud.pointer = Vector2(-1, -1)
+
+
+## What the hint alone has written.
+func _hint_texts() -> Array:
+	return hud.texts.filter(func(item): return item[2] == "hint")
+
+
+# --- Packs -------------------------------------------------------------------------
+
+## A building from a pack has a mark on its card and on its panel, and both say where
+## it comes from. The game's own have none.
+func _packed() -> void:
+	for height in [720, 900, 1200]:
+		var g := StandIn.new("base", true)
+		for kind in ["depot", "cannon", "bastion", "airfield"]:
+			g.book.specs[kind].pack = "Northern Works"
+		var c := _open(g, height)
+		for row in [["depot", "city", true], ["cannon", "defense", true], ["yard", "city", false]]:
+			c.show_card(row[0])
+			hud.view.sites = []
+			await _drawn()
+			_clean("Cards from a pack at %d" % height)
+			hud.pointer = _region("build/" + row[0]).get_center()
+			await _settle()
+			_check(_hint_texts().any(func(item): return item[0] == "Northern Works") == row[2], "The card of %s is wrong about its origin at %d" % [row[0], height])
+			hud.pointer = Vector2(-1, -1)
+			hud.view.sites = [g.of(row[0]).id]
+			await _settle()
+			_clean("%s from a pack at %d" % [row[0], height])
+			_check(_plate("pack/" + row[0]).has_area() == row[2], "The panel of %s is wrong about its origin at %d" % [row[0], height])
+			if row[2]:
+				hud.pointer = _plate("pack/" + row[0]).get_center()
+				await _settle()
+				_check(_says("Comes with the pack “Northern Works”"), "The mark has to say what it means at %d" % height)
+				hud.pointer = Vector2(-1, -1)
+
+
+# --- The manual --------------------------------------------------------------------
+
+func _pages(height: int) -> void:
+	for scene in ["arsenal", "sea"]:
+		var g := StandIn.new(scene)
+		var c := _open(g, height)
+		hud.menu = "help"
+		for i in Manual.CHAPTERS.size():
+			_check(c.act("manual/%d" % (i + 1)), "Chapter %d doesn't open" % (i + 1))
+			await _drawn()
+			_clean("Chapter %d in %s at %d" % [i + 1, scene, height])
+			_whole("Chapter %d in %s at %d" % [i + 1, scene, height])
+			_check(_says(Manual.title(i)) and "back" in _keys() and hud.texts.size() > 20, "Chapter %d is empty at %d" % [i + 1, height])
+			_check(hud.texts.all(func(item): return not "{" in item[0]), "A number is missing in chapter %d" % (i + 1))
+			var panel := Rect2((hud.size.x - 1450) / 2, (hud.size.y - minf(hud.size.y - 20, 760)) / 2, 1450, minf(hud.size.y - 20, 760))
+			_check(hud.texts.all(func(item): return panel.grow(-8).encloses(item[1])), "Chapter %d in %s at %d leaves its page: %s" % [i + 1, scene, height, hud.texts.filter(func(item): return not panel.grow(-8).encloses(item[1])).map(func(item): return item[0])])
+			# Topics must not run into the one below or into the buttons.
+			for button in hud.regions.filter(func(region): return region[1] == "back"):
+				_check(hud.texts.all(func(item): return item[0] == "BACK" or not button[0].grow(4).intersects(item[1])), "Text runs into the buttons")
+		hud.menu = ""
+
+
+## Every letter that the console prints is explained, and the numbers are those of
+## the rules, whatever they are changed to.
+func _book() -> void:
+	var g := _start()
+	var c: Console = hud.console
+	var explained := {}
+	for group in Manual.KEYS:
+		for pair in group[1]:
+			_check(not explained.has(pair[0]), "The manual lists %s twice" % pair[0])
+			explained[pair[0]] = true
+	for order in Keys.LETTERS:
+		_check(explained.has(Keys.LETTERS[order]), "The manual leaves out %s for %s" % [Keys.LETTERS[order], order])
+	g.book.specs.silo.jobs.silo.merge({"price": 1750, "alloy": 15, "build": [360, 240, 120]}, true)
+	hud.menu = "help"
+	c.act("manual/6")
+	await _drawn()
+	_check(_says("1,750 credits and 15 alloy") and _says("6 minutes, or 2 at level 3"), "The manual takes its numbers from the rules")
+	_check(Manual.CHAPTERS.size() == 7, "The next button leads through all of them")
+	c.act("manual/1")
+	for i in Manual.CHAPTERS.size():
+		await _drawn()
+		var next := hud.regions.filter(func(region): return region[1].begins_with("manual/")).back()[1] as String
+		_check(next == "manual/%d" % ((i + 1) % 7 + 1), "Chapter %d leads to %s" % [i + 1, next])
+		c.act(next)
+	_check(c.chapter == 0, "After the last one it starts again")
+	for topic in Manual.ART:
+		_check(Manual.CHAPTERS.any(func(chapter): return chapter[1].any(func(each): return each[0] == topic)), "A picture without a topic: " + topic)
+		_check(not Rulebook.Buildings.spec(Manual.ART[topic]).is_empty() or not Rulebook.Soldiers.spec(Manual.ART[topic]).is_empty() or Manual.ART[topic] in FIVE, "Nothing looks like " + Manual.ART[topic])
+	hud.menu = ""
+
+
+# --- A map without a sea -----------------------------------------------------------
+
+func _dry_land() -> void:
+	for height in [720, 900]:
+		var g := StandIn.new("arsenal")
+		var c := _open(g, height)
+		c.look()
+		g.missile(g.rival, g.of("hq").pos, 400)
+		c.hear(g.events)
+		for kind in FIVE:
+			hud.view.sites = [g.of(kind).id]
+			await _settle()
+			_dry("%s at %d" % [kind, height])
+			for part in c.stack._parts:
+				for hint in part.hints.duplicate():
+					hud.pointer = hint[0].get_center()
+					await _settle()
+					_dry("The hint of %s at %d" % [hint[1], height])
+			hud.pointer = Vector2(-1, -1)
+		hud.view.sites = []
+		hud.menu = "help"
+		for i in Manual.CHAPTERS.size():
+			c.act("manual/%d" % (i + 1))
+			await _drawn()
+			_dry("Chapter %d at %d" % [i + 1, height])
+		hud.menu = ""

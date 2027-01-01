@@ -113,6 +113,7 @@ suites=(
   skirmish_sea_client
   console
   console_pace
+  console_strategic
 )
 for suite in "${suites[@]}"; do
   run native --script "res://tests/${suite}_test.gd"
