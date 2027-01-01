@@ -9,8 +9,10 @@ var _size: Vector2i
 var _rings: Array[PackedVector2Array] = []
 var _edges := []
 var _near := []
+var _rows := []
 var _nearest := {}
 var _kind := PackedByteArray()
+var _sweep := 0
 
 
 class Edge:
@@ -18,6 +20,7 @@ class Edge:
 	var b: Vector2
 	var normal: Vector2
 	var basin: int
+	var sweep := 0
 
 
 func _init(map: Dictionary, ground: Vector2) -> void:
@@ -26,8 +29,21 @@ func _init(map: Dictionary, ground: Vector2) -> void:
 	_kind.resize(_size.x * _size.y)
 	for i in _kind.size():
 		_near.append([])
+	for y in _size.y:
+		_rows.append([])
 	for outline in map.sea:
 		_rings.append(PackedVector2Array(outline))
+		for i in outline.size():
+			var a: Vector2 = outline[i - 1]
+			var b: Vector2 = outline[i]
+			if a.y > b.y:
+				a = outline[i]
+				b = outline[i - 1]
+			if a.y == b.y:
+				continue
+			var edge := Vector4(a.x, a.y, (b.x - a.x) / (b.y - a.y), b.y)
+			for y in range(maxi(0, floori(a.y / CELL)), mini(_size.y, floori(b.y / CELL) + 1)):
+				_rows[y].append(edge)
 	var bounds: Vector2 = map.world * ground
 	for ring in _rings:
 		var depth := 0
@@ -105,8 +121,10 @@ func _index(p: Vector2) -> int:
 
 func _contains(p: Vector2) -> bool:
 	var wet := false
-	for ring in _rings:
-		if Geometry2D.is_point_in_polygon(p, ring):
+	# A horizontal ray with half-open edges counts a shared vertex once.
+	# The generic polygon test can count both sides of a distant vertex.
+	for edge: Vector4 in _rows[mini(floori(p.y / CELL), _size.y - 1)]:
+		if edge.y <= p.y and p.y < edge.w and p.x < edge.x + (p.y - edge.y) * edge.z:
 			wet = not wet
 	return wet
 
@@ -243,7 +261,26 @@ func connected(world: Vector2, shapes: Array, a: Vector2, b: Vector2) -> bool:
 func clear(a: Vector2, b: Vector2, radius: float) -> bool:
 	var lo := a.min(b) - Vector2.ONE * radius
 	var hi := a.max(b) + Vector2.ONE * radius
-	for edge: Edge in _edges:
+	_sweep += 1
+	if radius > PAD / 2 or _edges.size() < 40:
+		return _clear_edges(_edges, a, b, radius, lo, hi)
+	# Every point on the leg is within PAD/2 of a sample. Thus every
+	# edge within hull radius is in a sampled bucket's PAD margin.
+	var count := maxi(1, ceili(a.distance_to(b) / PAD))
+	var last := -1
+	for i in count + 1:
+		var index := _index(a.lerp(b, float(i) / count) / _ground)
+		if index != last and not _clear_edges(_near[index], a, b, radius, lo, hi):
+			return false
+		last = index
+	return true
+
+
+func _clear_edges(edges: Array, a: Vector2, b: Vector2, radius: float, lo: Vector2, hi: Vector2) -> bool:
+	for edge: Edge in edges:
+		if edge.sweep == _sweep:
+			continue
+		edge.sweep = _sweep
 		if maxf(edge.a.x, edge.b.x) < lo.x or minf(edge.a.x, edge.b.x) > hi.x \
 				or maxf(edge.a.y, edge.b.y) < lo.y or minf(edge.a.y, edge.b.y) > hi.y:
 			continue
