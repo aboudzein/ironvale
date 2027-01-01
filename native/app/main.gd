@@ -155,11 +155,14 @@ func _process(dt: float) -> void:
 	camera.advance(elapsed, size, controls.direction(hud.pointer, camera) if active else Vector2.ZERO)
 	hud.order_time = maxf(0, hud.order_time - elapsed)
 	hud.alert_time = maxf(0, hud.alert_time - elapsed)
-	var field := active and hud.hit(hud.pointer).is_empty()
+	var region := hud.hit(hud.pointer) if active else "block"
 	var sim_dt := elapsed * (hud.speed if game is Skirmish or game.phase == "combat" or game.no_rush else 1)
 	if active:
 		game.update(sim_dt)
-	orders.track(camera.to_world(hud.pointer) if field else Mission.IDLE)
+	if region == "minimap" and orders is Commands and orders.view.aim == "hack":
+		orders.track(map_point(hud.pointer), hud.map_rect.size)
+	else:
+		orders.track(camera.to_world(hud.pointer) if region == "" else Mission.IDLE)
 	var events: Array = game.events.duplicate()
 	game.events.clear()
 	if hud.console:

@@ -62,6 +62,7 @@ func _initialize() -> void:
 	Terrain.use_map(Terrain.decode(preload("res://maps/highland-reach.json").data))
 	_operations()
 	_shift()
+	_minimap()
 	_losses()
 	_alerts()
 	_industry()
@@ -188,6 +189,48 @@ func _shift() -> void:
 		if i == 5:
 			_check(orders.view.sites == [other.id] and center == camera.center, "Next Bureau without jumping")
 	_check(not orders.aiming() and not orders.view.hack, "Stop when nobody is free")
+
+
+func map_point(point: Vector2) -> Vector2:
+	return (point - desk.map_rect.position) / desk.map_rect.size * Terrain.WORLD
+
+
+func _minimap() -> void:
+	_field()
+	_hire()
+	_hire()
+	var s := game.player
+	var h := desk.hacker()
+	var mark: Vector2 = desk.map_rect.position + desk.map_rect.size * targets[0].pos / Terrain.WORLD
+	var aim := camera._aim
+	hud.card = "op/investigate"
+	_click(Vector2(1440, 320))
+	_button(mark, true, MOUSE_BUTTON_LEFT, true)
+	var event := InputEventMouseMotion.new()
+	event.position = mark + Vector2.ONE
+	controls.handle(event, self)
+	_check(camera._aim == aim and not h.op, "Minimap press and motion hold the target")
+	orders.track(map_point(mark.round()), desk.map_rect.size)
+	_check(orders.view.hover == targets[0].id and orders.view.valid, "Hover the rounded minimap mark")
+	_button(mark.round(), false)
+	_check(h.target == targets[0].id and orders.aiming() and camera._aim == aim, "Shift on the minimap")
+	_click(mark, MOUSE_BUTTON_RIGHT)
+	_check(not orders.aiming() and orders.view.sites == [bureau.id], "Right click backs out of targeting")
+	_click(mark, MOUSE_BUTTON_RIGHT)
+	_check(not orders.busy(), "Second right click closes the panel")
+	_click(mark)
+	_check(camera._aim.is_equal_approx(targets[0].pos), "Minimap focuses again")
+	action("hacker/%d" % s.hackers.front().id)
+	_press(KEY_1)
+	_button(mark, true)
+	s.dismiss(s.hackers.front().id)
+	orders.track(CENTER)
+	_button(mark, false)
+	_check(orders.view.sites == [bureau.id] and not orders.aiming(), "No surprise action after losing a seat mid-click")
+	_press(KEY_ESCAPE)
+	_check(not orders.busy(), "Escape closes the panel")
+	_press(KEY_ESCAPE)
+	_check(hud.menu == "pause", "Escape pauses after the desk closes")
 
 
 func _losses() -> void:

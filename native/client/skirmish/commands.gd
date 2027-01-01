@@ -46,6 +46,14 @@ func busy() -> bool:
 	return aiming() or not view.sites.is_empty() or not view.army.is_empty()
 
 
+# Keep ordinary right-click movement available to Field Operators.
+func at_desk(over_panel: bool) -> bool:
+	if view.sites.size() == 1:
+		var b: Dictionary = game.find(_single())
+		return b.get("owner") == side.id and b.kind in ["bureau", "lab", "freight"]
+	return over_panel and not view.army.is_empty() and view.army.all(func(id): return game.find(id).get("kind") == "operator")
+
+
 func disarm() -> void:
 	_preview_orders = null
 	view.placing = ""

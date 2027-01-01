@@ -16,6 +16,7 @@ var _selecting := false
 var _append := false
 var _double := false
 var _wall: Commands
+var _hack := {}
 var _velocity := Vector2.ZERO
 var _last_motion := 0
 
@@ -24,6 +25,7 @@ func reset() -> void:
 	if _wall:
 		_wall.end_wall()
 		_wall = null
+	_hack = {}
 	_double = false
 	_button = 0
 	_dragging = false
@@ -87,7 +89,7 @@ func _motion(event: InputEventMouseMotion, app) -> void:
 		return
 	if _wall:
 		_wall.track(app.camera.to_world(event.position) if app.hud.hit(event.position) == "" else Vector2(-1, -1))
-	elif _pressed == "minimap":
+	elif _pressed == "minimap" and not _hack:
 		app.camera.focus(app.map_point(event.position))
 	elif _pressed == "":
 		if not _dragging and _origin.distance_to(event.position) < DRAG_DISTANCE:
@@ -134,6 +136,9 @@ func _click(event: InputEventMouseButton, app) -> void:
 						else:
 							app.orders.cancel()
 						reset()
+					elif app.orders is Commands and app.orders.at_desk(key not in ["", "minimap"]):
+						app.action("cancel")
+						reset()
 					elif key == "minimap":
 						app.orders.move(app.map_point(at))
 					elif key == "":
@@ -157,7 +162,9 @@ func _click(event: InputEventMouseButton, app) -> void:
 					_selecting = true
 					app.camera.drag(Vector2.ZERO)
 					_wall.begin_wall(app.camera.to_world(at))
-				if active and key == "minimap":
+				if active and button == MOUSE_BUTTON_LEFT and key in ["", "minimap"] and app.orders is Commands:
+					_hack = app.orders.view.hack
+				if active and key == "minimap" and not _hack:
 					app.camera.focus(app.map_point(at))
 	elif button == _button:
 		if _wall:
@@ -174,7 +181,14 @@ func _click(event: InputEventMouseButton, app) -> void:
 			if Time.get_ticks_msec() - _last_motion < 65:
 				app.camera.release(_velocity)
 		elif button == MOUSE_BUTTON_LEFT and key == _pressed:
-			if key == "" and active:
+			if _hack:
+				# A loss, Escape or a different operation between press and
+				# release must never turn this into a selection or camera jump.
+				if active and is_same(_hack, app.orders.view.hack):
+					var pos: Vector2 = app.map_point(at) if key == "minimap" else app.camera.to_world(at)
+					app.orders.click(pos, _append or event.shift_pressed, false,
+						app.hud.map_rect.size if key == "minimap" else Vector2.ZERO)
+			elif key == "" and active:
 				if app.orders is Commands:
 					app.orders.click(app.camera.to_world(at), _append or event.shift_pressed, _double)
 				else:
@@ -217,7 +231,9 @@ func _key(event: InputEventKey, app) -> void:
 	match key:
 		KEY_ESCAPE:
 			reset()
-			if app.camera.inspecting:
+			if app.orders is Commands and app.orders.view.aim == "hack":
+				app.action("cancel")
+			elif app.camera.inspecting:
 				app.action("inspect")
 			else:
 				app.action("cancel" if app.orders.busy() else "pause")
