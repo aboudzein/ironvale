@@ -909,8 +909,9 @@ func _patrol_issue(pos: Vector2) -> String:
 func click(pos: Vector2, repeat: bool, double := false, map_size := Vector2.ZERO) -> void:
 	var aim: String = view.aim
 	var strike: bool = view.targeting
+	var rally: bool = view.rallying
 	_prune()
-	if aim != view.aim or strike != view.targeting:
+	if aim != view.aim or strike != view.targeting or rally != view.rallying:
 		return
 	if map_target():
 		_connect(pos, repeat, map_size)
