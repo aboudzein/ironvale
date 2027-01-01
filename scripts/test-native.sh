@@ -19,7 +19,44 @@ run native --import
 run native --script res://tests/maps_test.gd -- "$PWD"/examples/maps/*.json
 run native --script res://tests/rival_test.gd -- "$PWD"/examples/maps/*.json
 run native --script res://tests/skirmish_match_test.gd -- "$PWD/examples/maps/foundry-plains.json"
-for suite in architecture skirmish_catalogs skirmish_base skirmish_industry skirmish_combat spacing vision targeting simulation extensions army industry models library grounds city large_city save_slots wave_save behavior defenses haul_routes hauling terrain selection dispatch automation planning_input factions assault faction_save rival_presentation client skirmish_client; do
+# One suite to a line, so that two branches can each add theirs.
+suites=(
+  architecture
+  skirmish_catalogs
+  skirmish_base
+  skirmish_industry
+  skirmish_combat
+  spacing
+  vision
+  targeting
+  simulation
+  extensions
+  army
+  industry
+  models
+  library
+  grounds
+  city
+  large_city
+  save_slots
+  wave_save
+  behavior
+  defenses
+  haul_routes
+  hauling
+  terrain
+  selection
+  dispatch
+  automation
+  planning_input
+  factions
+  assault
+  faction_save
+  rival_presentation
+  client
+  skirmish_client
+)
+for suite in "${suites[@]}"; do
   run native --script "res://tests/${suite}_test.gd"
 done
 
