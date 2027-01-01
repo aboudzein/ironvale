@@ -112,7 +112,7 @@ static func step(s, state: Dictionary) -> void:
 		if b.jobs.has("produce"):
 			var post: Vector2 = state.plan.apron
 			if b.kind == "factory":
-				post = state.plan.get("battery", post)
+				post = Siege.rally(s, state)
 			if b.rally != post:
 				s.rally(b.id, post)
 		for kind in b.queue:

@@ -298,7 +298,7 @@ func _lakeside() -> void:
 
 
 func _standoff() -> void:
-	var g := Game.new({"rival_size": "medium"})
+	var g := Game.new({"rival_size": "large"})
 	var s := g.rival
 	g.update(16)
 	g.player.declare_war()
@@ -309,7 +309,7 @@ func _standoff() -> void:
 	st.plan.erase("threat")
 	st.sortie = 3
 	var home: Vector2 = st.plan.apron
-	for i in 10:
+	for i in 15:
 		g.spawn(s, "siege", home)
 	g.refresh(s, true)
 	ai._field(g, s)
@@ -327,3 +327,30 @@ func _standoff() -> void:
 	ai._field(g, s)
 	_check(not st.wave and st.messengers and st.messengers[0].pos == home,
 			"Even a late push returns to headquarters below half health")
+	# Large can afford a depot, but it must not turn every sortie into
+	# another long return trip for repairs.
+	hq.hp = hq.max_hp
+	g.time = 2040.0
+	g.tick = 2040 * 60
+	st.launched = g.tick - 21600
+	st.rest = 0
+	st.defend = 0
+	st.initial = 0
+	st.messengers.clear()
+	ai._field(g, s)
+	_check(st.wave.size() >= 9 and not s.orders.retreat, "Stand ground after repeated delays at the depot")
+	st.messengers.clear()
+	st.forming = false
+	st.commit = g.tick
+	Siege.press(g, s, st, ai._send)
+	_check(st.messengers.size() == st.wave.size() and st.messengers.all(
+			func(order): return order.ids.size() == 1 and order.target == st.goal),
+			"A Vanguard with no route cannot invalidate another gun's final order")
+	_check(restored.restore(ai.snapshot()) and restored.snapshot() == ai.snapshot(),
+			"Remember individual firing orders between ticks")
+	g.time = Siege.REINFORCE
+	g.tick = Siege.REINFORCE * 60
+	st.wave = st.wave.slice(0, 2)
+	st.messengers.clear()
+	ai._fight(g, s, [])
+	_check(not st.wave and not st.messengers, "Prepare reinforcements without calling the last two guns home")

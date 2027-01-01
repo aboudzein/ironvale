@@ -4,6 +4,10 @@ extends RefCounted
 const Base = preload("base.gd")
 const Terrain = preload("res://game/terrain.gd")
 const Combat = preload("res://game/combat.gd")
+# Escalation only changes orders to units we have paid for.
+const MOBILIZE := 34 * 60
+const REINFORCE := 37 * 60
+const LONG_APPROACH := 3000
 
 
 static func valid(wings: Variant) -> bool:
@@ -47,6 +51,26 @@ static func staging(plan: Dictionary, hq: Vector2) -> Vector2:
 	return plan.apron
 
 
+# Once the forward column has fallen in a short lane, both sides may
+# have guns on the same rally point. Bring replacements up together
+# from the side of our HQ until another column can take the field.
+static func rally(s, state: Dictionary) -> Vector2:
+	var plan: Dictionary = state.plan
+	if not plan.has("battery"):
+		return plan.apron
+	# Only a large column needs this reserve. Once we are down to
+	# quick reinforcements they must keep moving to the front.
+	if state.limit == 22 and MOBILIZE * 60 <= state.launched and state.launched < REINFORCE * 60 \
+			and not state.wave and s.scouted.has(state.goal):
+		var home: Vector2 = plan.sites[0].pos
+		if Terrain.distance(home, s.scouted[state.goal].pos) <= LONG_APPROACH:
+			var rear: Vector2 = ((home - plan.apron) * Terrain.GROUND).normalized()
+			var post := home + rear.rotated(-1.4) * 480 / Terrain.GROUND
+			if not Terrain.blocked(post, 70):
+				return post
+	return plan.battery
+
+
 static func regroup(state: Dictionary) -> void:
 	var plan: Dictionary = state.plan
 	var home: Vector2 = plan.sites[0].pos
@@ -57,6 +81,19 @@ static func regroup(state: Dictionary) -> void:
 			plan.apron = p
 			break
 	plan.regrouped = true
+
+
+# Forward posts can trade fire faster than factories replace or depots
+# return wounded guns. Break that deadlock with the remaining battery.
+static func _wide_front(s, state: Dictionary) -> bool:
+	var hq: Dictionary = s.scouted[state.goal]
+	return state.limit == 22 or Terrain.distance(hq.pos, state.plan.sites[0].pos) > LONG_APPROACH \
+			or hq.hp * 2 < hq.max_hp
+
+
+static func committed(s, state: Dictionary) -> bool:
+	return s.game.time >= MOBILIZE and forward(s, state) \
+			and (s.game.tick - state.launched >= 21600 or (s.game.time >= REINFORCE and _wide_front(s, state)))
 
 
 static func strength(s, state: Dictionary, ready: int) -> int:
@@ -72,6 +109,13 @@ static func strength(s, state: Dictionary, ready: int) -> int:
 		var hq: Dictionary = s.scouted[state.goal]
 		if s.game.time >= 1800 and state.sortie >= 2 and hq.hp * 4 >= hq.max_hp * 3:
 			wanted = maxi(wanted, 8 if waited < 21600 else 7)
+	elif committed(s, state):
+		wanted = 8 if state.limit == 22 else 6
+		if s.game.time >= REINFORCE:
+			wanted -= 2
+			var hq: Dictionary = s.scouted[state.goal]
+			if hq.hp * 4 < hq.max_hp:
+				wanted = 2
 	elif s.game.time >= 1980:
 		wanted -= 2
 	if s.crew_total - s.crew_used < 3 and not s.buildings.any(func(b): return "siege" in b.queue) \
@@ -112,8 +156,25 @@ static func assemble(g, s, state: Dictionary, send: Callable) -> void:
 	var back: Vector2 = ((state.plan.apron - hq) * Terrain.GROUND).normalized()
 	# A prolonged siege needs a feint. Show a small vanguard first,
 	# then turn the veteran battery around the opposite shoulder.
-	var feint := forward(s, state)
+	var feint: bool = forward(s, state) or g.time >= MOBILIZE
 	var wings := []
+	var rear_assault: bool = g.time >= MOBILIZE and forward(s, state) and _wide_front(s, state)
+	var target: Dictionary = s.scouted[state.goal]
+	var wounded: bool = target.hp * 2 < target.max_hp and state.wave.size() > 3
+	var distance := 850
+	var angles := [-2.64, -2.3, -1.95]
+	if wounded:
+		# Armor turns straight in. Lighter columns need room to pass
+		# the recalled defenders before turning back to strike.
+		if state.style == "armor":
+			distance = 940
+			angles = [-2.3, -2.64, -1.95]
+		elif Terrain.distance(target.pos, state.plan.sites[0].pos) > LONG_APPROACH:
+			distance = 1320
+			angles = [-1.98, -2.2, -1.6]
+		else:
+			distance = 1200
+			angles = [-1.95, -2.2, -1.6]
 	for signum in [-1, 1]:
 		var post: Vector2 = state.plan.apron
 		for turn in [1.55, 1.15, 1.95, 0.65, 0.3]:
@@ -121,8 +182,16 @@ static func assemble(g, s, state: Dictionary, send: Callable) -> void:
 			if not Terrain.blocked(p, 110):
 				post = p
 				break
+		if rear_assault:
+			# The field battery is already on our left. Swing wider on
+			# that side to fire from behind the guns covering the road.
+			for angle in angles:
+				var deep: Vector2 = hq + back.rotated(angle + 0.31 * signum) * distance / Terrain.GROUND
+				if not Terrain.blocked(deep, 92):
+					post = deep
+					break
 		var ids := []
-		if feint:
+		if feint and not rear_assault:
 			var split: int = maxi(1, state.wave.size() / 5)
 			ids = state.wave.slice(0, -split) if not wings else state.wave.slice(-split)
 		else:
@@ -131,7 +200,7 @@ static func assemble(g, s, state: Dictionary, send: Callable) -> void:
 		wings.append({"pos": post, "ids": ids})
 		send.call(ids, 0, post)
 	state.wings = wings
-	if feint:
+	if feint and not rear_assault:
 		state.hook = true
 	else:
 		state.erase("hook")
@@ -160,6 +229,66 @@ static func _remaining(state: Dictionary, index: int) -> Array:
 	return state.wings[index].ids.filter(func(id): return id in state.wave)
 
 
+# Keep out of overlapping fire. Score a handful of positions with the
+# guns our scouts actually saw. Each pair gets its own firing position
+# to avoid losing the whole battery to an airstrike.
+static func _envelop(g, s, state: Dictionary, hq: Dictionary, send: Callable) -> void:
+	var rear: Vector2 = ((hq.pos - state.plan.apron) * Terrain.GROUND).normalized()
+	var best := INF
+	var aim := rear
+	for turn in [0.0, 0.65, -0.65, 1.3, -1.3, 1.95, -1.95]:
+		var p: Vector2 = hq.pos + rear.rotated(turn) * 430 / Terrain.GROUND
+		if Terrain.blocked(p, 55):
+			continue
+		var cost := Terrain.distance(p, state.approach) * 0.15
+		for b in s.scouted.values():
+			if b.working and (b.kind == "bunker" or b.jobs.has("weapon")):
+				cost += maxf(0, maxf(b.stats.range, 400) + 230 - Terrain.distance(b.pos, p))
+		if cost < best:
+			best = cost
+			aim = rear.rotated(turn)
+	for i in range(0, state.wave.size(), 2):
+		var turn: float = (float(i + 1) / state.wave.size() - 0.5) * 2.3
+		var at: Vector2 = hq.pos + aim.rotated(turn) * 430 / Terrain.GROUND
+		if Terrain.blocked(at, 45):
+			at = hq.pos + aim * 430 / Terrain.GROUND
+		send.call(state.wave.slice(i, i + 2), 0, at)
+	state.commit = g.tick + 720
+	state.reason = "Spread the guns onto the exposed side of headquarters"
+
+
+# A building can trap a returning Vanguard. An unreachable path then
+# rejects an entire attack order, including guns already in position.
+# Dispatch the final focus fire one route at a time on separate ticks.
+static func _focus(state: Dictionary, hq: Dictionary, send: Callable) -> void:
+	for id in state.wave:
+		send.call([id], hq.id, hq.pos)
+
+
+static func _pass_guard(g, state: Dictionary, hq: Dictionary, send: Callable) -> bool:
+	if hq.hp * 2 >= hq.max_hp or (state.style == "armor" and state.initial > 3):
+		return false
+	var rear: Vector2 = ((hq.pos - state.plan.apron) * Terrain.GROUND).normalized()
+	var distance := 670
+	var seconds := 5
+	if state.initial > 3:
+		if Terrain.distance(hq.pos, state.plan.sites[0].pos) > LONG_APPROACH:
+			distance = 1030
+			seconds = 17
+		else:
+			# Avoid crossing the approach of the next battery in a short lane.
+			rear = rear.rotated(0.25)
+			distance = 1020
+			seconds = 16
+	var point: Vector2 = hq.pos + rear * distance / Terrain.GROUND
+	if Terrain.blocked(point, 70):
+		return false
+	state.reason = "Slip around the recalled guard"
+	send.call(state.wave, 0, point)
+	state.commit = g.tick + seconds * 60
+	return true
+
+
 static func press(g, s, state: Dictionary, send: Callable) -> void:
 	var hq: Dictionary = s.scouted[state.target]
 	if state.forming:
@@ -172,6 +301,15 @@ static func press(g, s, state: Dictionary, send: Callable) -> void:
 		if ready * 4 < state.wave.size() * 3 and g.tick - state.launched < 4200:
 			return
 		state.forming = false
+		if state.launched >= MOBILIZE * 60:
+			if not state.get("hook"):
+				if _pass_guard(g, state, hq, send):
+					return
+				state.reason = "Fire from behind the main gun line"
+				_focus(state, hq, send)
+			else:
+				_envelop(g, s, state, hq, send)
+			return
 		if state.get("hook"):
 			var flank: Vector2 = ((state.approach - hq.pos) * Terrain.GROUND).normalized()
 			var away: Vector2 = ((hq.pos - state.plan.apron) * Terrain.GROUND).normalized()
@@ -200,7 +338,11 @@ static func press(g, s, state: Dictionary, send: Callable) -> void:
 		if engineers:
 			send.call(engineers, 0, state.approach.lerp(hq.pos, 0.5))
 		state.reason = "Cut power and repair cover"
-	if state.commit and (g.tick >= state.commit or (not state.get("hook") and hq.hp * 4 < hq.max_hp * 3)):
+	var exposed: bool = state.launched < MOBILIZE * 60 and not state.get("hook") and hq.hp * 4 < hq.max_hp * 3
+	if state.commit and (g.tick >= state.commit or exposed):
 		state.commit = 0
 		state.reason = "Keep both columns on headquarters"
-		send.call(state.wave, hq.id, hq.pos)
+		if state.launched >= MOBILIZE * 60:
+			_focus(state, hq, send)
+		else:
+			send.call(state.wave, hq.id, hq.pos)

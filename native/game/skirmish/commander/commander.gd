@@ -11,7 +11,11 @@ var state := {}
 
 
 func _init(style := "", size := "") -> void:
-	state = {"style": style, "size": size, "reason": "Survey the approaches",
+	state = _initial(style, size)
+
+
+static func _initial(style: String, size: String) -> Dictionary:
+	return {"style": style, "size": size, "reason": "Survey the approaches",
 		"plan": {}, "started": [], "seen": {}, "objectives": [], "cursor": 0,
 		"goal": 0, "target": 0, "need": 0, "wave": [], "initial": 0,
 		"launched": 0, "rest": 0, "sortie": 0, "failed": false, "counter": "",
@@ -24,8 +28,10 @@ func snapshot() -> Dictionary:
 
 
 func restore(data: Dictionary) -> bool:
-	for key in state:
-		if typeof(data.get(key)) != typeof(state[key]):
+	# Optional orders in the current plan may be absent in an earlier save.
+	var required := _initial("", "")
+	for key in required:
+		if typeof(data.get(key)) != typeof(required[key]):
 			return false
 	if data.style not in STYLES or data.limit not in Base.LIMIT.values():
 		return false
@@ -240,6 +246,15 @@ func _support(s) -> void:
 		if b.hp < b.max_hp and b.ready and not b.mending:
 			if not repair or b.kind == "hq" or (repair.kind != "hq" and b.hp < repair.hp):
 				repair = b
+		# In a prolonged siege take the launchers along as a second
+		# echelon. Keep them in cover until the vehicles move out.
+		if b.kind == "bunker" and state.wave and state.launched >= Siege.MOBILIZE * 60 and s.scouted.has(state.goal):
+			if b.garrison:
+				var squad: Array = b.garrison.duplicate()
+				if s.leave(b.id) == "":
+					_send(squad, state.goal, s.scouted[state.goal].pos)
+				return
+			continue
 		if b.kind == "bunker" and b.working and b.garrison.size() < b.stats.slots:
 			for u in s.units:
 				if u.kind in ["rocket", "rifle"] and u.id not in state.wave and not u.inside and u.order.type != "enter" and not u.retreating:
@@ -338,7 +353,7 @@ func _field(g, s) -> void:
 	# A full heavy column that has already lost three assaults gets
 	# Vanguard's cover. Keep it home when losses have cut the army down.
 	var full_column := 10 if state.limit == 22 else 7
-	var commit_guard: bool = state.limit == 8 or (state.sortie >= 3 and siege.size() >= full_column)
+	var commit_guard: bool = state.limit == 8 or g.time >= Siege.MOBILIZE or (state.sortie >= 3 and siege.size() >= full_column)
 	state.escort = defenders.size() - (1 if not commit_guard and s.vanguard in defenders else 0)
 	var forward := Siege.forward(s, state)
 	if g.phase == "combat" and hq.hp * 2 < hq.max_hp:
@@ -402,6 +417,8 @@ func _field(g, s) -> void:
 		state.reason = "Reserve crew and upgrade siege vehicles for a two-sided assault"
 	if g.phase != "combat" or g.tick < state.rest or siege.size() < state.need:
 		return
+	if Siege.committed(s, state):
+		s.orders.change("auto/retreat/0")
 	state.wave = siege
 	state.cause = ""
 	state.last_positions.clear()
@@ -477,6 +494,12 @@ func _fight(g, s, scouts: Array) -> void:
 	if state.get("wings"):
 		battered = state.wave.size() <= 1 and state.wave.size() * 6 < state.initial and \
 				state.target and s.scouted[state.target].hp * 2 >= s.scouted[state.target].max_hp
+	# Leave the last gunners on target while the next column gathers.
+	if state.launched >= Siege.MOBILIZE * 60 and g.time >= Siege.REINFORCE \
+			and g.tick - state.launched > 5400 and state.wave.size() <= 2:
+		state.reason = "Bring up the next battery"
+		state.wave.clear()
+		return
 	if not state.target or battered or g.tick - state.launched > 14400:
 		state.reason = "Withdraw the survivors and regroup"
 		_send(state.wave + state.raid, 0, state.plan.apron)
