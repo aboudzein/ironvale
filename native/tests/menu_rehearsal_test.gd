@@ -45,7 +45,10 @@ func _run() -> void:
 	_rest(10)
 	_check(Rehearsal.done == survey and entry.text == "north-bay.json", "Wait while the commander types a map name")
 	app._picker.hide()
+	var deploy := _control("outpost").get_center()
+	_check(app.hud.hit(deploy) == "outpost", "The survey is ready to deploy")
 	app.action("outpost")
+	_check(app.hud.hit(deploy) == "block", "A second click before the new map draws cannot start another match")
 	_check(not preview.get_ref() and not app._preparation, "Release the menu viewport on deployment")
 	var fog: Texture2D = app.hud.fog_texture
 	_check(fog != null and fog == app.world.shroud.texture, "Fog the radar before the first curtain frame")

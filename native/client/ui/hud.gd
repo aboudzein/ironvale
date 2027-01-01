@@ -75,6 +75,10 @@ func _ready() -> void:
 
 
 func setup(mission, controller, viewport, registry) -> void:
+	# A second click can arrive before the first drawing of the new map.
+	regions.clear()
+	marker_positions.clear()
+	area(Rect2(Vector2.ZERO, size), "block")
 	game = mission
 	orders = controller
 	camera = viewport
