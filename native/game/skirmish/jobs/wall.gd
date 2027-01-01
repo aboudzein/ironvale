@@ -2,6 +2,7 @@ extends RefCounted
 const Terrain = preload("res://game/terrain.gd")
 const STEP := 52.0
 const MIN_STEP := 39.99
+const ALIGNMENT := STEP - MIN_STEP
 # Two 30-unit posts leave room for a 26-radius squad at exactly 112.
 const CLEARANCE := 112.0
 

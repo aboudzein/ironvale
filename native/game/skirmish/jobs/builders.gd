@@ -42,10 +42,10 @@ static func problem(g, side, kind: String, pos: Vector2, angle: float, replace: 
 		for b in g.structures:
 			for q in b.slots:
 				var distance := Terrain.distance(p, q)
-				if kind == "gate" and b.kind == "wall" and b.owner == side.id and distance < 8 and b.raising == 0:
+				if kind == "gate" and b.kind == "wall" and b.owner == side.id and distance <= Wall.ALIGNMENT and b.raising == 0:
 					replace.append(b)
 					continue
-				var spacing: float = 39.99 if fort and b.fort and b.owner == side.id else spec.radius + b.radius + 8
+				var spacing: float = Wall.MIN_STEP if fort and b.fort and b.owner == side.id else spec.radius + b.radius + 8
 				if distance < spacing:
 					if b.owner == side.id or side.sees(b.pos):
 						return "Site occupied"
@@ -87,6 +87,8 @@ static func place(g, side, kind: String, points: Array, angle: float) -> String:
 	var line := []
 	for p in points:
 		var b: Dictionary = g.structure(side, kind, p, angle, false)
+		if replace:
+			g.reserve_walls(b, replace)
 		line.append(b.id)
 		side.orders.built(b)
 		g.event(side, "build", g.describe(b))
@@ -127,7 +129,10 @@ static func cancel(g, side, b: Dictionary) -> String:
 			var site: Dictionary = g.find(id)
 			side.credits += floori(Buildings.price(site.kind, site.raising) * (1.0 - site.work) + 1e-8)
 			if not site.ready:
+				var walls: Array = g.gate_walls.get(site.id, [])
 				g.remove(site)
+				if walls:
+					g.restore_walls(side, walls)
 			else:
 				site.raising = 0
 				site.work = 1.0

@@ -37,6 +37,7 @@ var player := Faction.new(self, "player", "Vale Command")
 var rival := Faction.new(self, "rival", "Cinder Union")
 var sides := [player, rival]
 var structures := []
+var gate_walls := {}
 var units := []
 var trucks := []
 var ruins := []
@@ -176,7 +177,28 @@ func structure(s: Faction, kind: String, pos: Vector2, angle := 0.0, ready := tr
 	return b
 
 
+# Until completion the gate site reserves the old footprints too. Neither
+# moving units nor another project can obstruct cancellation.
+func reserve_walls(gate: Dictionary, walls: Array) -> void:
+	gate_walls[gate.id] = walls
+	for wall in walls:
+		if wall.pos not in gate.slots:
+			gate.slots.append(wall.pos)
+
+
+func restore_walls(s: Faction, walls: Array) -> void:
+	for wall in walls:
+		_records[wall.id] = wall
+		structures.append(wall)
+		s.buildings.append(wall)
+		s.forts.append(wall)
+	for group in [structures, s.buildings, s.forts]:
+		group.sort_custom(func(a, b): return a.id < b.id)
+
+
 func finish_site(b: Dictionary) -> void:
+	if gate_walls.erase(b.id):
+		b.slots = Wall.slots(b.kind, b.pos, b.angle)
 	b.level = b.raising
 	b.spent += Buildings.price(b.kind, b.level)
 	b.ready = true
@@ -222,6 +244,7 @@ func remove(record: Dictionary) -> void:
 	_records.erase(record.id)
 	shooters.erase(record)
 	if record.has("ready"):
+		gate_walls.erase(record.id)
 		structures.erase(record)
 		s.buildings.erase(record)
 		if record.fort:

@@ -49,6 +49,7 @@ func _initialize() -> void:
 	_gate_crossings()
 	_combat()
 	_ruins()
+	_gate_cancel()
 	print("Skirmish saves: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
 
@@ -184,3 +185,45 @@ func _gate_crossings() -> void:
 		var copy := Save.restore(bytes_to_var(var_to_bytes(data)), factory)
 		check(copy != null and data == Save.capture(copy), "Gate crossing checkpoint at tick %d" % g.tick)
 		g.update(clock.randi_range(1, 240) * Game.TICK)
+
+
+func _gate_cancel() -> void:
+	var g := Game.new({"commander": false})
+	var s := g.player
+	var center := Terrain.START[0] + Vector2(0, 350)
+	g.structure(s, "barracks", center + Vector2(300, 0))
+	var original := []
+	for i in 3:
+		var wall := g.structure(s, "wall", center + Vector2((i - 1) * 45, 0))
+		for level in range(2, i + 2):
+			wall.raising = level
+			g.finish_site(wall)
+		wall.hp -= 23 + i
+		original.append(wall.id)
+	g.refresh(s, true)
+	var before: Array = s.forts.duplicate(true)
+	check(s.place("gate", center) == "", "Replace upgraded walls")
+	var gate: Dictionary = s.forts.back()
+	g.update(1)
+	var data := Save.capture(g)
+	var copy := Save.restore(data)
+	check(copy != null and Save.capture(copy) == data, "Save an unfinished replacement gate")
+	if not copy:
+		return
+	for game in [g, copy]:
+		var side = game.player
+		check(side.cancel(gate.id) == "" and side.forts == before and original.all(func(id): return game.find(id) in side.forts),
+				"Cancel restores original ids, levels, damage and links")
+		check(Save.restore(Save.capture(game)) != null, "Restored walls save in id order")
+	var lost := Save.restore(data)
+	Weapon.hit(lost, lost.find(gate.id), 10000, lost.rival.hq)
+	Weapon.resolve(lost)
+	check(lost.player.forts.is_empty() and Save.restore(Save.capture(lost)) != null, "A destroyed gate consumes the walls")
+	var done := Save.restore(data)
+	done.update(5)
+	check(done.find(gate.id).ready and Save.capture(done).gate_walls.is_empty(), "Completed gate consumes the walls")
+	for patch in [{"hp": 9999}, {"id": s.hq}, {"id": s.vanguard}, {"owner": "rival"}, {"kind": "power"},
+			{"pos": center + Vector2(500, 0)}]:
+		var forged := data.duplicate(true)
+		forged.gate_walls[gate.id][0].merge(patch, true)
+		check(Save.restore(forged) == null, "Reject invalid wall under gate " + str(patch))

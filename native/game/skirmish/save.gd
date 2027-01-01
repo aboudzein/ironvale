@@ -38,7 +38,7 @@ static func capture(g: Game) -> Dictionary:
 		"next_id": g._next_id, "revision": g.layout_revision,
 		"claimed": g.claimed, "ruins": g.ruins, "shots": g.shots, "alerts": g._alerts,
 		"dirty": g.fleet.dirty, "known": g.fleet.known,
-		"structures": [], "units": [], "trucks": [],
+		"structures": [], "units": [], "trucks": [], "gate_walls": {},
 	}
 	for s in g.sides:
 		var row := _pick(s, SIDE)
@@ -55,6 +55,10 @@ static func capture(g: Game) -> Dictionary:
 		data[s.id] = row
 	for b in g.structures:
 		data.structures.append(_pick(b, BUILDING))
+	for id in g.gate_walls:
+		data.gate_walls[id] = []
+		for wall in g.gate_walls[id]:
+			data.gate_walls[id].append(_pick(wall, BUILDING))
 	for u in g.units:
 		data.units.append(_pick(u, UNIT))
 	for t in g.trucks:
@@ -105,8 +109,12 @@ static func restore(data: Dictionary, make_commander := Callable()) -> Game:
 	if not Check.ids(d.claimed, Terrain.SUPPLIES.size()):
 		return null
 	g.claimed = d.claimed
-	if not _structures(g, d) or not _units(g, d) or not _trucks(g, d):
+	if not _structures(g, d) or not _gate_walls(g, d.get("gate_walls", {})) or not _units(g, d) or not _trucks(g, d):
 		return null
+	for walls in g.gate_walls.values():
+		for wall in walls:
+			if g.find(wall.id):
+				return null
 	g._next_id = d.next_id
 	g.shooters.sort_custom(func(a, b): return a.id < b.id)
 	if not Check.transients(g, d):
@@ -144,32 +152,65 @@ static func _structures(g: Game, d: Dictionary) -> bool:
 		if row.kind == "hq" and side.hq:
 			return false
 		last = row.id
-		g._next_id = last
-		var b := g.structure(side, row.kind, row.pos, row.angle, false)
-		if row.size() != BUILDING.size() or not Check.fields(row, b, BUILDING):
+		if not _site(g, side, row):
 			return false
-		if row.ready:
-			for level in range(1, row.level + 1):
-				b.raising = level
-				g.finish_site(b)
-		if not Check.building(row, b):
-			return false
-		for p in b.slots:
-			if Terrain.blocked(p, b.radius):
-				return false
-			for other in g.structures:
-				if other.id == b.id:
-					break
-				var gap: float = 39.98 if b.fort and other.fort else b.radius + other.radius
-				for q in other.slots:
-					if Terrain.distance(p, q) < gap:
-						return false
-		b.merge(row, true)
-		# Both unit and haul paths are checked before the full grid is rebuilt.
-		# Gates draw no power and are passable as soon as they are on and ready.
-		if b.jobs.has("gate"):
-			b.working = b.ready and b.on
 	return g.player.hq > 0 and g.rival.hq > 0
+
+
+static func _site(g: Game, side, row: Dictionary, ignore := 0) -> Dictionary:
+	g._next_id = row.id
+	var b := g.structure(side, row.kind, row.pos, row.angle, false)
+	if row.size() != BUILDING.size() or not Check.fields(row, b, BUILDING):
+		return {}
+	if row.ready:
+		for level in range(1, row.level + 1):
+			b.raising = level
+			g.finish_site(b)
+	if not Check.building(row, b):
+		return {}
+	for p in b.slots:
+		if Terrain.blocked(p, b.radius):
+			return {}
+		for other in g.structures:
+			if other.id == b.id or other.id == ignore:
+				continue
+			var gap: float = 39.98 if b.fort and other.fort else b.radius + other.radius
+			for q in other.slots:
+				if Terrain.distance(p, q) < gap:
+					return {}
+	b.merge(row, true)
+	# Both unit and haul paths are checked before the full grid is rebuilt.
+	# Gates draw no power and are passable as soon as they are on and ready.
+	if b.jobs.has("gate"):
+		b.working = b.ready and b.on
+	return b
+
+
+static func _gate_walls(g: Game, pending: Variant) -> bool:
+	if not pending is Dictionary or pending.size() > g.structures.size():
+		return false
+	var seen := {}
+	for id in pending:
+		if not Check.integer(id, 1) or not pending[id] is Array or pending[id].size() != 3:
+			return false
+		var gate := g.find(id)
+		if gate.get("kind") != "gate" or gate.ready:
+			return false
+		var walls := []
+		for i in 3:
+			var row: Variant = pending[id][i]
+			if not Check.record(row, 0, id) or seen.has(row.id) or g.find(row.id) or row.kind != "wall" \
+					or row.owner != gate.owner or Terrain.distance(row.pos, gate.slots[i]) > Wall.ALIGNMENT:
+				return false
+			seen[row.id] = true
+			var wall := _site(g, g.side(row.owner), row, id)
+			if not wall or wall.raising:
+				return false
+			walls.append(wall)
+		for wall in walls:
+			g.remove(wall)
+		g.reserve_walls(gate, walls)
+	return true
 
 
 static func _units(g: Game, d: Dictionary) -> bool:
