@@ -26,6 +26,7 @@ func _initialize() -> void:
 	_covered_goal()
 	_gate_exit()
 	_truck_roads()
+	_changing_base()
 	print("Skirmish route cache: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
 
@@ -260,3 +261,91 @@ func _openings() -> void:
 						_check(false, "Joined regions after opening %s, %s" % [batch, p])
 						return
 			_check(true, "All components match rebuilt map")
+
+
+# Use the original Haul planner for berths and the same Skirmish detour
+# rules, with fresh obstacles, no spatial buckets and no remembered probes.
+class ColdShuttle extends Game.Truck.Planner:
+	var roads: Routes
+
+	func _init(layout: Array) -> void:
+		super(layout)
+		roads = Routes.new(layout, RADIUS)
+
+	func route(origin: Vector2, goal: Vector2) -> Array[Vector2]:
+		return roads.route(origin, goal)
+
+
+func _compare(g: Game, step: int) -> void:
+	for s in g.sides:
+		var cached: Game.Truck.Shuttle = g.fleet._shuttles[s.id]
+		cached.configure(g, s.id)
+		var cold := ColdShuttle.new(Routes.obstacles(g, s.id))
+		for truck in s.trucks:
+			var t: Dictionary = truck.rig
+			var deposits: Array = s.deposits.slice(0, 3)
+			var plan := cached.plan(t.home, deposits, t.pos)
+			_check(plan == cold.plan(t.home, deposits, t.pos), "Full haul plan at change %d, truck %d" % [step, truck.id])
+			for ore in deposits:
+				var dock := cold._dock_side(t.home, ore)
+				var mine := cold._mine_side(ore, dock)
+				_check(cached._approaches(t.home, dock) == cold._approaches(t.home, dock)
+						and cached._approaches(ore, mine) == cold._approaches(ore, mine), "Berth arcs at change %d" % step)
+				_check(cached.route(dock, mine) == cold.route(dock, mine), "Detour at change %d" % step)
+		for endpoints: Vector4 in cached._roads:
+			var a := Vector2(endpoints.x, endpoints.y)
+			var b := Vector2(endpoints.z, endpoints.w)
+			_check(cached._roads[endpoints] == cold.route(a, b), "Every cached road at change %d" % step)
+		for center in cached._rims:
+			var arcs: Dictionary = cached._rims[center].options
+			for point in arcs:
+				_check(arcs[point] == cold._approaches(center, point), "Every cached arc at change %d" % step)
+		for line: Vector4 in cached.routes._lines:
+			var a := Vector2(line.x, line.y)
+			var b := Vector2(line.z, line.w)
+			_check(cached.routes._lines[line] == cold.roads._visible(a, b), "Sight line at change %d" % step)
+		if cached.routes._anchors:
+			if not cold.roads._grid:
+				cold.roads._prepare_grid()
+			for point in cached.routes._anchors:
+				_check(cached.routes._anchors[point] == cold.roads._anchor(point), "Grid anchor at change %d" % step)
+
+
+func _changing_base() -> void:
+	var g := Game.new({"commander": false})
+	var home: Vector2 = g.player.trucks[0].rig.home
+	g.player.credits = 50000
+	g.structure(g.player, "barracks", home + Vector2(455, -200))
+	g.refresh(g.player, true)
+	g.update(1)
+	var walls := []
+	for i in 16:
+		var point := home + Vector2.from_angle(TAU * i / 16) * 145 / Terrain.GROUND
+		var issue := g.player.place("wall", point)
+		_check(not issue, "Build ring %d at %s: %s" % [i, point, issue])
+		if issue:
+			return
+		var wall: Dictionary = g.player.buildings.back()
+		walls.append(wall.id)
+		g.update(0.75)
+		_compare(g, i)
+	_check(g.player.trucks[0].state == "blocked", "Truck sealed in by the ring")
+	var copy := Save.restore(Save.capture(g))
+	_check(copy != null, "Load the sealed refinery")
+	if not copy:
+		return
+	g = copy
+	g.fleet.dirty = true
+	g.update(Game.TICK)
+	_compare(g, 16)
+	for i in walls.size():
+		var id: int = walls[(i * 5) % walls.size()]
+		if i % 2:
+			_check(not g.player.sell(id), "Sell wall %d" % id)
+		else:
+			var wall := g.find(id)
+			Game.Weapon.hit(g, wall, wall.hp, g.rival.hq)
+			Game.Weapon.resolve(g)
+		g.update(0.25)
+		_compare(g, i + 17)
+	_check(g.player.trucks[0].state != "blocked", "Hauling resumes after demolition")
