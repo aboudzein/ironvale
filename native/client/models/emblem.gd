@@ -106,6 +106,31 @@ static func rocket(kit, on: Transform3D, r: float) -> void:
 			_shape(kit, on, r, piece.map(func(p: Vector2) -> Vector2: return Vector2(p.x * s, p.y)), CHALK, 2)
 
 
+## Three paths around a heart, for the fire inside a Fusion Reactor.
+static func atom(kit, on: Transform3D, r: float) -> void:
+	for turn in 3:
+		var way := turn * PI / 3.0
+		for i in SIDES:
+			var ring := []
+			for p: Array in [[i, 1.0, 0.36], [i + 1, 1.0, 0.36], [i + 1, 0.86, 0.24], [i, 0.86, 0.24]]:
+				var a: float = p[0] * TAU / SIDES
+				ring.append(Vector2(cos(a) * p[1], sin(a) * p[2]).rotated(way))
+			_shape(kit, on, r, ring, CHALK, 2 + turn)
+	_disc(kit, on, r * 0.17, CHALK, 5)
+
+
+## A house under a dome, for whatever makes a place untouchable.
+static func ward(kit, on: Transform3D, r: float) -> void:
+	for i in 14:
+		var a := Vector2.from_angle(i * PI / 14)
+		var b := Vector2.from_angle((i + 1) * PI / 14)
+		var low := Vector2(0, -0.46)
+		_shape(kit, on, r, [a * 1.12 + low, b * 1.12 + low, b * 0.95 + low, a * 0.95 + low], CHALK, 2)
+	_shape(kit, on, r, [Vector2(-1.12, -0.46), Vector2(1.12, -0.46), Vector2(1.12, -0.62), Vector2(-1.12, -0.62)], CHALK, 2)
+	_shape(kit, on, r, [Vector2(-0.40, -0.38), Vector2(0.40, -0.38), Vector2(0.40, 0.0), Vector2(-0.40, 0.0)], CHALK, 2)
+	_shape(kit, on, r, [Vector2(-0.56, 0.02), Vector2(0.56, 0.02), Vector2(0.0, 0.42)], CHALK, 3)
+
+
 ## A plate that leans toward whoever looks at the base, on a low plinth. `foot` is the
 ## middle of its lower edge, and the sign goes where the returned transform says.
 static func board(kit, foot: Vector3, wide: float, high: float, frame: Color, turn := Basis.IDENTITY, lean := 0.76) -> Transform3D:
