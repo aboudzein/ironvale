@@ -11,6 +11,7 @@ const Start = preload("start.gd")
 const Builders = preload("jobs/builders.gd")
 const Power = preload("jobs/power.gd")
 const Wall = preload("jobs/wall.gd")
+const Mend = preload("jobs/mend.gd")
 const Garrison = preload("jobs/garrison.gd")
 const Weapon = preload("jobs/weapon.gd")
 const Shield = preload("jobs/shield.gd")
@@ -130,6 +131,7 @@ func structure(s: Faction, kind: String, pos: Vector2, angle := 0.0, ready := tr
 		"why": "Under construction", "wait": "", "stats": stats, "jobs": spec.jobs,
 		"group": spec.get("group", "production"), "cooldown": 0.0, "charge": 0,
 		"queue": [], "progress": [], "garrison": [], "links": [], "open": 0.0,
+		"repair_requested": false, "auto_repair": false,
 		"rally": Rules.IDLE, "mending": false, "style": "vale" if s == player else "cinder",
 		"fort": kind in ["wall", "gate"], "slots": Wall.slots(kind, pos, angle),
 		"retry": 0, "truck": 0, "lost": false,
@@ -280,6 +282,8 @@ func _step() -> void:
 	for s in sides:
 		s.intel.advance()
 		s.field = Targets.new(s.field_records)
+		if tick % Mend.PULSE == 0:
+			Mend.step(self, s)
 		for b in s.forts:
 			if b.jobs.has("gate"):
 				Gate.step(s, b)

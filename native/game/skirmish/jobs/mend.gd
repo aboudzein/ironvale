@@ -1,0 +1,136 @@
+extends RefCounted
+## Service in fifths of a second. Charge the difference between cumulative
+## bills, so pausing or changing repairers cannot round every pulse to zero.
+const Terrain = preload("res://game/terrain.gd")
+const Movement = preload("../movement.gd")
+const Buildings = preload("res://game/catalogs/structures.gd")
+const Units = preload("res://game/catalogs/units.gd")
+const PULSE := 12
+const BAY_REACH := 190.0
+
+
+static func repair(g, side, id: int, automatic := false) -> String:
+	var t: Dictionary = g.find(id)
+	if g.finished() or t.get("owner") != side.id or t.has("home"):
+		return "Select one of your buildings or units"
+	if t.hp >= t.max_hp:
+		return "Already at full health"
+	if t.has("ready"):
+		if not t.ready:
+			return "Finish construction first"
+		t.repair_requested = true
+		t.auto_repair = automatic
+		return ""
+	return dispatch(g, side, t)
+
+
+static func mend(g, side, ids: Array, id: int) -> String:
+	var t: Dictionary = g.find(id)
+	if t.get("owner") != side.id or t.has("home") or t.get("inside", 0) or not t.get("ready", true):
+		return "Choose a friendly building or unit in the field"
+	if t.hp >= t.max_hp:
+		return "Already at full health"
+	return Movement.approach(g, side, ids, t, "mend", "mend")
+
+
+static func _cost(price: int, hp: int, maximum: int, amount: int) -> int:
+	return floori((hp + amount) * price / (2.0 * maximum)) - floori(hp * price / (2.0 * maximum))
+
+
+static func _heal(g, side, t: Dictionary, amount: int, automatic: bool, free := false) -> void:
+	if t.hp >= t.max_hp or t.mending:
+		return
+	amount = mini(amount, t.max_hp - t.hp)
+	if not free:
+		var cost: int = Buildings.price(t.kind) if t.has("ready") else Units.spec(t.kind).price
+		var metal: int = 0 if t.has("ready") or t.armor == "soldier" else Units.spec(t.kind).alloy
+		var cash := _cost(cost, t.hp, t.max_hp, amount)
+		var alloy := _cost(metal, t.hp, t.max_hp, amount)
+		var floor_cash: int = side.orders.reserve if automatic else 0
+		var floor_metal: int = side.orders.alloy if automatic else 0
+		if (cost and side.credits <= floor_cash) or (metal and side.alloy <= floor_metal) \
+				or side.credits - cash < floor_cash or (metal and side.alloy - alloy < floor_metal):
+			return
+		side.credits -= cash
+		side.alloy -= alloy
+	t.hp += amount
+	t.mending = t.hp < t.max_hp
+	if not t.mending:
+		if t.has("ready"):
+			t.repair_requested = false
+			t.auto_repair = false
+		g.event(side, "mended", g.describe(t))
+
+
+static func _station(b: Dictionary, infantry: bool) -> bool:
+	if not b.working:
+		return false
+	return b.jobs.has("recover") and b.stats.has("reach") if infantry else b.jobs.has("mend")
+
+
+static func dispatch(g, side, u: Dictionary) -> String:
+	var infantry: bool = u.armor == "soldier"
+	var choices := []
+	for b in side.buildings:
+		if _station(b, infantry):
+			choices.append(b)
+	choices.sort_custom(func(a, b): return Terrain.distance(u.pos, a.pos) < Terrain.distance(u.pos, b.pos))
+	for b in choices:
+		if Movement.approach(g, side, [u.id], b, "repair") == "":
+			return ""
+	return "Requires a reachable Barracks" if infantry else "Requires a reachable Repair Depot"
+
+
+static func _engineer(g, side, u: Dictionary) -> void:
+	var t: Dictionary = g.find(u.order.target)
+	if not t or t.owner != side.id or t.hp == t.max_hp or t.get("inside", 0):
+		Movement.stop(u)
+	elif Terrain.distance(u.pos, t.pos) <= t.radius + u.radius + 13:
+		_heal(g, side, t, 5, false)
+	elif t.pos != u.order.pos or not u.moving:
+		var path := Movement.contact_path(g, u, t)
+		if path:
+			u.order.pos = t.pos
+			Movement.follow(u, path)
+		else:
+			Movement.stop(u)
+
+
+static func _service(g, side, b: Dictionary) -> void:
+	var infantry: bool = b.jobs.has("recover") and b.stats.has("reach")
+	var reach: float = b.stats.reach if infantry else BAY_REACH
+	var bays: int = b.stats.get("bays", 0)
+	for t in side.field.candidates(b.pos, reach):
+		if not t.has("order") or t.hp >= t.max_hp or t.mending or t.refitting or t.moving:
+			continue
+		if (t.armor == "soldier") != infantry or Terrain.distance(b.pos, t.pos) > reach:
+			continue
+		if not infantry and bays == 0:
+			break
+		_heal(g, side, t, 5 if infantry else 10, side.orders.enabled and not t.retreating, infantry)
+		bays -= 1
+	if not infantry and b.stats.reach > 0:
+		for t in side.buildings:
+			if t.ready and t.hp < t.max_hp and Terrain.distance(t.pos, b.pos) <= b.stats.reach:
+				_heal(g, side, t, 5, side.orders.enabled and not t.repair_requested)
+
+
+static func step(g, side) -> void:
+	for b in side.buildings:
+		b.mending = false
+	for u in side.units:
+		u.mending = false
+	for u in side.units:
+		if u.order.type == "mend":
+			_engineer(g, side, u)
+	for b in side.buildings:
+		if b.working and (b.jobs.has("mend") or (b.jobs.has("recover") and b.stats.has("reach"))):
+			_service(g, side, b)
+	# The HQ crew takes one outstanding request at a time.
+	for b in side.buildings:
+		if b.repair_requested and not b.mending:
+			if b.auto_repair and not (side.orders.enabled and side.orders.repair):
+				b.repair_requested = false
+				continue
+			_heal(g, side, b, 1, b.auto_repair)
+			break

@@ -19,6 +19,7 @@ func _initialize() -> void:
 	Terrain.use_map(Terrain.decode(preload("res://maps/highland-reach.json").data))
 	for owner in ["player", "rival"]:
 		_bunker(owner)
+		_repairs(owner)
 	print("Skirmish service: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
 
@@ -49,3 +50,50 @@ func _bunker(owner: String) -> void:
 	Weapon.hit(g, b, b.hp, foe.id)
 	Weapon.resolve(g)
 	check(not a.inside and not c.inside and a.hp > 0 and c.hp > 0, "Survivors escape")
+
+
+func _repairs(owner: String) -> void:
+	var g := Game.new()
+	var s := g.side(owner)
+	var b := g.structure(s, "power", AT)
+	var e := g.spawn(s, "engineer", AT + Vector2(200, 0))
+	g.refresh(s, true)
+	b.hp -= 800
+	s.credits = 1000
+	check(s.repair(b.id) == "", "Request a crew")
+	g.update(1)
+	check(b.hp == 805 and b.mending, "HQ repairs at five per second")
+	check(s.mend([e.id], b.id) == "", "Send an engineer")
+	g.update(3)
+	check(b.hp > 840 and b.mending, "Engineer approaches then repairs")
+	g.update(32)
+	check(b.hp == b.max_hp and not b.mending and s.credits == 1000 + s.earned - 75, "Proportional building cost")
+	for site in s.buildings:
+		if site.kind == "refinery":
+			s.switch(site.id)
+	var depot := g.structure(s, "depot", AT + Vector2(420, 0))
+	var patients := []
+	for i in 3:
+		var u := g.spawn(s, "tank", depot.pos + Vector2.from_angle(i * TAU / 3) * 160 / Terrain.GROUND)
+		u.hp = 1
+		patients.append(u)
+	g.refresh(s, true)
+	s.alloy = 0
+	g.update(0.2)
+	check(patients[0].hp == 1, "No alloy")
+	s.alloy = 30
+	g.update(0.2)
+	check(patients[0].hp == 11 and patients[1].hp == 11 and patients[2].hp == 1, "Two bays")
+	s.switch(depot.id)
+	g.update(0.2)
+	check(not patients[0].mending and patients[0].hp == 11, "Power cut")
+	s.switch(depot.id)
+	depot.raising = 3
+	g.finish_site(depot)
+	g.refresh(s, true)
+	b.hp -= 100
+	var credits: int = s.credits - s.earned
+	var alloy := s.alloy
+	g.update(6)
+	check(b.hp == b.max_hp and patients.all(func(u): return u.hp == u.max_hp), "Building circle and extra bays")
+	check(credits - (s.credits - s.earned) == 669 and alloy - s.alloy == 9, "Vehicle and building bills")

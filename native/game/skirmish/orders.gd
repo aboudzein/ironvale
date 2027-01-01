@@ -280,8 +280,8 @@ func step() -> void:
 	if priority == "city":
 		_army(_counts(), true)
 	for b in side.buildings:
-		if repair and b.ready and b.hp < b.max_hp and not b.mending:
-			side.repair(b.id)
+		if repair and b.ready and b.hp < b.max_hp and not b.mending and not b.repair_requested:
+			side.repair(b.id, true)
 		if fill and b.working and b.jobs.has("garrison") and b.garrison.size() < b.stats.slots:
 			for u in side.units:
 				if not u.inside and u.order.type == "hold" and "garrison" in u.can:
