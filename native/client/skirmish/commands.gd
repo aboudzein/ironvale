@@ -13,7 +13,10 @@ const Hack = preload("res://game/skirmish/jobs/hack.gd")
 const Wall = preload("res://game/skirmish/jobs/wall.gd")
 const Harbor = preload("res://game/skirmish/jobs/harbor.gd")
 const ROUTE_ISSUES := [Movement.UNREACHABLE, "Out of reach from the water"]
+const CONFIRM_MS := 600
+const STRATEGIC := {"scan": "scan", "protect": "bastion", "fire_silo": "silo"}
 const LABEL := {
+	"scan": "Scan an area", "protect": "Shield an area", "fire_silo": "Choose the impact point",
 	"move": "Move", "attack": "Attack", "guard": "Attack-move", "mend": "Repair",
 	"repair": "Return for repairs", "capture": "Capture", "enter": "Enter Bunker",
 	"rally": "Set rally point", "strike": "Airstrike", "board": "Board Landing Craft",
@@ -27,8 +30,9 @@ var view := {
 	"selected": [], "army": [], "sites": [], "marquee": Rect2(), "hover": 0,
 	"pointer": Rules.IDLE, "placing": "", "valid": false, "site_issue": "",
 	"from": Rules.IDLE, "wall": [], "wall_cost": 0, "angle": 0.0, "hint": "", "intent": "", "issue": "",
-	"aim": "", "patrol": Rules.IDLE, "hack": {}, "targeting": false, "planning": false, "rallying": false,
+	"aim": "", "zero": Rules.IDLE, "patrol": Rules.IDLE, "hack": {}, "targeting": false, "planning": false, "rallying": false,
 }
+var _confirm_after := 0
 var _groups := {}
 var _cycle := []
 var _last_group := 0
@@ -51,7 +55,7 @@ func aiming() -> bool:
 
 
 func map_target() -> bool:
-	return view.aim in ["hack", "mark"]
+	return view.aim in ["hack", "mark"] or view.aim in STRATEGIC
 
 
 func busy() -> bool:
@@ -71,6 +75,8 @@ func disarm() -> void:
 	_watching = false
 	view.placing = ""
 	view.aim = ""
+	view.zero = Rules.IDLE
+	_confirm_after = 0
 	view.patrol = Rules.IDLE
 	view.hack = {}
 	_desk = null
@@ -126,6 +132,14 @@ func _prune() -> void:
 	elif view.aim == "mark":
 		if not _can_mark():
 			disarm()
+	elif view.aim in STRATEGIC:
+		if not _has_job(STRATEGIC[view.aim]):
+			disarm()
+		elif view.zero != Rules.IDLE:
+			var issue: String = side.fireable(_single(), view.zero)
+			if issue:
+				disarm()
+				_report(issue)
 	elif view.aim != "" and not _can_aim(view.aim):
 		disarm()
 	if view.targeting and side.strike_ready() != "":
@@ -779,6 +793,87 @@ func _can_mark() -> bool:
 		return b.kind == "airfield" and b.owner == side.id)
 
 
+func _has_job(job: String) -> bool:
+	var b: Dictionary = game.find(_single())
+	return b.get("owner") == side.id and b.get("jobs", {}).has(job)
+
+
+func strategic_key() -> String:
+	if view.army:
+		return "protect"
+	for key in STRATEGIC:
+		if _has_job(STRATEGIC[key]):
+			return key
+	return "ration" if _has_job("intercept") else ""
+
+
+func _shield_group() -> void:
+	var center := Vector2.ZERO
+	for id in view.army:
+		center += game.find(id).pos
+	center /= view.army.size()
+	var reason := "Build a Bastion Projector first"
+	for b in side.buildings:
+		if b.jobs.has("bastion"):
+			reason = side.protectable(b.id, center, view.army)
+			if not reason:
+				_report(side.protect(b.id, center, view.army.duplicate()))
+				return
+	_report(reason)
+
+
+func _strategic_issue(pos: Vector2) -> String:
+	match view.aim:
+		"scan": return side.scannable(_single(), pos)
+		"protect": return side.protectable(_single(), pos)
+		"fire_silo": return side.fireable(_single(), pos)
+	return ""
+
+
+func _strategic(key: String) -> void:
+	if key == "protect" and view.army:
+		disarm()
+		_shield_group()
+		return
+	if not _has_job(STRATEGIC[key]):
+		return
+	if view.aim == key:
+		if view.zero != Rules.IDLE:
+			_designate(view.zero)
+		return
+	disarm()
+	view.aim = key
+	# The building's own ground is in sight and in reach. Report a
+	# stopped clock or missing power before asking for a destination.
+	if not _report(_strategic_issue(game.find(_single()).pos)):
+		disarm()
+
+
+func waiting_to_fire() -> bool:
+	return Time.get_ticks_msec() < _confirm_after
+
+
+func _designate(pos: Vector2) -> void:
+	if not _report(_strategic_issue(pos)):
+		return
+	var issue := ""
+	match view.aim:
+		"scan": issue = side.scan(_single(), pos)
+		"protect": issue = side.protect(_single(), pos)
+		"fire_silo":
+			# Never spend a missile on the pointer's new location. A new
+			# designation starts a fresh wait, independent of game speed.
+			if view.zero != pos:
+				view.zero = pos
+				_confirm_after = Time.get_ticks_msec() + CONFIRM_MS
+				return
+			if waiting_to_fire():
+				return
+			issue = side.fire_silo(_single(), view.zero)
+	if _report(issue):
+		disarm()
+
+
 func _point_at(pos: Vector2, map_size: Vector2) -> void:
 	view.hover = _target(pos, map_size)
 	view.site_issue = "" if view.hover else "Choose a scouted enemy building"
@@ -864,7 +959,12 @@ func track(pos: Vector2, map_size := Vector2.ZERO) -> void:
 			return
 		view.pointer = snapped.pos
 		view.angle = snapped.angle
-	if map_target():
+	if view.aim in STRATEGIC:
+		view.hint = LABEL[view.aim] if view.zero == Rules.IDLE else "Click the same place or press Enter to fire"
+		view.site_issue = _strategic_issue(pos)
+		view.issue = view.site_issue
+		view.valid = not view.issue
+	elif map_target():
 		_point_at(pos, map_size)
 	elif view.aim == "patrol":
 		view.hint = "Choose the start of the patrol" if view.patrol == Rules.IDLE else "Choose the end of the patrol"
@@ -921,7 +1021,10 @@ func click(pos: Vector2, repeat: bool, double := false, map_size := Vector2.ZERO
 	_prune()
 	if aim != view.aim or strike != view.targeting or rally != view.rallying:
 		return
-	if map_target():
+	if aim in STRATEGIC:
+		if not double or aim != "fire_silo":
+			_designate(pos)
+	elif map_target():
 		_connect(pos, repeat, map_size)
 	elif aim == "patrol":
 		if not _report(_patrol_issue(pos)):
@@ -1020,6 +1123,10 @@ func action(key: String, console) -> bool:
 			disarm()
 		return true
 	match what:
+		"scan", "protect", "fire_silo": _strategic(what)
+		"ration":
+			if _has_job("intercept"):
+				_report(side.ration(_single(), not game.find(_single()).ration))
 		"recruit":
 			if _report(side.recruit(arg.to_int())):
 				console.look()

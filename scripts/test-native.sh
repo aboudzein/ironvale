@@ -85,6 +85,7 @@ suites=(
   skirmish_air_input
   skirmish_sea_input
   skirmish_input
+  skirmish_strategic_input
   skirmish_signal_input
   dispatch
   automation

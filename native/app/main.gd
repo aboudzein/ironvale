@@ -151,6 +151,8 @@ func _notification(what: int) -> void:
 		hud.pointer = Mission.IDLE
 		orders.view.marquee = Rect2()
 		controls.reset()
+		if orders is Commands and orders.view.aim == "fire_silo":
+			orders.disarm()
 		if hud.menu == "" and game.phase == "combat":
 			_open("pause")
 
@@ -288,6 +290,8 @@ func _report(events: Array) -> void:
 
 func _open(page: String) -> void:
 	controls.reset()
+	if orders is Commands and orders.view.aim == "fire_silo":
+		orders.disarm()
 	orders.view.marquee = Rect2()
 	_pages.append(hud.menu)
 	hud.menu = page

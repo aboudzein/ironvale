@@ -15,6 +15,7 @@ var _dragging := false
 var _selecting := false
 var _append := false
 var _double := false
+var _early := false
 var _wall: Commands
 var _aim := ""
 var _strike := false
@@ -33,6 +34,7 @@ func reset() -> void:
 	_rally = false
 	_hack = {}
 	_double = false
+	_early = false
 	_button = 0
 	_dragging = false
 	_selecting = false
@@ -158,6 +160,8 @@ func _click(event: InputEventMouseButton, app) -> void:
 				_origin = at
 				_append = event.shift_pressed
 				_double = event.double_click
+				if active and app.orders is Commands:
+					_early = app.orders.waiting_to_fire()
 				_selecting = (active and key == "" and button == MOUSE_BUTTON_LEFT
 					and app.camera.field_rect().has_point(at) and not event.alt_pressed
 					and not app.orders.aiming())
@@ -196,15 +200,16 @@ func _click(event: InputEventMouseButton, app) -> void:
 				# release must never turn this into a selection or camera jump.
 				if active and _aim == app.orders.view.aim and is_same(_hack, app.orders.view.hack):
 					var pos: Vector2 = app.map_point(at) if key == "minimap" else app.camera.to_world(at)
-					app.orders.click(pos, _append or event.shift_pressed, false,
-						app.hud.map_rect.size if key == "minimap" else Vector2.ZERO)
+					if not _early or pos != app.orders.view.zero:
+						app.orders.click(pos, _append or event.shift_pressed, _double,
+							app.hud.map_rect.size if key == "minimap" else Vector2.ZERO)
 			elif key == "" and active:
 				if app.orders is Commands:
 					if (not _strike or app.orders.view.targeting) and (not _rally or app.orders.view.rallying):
 						app.orders.click(app.camera.to_world(at), _append or event.shift_pressed, _double)
 				else:
 					app.orders.click(app.camera.to_world(at), _append or event.shift_pressed)
-			elif key != "minimap":
+			elif key != "minimap" and not (key == "fire_silo" and (_double or _early)):
 				app.action(key)
 		reset()
 
@@ -227,6 +232,12 @@ func _key(event: InputEventKey, app) -> void:
 			app.action("back")
 		return
 	if app.orders is Commands:
+		if key in [KEY_ENTER, KEY_KP_ENTER]:
+			if not _button:
+				var order: String = app.orders.strategic_key()
+				if order:
+					app.action(order)
+			return
 		if key == KEY_TAB:
 			app.orders.cycle()
 			return
