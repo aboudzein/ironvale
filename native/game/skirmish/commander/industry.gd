@@ -4,6 +4,7 @@ const Buildings = preload("res://game/catalogs/structures.gd")
 const Projects = preload("res://game/catalogs/projects.gd")
 const Siege = preload("siege.gd")
 const Signals = preload("signals.gd")
+const Refit = preload("../refit.gd")
 const Units = preload("res://game/catalogs/units.gd")
 const Terrain = preload("res://game/terrain.gd")
 const RESTORE := ["power", "refinery", "factory", "barracks", "district", "yard",
@@ -214,6 +215,8 @@ static func step(s, state: Dictionary) -> void:
 		for u in s.units:
 			if u.kind == "siege" and u.level < (2 if contested and s.credits < 1350 else 3) and not u.moving and not u.refitting \
 					and not u.retreating and u.id not in state.wave:
+				if state.has("countdown") and state.countdown <= Refit.DURATION[u.level - 1]:
+					continue
 				s.refit(u.id)
 				break
 	var small: bool = state.limit == 8
@@ -254,9 +257,25 @@ static func step(s, state: Dictionary) -> void:
 			return
 
 
+# Only active production lines count. Queued orders behind them have
+# no reliable finish time, and a locked factory makes no progress.
+static func arriving(s, seconds: int) -> int:
+	var guns := 0
+	for u in s.units:
+		if u.kind == "siege" and u.refitting and (1.0 - u.refit_progress) * Refit.DURATION[u.level - 1] <= seconds:
+			guns += 1
+	for b in s.buildings:
+		if not b.working or b.spell.has("lock") or "siege" not in b.queue:
+			continue
+		for i in mini(b.queue.size(), b.progress.size()):
+			if b.queue[i] == "siege" and (1.0 - b.progress[i]) * Units.seconds("siege") <= seconds:
+				guns += 1
+	return guns
+
+
 # A small outpost has only one production line and no spare crew.
 # Fund the next column and the works to train it before emptying the base.
-static func can_replace(s) -> bool:
+static func can_replace(s, seconds := 0) -> bool:
 	var fund := Buildings.price("refinery")
 	for level in [1, 2, 3]:
 		fund += Buildings.price("factory", level)
@@ -265,4 +284,4 @@ static func can_replace(s) -> bool:
 			return false
 		if u.kind in ["siege", "tank"]:
 			fund += Units.spec(u.kind).price
-	return s.credits >= fund
+	return s.credits + floori(s.tax * seconds / 60.0) >= fund

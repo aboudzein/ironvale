@@ -102,7 +102,7 @@ func _replay() -> void:
 	_check(a.rival.commander.state.plan.sites.size() == 22 and a.rival.commander.state.goal != 0,
 		"Planned a large base and found the outpost")
 	_check(a.phase == "prep" and not a.rival.commander.intent().is_empty() and
-		a.rival.commander.next_attack().size > 0, "Plan is readable without ending the truce")
+		a.rival.commander.next_attack().is_empty(), "No fixed departure during the truce")
 
 
 func _recall() -> void:
@@ -145,6 +145,12 @@ func _column() -> void:
 	var attack: Dictionary = s.commander.next_attack()
 	_check(attack.target == g.player.hq and attack.target in s.scouted and attack.size >= 2,
 		"Commit against an observed HQ")
+	_check(attack.get("in") == 20, "Give twenty seconds of warning")
+	g.update(19)
+	_check(not s.commander.state.wave and s.commander.next_attack().get("in") == 1, "Hold until departure")
+	g.update(1)
+	_check(s.commander.state.wave.size() == attack.size
+			and s.commander.state.target == attack.target, "Leave on time with the announced force")
 	_check(first.order.type == "attack" and first.order.target == second.order.target,
 		"Commit both siege vehicles to the same target")
 
@@ -332,6 +338,15 @@ func _lakeside() -> void:
 				"Stop feeding engineers into the contested lane without cutting siege production")
 
 
+# Advance the field clock in isolated late-game tactical fixtures.
+func _depart(g, s) -> void:
+	for second in 21:
+		if second:
+			g.tick += 60
+			g.time += 1
+		s.commander._field(g, s)
+
+
 func _standoff() -> void:
 	var g := Game.new({"rival_size": "large"})
 	var s := g.rival
@@ -347,7 +362,7 @@ func _standoff() -> void:
 	for i in 15:
 		g.spawn(s, "siege", home)
 	g.refresh(s, true)
-	ai._field(g, s)
+	_depart(g, s)
 	_check(st.plan.has("battery") and st.plan.apron == home,
 			"Keep the home guard post when the guns muster forward")
 	_check(st.get("hook") and st.wings[0].ids.size() > st.wings[1].ids.size(),
@@ -372,7 +387,7 @@ func _standoff() -> void:
 	st.defend = 0
 	st.initial = 0
 	st.messengers.clear()
-	ai._field(g, s)
+	_depart(g, s)
 	_check(st.wave.size() >= 9 and not s.orders.retreat, "Stand ground after repeated delays at the depot")
 	st.messengers.clear()
 	st.forming = false
@@ -511,7 +526,7 @@ func _change_flank() -> void:
 	for i in 10:
 		g.spawn(s, "siege", st.plan.apron)
 	g.refresh(s, true)
-	ai._field(g, s)
+	_depart(g, s)
 	_check(st.wave and st.plan.has("battery"), "Send the battery past a recalled guard")
 	var post: Vector2 = st.plan.battery
 	st.wave.clear()
@@ -565,7 +580,7 @@ func _counterattack() -> void:
 	for i in 8:
 		g.spawn(s, "siege", st.plan.apron)
 	g.refresh(s, true)
-	ai._field(g, s)
+	_depart(g, s)
 	_check(st.wave.size() >= 7, "Counterattack with a full battery while headquarters repairs")
 	st.danger = {"pos": hq.pos, "kind": "operator"}
 	ai._field(g, s)

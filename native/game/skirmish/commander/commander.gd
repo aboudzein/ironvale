@@ -8,6 +8,8 @@ const Industry = preload("industry.gd")
 const Signals = preload("signals.gd")
 const Terrain = preload("res://game/terrain.gd")
 const STYLES := ["armor", "air", "shadow"]
+# Field orders are reviewed once per second, including the launch tick.
+const NOTICE := 20
 var state := {}
 
 
@@ -52,6 +54,9 @@ func restore(data: Dictionary) -> bool:
 			or not plan.get("retire", []) is Array:
 		return false
 	if not data.get("expected", 0) is int or data.get("expected", 0) < 0:
+		return false
+	if data.has("countdown") and (not data.countdown is int or data.countdown < 1 or data.countdown > NOTICE
+			or data.escort < 0 or data.get("expected", 0) <= data.escort or data.wave or not data.target or not data.has("aim")):
 		return false
 	if data.has("aim") and (not data.aim is Vector2 or not Terrain.inside(data.aim)):
 		return false
@@ -109,12 +114,11 @@ func intent() -> String:
 
 
 func next_attack() -> Dictionary:
-	if not state.target or not state.has("aim") or (not state.wave and not state.get("expected")):
+	# Old saves may contain a speculative size without a departure time.
+	if not state.target or not state.has("aim") or (not state.wave and not state.has("countdown")):
 		return {}
-	# The truce, production and refits have no fixed end. Once dispatched,
-	# count the actual column, including changes made during the march.
 	return {"size": state.wave.size() if state.wave else state.expected,
-		"target": state.target, "pos": state.aim, "in": 0 if state.wave else -1}
+		"target": state.target, "pos": state.aim, "in": state.get("countdown", 0)}
 
 
 func prepare(g, s) -> void:
@@ -387,7 +391,9 @@ func _target(s, strength: int) -> int:
 
 
 func _field(g, s) -> void:
-	state.expected = 0
+	# A recall or an interception cancels the orders immediately.
+	var remaining: int = state.get("countdown", NOTICE + 1) - 1
+	state.erase("countdown")
 	var hq: Dictionary = g.find(s.hq)
 	var available := []
 	var siege := []
@@ -411,7 +417,8 @@ func _field(g, s) -> void:
 	var commit_guard: bool = state.limit == 8 or g.time >= Siege.MOBILIZE or (state.sortie >= 3 and siege.size() >= full_column)
 	if state.get("cut_off") and siege.size() <= 2:
 		commit_guard = false
-	state.escort = defenders.size() - (1 if not commit_guard and s.vanguard in defenders else 0)
+	if not commit_guard:
+		defenders.erase(s.vanguard)
 	var forward := Siege.forward(s, state)
 	# Once the guard has cleared a long approach, do not sit on a full
 	# battery for the entire repair. Leave lone operators to the guard.
@@ -487,45 +494,40 @@ func _field(g, s) -> void:
 	var late := Siege.active(s, state)
 	if late:
 		state.need = Siege.strength(s, state, siege.size())
-	state.target = _target(s, siege.size())
-	# A small raid can still silence a traced Bureau. A full battery
-	# in the final push has a better chance of taking headquarters.
-	var decisive: bool = g.time >= Siege.REINFORCE and siege.size() >= 5
-	if late and (decisive or s.scouted.get(state.target, {}).get("kind") != "bureau"):
-		state.target = state.goal
-	if not state.target:
+	# Score the objective for the assembled column. Keep its orders while
+	# it gathers, even if a scout finds another gun closer to home.
+	var target: Dictionary = s.scouted.get(state.target, {})
+	if remaining == NOTICE or not target or (target.jobs.has("weapon") and s.weapon_owner(target) == s.id):
+		remaining = NOTICE
+		state.target = _target(s, maxi(state.need, siege.size()))
+		# A small raid can still silence a traced Bureau. A full battery
+		# in the final push has a better chance of taking headquarters.
+		var decisive: bool = g.time >= Siege.REINFORCE and siege.size() >= 5
+		if late and (decisive or s.scouted.get(state.target, {}).get("kind") != "bureau"):
+			state.target = state.goal
+		target = s.scouted.get(state.target, {})
+	if not target:
 		state.reason = "Scout likely headquarters sites"
 		return
-	state.aim = s.scouted[state.target].pos
-	state.expected = maxi(state.need, siege.size()) + state.escort
+	state.aim = target.pos
 	state.reason = "Gather siege vehicles to break " + (state.counter if state.counter else "the perimeter")
 	if late:
 		state.reason = "Reserve crew and upgrade siege vehicles for a two-sided assault"
-	if g.phase != "combat" or g.tick < state.rest or siege.size() < state.need:
+	if g.phase != "combat" or g.tick + NOTICE * 60 < state.rest:
 		return
-	if state.limit == 8 and not state.sortie and g.time < 1200 and (s.crew_total == s.crew_used or
-			(state.offensive and s.buildings.any(func(b): return b.kind == "district"))):
-		if not Industry.can_replace(s):
-			state.reason = "Cover the cost of replacing the garrison and its Vehicle Works"
-			return
-	if s.scouted[state.target].kind != "bureau" and Signals.awaiting_report(s, state):
-		state.reason = "Wait for a report on the enemy base"
+	if not _muster(s, target, siege.size(), defenders.size(), remaining):
 		return
 	if Siege.committed(s, state) or (late and g.time >= 1500):
 		s.orders.change("auto/retreat/0")
+	state.wave = (siege + defenders).slice(0, state.expected)
 	state.expected = 0
-	state.wave = siege
 	state.cause = ""
 	state.last_positions.clear()
-	for id in defenders:
-		if commit_guard or id != s.vanguard:
-			state.wave.append(id)
 	state.initial = state.wave.size()
 	state.launched = g.tick
 	state.erase("route_retry")
 	state.sortie += 1
 	state.raid.clear()
-	var target: Dictionary = s.scouted[state.target]
 	if target.kind == "bureau":
 		state.replied = target.id
 	state.commit = 0
@@ -538,6 +540,35 @@ func _field(g, s) -> void:
 		_send(state.wave, 0, state.approach)
 	else:
 		_send(state.wave, state.target, target.pos)
+
+
+# Late arrivals stay in reserve. A lost escort can be replaced by another
+# gun, but an extra rifleman cannot stand in for a promised siege vehicle.
+func _muster(s, target: Dictionary, ready: int, escorts: int, remaining: int) -> bool:
+	var g = s.game
+	var guns := ready + (Industry.arriving(s, remaining) if remaining else 0)
+	if remaining < NOTICE and (guns < state.expected - state.escort or guns + escorts < state.expected):
+		remaining = NOTICE
+		guns = ready + Industry.arriving(s, NOTICE)
+	if remaining == NOTICE:
+		# A crew shortage can cap the column as the last line finishes.
+		var full: bool = s.crew_total - s.crew_used < 3 and guns >= 4 and state.limit > 8 \
+				and g.time >= 720 and not s.builders_used
+		if guns < state.need and not full:
+			return false
+		if state.limit == 8 and not state.sortie and g.time < 1200 and (s.crew_total == s.crew_used or
+				(state.offensive and s.buildings.any(func(b): return b.kind == "district"))):
+			if not Industry.can_replace(s, NOTICE):
+				state.reason = "Cover the cost of replacing the garrison and its Vehicle Works"
+				return false
+		if target.kind != "bureau" and Signals.awaiting_report(s, state) and state.wait_until > g.tick + NOTICE * 60:
+			state.reason = "Wait for a report on the enemy base"
+			return false
+		state.escort = escorts
+		state.expected = guns + escorts
+	if remaining:
+		state.countdown = remaining
+	return remaining == 0
 
 
 # Compare last positions with remembered fields of fire. Kills themselves

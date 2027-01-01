@@ -54,14 +54,24 @@ func _announcements() -> void:
 		g.spawn(s, "engineer", ai.state.plan.apron)
 		g.spawn(s, "operator", ai.state.plan.apron)
 		ai._field(g, s)
-		var reading: Dictionary = g.player.reading(spy).attack
+		_check(g.player.reading(spy).attack.is_empty(), "Gather without promising an attack in the truce")
 		g.player.declare_war()
 		ai._field(g, s)
+		var reading: Dictionary = g.player.reading(spy).attack
+		var start := g.tick
+		for second in 20:
+			var report := reading.duplicate()
+			report["in"] = 20 - second
+			_check(g.player.reading(spy).attack == report and not ai.state.wave, "Count down to attack %d" % i)
+			g.tick += 60
+			g.time += 1
+			ai._field(g, s)
+		_check(ai.state.launched == start + 1200, "Meet the advertised time")
 		while ai.state.messengers:
 			ai._dispatch(s)
 		var sent := s.units.filter(func(u): return u.order.type == "attack" and u.order.target == b.id)
 		_check(sent.size() == 4 + i % 4 and reading == {"size": sent.size(), "target": b.id,
-			"pos": b.pos, "in": -1}, "Announced force matches dispatched orders %d" % i)
+			"pos": b.pos, "in": 20}, "Announced force matches dispatched orders %d" % i)
 		reading["in"] = 0
 		_check(g.player.reading(spy).attack == reading, "Attack underway")
 		if i == 0:
@@ -177,7 +187,11 @@ func _breach() -> void:
 	s.declare_war()
 	for i in copy.state.need:
 		g.spawn(s, "siege", copy.state.plan.apron)
-	copy._field(g, s)
+	for second in 21:
+		if second:
+			g.tick += 60
+			g.time += 1
+		copy._field(g, s)
 	_check(copy.next_attack().get("target") == source.id and copy.state.wave, "Dispatch against the traced Bureau")
 
 
