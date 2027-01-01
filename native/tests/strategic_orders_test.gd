@@ -7,6 +7,7 @@ func _initialize() -> void:
 		_automation(owner)
 		_meet(owner)
 		_hacks(owner)
+		_blast_order(owner)
 	print("Strategic orders: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
 
@@ -109,11 +110,62 @@ func _meet(owner: String) -> void:
 func _hacks(owner: String) -> void:
 	var g := Game.new({"commander": false})
 	var s := g.side(owner)
-	for kind in ["silo", "satellite", "bastion", "interceptor", "reactor"]:
-		var b := g.structure(s, kind, AT)
-		var op := "lock"
-		if kind == "interceptor":
-			op = "takeover"
-		elif kind == "reactor":
-			op = "blackout"
-		check(Game.Hack.accepts(b, op), "Hack " + kind)
+	var foe := g.enemy(owner)
+	s.credits = 20000
+	var base := Vector2(5500, 1100)
+	g.structure(s, "reactor", base - Vector2(900, 0))
+	g.structure(s, "district", base - Vector2(900, 250))
+	var desk := g.structure(s, "bureau", base - Vector2(490, 0))
+	desk.raising = 3
+	g.finish_site(desk)
+	var other := g.structure(s, "bureau", base - Vector2(490, 250))
+	g.structure(foe, "reactor", base + Vector2(950, 0))
+	var plant := g.structure(foe, "reactor", base + Vector2(600, 0))
+	var silo := g.structure(foe, "silo", base + Vector2(250, 0))
+	var station := g.structure(foe, "satellite", base + Vector2(250, 250))
+	var projector := g.structure(foe, "bastion", base + Vector2(250, -250))
+	var battery := g.structure(foe, "interceptor", base + Vector2(600, 250))
+	for team in g.sides:
+		g.refresh(team, true)
+	s.declare_war()
+	foe.scan(station.id, desk.pos)
+	foe.protect(projector.id, battery.pos)
+	for b in [plant, silo, station, projector, battery]:
+		var op: String = {"reactor": "blackout", "interceptor": "takeover"}.get(b.kind, "lock")
+		s.intel.remember(s, b)
+		var source := other if b == battery else desk
+		check(not s.recruit(source.id) and not s.hack(s.hackers.back().id, op, b.id), "Start " + op + " on " + b.kind)
+	g.update(15)
+	var left := [silo.clock, station.ready_in, projector.ready_in]
+	g.update(1)
+	check(left == [silo.clock, station.ready_in, projector.ready_in] and silo.why.contains("Locked"), "Three recharges stop together")
+	check(not plant.working and plant.spell.has("blackout"), "Reactor blacked out")
+	var rocket := {"id": desk.id, "flight": 0.3, "weapon": "rocket", "side": owner, "to": battery.pos}
+	g.shots = [rocket]
+	g.strategic.advance(g)
+	check(battery.spell.has("takeover") and g.shots.size() == 1 and battery.rounds == 3, "Taken battery lets a rocket through")
+	g.shots.clear()
+	var copy := Save.restore(Save.capture(g))
+	check(copy != null and copy.find(silo.id).spell.has("lock") and copy.find(battery.id).spell.has("takeover")
+			and copy.enemy(owner).scans().size() == 1, "Save five simultaneous connections under a scan")
+	for h in s.hackers:
+		s.unhack(h.id)
+	g.update(Game.TICK)
+	check(silo.clock == left[0] - 1 and station.ready_in == left[1] - 1 and projector.ready_in == left[2] - 1 and plant.working, "All clocks recover")
+
+
+func _blast_order(owner: String) -> void:
+	var g := Game.new({"commander": false})
+	var s := g.side(owner)
+	var foe := g.enemy(owner)
+	var plant := g.structure(s, "power", AT)
+	g.structure(s, "reactor", AT + Vector2(1000, 0))
+	g.structure(s, "bastion", AT + Vector2(800, 0))
+	var tank := g.spawn(s, "tank", AT + Vector2(150, 0))
+	tank.order = {"type": "attack", "target": foe.hq, "pos": g.find(foe.hq).pos}
+	g.refresh(s, true)
+	s.orders.enabled = true
+	s.orders.dome = "army"
+	g.strategic._blast(g, foe.hq, foe.id, "missile", AT, 350, 3000, 600)
+	check(plant.hp == plant.max_hp and tank.hp == tank.max_hp and s.craters()[0].domes.size() == 1,
+			"Automatic shield covers the whole blast, including older targets")

@@ -9,6 +9,9 @@ var sweeps := []
 var shields := []
 var scars := []
 var sticks := {}
+# Rebuilt with power, never serialized. Preserve the building id order.
+var interceptors := {"player": [], "rival": []}
+var silos := {"player": false, "rival": false}
 
 
 static func running(s, b: Dictionary) -> bool:
@@ -105,9 +108,11 @@ static func check(s, id: int, job: String, pos: Vector2, ids := []) -> String:
 
 static func _group(s, ids: Array) -> Array:
 	var group := []
+	var seen := {}
 	for id in ids:
 		var u: Dictionary = s.game.find(id)
-		if u.get("owner") == s.id and u.has("order") and not u.inside and u.hp > 0 and u not in group:
+		if u.get("owner") == s.id and u.has("order") and not u.inside and u.hp > 0 and not seen.has(id):
+			seen[id] = true
 			group.append(u)
 	return group
 
@@ -199,7 +204,7 @@ static func building(s, b: Dictionary) -> void:
 	if b.get("ready_in", 0):
 		b.ready_in -= 1
 	if b.has("ration"):
-		Interception.replenish(s, b)
+		Interception.replenish(s.game.TICK, b)
 
 
 func advance(g) -> void:
@@ -214,8 +219,10 @@ func advance(g) -> void:
 		for s in g.sides:
 			if s.orders.enabled and s.orders.dome in ["hq", "both"]:
 				dome_order(s, true)
-	if launches or g.shots or sticks:
+	if sticks or ((launches or g.shots) and (interceptors.player or interceptors.rival)):
 		Interception.step(g, self)
+	if not launches:
+		return
 	for m in launches.duplicate():
 		m.left -= 1
 		if not m.left:
@@ -227,6 +234,8 @@ func advance(g) -> void:
 
 
 func expire(g) -> void:
+	if not shields and not sweeps:
+		return
 	for dome in shields.duplicate():
 		dome.left -= 1
 		if not dome.left:
@@ -255,6 +264,14 @@ func meltdowns(g) -> void:
 
 
 func _blast(g, id: int, owner: String, kind: String, pos: Vector2, reach: float, damage: float, edge: float) -> void:
+	# One blast has one set of shields. A column reacting to the blast
+	# must cover bystanders too, even if they have lower ids.
+	for s in g.sides:
+		if s.orders.enabled and s.orders.dome in ["army", "both"]:
+			for u in s.units:
+				if u.order.type == "attack" and not u.inside and u.hp > 0 and Terrain.distance(pos, u.pos) <= reach:
+					if dome_order(s, true, u):
+						break
 	var scar := {"id": id, "kind": kind, "pos": pos, "reach": reach, "at": g.time, "domes": [], "seen": []}
 	for dome in shields:
 		if Terrain.distance(pos, dome.pos) <= reach + dome.radius:
@@ -270,7 +287,7 @@ func _blast(g, id: int, owner: String, kind: String, pos: Vector2, reach: float,
 				continue
 			var distance := Terrain.distance(pos, t.pos)
 			if distance <= reach:
-				g.Weapon.hit(g, t, roundi(lerpf(damage, edge, distance / reach)), id, owner)
+				g.Weapon.hit(g, t, roundi(lerpf(damage, edge, distance / reach)), id, owner, true)
 
 
 # Standing orders use the same readiness and targeting checks as a click.
@@ -323,7 +340,7 @@ func dome_order(s, execute: bool, struck := {}) -> String:
 			return ""
 		var groups := {}
 		for u in s.units:
-			if u.order.type == "attack" and not u.inside and not u.retreating:
+			if u.order.type == "attack" and not u.inside and not u.retreating and u.hp > 0:
 				groups.get_or_add(u.order.target, []).append(u)
 		var largest := []
 		for group in groups.values():
@@ -352,7 +369,7 @@ func dome_order(s, execute: bool, struck := {}) -> String:
 		if not note:
 			if execute:
 				s.protect(b.id, target, ids)
-				# Automatic shields start after this tick’s recharge pass.
+				# Automatic shields start after this tick's recharge pass.
 				b.ready_in -= 1
 			return "Shielding the attack" if ids else "Shielding the HQ"
 	return note.left(36)

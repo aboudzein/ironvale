@@ -9,12 +9,12 @@ const Shield = preload("shield.gd")
 const Combat = preload("res://game/combat.gd")
 
 
-static func hit(g, target: Dictionary, damage: int, source: int, fired_by := "") -> void:
+static func hit(g, target: Dictionary, damage: int, source: int, fired_by := "", blast := false) -> void:
 	if target.hp <= 0 or damage <= 0:
 		return
 	g.alert("attack", target)
 	var s = g.side(target.owner)
-	if s.orders.enabled and s.orders.dome in ["army", "both"] and target.has("order"):
+	if not blast and s.orders.enabled and s.orders.dome in ["army", "both"] and target.has("order"):
 		g.strategic.dome_order(s, true, target)
 	if g.strategic.shields and g.strategic.holds(g, target):
 		return
@@ -22,7 +22,7 @@ static func hit(g, target: Dictionary, damage: int, source: int, fired_by := "")
 		return
 	var dealt := mini(damage, target.hp)
 	target.hp -= dealt
-	g.event(g.side(target.owner), "hit", {"id": target.id, "amount": dealt, "from": source, "pos": target.pos})
+	g.event(s, "hit", {"id": target.id, "amount": dealt, "from": source, "pos": target.pos})
 	if target.hp == 0:
 		var source_record: Dictionary = g.find(source)
 		if not fired_by and source_record:

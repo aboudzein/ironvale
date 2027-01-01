@@ -2,11 +2,9 @@ extends RefCounted
 const Terrain = preload("res://game/terrain.gd")
 
 
-static func replenish(s, b: Dictionary) -> void:
-	if not b.manual:
-		b.ration = s.game.enemy(s.id).buildings.any(func(t): return t.has("clock") and t.ready)
+static func replenish(tick: float, b: Dictionary) -> void:
 	if b.rounds < b.stats.rounds:
-		b.cooldown -= s.game.TICK
+		b.cooldown -= tick
 		if b.cooldown <= 1e-9:
 			b.rounds += 1
 			b.cooldown = float(b.stats.reload) if b.rounds < b.stats.rounds else 0.0
@@ -55,8 +53,8 @@ static func _meet(g, shot: Dictionary, what: String) -> bool:
 	var side = g.enemy(shot.side)
 	var need := 3 if what == "missile" else 1
 	var offers := []
-	for b in side.buildings:
-		if not b.has("ration") or not b.working or b.hp <= 0 or b.spell.has("takeover") \
+	for b in g.strategic.interceptors[side.id]:
+		if not b.working or b.hp <= 0 or b.spell.has("takeover") \
 				or Terrain.distance(b.pos, shot.to) > b.stats.reach:
 			continue
 		var give := mini(need, b.rounds - (3 if b.ration and what != "missile" else 0))

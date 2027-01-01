@@ -9,6 +9,8 @@ func _initialize() -> void:
 		_meltdown(owner)
 		_rounds(owner)
 		_shield(owner)
+		_collateral(owner)
+		_intel(owner)
 	print("Strategic: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
 
@@ -161,3 +163,53 @@ func _shield(owner: String) -> void:
 	check(hq.hp == hq.max_hp and s.craters()[0].domes.size() == 1 and g.events.any(func(e): return e.type == "held" and e.id == hq.id), "Shield in tick of impact")
 	g.update(719 * Game.TICK)
 	check(not s.domes() and dome.ready_in == 14400, "Four minutes after shield ends")
+
+
+func _collateral(owner: String) -> void:
+	var g := Game.new({"commander": false})
+	var s := g.side(owner)
+	var foe := g.enemy(owner)
+	var reactor := g.structure(s, "reactor", AT)
+	var jet := g.spawn(foe, "jet", AT + Vector2(40, 0))
+	jet.armor = "air"
+	jet.flight = "flying"
+	var bunker := g.structure(s, "bunker", AT - Vector2(220, 0))
+	var crew := g.spawn(s, "rifle", bunker.pos)
+	crew.inside = bunker.id
+	bunker.garrison.append(crew.id)
+	for team in g.sides:
+		g.refresh(team, true)
+	Weapon.hit(g, reactor, reactor.hp, foe.hq)
+	Weapon.resolve(g)
+	check(not g.find(jet.id) and bunker.hp > 0 and crew.hp == crew.max_hp, "Meltdown reaches aircraft, garrison stays inside")
+	g.strategic._blast(g, foe.hq, foe.id, "missile", bunker.pos, 350, 3000, 600)
+	Weapon.resolve(g)
+	check(not g.find(bunker.id) and not crew.inside and crew.hp == crew.max_hp, "Only one hit on occupied Bunker")
+	var sold := g.structure(s, "reactor", AT + Vector2(900, 0))
+	g.refresh(s, true)
+	check(not s.sell(sold.id) and s.craters().size() == 2, "A sale is safe")
+
+
+func _intel(owner: String) -> void:
+	var g := Game.new({"commander": false})
+	var s := g.side(owner)
+	var foe := g.enemy(owner)
+	var reactor := g.structure(s, "reactor", AT)
+	var silo := g.structure(s, "silo", AT + Vector2(400, 0))
+	var station := g.structure(foe, "satellite", g.find(foe.hq).pos + Vector2(200, 0))
+	var battery := g.structure(foe, "interceptor", g.find(foe.hq).pos)
+	for team in g.sides:
+		g.structure(team, "reactor", g.find(team.hq).pos + Vector2(900, 0))
+		g.refresh(team, true)
+	check(battery.ration and not foe.countdowns()[0].has("pos"), "Reserve as soon as a Silo is known")
+	Weapon.hit(g, reactor, reactor.hp, foe.hq)
+	Weapon.resolve(g)
+	check(not foe.craters() and s.craters().size() == 1, "Meltdown outside vision is private")
+	foe.scan(station.id, AT + Vector2(200, 0))
+	check(foe.craters().size() == 1 and foe.countdowns()[0].pos == silo.pos, "Knowledge catches up under a scan")
+	s.declare_war()
+	silo.clock = 0
+	check(not s.fire_silo(silo.id, AT) and foe.missiles()[0].from == silo.pos, "Launch observed")
+	Weapon.hit(g, silo, silo.hp, foe.hq)
+	Weapon.resolve(g)
+	check(not battery.ration and not s.countdowns() and foe.missiles().size() == 1, "Flight survives same-tick collapse")

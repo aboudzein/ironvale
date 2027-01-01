@@ -50,11 +50,17 @@ static func refresh(game, side) -> void:
 	side.veils.clear()
 	side.shields.clear()
 	side.tax = 0
+	game.strategic.interceptors[side.id].clear()
+	game.strategic.silos[side.id] = false
 	for b in side.buildings:
 		b.working = b.ready and b.on and b.powered and not b.spell.has("blackout")
 		if not b.working and b.has("second"):
 			b.second = 0
 		b.why = reason(b, side)
+		if b.ready and b.has("clock"):
+			game.strategic.silos[side.id] = true
+		if b.ready and b.has("ration"):
+			game.strategic.interceptors[side.id].append(b)
 		if b.working:
 			side.builders_total = mini(3, side.builders_total + b.stats.get("builders", 0))
 			side.rate = maxf(side.rate, b.stats.get("rate", 1.0))
@@ -65,6 +71,10 @@ static func refresh(game, side) -> void:
 				side.radars.append(b)
 			if b.jobs.has("shield"):
 				side.shields.append(b)
+	for s in game.sides:
+		for battery in game.strategic.interceptors[s.id]:
+			if not battery.manual:
+				battery.ration = game.strategic.silos[game.enemy(s.id).id]
 	if game.strategic.sweeps:
 		game.enemy(side.id).intel.satellite(game.enemy(side.id))
 	Crew.count(side)
