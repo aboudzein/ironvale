@@ -349,11 +349,13 @@ func _construction() -> void:
 	var g = app.game
 	var side = g.player
 	side.credits = 30000
-	var kinds := Buildings.ids()
+	# This map has no sea. skirmish_sea_input builds what stands on a shore.
+	var kinds := Buildings.ids().filter(func(k): return not Buildings.spec(k).has("site"))
 	kinds.erase("hq")
 	kinds.erase("wall")
 	kinds.erase("gate")
-	var completed := {"hq": true, "wall": true, "gate": true}
+	var cards := kinds.duplicate()
+	var completed := {}
 	var sizes := [Vector2i(1280, 720), Vector2i(1600, 900), Vector2i(1920, 1080)]
 	while kinds:
 		var index := kinds.find_custom(func(k): return side.missing(k).is_empty())
@@ -380,7 +382,7 @@ func _construction() -> void:
 		_check(b.ready, "Finish " + kind)
 		completed[b.kind] = b.ready
 		await _drawn()
-	_check(Buildings.ids().all(func(kind): return completed.get(kind, false)), "Every building, plus the wall and gate")
+	_check(cards.all(func(kind): return completed.get(kind, false)), "Every building of the land")
 	await _wall_and_gate()
 
 

@@ -271,8 +271,9 @@ func _dry(what: String) -> void:
 		for word in str(item[0]).to_lower().replace(".", " ").replace(",", " ").split(" ", false):
 			if word in WET or word.trim_suffix("s") in WET or word.trim_suffix("es") in WET:
 				said.append(item[0])
+	var marine: Array = Roster.Buildings.ids().filter(func(id): return Roster.Buildings.spec(id).has("site")) + Roster.Soldiers.ids("shipyard")
 	for region in hud.regions:
-		for id in Roster.SEA.keys() + Roster.SHIPS.keys() + ["unload", "rigs"]:
+		for id in marine + ["unload", "rigs"]:
 			if id in region[1].split("/"):
 				said.append(region[1])
 	_check(said.is_empty(), "%s talks about the sea: %s" % [what, ", ".join(said.slice(0, 5))])
