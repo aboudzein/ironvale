@@ -124,9 +124,9 @@ static func _bay(index: int) -> Vector3:
 
 const GROWN := 1.34
 # Where the moving parts hang, before they are grown.
-const WHEEL := Vector3(0.062, 0.118, 0.010)
+const WHEEL := Vector3(0.074, 0.126, 0.030)
 const HEAD := Vector3(0, 0.205, -0.03)
-const CRADLE := Vector3(0.015, 0.135, 0.0)
+const CRADLE := Vector3(0.020, 0.140, 0.0)
 const DRUM := Vector3(0.115, 0.055, -0.055)
 const CUTTER := WHEEL * GROWN
 const RAM := HEAD * GROWN
@@ -444,13 +444,13 @@ func _mining() -> void:
 
 ## A wheel of picks, turning in the plane the camera sees.
 func _cutter() -> void:
-	tube(Z * -0.030, Z * 0.022, 0.070, STEEL, 16)
-	tube(Z * 0.022, Z * 0.030, 0.046, ORANGE, 12)
-	tube(Z * -0.055, Z * 0.036, 0.018, SOOT, 8)
-	for i in 12:
-		var spin := Basis(Z, i * TAU / 12)
-		var z := -0.016 if i % 2 else 0.012
-		box(spin * Vector3(0.080, 0, 0) + Z * z, Vector3(0.032, 0.022, 0.024), WHITE, 0, spin * Basis(Z, 0.5))
+	tube(Z * -0.034, Z * 0.022, 0.080, STEEL, 16)
+	tube(Z * 0.022, Z * 0.034, 0.056, ORANGE, 12)
+	tube(Z * 0.034, Z * 0.042, 0.022, SOOT, 8)
+	for i in 9:
+		# Few, long teeth. From afar they have to read as a wheel that bites.
+		var spin := Basis(Z, i * TAU / 9)
+		box(spin * Vector3(0.094, 0.006, 0), Vector3(0.044, 0.026, 0.050), WHITE, 0, spin * Basis(Z, 0.55))
 
 
 func _armor() -> void:
@@ -487,12 +487,15 @@ func _loaders() -> void:
 
 ## Breech, cradle and barrel. The muzzle points along -X.
 func _gun() -> void:
-	box(Vector3(0.030, 0, 0), Vector3(0.100, 0.066, 0.072), accent, 0.010)
-	box(Vector3(0.088, 0, 0), Vector3(0.024, 0.050, 0.052), SOOT, 0.005)
-	box(Vector3(0.0, -0.030, 0), Vector3(0.090, 0.018, 0.085), SLATE)
-	tube(Vector3(-0.015, 0.006, 0), Vector3(-0.110, 0.006, 0), 0.023, STEEL, 12, 0.019)
-	tube(Vector3(-0.110, 0.006, 0), Vector3(-0.205, 0.006, 0), 0.016, STEEL, 12)
-	tube(Vector3(-0.185, 0.006, 0), Vector3(-0.222, 0.006, 0), 0.025, SOOT, 10)
+	box(Vector3(0.022, 0.004, 0), Vector3(0.112, 0.088, 0.094), accent, 0.014)
+	box(Vector3(0.022, 0.050, 0), Vector3(0.060, 0.012, 0.050), MARK)
+	box(Vector3(0.088, 0.004, 0), Vector3(0.030, 0.064, 0.066), SOOT, 0.006)
+	box(Vector3(0.0, -0.036, 0), Vector3(0.100, 0.018, 0.100), SLATE)
+	tube(Vector3(-0.030, 0.008, 0), Vector3(-0.100, 0.008, 0), 0.034, ORANGE, 12, 0.028)
+	tube(Vector3(-0.100, 0.008, 0), Vector3(-0.165, 0.008, 0), 0.023, STEEL, 12)
+	# A heavy brake ends the barrel.
+	tube(Vector3(-0.160, 0.008, 0), Vector3(-0.204, 0.008, 0), 0.040, SOOT, 10)
+	tube(Vector3(-0.204, 0.008, 0), Vector3(-0.206, 0.008, 0), 0.020, BLACK, 8)
 
 
 func _carousel() -> void:

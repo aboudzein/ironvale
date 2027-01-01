@@ -14,7 +14,7 @@ const HEIGHT := [0.86, 0.98, 1.10]
 ## The Union's flag stands behind the far corner and flies clear of the masts.
 const MAST := [Vector3(0.700, 0.10, -0.655), 1.16, Vector2(0.42, 0.25)]
 ## Gone from a building site and a ruin.
-const LOOSE := ["Crew", "Vane*"]
+const LOOSE := ["Crew", "Head*", "Hands*", "Vane*"]
 ## Operators leave through the lobby on the left.
 const DOOR := Vector3(-0.585, 0, 0.50)
 const SEATS := [2, 3, 4]
@@ -45,6 +45,8 @@ const PITCH := 0.285
 const POLES := [Vector2(0.43, 0.66), Vector2(-0.02, 0.44), Vector2(-0.36, 0.56)]
 const ROOF_Z := -0.475
 const VANES: Array[StringName] = [&"Vane0", &"Vane1", &"Vane2"]
+const HEADS: Array[StringName] = [&"Head0", &"Head1", &"Head2", &"Head3"]
+const HANDS: Array[StringName] = [&"Hands0", &"Hands1"]
 const RINGS: Array[StringName] = [&"Ring0", &"Ring1", &"Ring2", &"Ring3"]
 
 
@@ -57,6 +59,16 @@ static func parts(level: int, team: Color) -> Array:
 	for i in SEATS[level - 1]:
 		crew._hacker(_seat(i, level), i)
 	add(list, "Crew", crew)
+	# Everyone looks around in their own time. Hands go up and down in two sets.
+	for i in SEATS[level - 1]:
+		var head = new(team, level)
+		head._head(i)
+		add(list, HEADS[i], head, _neck(_seat(i, level), i))
+	for side in 2:
+		var hands = new(team, level)
+		for i in SEATS[level - 1]:
+			hands._hand(_seat(i, level), side * 2 - 1)
+		add(list, HANDS[side], hands)
 	var lit := Lumen.new()
 	_screens(lit, level)
 	list.append({"name": "Screens", "mesh": lit.finish(Lumen.screens(team)), "pos": Vector3.ZERO, "yaw": 0.0})
@@ -67,7 +79,7 @@ static func parts(level: int, team: Color) -> Array:
 	vane._vane()
 	add(list, "Vane0", vane, _tip(0, level))
 	for i in range(1, level):
-		list.append({"name": VANES[i], "mesh": list[4].mesh, "pos": _tip(i, level), "yaw": i * 1.1})
+		list.append({"name": VANES[i], "mesh": list[-1].mesh, "pos": _tip(i, level), "yaw": i * 1.1})
 	var hoop := Lumen.new()
 	hoop.ring(Vector3.ZERO, 0.12, 0.0085, Color(Lumen.beam(team), Lumen.LIGHT))
 	var ring := hoop.finish(Lumen.gleam())
@@ -97,6 +109,8 @@ class Rig:
 	var screens: MeshInstance3D
 	var vanes: Array[Node3D] = []
 	var rings: Array[Node3D] = []
+	var heads: Array[Node3D] = []
+	var hands: Array[Node3D] = []
 	var foot := 0.0
 	var climb := 0.0
 
@@ -108,6 +122,11 @@ class Rig:
 		for label in RINGS:
 			if model.has_node(NodePath(label)):
 				rings.append(model.get_node(NodePath(label)))
+		for label in HEADS:
+			if model.has_node(NodePath(label)):
+				heads.append(model.get_node(NodePath(label)))
+		for label in HANDS:
+			hands.append(model.get_node(NodePath(label)))
 		climb = POLES[0].y
 		foot = vanes[0].position.y - climb
 
@@ -119,6 +138,15 @@ static func animate(model: Node3D, time: float, state: Dictionary) -> void:
 	var on: bool = state.get("working", false)
 	var hackers := mini(state.get("hackers", 0), rig.rings.size()) if on else 0
 	rig.screens.set_instance_shader_parameter(&"feed", Vector3(fmod(time, 3600.0), hackers, 1.0 if on else 0.0))
+	if on:
+		for i in rig.heads.size():
+			# From one screen to the other, and now and then up to the wall.
+			var glance := sin(time * 0.9 + i * 2.3) + sin(time * 0.37 + i * 4.1)
+			rig.heads[i].rotation = Vector3(0.10 * maxf(0.0, sin(time * 0.53 + i * 1.7)), 0.34 * smoothstep(-0.5, 0.5, glance) - 0.17, 0)
+		for side in 2:
+			# They type in bursts.
+			var burst := smoothstep(-0.2, 0.2, sin(time * 1.1 + side * 0.4) + 0.5)
+			rig.hands[side].position.y = 0.007 * burst * absf(sin(time * (13.0 + side * 2.0)))
 	for i in rig.vanes.size():
 		rig.vanes[i].rotation.y = time * (1.15 if i % 2 == 0 else -1.55) + i * 1.1
 	for i in rig.rings.size():
@@ -269,18 +297,28 @@ func _hacker(at: Vector3, index: int) -> void:
 	box(hips - Y * 0.008, Vector3(0.080, 0.014, 0.074), DARK, 0.006)
 	box(hips + Vector3(0, 0.032, 0.042), Vector3(0.064, 0.056, 0.012), DARK, 0.008)
 	box(hips + lean * Vector3(0, 0.054, 0.002), Vector3(0.078, 0.100, 0.044), shirt, 0.012, lean, 0.007)
-	var head := hips + lean * Vector3(0, 0.137, 0)
-	box(head - Y * 0.006, Vector3(0.044, 0.044, 0.044), SKIN, 0.010)
-	box(head + Vector3(0, 0.012, 0.006), Vector3(0.052, 0.036, 0.046), HAIR[index], 0.012)
-	# Headset band and cups.
-	bar(head + Vector3(-0.027, 0.032, -0.002), head + Vector3(0.027, 0.032, -0.002), 0.008, accent)
 	for s: float in [-1.0, 1.0]:
-		box(head + Vector3(s * 0.028, 0.004, -0.002), Vector3(0.010, 0.026, 0.024), accent, 0.003)
 		var shoulder := hips + lean * Vector3(s * 0.044, 0.088, -0.004)
-		var elbow := hips + Vector3(s * 0.060, 0.042, -0.034)
-		bar(shoulder, elbow, 0.022, shirt)
-		bar(elbow, hips + Vector3(s * 0.026, 0.032, -0.088), 0.017, SKIN)
+		bar(shoulder, hips + Vector3(s * 0.060, 0.042, -0.034), 0.022, shirt)
 		bar(hips + Vector3(s * 0.021, 0.004, 0), hips + Vector3(s * 0.024, 0.0, -0.070), 0.026, CARPET.lightened(0.16))
+
+
+static func _neck(at: Vector3, index: int) -> Vector3:
+	return at + Vector3(0, 0.072, 0.078) + Basis(X, -0.16 - 0.07 * (index % 2)) * Vector3(0, 0.137, 0)
+
+
+## Hair and a headset, around the top of the neck.
+func _head(index: int) -> void:
+	box(Y * -0.006, Vector3(0.044, 0.044, 0.044), SKIN, 0.010)
+	box(Vector3(0, 0.012, 0.006), Vector3(0.052, 0.036, 0.046), HAIR[index], 0.012)
+	bar(Vector3(-0.027, 0.032, -0.002), Vector3(0.027, 0.032, -0.002), 0.008, accent)
+	for s: float in [-1.0, 1.0]:
+		box(Vector3(s * 0.028, 0.004, -0.002), Vector3(0.010, 0.026, 0.024), accent, 0.003)
+
+
+func _hand(at: Vector3, side: int) -> void:
+	var hips := at + Vector3(0, 0.072, 0.078)
+	bar(hips + Vector3(side * 0.060, 0.042, -0.034), hips + Vector3(side * 0.026, 0.032, -0.088), 0.017, SKIN)
 
 
 ## The dark block behind the wall of light: machines, cooling, and the masts on top.
