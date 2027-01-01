@@ -1,12 +1,14 @@
 extends RefCounted
-## A Skirmish that stands still. It answers every field and command the 0.11
-## and 0.12 contracts list for the screen, with a believable base on Highland
+## A Skirmish that stands still. It answers every field and command the contracts
+## from 0.11 to 0.13 list for the screen, with a believable base on Highland
 ## Reach, so the console can be drawn and tested without the real simulation.
 ##
 ## Scenes: "opening" is the first minute, "base" a busy war with 30 buildings,
 ## "blackout" the same base after losing its plants, "poor" the same with an
 ## empty bank, "signals" the base with a Bureau, a Lab, a Terminal and hackers
-## at work on both sides. `complete` adds every building planned after 0.12.
+## at work on both sides, "air" the base with two Airfields, a wing in every
+## state of flight and guns that aim up. `complete` adds every building planned
+## after 0.13.
 const Roster = preload("res://tests/support/roster.gd")
 const Operations = preload("res://game/catalogs/operations.gd")
 const Projects = preload("res://game/catalogs/projects.gd")
@@ -24,8 +26,11 @@ const BASE := [
 	["shield", 2, 700, 230], ["bunker", 2, 1060, -210], ["depot", 1, 280, 90], ["gate", 1, 1150, 0], ["cannon", 1, -880, 80],
 ]
 ## Kinds that arrive after 0.11, so a complete roster has some of each to show.
-const MORE := [["lab", 1, -760, 330], ["airfield", 2, -560, 520], ["shipyard", 1, -860, -330], ["bureau", 1, -300, -620], ["satellite", 1, -980, -120]]
+const MORE := [["lab", 1, -760, 330], ["shipyard", 1, -860, -330], ["bureau", 1, -300, -620], ["satellite", 1, -980, -120]]
 const SIGNALS := [["bureau", 3, -300, -620], ["lab", 2, -760, 330], ["freight", 2, -560, 620], ["veil", 1, -60, -520], ["power", 3, -900, 420], ["power", 3, -1050, 300]]
+
+const WING := [["airfield", 3, -620, 760], ["airfield", 1, -1020, 620], ["flak", 2, 1080, 340], ["skyguard", 2, 200, -520], ["skyguard", 1, 980, -560],
+	["power", 3, -900, 420], ["power", 3, -1050, 300], ["power", 3, -900, -420], ["district", 3, -700, -600], ["district", 3, -860, -560]]
 
 
 class Orders extends RefCounted:
@@ -35,6 +40,7 @@ class Orders extends RefCounted:
 		"enabled": true, "reserve": 300, "alloy": 10, "priority": "city", "targets": {}, "levels": {},
 		"rebuild": true, "repair": true, "replace": false, "fill": true, "retreat": 40,
 		"hackers": 2, "watch": true, "guard": true, "strike": false, "siphon": 1500, "stock": [40, 200], "projects": ["mining", "ghost"],
+		"watch_at": Vector2(7600, 2400), "marks": [], "cover": 2,
 		"marked": [], "cuts": GROUPS.duplicate(), "plans": 2, "rally": Vector2(6500, 3700), "last": "Queued Tank    −450 credits    −6 alloy",
 	}
 
@@ -55,6 +61,7 @@ class Orders extends RefCounted:
 		data.notes = {
 			"hackers": "Waiting for a Signals Bureau", "watch": "Inside Headquarters", "guard": "Waiting for a free hacker",
 			"strike": "", "siphon": "Bank is above the limit", "stock": "Selling above 200", "projects": "Saving for Ghost Protocols",
+			"air_watch": "A drone is on its way", "marks": "Two jets on their way", "cover": "2 armed jets stay home",
 		}
 		data.reason = "Saving 240 more credits for Radar Station" if data.enabled else "Spending paused. Paid orders still finish."
 		return data
@@ -83,6 +90,13 @@ class Orders extends RefCounted:
 					"retreat": state.retreat = clampi(state.retreat + step * 5, 0, 80)
 					_: state.targets[which] = clampi(state.targets.get(which, 0) + step, 0, 99)
 			"preset": state.enabled = true
+			"watch_at": state.watch_at = NOWHERE
+			"cover": state.cover = clampi(int(which), 0, 6)
+			"mark":
+				if int(which) in state.marks:
+					state.marks.erase(int(which))
+				else:
+					state.marks.append(int(which))
 			"hack":
 				match which:
 					"watch", "guard", "strike": state[which] = not state[which]
@@ -123,8 +137,6 @@ class Party extends RefCounted:
 	var rate := 1.0
 	var size := 0
 	var orders := Orders.new()
-	## Not in the contract yet. The console copes without them.
-	var strike_ticks := 0
 	var lost := {}
 	## The sites with a crew at work.
 	var active := []
@@ -187,6 +199,38 @@ class Party extends RefCounted:
 	func mend(ids: Array, target: int) -> String: return _do(["mend", ids, target])
 	func capture(ids: Array, target: int) -> String: return _do(["capture", ids, target])
 	func refit(unit: int) -> String: return _do(["refit", unit])
+
+	func patrol(ids: Array, from: Vector2, to: Vector2) -> String: return _do(["patrol", ids, from, to])
+	func home(ids: Array) -> String: return _do(["home", ids])
+
+	func mark(target: int) -> String:
+		orders.state.marks.append(target)
+		return _do(["mark", target])
+
+	func unmark(target: int) -> String:
+		orders.state.marks.erase(target)
+		return _do(["unmark", target])
+
+	func watch_over(pos: Vector2) -> String:
+		orders.state.watch_at = pos
+		return _do(["watch_over", pos])
+
+	func armed_in(aircraft) -> int:
+		var u: Dictionary = game.find(aircraft) if aircraft is int else aircraft
+		if u.get("flight") != "parked":
+			return -1
+		if u.arms >= 1.0:
+			return 0
+		return ceili(u.cooldown if u.kind == "jet" else (1.0 - u.arms) * u.arm) if game.find(u.home).working else -1
+
+	func strike_ready() -> String:
+		if game.phase == "prep":
+			return "Declare war first"
+		var times: Array = game.units.filter(func(u): return u.owner == id and u.kind == "jet").map(armed_in).filter(func(left): return left >= 0)
+		times.sort()
+		if times.size() < 2:
+			return "Needs two jets on their pads"
+		return "Jets armed in %d s" % times[1] if times[1] else ""
 
 	func refit_cost(unit: int) -> Dictionary:
 		var u: Dictionary = game.find(unit)
@@ -367,6 +411,8 @@ func _init(scene := "base", complete := false) -> void:
 			player.alloy = 1
 		"signals":
 			_signals()
+		"air":
+			_air()
 	_scout()
 
 
@@ -410,6 +456,10 @@ func build(side: Party, kind: String, level: int, pos: Vector2) -> Dictionary:
 		"garrison": [], "links": [], "open": 0.0, "rally": NOWHERE, "mending": false, "style": "vale" if side == player else "cinder",
 		"breaches": [], "spell": {}, "project": "", "research": 0.0, "finished": [], "trade": "hold", "freight": [], "wait": "",
 	}
+	if stats.has("pads"):
+		b.merge({"pads": range(stats.pads).map(func(_i): return 0), "booked": []})
+	if stats.has("rounds"):
+		b.rounds = stats.rounds
 	structures.append(b)
 	if kind == "hq":
 		side.hq = b.id
@@ -436,7 +486,17 @@ func spawn(side: Party, kind: String, pos: Vector2, level := 1) -> Dictionary:
 		"mending": false, "retreating": false,
 	}
 	u.merge(s)
+	if s.layer == "air":
+		u.merge({"home": 0, "pad": -1, "flight": "flying", "arms": 1.0, "height": 1.0, "left": 0, "run": {}, "cooldown": 0.0})
 	units.append(u)
+	return u
+
+
+## An aircraft on its pad, or away from it with `flight` and an order in `more`.
+func base(u: Dictionary, field: Dictionary, pad: int, more := {}) -> Dictionary:
+	field.pads[pad] = u.id
+	u.merge({"home": field.id, "pad": pad, "flight": "parked", "height": 0.0}, true)
+	u.merge(more, true)
 	return u
 
 
@@ -494,6 +554,38 @@ func _signals() -> void:
 	refresh()
 	breach(of("power"), "blackout", 0.45)
 	breach(of("tesla"), "", 0.3)
+
+
+func _air() -> void:
+	var home: Vector2 = Terrain.START[0]
+	_place(player, WING, home)
+	var big := of("airfield")
+	var small: Dictionary = structures.filter(func(b): return b.kind == "airfield")[1]
+	var away := home + Vector2(2600, 300)
+	var order := func(type: String, target := 0, to := NOWHERE) -> Dictionary:
+		return {"type": type, "target": target, "pos": away, "to": to}
+	base(spawn(player, "jet", big.pos), big, 0)
+	base(spawn(player, "jet", big.pos), big, 1, {"arms": 0.0, "cooldown": 7.4})
+	base(spawn(player, "gunship", away), big, 2, {"flight": "flying", "height": 1.0, "arms": 0.6, "order": order.call("attack", of("cannon", "rival").id)}).hp = 250
+	base(spawn(player, "drone", away), big, 3, {"flight": "flying", "height": 1.0, "order": order.call("patrol", 0, home)})
+	big.queue = ["jet", "drone"]
+	big.progress = [0.35]
+	big.booked = [4, 5]
+	base(spawn(player, "jet", small.pos), small, 0, {"arms": 0.0, "cooldown": 11.2}).hp = 90
+	base(spawn(player, "jet", away), small, 1, {"flight": "flying", "height": 1.0, "arms": 0.0, "retreating": true, "order": order.call("attack", of("hq", "rival").id)})
+	var lost := spawn(player, "jet", home + Vector2(-1600, 900))
+	lost.merge({"flight": "circling", "left": 2520, "arms": 0.0, "retreating": true}, true)
+	spawn(player, "flaktrack", home + Vector2(1300, 200))
+	structures.filter(func(b): return b.kind == "skyguard")[0].rounds = 2
+	var empty: Dictionary = structures.filter(func(b): return b.kind == "skyguard")[1]
+	empty.merge({"rounds": 0, "cooldown": 5.6}, true)
+	for kind in ["power", "refinery"]:
+		var b := of(kind, "rival")
+		scouted[b.id] = b.duplicate(true)
+	player.orders.state.marks = [of("factory", "rival").id, of("power", "rival").id, of("cannon", "rival").id]
+	refresh()
+	alert("air", of("refinery"))
+	events.append({"type": "alert", "side": "player", "kind": "fuel", "id": lost.id, "pos": lost.pos})
 
 
 func collapse(b: Dictionary) -> void:
@@ -628,7 +720,6 @@ func _base(complete: bool) -> void:
 	var tank := of("tank")
 	tank.order = {"type": "guard", "target": 0, "pos": tank.pos}
 	_trucks()
-	player.strike_ticks = 1510
 	player.lost = {"scout": 3, "tank": 2, "rifle": 4, "cannon": 1, "truck": 1}
 	rival.lost = {"scout": 6, "tank": 5, "rifle": 2, "barracks": 1}
 

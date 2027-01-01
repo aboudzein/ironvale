@@ -721,8 +721,8 @@ func _truth() -> void:
 func _numbers() -> void:
 	var g := StandIn.new("base")
 	await _open(g)
-	for key in ["credits", "alloy", "supply", "demand", "crew_used", "crew_total", "builders_used", "builders_total", "per_minute", "strike_ticks"]:
-		g.player.set(key, g.player.get(key) + (135 if key in ["credits", "strike_ticks", "per_minute"] else 1))
+	for key in ["credits", "alloy", "supply", "demand", "crew_used", "crew_total", "builders_used", "builders_total", "per_minute"]:
+		g.player.set(key, g.player.get(key) + (135 if key in ["credits", "per_minute"] else 1))
 		await _agree("One more of " + key)
 	for kind in ["hq", "vanguard"]:
 		g.of(kind).hp *= 0.6

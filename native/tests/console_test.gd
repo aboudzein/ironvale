@@ -712,7 +712,7 @@ func _reach(height: int, complete: bool) -> void:
 	for kind in Rulebook.priced():
 		_check(found.has(kind), "%s takes more than two clicks at %d" % [kind, height])
 	_check(not found.has("hq"), "The headquarters is for sale")
-	_check(found.size() == (32 if complete else 22) + int(complete), "%d cards at %d" % [found.size(), height])
+	_check(found.size() == (32 if complete else 25) + int(complete), "%d cards at %d" % [found.size(), height])
 	if height >= 900:
 		_check(c.pages("city") == 1 and c.pages("military") == 1, "City and Military fit one page at %d" % height)
 	# Brackets walk through every page of every tab and come back.
@@ -1149,7 +1149,7 @@ func _real_match() -> void:
 	for pair in [[g.structures[0], twin.structures[0]], [g.units[0], twin.units[0]], [g.trucks[0], twin.trucks[0]]]:
 		for key in pair[1]:
 			_check(pair[0].has(key), "The stand-in invents " + key)
-	for key in ["id", "name", "hq", "credits", "alloy", "supply", "demand", "dark", "crew_used", "crew_total", "builders_used", "builders_total", "earned", "per_minute", "size", "orders", "strike_ticks"]:
+	for key in ["id", "name", "hq", "credits", "alloy", "supply", "demand", "dark", "crew_used", "crew_total", "builders_used", "builders_total", "earned", "per_minute", "size", "orders"]:
 		_check(key in g.player and key in twin.player, "Both sides of the stand-in need " + key)
 
 

@@ -15,10 +15,6 @@ const BUILDINGS := {
 		"class": "city", "needs": ["lab"], "text": "Powers a huge base. Deals 1,500 damage around it when it is destroyed.",
 		"adds": ["400 power", "550 power", "700 power"], "facts": [["POWER", "power"], ["BLAST", "blast"]],
 		"jobs": {"power": {"power": [-400, -550, -700], "blast": 1500}}},
-	"airfield": {"name": "Airfield", "tab": "military", "order": 60, "price": 1400, "power": 35, "radius": 135.0, "sight": 450.0,
-		"class": "military", "needs": ["radar", "factory"], "text": "Flies drones, jets and gunships.",
-		"adds": ["Two pads", "Four pads and Gunships", "Six pads"], "facts": [["PADS", "pads"]],
-		"jobs": {"produce": {"units": ["drone", "jet", "gunship"], "lines": 1}, "pads": {"pads": [2, 4, 6]}}},
 	"shipyard": {"name": "Shipyard", "tab": "military", "order": 70, "price": 1400, "power": 30, "radius": 110.0, "sight": 450.0,
 		"class": "military", "needs": ["radar", "factory"], "text": "Launches boats, submarines and landing craft.",
 		"adds": ["Patrol Boats and Landing Craft", "Submarines", "Missile Frigates"], "facts": [["LINES", "lines"]],
@@ -35,14 +31,6 @@ const BUILDINGS := {
 		"class": "military", "needs": ["lab"], "text": "Makes everything in a circle untouchable for a moment.",
 		"adds": ["12 seconds", "15 seconds", "18 seconds"], "facts": [["SECONDS", "lasts"], ["RANGE", "range"]],
 		"jobs": {"bastion": {"lasts": [12, 15, 18], "range": 350}}},
-	"flak": {"name": "Flak Battery", "tab": "defense", "order": 120, "price": 400, "power": 10, "radius": 62.0, "sight": 450.0,
-		"class": "defense", "needs": ["barracks"], "text": "Breaks up groups of aircraft nearby.",
-		"adds": ["350 range", "Fires a third faster", "420 range"], "facts": [["DAMAGE", "damage"], ["RANGE", "range"]],
-		"jobs": {"weapon": {"weapon": "flak", "damage": 25, "range": [350, 350, 420], "interval": [0.5, 0.33, 0.33]}}},
-	"skyguard": {"name": "Skyguard Battery", "tab": "defense", "order": 130, "price": 900, "power": 25, "radius": 66.0, "sight": 450.0,
-		"class": "defense", "needs": ["radar"], "text": "Reaches single aircraft far away.",
-		"adds": ["Four missiles", "Six missiles", "Eight missiles"], "facts": [["DAMAGE", "damage"], ["RANGE", "range"]],
-		"jobs": {"weapon": {"weapon": "flak", "damage": 180, "range": 800, "interval": 0.8, "rounds": [4, 6, 8]}}},
 	"coastal": {"name": "Coastal Battery", "tab": "defense", "order": 140, "price": 900, "power": 20, "radius": 70.0, "sight": 450.0,
 		"class": "defense", "needs": ["radar"], "text": "Hits ships from land and hears submarines.",
 		"adds": ["220 damage at 900 range", "Hears submarines", "A second barrel"], "facts": [["DAMAGE", "damage"], ["RANGE", "range"]],
@@ -53,10 +41,6 @@ const BUILDINGS := {
 		"jobs": {"intercept": {"rounds": [3, 4, 5], "range": 500}}},
 }
 const UNITS := {
-	"flaktrack": ["Flak Track", "factory", 2, 25, 400, 5, 2, 220, 170, 320, 30, 0.6, "light", "flak", [], "Covers a column from the air."],
-	"drone": ["Recon Drone", "airfield", 1, 10, 250, 2, 0, 60, 260, 0, 0, 0.0, "air", "", [], "Watches a place."],
-	"jet": ["Strike Jet", "airfield", 1, 20, 900, 8, 1, 240, 620, 60, 600, 12.0, "air", "siege", [], "One heavy pass on a building."],
-	"gunship": ["Gunship", "airfield", 2, 30, 1100, 10, 2, 420, 320, 260, 40, 0.6, "air", "rocket", [], "Stays over a fight."],
 	"patrol": ["Patrol Boat", "shipyard", 1, 10, 450, 5, 1, 300, 200, 260, 22, 0.5, "ship", "shell", [], "Fast, and finds submarines."],
 	"landing": ["Landing Craft", "shipyard", 1, 20, 500, 5, 1, 450, 130, 0, 0, 0.0, "ship", "", [], "Carries four ground units."],
 	"submarine": ["Submarine", "shipyard", 2, 30, 900, 10, 2, 350, 110, 300, 160, 4.0, "ship", "torpedo", [], "Attacks ships and rigs unseen."],
@@ -112,7 +96,7 @@ class Units extends Book:
 		return spec(id).price / RATE
 
 
-## `complete` adds every building planned after 0.12, which makes 32.
+## `complete` adds every building planned after 0.13, which makes 32.
 static func structures(complete := false) -> Structures:
 	var book := Structures.new()
 	for id in Buildings.ids():
