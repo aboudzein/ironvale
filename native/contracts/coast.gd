@@ -236,3 +236,18 @@ func connected(world: Vector2, shapes: Array, a: Vector2, b: Vector2) -> bool:
 				if ((p - center) / radius).length_squared() < 1:
 					grid.set_point_solid(Vector2i(x, y))
 	return not grid.get_id_path(Vector2i(a / cell), Vector2i(b / cell)).is_empty()
+
+
+# Thin spits and islands must stop a smoothed path even if both endpoints
+# are open. The inputs and the edges here are already in ground coordinates.
+func clear(a: Vector2, b: Vector2, radius: float) -> bool:
+	var lo := a.min(b) - Vector2.ONE * radius
+	var hi := a.max(b) + Vector2.ONE * radius
+	for edge: Edge in _edges:
+		if maxf(edge.a.x, edge.b.x) < lo.x or minf(edge.a.x, edge.b.x) > hi.x \
+				or maxf(edge.a.y, edge.b.y) < lo.y or minf(edge.a.y, edge.b.y) > hi.y:
+			continue
+		var points := Geometry2D.get_closest_points_between_segments(a, b, edge.a, edge.b)
+		if points[0].distance_squared_to(points[1]) < radius * radius:
+			return false
+	return true

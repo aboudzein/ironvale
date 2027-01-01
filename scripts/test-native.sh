@@ -25,6 +25,7 @@ suites=(
   coast
   skirmish_catalogs
   skirmish_air
+  skirmish_sea
   skirmish_anti_air
   skirmish_sorties
   skirmish_flight

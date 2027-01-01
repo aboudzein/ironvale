@@ -16,6 +16,7 @@ var _bounds := Rect2i(Vector2i.ZERO, Vector2i((Terrain.WORLD / CELL).ceil()))
 var _grid: AStarGrid2D
 var _obstacles: Array[Vector3] = []
 var _radius: float
+var _sea := false
 
 
 func _init(buildings: Array, radius: float) -> void:
@@ -36,15 +37,16 @@ func _prepare_grid() -> void:
 	if _revision != Terrain.revision:
 		_land.clear()
 		_revision = Terrain.revision
-	if not _land.has(_radius):
+	var key := -_radius if _sea else _radius
+	if not _land.has(key):
 		var solid: Array[Vector2i] = []
 		for y in _bounds.size.y:
 			for x in _bounds.size.x:
 				var id := Vector2i(x, y)
-				if Terrain.blocked(_grid.get_point_position(id), _radius + 5.0):
+				if _terrain_blocked(_grid.get_point_position(id), _radius + 5.0):
 					solid.append(id)
-		_land[_radius] = solid
-	for id: Vector2i in _land[_radius]:
+		_land[key] = solid
+	for id: Vector2i in _land[key]:
 		_grid.set_point_solid(id)
 	for b in _obstacles:
 		var center := Vector2(b.x, b.y)
@@ -58,8 +60,12 @@ func _prepare_grid() -> void:
 					_grid.set_point_solid(id)
 
 
+func _terrain_blocked(p: Vector2, radius: float) -> bool:
+	return not Terrain.afloat(p, radius) if _sea else Terrain.blocked(p, radius)
+
+
 func _open(p: Vector2) -> bool:
-	if Terrain.blocked(p, _radius):
+	if _terrain_blocked(p, _radius):
 		return false
 	for b in _obstacles:
 		if Terrain.distance(p, Vector2(b.x, b.y)) < b.z:
@@ -89,7 +95,7 @@ func _visible(a: Vector2, b: Vector2) -> bool:
 			return false
 	var samples := ceili(start.distance_to(end) / 8.0)
 	for i in range(1, samples):
-		if Terrain.blocked(a.lerp(b, float(i) / samples), _radius + 0.5):
+		if _terrain_blocked(a.lerp(b, float(i) / samples), _radius + 0.5):
 			return false
 	return true
 

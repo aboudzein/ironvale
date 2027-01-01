@@ -201,7 +201,7 @@ static func _site(g: Game, side, row: Dictionary, ignore := 0) -> Dictionary:
 	if not Check.building(row, b) or not Air.site(row, b):
 		return {}
 	for p in b.slots:
-		if Terrain.blocked(p, b.radius):
+		if not Game.Builders.Harbor.fits(Buildings.spec(b.kind), p, b.angle):
 			return {}
 		for other in g.structures:
 			if other.id == b.id or other.id == ignore:

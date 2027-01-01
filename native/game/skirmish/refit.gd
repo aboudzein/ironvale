@@ -6,7 +6,7 @@ const DURATION := [4, 6]
 
 
 static func cost(u: Dictionary) -> Dictionary:
-	if not u.has("order") or u.layer == "air" or u.level >= 3 or u.armor == "soldier" or u.kind == "vanguard":
+	if not u.has("order") or u.layer != "ground" or u.level >= 3 or u.armor == "soldier" or u.kind == "vanguard":
 		return {}
 	var spec := Units.spec(u.kind)
 	var scale := 0.5 if u.level == 1 else 1.0

@@ -166,6 +166,10 @@ func plan(kind: String, pos: Vector2, angle := 0.0) -> String:
 	var issue := Builders.problem(side.game, side, kind, pos, angle, [], true)
 	if issue != "":
 		return issue
+	if Buildings.spec(kind).has("site"):
+		var snapped := Builders.Harbor.snap(side, kind, pos, angle)
+		pos = snapped.pos
+		angle = snapped.angle
 	for p in Wall.slots(kind, pos, angle):
 		for other in plans:
 			for q in Wall.slots(other.kind, other.pos, other.angle):

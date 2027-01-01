@@ -91,6 +91,9 @@ func _init(options := {}, site := Rules.IDLE, restoring := false) -> void:
 # A rebuilt match gets the same grids from its layout. No cached search
 # results or mutable AStar state belong in a checkpoint.
 func prepare_routes() -> void:
+	if Terrain.coastal:
+		for kind in Units.ids("shipyard"):
+			planner(player.id, Units.spec(kind).radius, 0, true)
 	for s in sides:
 		for radius in [26.0, 40.0, 30.0]:
 			planner(s.id, radius)
@@ -109,10 +112,12 @@ func assault_planner(owner: String, radius: float, ignore: int) -> Routes:
 	return routes
 
 
-func planner(owner: String, radius: float, ignore := 0) -> Routes:
-	var key := Vector2(radius, 0 if owner == "player" else 1)
+func planner(owner: String, radius: float, ignore := 0, sea := false) -> Routes:
+	# Ships use the same obstacles for both sides. A submarine and a tank
+	# share a radius, so water needs its own key in both route caches.
+	var key := Vector2(radius, 2 if sea else (0 if owner == "player" else 1))
 	if not _planners.has(key):
-		var routes := Routes.new([], radius)
+		var routes := Routes.new([], radius, "", sea)
 		routes.prepare()
 		_planners[key] = routes
 	var routes: Routes = _planners[key]
@@ -130,6 +135,10 @@ func enemy(owner: String) -> Faction:
 
 func sees(pos: Vector2) -> bool:
 	return player.sees(pos)
+
+
+func shows(record: Dictionary) -> bool:
+	return player.shows(record)
 
 
 func detected(pos: Vector2) -> bool:
@@ -175,7 +184,7 @@ func structure(s: Faction, kind: String, pos: Vector2, angle := 0.0, ready := tr
 	var spec := Buildings.spec(kind)
 	var stats := Buildings.stats(kind)
 	var b := {
-		"kind": kind, "pos": pos, "angle": angle, "radius": spec.radius, "armor": "building",
+		"kind": kind, "pos": pos, "angle": angle, "radius": spec.radius, "armor": spec.get("hull", "building"),
 		"level": 1, "hp": stats.health, "max_hp": stats.health, "ready": false,
 		"work": 0.0, "raising": 1, "spent": 0, "on": true, "powered": false, "working": false,
 		"why": "Under construction", "wait": "", "stats": stats, "jobs": spec.jobs,
@@ -188,6 +197,8 @@ func structure(s: Faction, kind: String, pos: Vector2, angle := 0.0, ready := tr
 		"breaches": [], "spell": {}, "applied": [], "project": "", "research": 0.0, "finished": [],
 		"trade": "hold", "freight": [], "replacements": 0,
 	}
+	if b.jobs.has("dock"):
+		b.dock = []
 	if b.jobs.has("pads"):
 		b.pads = []
 		b.booked = []

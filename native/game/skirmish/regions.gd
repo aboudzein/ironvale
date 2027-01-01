@@ -6,6 +6,7 @@ var _runs := []
 var _dirty := {}
 var _roots := PackedInt32Array()
 var _width := 0
+var _largest := -1
 
 
 func _init(grid: AStarGrid2D) -> void:
@@ -41,6 +42,7 @@ func _root(i: int) -> int:
 
 
 func _join() -> void:
+	_largest = -1
 	var previous := PackedInt32Array()
 	for row: PackedInt32Array in _runs:
 		var j := 0
@@ -90,3 +92,17 @@ func extent(grid: AStarGrid2D, cells: Array) -> Rect2i:
 				var span := Rect2i(row[i] - y * _width, y, row[i + 1] - row[i], 1)
 				area = area.merge(span) if area.has_area() else span
 	return area
+
+
+func largest(grid: AStarGrid2D, cell: Vector2i) -> bool:
+	_refresh(grid)
+	if _largest == -1:
+		var sizes := {}
+		for row: PackedInt32Array in _runs:
+			for i in range(0, row.size(), 2):
+				var root := _root(row[i])
+				sizes[root] = sizes.get(root, 0) + row[i + 1] - row[i]
+		for root in sizes:
+			if _largest == -1 or sizes[root] > sizes[_largest]:
+				_largest = root
+	return _component(cell) == _largest

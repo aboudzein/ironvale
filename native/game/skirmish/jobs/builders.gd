@@ -4,6 +4,7 @@ extends RefCounted
 const Buildings = preload("res://game/catalogs/structures.gd")
 const Power = preload("power.gd")
 const Terrain = preload("res://game/terrain.gd")
+const Harbor = preload("harbor.gd")
 const Wall = preload("wall.gd")
 
 
@@ -22,6 +23,12 @@ static func problem(g, side, kind: String, pos: Vector2, angle: float, replace: 
 		return "Match complete"
 	if spec.is_empty() or kind == "hq" or not is_finite(angle):
 		return "Invalid structure"
+	if spec.has("site"):
+		var point := Harbor.snap(side, kind, pos, angle)
+		if point.has("error"):
+			return point.error
+		pos = point.pos
+		angle = point.angle
 	if not side.intel.known(pos):
 		return "Scout this area first"
 	var needs := missing(side, kind)
@@ -34,8 +41,12 @@ static func problem(g, side, kind: String, pos: Vector2, angle: float, replace: 
 	var hidden := false
 	var fort := kind in ["wall", "gate"]
 	for p in Wall.slots(kind, pos, angle):
-		if Terrain.blocked(p, spec.radius):
-			return "Terrain obstructed"
+		if not Harbor.fits(spec, p, angle):
+			return "Build it on the shore" if spec.get("site") == "shore" else "Terrain obstructed"
+		if spec.get("site") == "shore" and not Harbor.exit_clear(g, side, p, angle):
+			return "No way out to sea"
+		if placing and spec.get("site") == "deposit" and g.ruins.any(func(r): return r.pos == p and r.get("burn", 0) > 0):
+			return "Cannot build here"
 		for i in Terrain.SUPPLIES.size():
 			if i not in g.claimed and Terrain.distance(p, Terrain.SUPPLIES[i]) < spec.radius + 40:
 				return "Collect supplies first"
@@ -59,8 +70,8 @@ static func problem(g, side, kind: String, pos: Vector2, angle: float, replace: 
 		if planning:
 			continue
 		for u in g.units:
-			if u.layer == "ground" and not u.inside and Terrain.distance(u.pos, p) < spec.radius + u.radius:
-				if u.owner == side.id or side.sees(u.pos):
+			if u.layer != "air" and not u.inside and Terrain.distance(u.pos, p) < spec.radius + u.radius:
+				if side.shows(u):
 					return "Unit in the way"
 				hidden = true
 	if placing and hidden:
@@ -78,6 +89,10 @@ static func place(g, side, kind: String, points: Array, angle: float) -> String:
 		var error := problem(g, side, kind, p, angle, replace, false, true)
 		if error != "":
 			return error
+	if Buildings.spec(kind).has("site"):
+		var snapped := Harbor.snap(side, kind, points[0], angle)
+		points = [snapped.pos]
+		angle = snapped.angle
 	var cost := Buildings.price(kind) * points.size()
 	if side.credits < cost:
 		return "Insufficient credits"

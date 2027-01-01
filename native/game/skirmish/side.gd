@@ -66,6 +66,8 @@ var field_records := []
 var field := Targets.new([])
 var sky := Targets.new([])
 var aircraft := []
+var ships := []
+var sea_until := 0
 var siren_until := 0
 var intel := Fog.new()
 var outposts := []
@@ -87,6 +89,25 @@ func sees(pos: Vector2) -> bool:
 	return intel.visible(pos)
 
 
+func shows(record: Dictionary) -> bool:
+	if record.get("owner") == id:
+		return true
+	return not record.get("hidden", false) and not record.get("inside", 0) \
+			and (traced.has(record.get("id", 0)) or sees(record.pos))
+
+
+func offshore_deposits() -> Array:
+	return Builders.Harbor.deposits(self)
+
+
+func in_reach(unit_id: int) -> int:
+	var u: Dictionary = game.find(unit_id)
+	if u.get("owner") != id or not u.has("order") or not u.damage or u.inside or u.refitting:
+		return 0
+	var t: Dictionary = game.Weapon._choose(game, u, u, true)
+	return t.id if t and shows(t) else 0
+
+
 func detected(pos: Vector2) -> bool:
 	return sees(pos) or Radar.contact(self, pos)
 
@@ -96,9 +117,9 @@ func detected(pos: Vector2) -> bool:
 func contacts() -> Array:
 	var result := []
 	for u in game.units + game.trucks:
-		if u.owner == id or u.get("inside", 0):
+		if u.owner == id or u.get("inside", 0) or u.get("hidden", false):
 			continue
-		if sees(u.pos) or traced.has(u.id):
+		if shows(u):
 			result.append({"pos": u.pos, "id": u.id, "kind": u.kind})
 		elif Radar.contact(self, u.pos):
 			result.append({"pos": u.pos, "id": 0, "kind": ""})

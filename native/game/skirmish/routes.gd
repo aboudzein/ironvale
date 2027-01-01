@@ -185,6 +185,8 @@ func configure(g, owner: String, ignore: int, friendly_only := false) -> void:
 	_obstacles.clear()
 	_gates.clear()
 	for b in g.structures:
+		if _sea and b.fort:
+			continue
 		if friendly_only and b.owner != owner:
 			continue
 		if b.id == ignore or (b.jobs.has("gate") and b.working and (b.owner == owner or b.spell.has("open"))):
@@ -241,6 +243,8 @@ func _visible(a: Vector2, b: Vector2) -> bool:
 func _clear(a: Vector2, b: Vector2, leaving: Array) -> bool:
 	var start := a * Terrain.GROUND
 	var end := b * Terrain.GROUND
+	if Terrain.coastal and not Terrain._coast.clear(start, end, _radius):
+		return false
 	var lo := a.min(b)
 	var hi := a.max(b)
 	for obstacle in _obstacles:
@@ -276,7 +280,8 @@ static func obstacles(game, owner: String, ignore := 0) -> Array:
 	return result
 
 
-func _init(layout: Array, radius: float, attacker := "") -> void:
+func _init(layout: Array, radius: float, attacker := "", at_sea := false) -> void:
+	_sea = at_sea
 	var solid := []
 	for b in layout:
 		if attacker != "" and b.owner != attacker:
@@ -377,3 +382,41 @@ static func approach(origin: Vector2, path: Array, goal: Vector2, reach: float) 
 		result.append(p)
 		origin = p
 	return result
+
+
+func open_sea(pos: Vector2) -> bool:
+	if not _open(pos):
+		return false
+	var cell := super._anchor(pos)
+	return cell != INVALID and _regions.largest(_grid, cell)
+
+
+# A gun can reach across the beach even when its target is on a different
+# grid. Pick one reachable firing position before asking AStar for a route.
+func firing_path(origin: Vector2, goal: Vector2, reach: float) -> Array:
+	if Terrain.distance(origin, goal) <= reach:
+		return [origin]
+	var direction := ((origin - goal) * Terrain.GROUND).normalized()
+	var near := goal + direction * reach / Terrain.GROUND
+	if _open(near) and _visible(origin, near):
+		return [near]
+	var first := super._anchor(origin)
+	if first == INVALID:
+		return []
+	var center := Vector2i(goal / CELL)
+	var extent := ceili(reach / CELL.x) + 1
+	var best := INF
+	var point := Vector2.INF
+	for y in range(maxi(0, center.y - extent), mini(_bounds.size.y, center.y + extent + 1)):
+		for x in range(maxi(0, center.x - extent), mini(_bounds.size.x, center.x + extent + 1)):
+			var cell := Vector2i(x, y)
+			if _grid.is_point_solid(cell):
+				continue
+			var p := _grid.get_point_position(cell)
+			if Terrain.distance(p, goal) > reach:
+				continue
+			var d := Terrain.distance(p, origin)
+			if d < best and _regions.connected(_grid, first, cell):
+				point = p
+				best = d
+	return route(origin, point) if point.is_finite() else []
