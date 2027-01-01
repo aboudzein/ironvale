@@ -32,6 +32,7 @@ func _run() -> void:
 		for kind in KINDS:
 			for level in [1, 3]:
 				_building(kind, level, style)
+				_far(kind, level, style)
 	_turret()
 	_strip()
 	_lines()
@@ -86,6 +87,31 @@ func _building(kind: String, level: int, style: String) -> void:
 		if part.visible:
 			_check(box.grow(0.01).encloses(_place(model, part) * part.mesh.get_aabb()), "%s: %s can be cut off at the edge of the screen" % [label, part.name])
 	model.free()
+
+
+func _far(kind: String, level: int, style: String) -> void:
+	var label := "%s %d %s from afar" % [kind, level, style]
+	var model := Library.still(kind, level, style)
+	var twin := Library.still(kind, level, style)
+	var painted := _parts(model).filter(func(part): return part.mesh is ArrayMesh and not part.material_override and part.mesh.surface_get_material(0) == Coat.stock())
+	_check(painted.size() == 1 and painted[0].name == "Body" and painted[0].mesh == twin.get_node("Body").mesh, label + " is not one shared mesh")
+	_check(model.has_node("Flag") == (style == "cinder"), label + " flies the wrong flag")
+	_check(not model.has_node("Whole") and Library.rests(model, {"working": true}), label + " still has to be moved")
+	var full := Library.structure(kind, level, style)
+	_check(absf(painted[0].mesh.get_aabb().end.y - _height(full)) < 0.25, label + " has another height")
+	Library.animate(model, 4.0, {"working": false})
+	var coat := Coat.new(model)
+	coat.wear(0.4, 0.0, 1.0)
+	_check(painted[0].get_instance_shader_parameter("hurt") == Vector4(0.4, 0.0, 1.0, 0.0), label + " cannot burn or go dark")
+	coat.off()
+	for each in [model, twin, full]:
+		each.free()
+
+
+func _height(model: Node3D) -> float:
+	Library.animate(model, 1.0, {"working": true})
+	return _parts(model).filter(func(part): return part.visible and part.mesh is ArrayMesh).reduce(func(top: float, part) -> float:
+		return maxf(top, (_place(model, part) * part.mesh.get_aabb()).end.y), 0.0)
 
 
 # The field turns guns itself, without posing the rest of the building.

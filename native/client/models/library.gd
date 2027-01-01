@@ -5,6 +5,7 @@ extends RefCounted
 ## here reads the simulation. Callers describe what to show in a state dictionary.
 const Arsenal = preload("res://client/models/arsenal.gd")
 const Cinder = preload("res://client/models/cinder.gd")
+const Coat = preload("res://client/models/coat.gd")
 const Forge = preload("res://client/models/forge.gd")
 const Lumen = preload("res://client/models/lumen.gd")
 const Whole = preload("res://client/models/whole.gd")
@@ -26,6 +27,7 @@ static var sprites := {}
 static var tints := {}
 static var _files := {}
 static var _parts := {}
+static var _stills := {}
 
 
 static func _file(folder: String, id: String) -> GDScript:
@@ -52,6 +54,50 @@ static func structure(kind: String, level := 1, style := "vale") -> Node3D:
 			# What shines from inside a building throws no shadow anyone could see.
 			if part is MeshInstance3D and not part.has_meta(&"joined") and (part.name in INNER or part.mesh.surface_get_material(0) == Lumen.gleam()):
 				part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return model
+
+
+## A building seen from far away: everything painted is one mesh, held in the pose
+## of a working day, and nothing is left to animate. Screens, glass, slag, banners
+## and the flag keep the nodes and names they have in structure().
+##
+##   darkness   `working` in animate() switches screens off. Coat and Wear dim,
+##              burn and blacken it like any other model.
+##   guns       stay pointed the way they were built, and nothing recoils
+##   squads     soldiers, cargo and hooks are part of the mesh. So a building site,
+##              an upgrade and a ruin need structure(), which can leave them out
+##   projects   a Lab shows empty bays, and no ring climbs the mast of a Bureau
+##
+## Walls and gates have no far version. They are drawn in rows already.
+static func still(kind: String, level := 1, style := "vale") -> Node3D:
+	var model := _model(kind, level, style)
+	_pose(model, 1.0, {"working": true})
+	var gone := []
+	var pieces := []
+	for part in model.find_children("*", "MeshInstance3D", true, false):
+		if not part.mesh is ArrayMesh or part.material_override:
+			continue
+		# A battery's barrels have a material of their own, which only moves them.
+		var painted: bool = part.mesh.surface_get_material(0) == Coat.stock() or part.name == &"Turret"
+		var flash: bool = part.name.begins_with("Arc") or part.name.begins_with("Sparks")
+		if painted and part.visible:
+			pieces.append([part.mesh, part.transform if part.get_parent() == model else part.get_parent().transform * part.transform])
+		if painted or flash or not part.visible:
+			gone.append(part)
+	var key := [sprites.get(kind, kind), level, style, tints.get(kind)]
+	if not _stills.has(key):
+		_stills[key] = Whole.merge(pieces)
+	for part in gone:
+		if is_instance_valid(part):
+			part.free()
+	var body := MeshInstance3D.new()
+	body.name = "Body"
+	body.mesh = _stills[key]
+	model.add_child(body)
+	model.move_child(body, 0)
+	model.set_meta(&"still", true)
+	model.remove_meta(&"rig")
+	model.remove_meta(&"bloom")
 	return model
 
 
@@ -94,6 +140,11 @@ static func height(kind: String, level := 1) -> float:
 ## The same time and state always give the same pose, so a paused or reloaded
 ## game shows the picture it left.
 static func animate(model: Node3D, time: float, state: Dictionary) -> void:
+	if model.has_meta(&"still"):
+		var screens := model.get_node_or_null(^"Screens") as GeometryInstance3D
+		if screens:
+			screens.set_instance_shader_parameter(&"feed", Vector3(1.0, state.get("hackers", 0), float(state.get("working", false))))
+		return
 	_pose(model, time, state)
 	if model.has_meta(&"whole"):
 		model.get_meta(&"whole").update()
@@ -117,6 +168,8 @@ static func _pose(model: Node3D, time: float, state: Dictionary) -> void:
 ## True when this model would look the same a moment later, as long as its state
 ## does. Callers can then leave it alone. A file of its own answers for itself.
 static func rests(model: Node3D, state: Dictionary) -> bool:
+	if model.has_meta(&"still"):
+		return true
 	if model.has_meta("file"):
 		var file: GDScript = model.get_meta("file")
 		return file.has_method("rests") and file.rests(state)
