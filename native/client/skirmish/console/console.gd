@@ -553,6 +553,8 @@ func hear(events: Array) -> void:
 			stack.stir()
 		if event.type == "hack" and event.get("side", side.id) == side.id:
 			Tray.hear(self, event)
+			# A connection can end between turns of the tray and the reading.
+			stack.answer()
 		elif event.type == "trade" and event.get("side", side.id) == side.id:
 			Freight.hear(self, event)
 		if event.type in ["destroy", "collapse", "truck_lost"] and event.has("side"):
@@ -600,13 +602,15 @@ func still(key: String) -> String:
 		"alert": there = alerts.notes.any(func(note): return note.key == key)
 		"train", "cancel_job", "upgrade", "sell", "switch", "repair", "halt", "rally", "leave", "research", "abandon", "trade": there = h.view.sites.any(_ours)
 		"op": there = not seated().is_empty()
-		"hacker", "unhack", "dismiss": there = hackers().any(func(each): return each.id == id)
+		"hacker", "dismiss": there = hackers().any(func(each): return each.id == id)
+		"unhack": there = hackers().any(func(each): return each.id == id and each.op != "")
 		"recruit": there = _ours(id)
 		"wake": there = _ours(id) and not game.find(id).on
 		"shut": there = _ours(id) and not game.find(id).breaches.is_empty()
 		"defend": there = alerts.notes.any(func(note):
 			return note.kind == "breach" and _ours(note.id) and not game.find(note.id).breaches.is_empty())
-		"incoming": there = not _reports.is_empty()
+		"incoming": there = hackers().any(func(each):
+			return _reports.has(each.id) and each.op == "investigate" and each.state == "connected")
 		"refit", "hold", "guard", "enter", "mend", "capture": there = h.view.army.any(_ours)
 	return key if there else "block"
 

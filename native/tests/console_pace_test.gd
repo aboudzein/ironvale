@@ -90,6 +90,7 @@ func _run() -> void:
 	await _wires()
 	await _desks()
 	await _intruder_left()
+	await _lost_reading()
 	await _battle()
 	hud.free()
 	Rulebook.structures = Rulebook.Buildings
@@ -766,3 +767,26 @@ func _intruder_left() -> void:
 	await _frame()
 	_check(warning.notes.is_empty() and not _region("defend").has_area(), "The break-in should disappear on the first frame after leaving")
 	await _frames(4)
+
+
+func _lost_reading() -> void:
+	var stage := Stage.new("highland-reach")
+	stage.put("player", "hq", 0, 0)
+	stage.put("player", "power", -250, 0)
+	var desk := stage.put("player", "bureau", 250, 0)
+	stage.put("rival", "hq", 1200, 0)
+	var plant := stage.put("rival", "power", 700, 0)
+	var agent := stage.hacker(desk, "investigate", plant, "connected")
+	stage.open()
+	var g := stage.game
+	await _open(g)
+	var key := "unhack/%d" % agent.id
+	var button := _region(key)
+	_check(button.has_area() and _says("reading", "READING THE ENEMY"), "An investigator has a reading and a leave button")
+	g.Weapon.hit(g, plant, plant.hp, g.player.hq)
+	g.Weapon.resolve(g)
+	_check(agent.op == "" and hud.hit(button.get_center()) == "block", "A broken connection cannot be told to leave")
+	hud.console.hear(g.events)
+	await _frame()
+	_check(hud.console.readings().is_empty() and not _says("reading", "READING THE ENEMY"), "Stop displaying a reading when its target falls")
+	_check(not _region(key).has_area() and _says("tray", "destroyed"), "Show the reason for disconnecting in place of the leave button")
