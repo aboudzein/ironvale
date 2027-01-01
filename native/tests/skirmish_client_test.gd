@@ -277,7 +277,7 @@ func _construction() -> void:
 	kinds.erase("hq")
 	kinds.erase("wall")
 	kinds.erase("gate")
-	_check(kinds.size() == 20, "Every building, plus the wall and gate")
+	var completed := {"hq": true, "wall": true, "gate": true}
 	var sizes := [Vector2i(1280, 720), Vector2i(1600, 900), Vector2i(1920, 1080)]
 	while kinds:
 		var index := kinds.find_custom(func(k): return side.missing(k).is_empty())
@@ -302,7 +302,9 @@ func _construction() -> void:
 				and side.credits == before - Buildings.price(kind), "Place " + kind + " in two clicks")
 		g.update(Buildings.seconds(kind) + Game.TICK)
 		_check(b.ready, "Finish " + kind)
+		completed[b.kind] = b.ready
 		await _drawn()
+	_check(Buildings.ids().all(func(kind): return completed.get(kind, false)), "Every building, plus the wall and gate")
 	await _wall_and_gate()
 
 
