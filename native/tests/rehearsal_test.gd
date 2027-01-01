@@ -57,7 +57,11 @@ func _rehearse() -> void:
 	var field := _raise(game)
 	var frames := 0
 	var covered := true
+	var bar := 0.0
+	var fills := true
 	while field.warm():
+		fills = fills and field._curtain.share >= bar and (frames > 0 or field._curtain.share == 0.0)
+		bar = field._curtain.share
 		field.present(Marks.blank(), [], TICK)
 		_known.merge(Looks.of(field))
 		covered = covered and field._curtain != null and field._curtain.visible and field.get_child(-1) == field._curtain
@@ -66,6 +70,7 @@ func _rehearse() -> void:
 		if frames > 400:
 			break
 	_check(covered, "The rehearsal can be seen")
+	_check(fills and bar == 1.0, "The bar doesn't fill once from empty to full, it ends at %.2f" % bar)
 	_check(frames > 10 and frames < 90, "The rehearsal takes %d frames" % frames)
 	_check(before == [game.tick, game.units.size(), game.structures.size(), game.rng.state, game.player.credits], "The rehearsal changed the match")
 	_check(field._rehearsal == null and field._curtain == null and field.estate.visible and field.lens.current, "The curtain never opens")

@@ -168,6 +168,7 @@ func warm() -> bool:
 			add_child(_rehearsal)
 			# Its marks are drawn on the same canvas, so the curtain has to come last.
 			move_child(_curtain, -1)
+			_curtain.share = 0.0
 			return true
 	if _rehearsal:
 		_curtain.share = _rehearsal.progress()
