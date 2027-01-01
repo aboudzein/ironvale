@@ -1560,16 +1560,63 @@ func _real_sea() -> void:
 	StandIn.new("base")
 
 
+## New Game for every kind of map, mode, text and height. An imported map brings its
+## own name, size, number of starts and reasons for a refusal.
 func _survey() -> void:
-	for sea in [true, false]:
-		_open(StandIn.new("sea" if sea else "base"))
-		hud.survey.change_mode("skirmish")
-		hud.menu = "survey"
-		await _drawn()
-		_check(hud.texts.any(func(item): return "has a sea" in str(item[0])) == sea, "New Game should say whether there is a sea")
-		_check(hud.clipped.is_empty(), "New Game cuts off text: %s" % [hud.clipped])
-		hud.menu = ""
+	var land: Dictionary = Terrain.current
+	var maps := [["a map without a sea", land]]
+	for path in ["res://maps/twin-lakes.json", "res://maps/kestrel-sound.json", "res://tests/fixtures/bay.json"]:
+		maps.append([path.get_file(), Terrain.decode(load(path).data)])
+	var wild: Dictionary = maps.back()[1].duplicate()
+	wild.merge({"name": "THE WIDE AND WINDSWEPT WATERS OF WESTERN WYOMING WMWMWMWM", "digest": "wild", "id": "wild"}, true)
+	maps.append(["an imported map", wild])
+	var words := ["", "HQ needs more room. Choose open ground at least 400 from every lake, cliff and deposit.", "No reachable Union base. Choose another site.",
+		"Starting outpost meets the sea at index 12, and two starts must be within 900 units of the same sea"]
+	for map in maps:
+		Terrain.use_map(map[1])
+		for height in HEIGHTS:
+			_open(Skirmish.new({"commander": false, "seed": 5}, Vector2(-1, -1), true), height)
+			hud.survey.reset(hud.size)
+			hud.menu = "survey"
+			for mode in ["skirmish", "no_rush", "classic"]:
+				hud.survey.skirmish = mode == "skirmish"
+				hud.survey.no_rush = mode != "classic"
+				for message in words:
+					hud.survey.message = message
+					await _drawn()
+					_beside("New Game with %s, %s, %d letters of refusal at %d" % [map[0], mode, message.length(), height], mode, height)
+			hud.survey.message = ""
+			hud.survey.skirmish = true
+			await _drawn()
+			if height >= 900:
+				_check(hud.texts.any(func(item): return "has a sea" in str(item[0])) == map[1].has("sea"), "New Game should say whether there is a sea")
+			hud.menu = ""
+	hud.survey.skirmish = false
+	Terrain.use_map(land)
 	StandIn.new("base")
+
+
+## Nothing in the column runs into anything else, leaves it, or is cut off, and
+## whatever can be pressed is there at every height.
+func _beside(what: String, mode: String, height: int) -> void:
+	var left: float = hud.survey.camera.field_rect().end.x
+	var column := Rect2(left + 15, 0, 287, height)
+	var texts: Array = hud.texts.filter(func(item): return item[1].get_center().x > left)
+	var faults := hud.clipped.duplicate()
+	for i in texts.size():
+		if not column.encloses(texts[i][1].grow_individual(-1, 0, -1, 0)):
+			faults.append("'%s' leaves the column" % texts[i][0])
+		for j in range(i + 1, texts.size()):
+			var shared: Rect2 = texts[i][1].grow(1).intersection(texts[j][1].grow(1))
+			if shared.size.x > 0.5 and shared.size.y > 0.5:
+				faults.append("'%s' runs into '%s'" % [texts[i][0], texts[j][0]])
+		for region in hud.regions:
+			var r: Rect2 = region[0]
+			if r.position.x > left and r.intersects(texts[i][1]) and not r.grow(1).encloses(texts[i][1]):
+				faults.append("'%s' runs into %s" % [texts[i][0], region[1]])
+	_check(faults.is_empty(), "%s: %s" % [what, "; ".join(faults.slice(0, 4))])
+	for key in ["outpost", "back", "map_import", "map_next"] + (["rival_size/small", "rival_size/large"] if mode == "skirmish" else []):
+		_check(hud.regions.any(func(region): return region[1] in [key, "block"]) and (key in _keys() or key == "map_next"), "%s lacks %s" % [what, key])
 
 
 ## Everything new explains itself, in the sidebar and on the field.

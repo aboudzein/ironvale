@@ -14,6 +14,9 @@ const PLACES := {"kestrel-sound": {
 	"Tern Sands": Vector2(8990, 1560), "Long Strand": Vector2(8800, 6130),
 }}
 const NONE := Vector2(-1, -1)
+## How wide the column beside the map is, and the least air between its parts.
+const WIDTH := 284.0
+const LEAST := 8.0
 ## How far the rival may grow before war is declared, in buildings.
 const SIZES := Rules.LIMITS
 var seed := 1
@@ -179,36 +182,82 @@ func draw(h) -> void:
 		rules = "Lead Vale Command against the Cinder Union. Build in peace, declare war and destroy their HQ."
 		if Terrain.coastal:
 			rules = "Destroy the Cinder Union HQ. This map has a sea: launch ships, earn from offshore rigs and land troops behind their base."
-	h.paragraph(rules, x, 337, 282, 4, h.WHITE, 17)
-	var below := 528.0
-	if skirmish:
-		_rival_size(h, x, 419)
-		# The legend folds into one line to make room for the choice above it.
-		for i in 3:
-			var at: float = x + ([0, 79, 133] if Terrain.coastal else [0, 88, 154])[i]
-			h.draw_circle(Vector2(at+6, 497), 5, [h.RED,h.GOLD,h.CYAN][i], true, -1, true)
-			h.label(["Rival HQ", "Ore", "Lookout"][i], at+17, 497, 16, h.WHITE, -1, HORIZONTAL_ALIGNMENT_LEFT, h.BODY)
-		if Terrain.coastal:
-			Radar.deposit(h, Vector2(x + 218, 498), 4.5)
-			h.label("Offshore", x + 228, 497, 16, h.WHITE, -1, HORIZONTAL_ALIGNMENT_LEFT, h.BODY)
-		below = 516.0
-	else:
-		for i in 3:
-			var row := 437 + i * 31
-			h.draw_circle(Vector2(x+9,row), 5, [h.RED,h.GOLD,h.CYAN][i], true, -1, true)
-			h.label(["Enemy approach", "Ore deposit", "Lookout post"][i], x+28, row, 17, h.WHITE, -1, HORIZONTAL_ALIGNMENT_LEFT, h.BODY)
-	h.rule(x, below, 284)
 	var funds: int = Start.funds() if skirmish else Deployment.funds()
-	h.paragraph("Click any open site or a numbered start for HQ, Vanguard and %d credits. The outpost includes a base and %d credits." % [funds, Rules.CREDITS], x, below+14, 281, 4, h.WHITE, 16)
+	var offer := "Click any open site or a numbered start for HQ, Vanguard and %d credits. The outpost includes a base and %d credits." % [funds, Rules.CREDITS]
 	var y: float = h.size.y - 268
+	_column(h, Rect2(x, 337, WIDTH, y - 337 - 6), rules, offer)
 	var status := message
 	if status.is_empty():
 		status = "HQ site selected." if ready() else "Pick a site or start with an outpost."
-	h.paragraph(status, x, y, 276, 2, h.GREEN if ready() else (h.MUTED if message == "" else h.RED), 18)
-	h.paragraph("The outpost includes a working refinery." if h.at_title else "Starting a new game replaces unsaved progress.", x, y+43, 282, 2, h.MUTED, 16)
+	_text(h, status, Rect2(x, y, WIDTH, 42), 18, h.GREEN if ready() else (h.MUTED if message == "" else h.RED))
+	_text(h, "The outpost includes a working refinery." if h.at_title else "Starting a new game replaces unsaved progress.", Rect2(x, y+45, WIDTH, 42), 16, h.MUTED)
 	h.button("deploy", Rect2(x,y+95,284,52), "DEPLOY HQ", true, 23, not ready())
 	h.button("outpost", Rect2(x,y+157,284,44), "START WITH OUTPOST", not ready(), 19)
 	h.button("back", Rect2(x,y+211,284,40), "CANCEL", false, 19)
+
+
+static func _tall(h, text: String, px: int) -> float:
+	return h.BODY.get_multiline_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, WIDTH, px).y
+
+
+## A text that stays inside its place, in smaller letters if it has to. A refusal may
+## come from a map that somebody else has made.
+static func _text(h, text: String, r: Rect2, px: int, tint: Color) -> void:
+	while px > 12 and _tall(h, text, px) > r.size.y:
+		px -= 1
+	h.paragraph(text, r.position.x, r.position.y, r.size.x, maxi(1, floori(r.size.y / h.BODY.get_height(px))), tint, px)
+
+
+## Everything between the modes above and the status below. Each part is measured, so
+## a longer text moves what follows instead of running into it. Parts have a rank, and
+## a low window leaves out the last ones first: explanations go before controls.
+func _column(h, r: Rect2, rules: String, offer: String) -> void:
+	var x := r.position.x
+	var parts := [
+		[2, _tall(h, rules, 17), func(y: float): h.paragraph(rules, x, y, WIDTH, -1, h.WHITE, 17)],
+		[1, 18.0, func(y: float): _legend(h, x, y + 9)],
+		[3, _tall(h, offer, 16) + 12, func(y: float):
+			h.rule(x, y, WIDTH)
+			h.paragraph(offer, x, y + 12, WIDTH, -1, h.WHITE, 16)],
+	]
+	if skirmish:
+		parts.insert(1, [0, 68.0, func(y: float): _rival_size(h, x, y + 8)])
+	var spare := r.size.y
+	var ranks := range(parts.size())
+	ranks.sort_custom(func(a, b): return parts[a][0] < parts[b][0])
+	var shown := []
+	for i in ranks:
+		if parts[i][1] <= spare:
+			spare -= parts[i][1] + LEAST
+			shown.append(i)
+	shown.sort()
+	# What is left over opens the gaps, up to a point.
+	var gap := LEAST + clampf((spare + LEAST) / maxi(1, shown.size() - 1), 0, 12)
+	var y := r.position.y
+	for i in shown:
+		parts[i][2].call(y)
+		y += parts[i][1] + gap
+
+
+## What the signs on the map mean, in one line as wide as the column.
+func _legend(h, x: float, y: float) -> void:
+	var items := [["Rival HQ", h.RED], ["Ore", h.GOLD], ["Lookout", h.CYAN]] if skirmish else [["Approach", h.RED], ["Ore", h.GOLD], ["Lookout", h.CYAN]]
+	if Terrain.coastal:
+		items.append(["Offshore", h.GOLD])
+	var px := 16
+	# The size is handed over, because a lambda keeps the value it was made with.
+	var wide := func(size: int) -> float:
+		return items.reduce(func(sum, item): return sum + 16 + h.BODY.get_string_size(item[0], HORIZONTAL_ALIGNMENT_LEFT, -1, size).x, 0.0)
+	while px > 12 and wide.call(px) > WIDTH - 8 * (items.size() - 1):
+		px -= 1
+	var gap: float = minf(24, (WIDTH - wide.call(px)) / (items.size() - 1))
+	for item in items:
+		if item[0] == "Offshore":
+			Radar.deposit(h, Vector2(x + 5, y + 1), 4.5)
+		else:
+			h.draw_circle(Vector2(x + 5, y), 5, item[1], true, -1, true)
+		h.label(item[0], x + 15, y, px, h.WHITE, -1, HORIZONTAL_ALIGNMENT_LEFT, h.BODY)
+		x += 16 + h.BODY.get_string_size(item[0], HORIZONTAL_ALIGNMENT_LEFT, -1, px).x + gap
 
 
 ## The rival builds during the ceasefire too. This is where it stops and waits.
