@@ -53,10 +53,10 @@ static func observe(s, state: Dictionary, contacts: Array, fleet: bool) -> bool:
 	if shore.distance > 1450:
 		return false
 	var small: bool = state.limit == 8
-	# A dock and patrols first for Shadow. Air can afford a second
-	# front once the runway is operating. Armor can fight from land.
+	# Shadow wants a dock early. Air first funds a wing and a ground
+	# column unless a sighting or a failed attack calls for a fleet.
 	if fleet and state.air.get("tank") and not sea.has("shipyard") and (state.style == "shadow" or
-			(not small and (state.air.has("ready") or sea.get("sighted") or s.game.time >= 600))):
+			(not small and (sea.get("sighted") or state.failed or (state.air.has("ready") and s.game.time >= 1200)))):
 		var p := _site(s, state, "shipyard")
 		if p != Vector2.INF:
 			sea.shipyard = p
@@ -127,7 +127,9 @@ static func train(s, by_kind: Dictionary, counts: Dictionary, state: Dictionary)
 		# a known battery still covers the enemy coast.
 		if not s.lost.get("submarine", 0) or not s.hostile_guns().any(func(b): return b.kind == "coastal"):
 			goals.submarine = 1
-	if state.limit > 8:
+	# Air can follow a failed bombardment with sorties. Replacing the
+	# heavy ship repeatedly starves the runway and the ground column.
+	if state.limit > 8 and (state.style != "air" or not s.lost.get("frigate", 0)):
 		goals.frigate = 1
 	for kind in goals:
 		if counts.get(kind, 0) >= goals[kind] or s.lost.get(kind, 0) >= 3:

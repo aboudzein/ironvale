@@ -10,6 +10,7 @@ func _initialize() -> void:
 	Terrain.use_map(Terrain.decode(Sound.data))
 	_starts()
 	_ports()
+	_air_budget()
 	_warnings()
 	_submerging()
 	_battery()
@@ -56,6 +57,19 @@ func _ports() -> void:
 		check(ai.state.plan.sites.size() + ai.state.plan.pending.size() <= ai.state.limit, "Keep the size limit")
 		check(not sea.has("offshore"), "No unprotected rig")
 		check(ai.restore(ai.snapshot()), "Restore the shore plan")
+
+
+func _air_budget() -> void:
+	Terrain.use_map(Terrain.decode(Sound.data))
+	var g := Game.new({"style": "air", "rival_size": "large"})
+	var s = g.rival
+	var st: Dictionary = s.commander.state
+	st.sea = {}
+	st.air = {"tank": true, "ready": 1}
+	Ports.observe(s, st, [], true)
+	check(not st.sea.has("shipyard"), "Do not buy a second front as soon as the runway opens")
+	Ports.observe(s, st, [{"kind": "boat"}], true)
+	check(st.sea.has("shipyard") and st.sea.get("sighted"), "Air answers a visible fleet without waiting")
 
 
 func _warnings() -> void:
@@ -118,7 +132,7 @@ func _battery() -> void:
 	g.refresh(s, true)
 	Fog.remember(s, gun)
 	s.lost.submarine = 1
-	var plan := {"sea": {"shipyard": EAST, "sighted": true}, "limit": 14, "goal": 0}
+	var plan := {"style": "shadow", "sea": {"shipyard": EAST, "sighted": true}, "limit": 14, "goal": 0}
 	Ports.train(s, {"shipyard": [dock]}, {"boat": 1}, plan)
 	check(dock.queue == ["frigate"], "Shell a known battery before buying another submarine")
 
