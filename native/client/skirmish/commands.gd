@@ -10,6 +10,7 @@ const Movement = preload("res://game/skirmish/movement.gd")
 const Operations = preload("res://game/catalogs/operations.gd")
 const Hack = preload("res://game/skirmish/jobs/hack.gd")
 const Wall = preload("res://game/skirmish/jobs/wall.gd")
+const SNAP_DISTANCE := 120.0
 const LABEL := {
 	"move": "Move", "attack": "Attack", "guard": "Attack-move", "mend": "Repair",
 	"repair": "Return for repairs", "capture": "Capture", "enter": "Enter Bunker",
@@ -531,6 +532,28 @@ func _gate(pos: Vector2) -> void:
 		return
 
 
+# The ghost, the paid order and the standing plan share one position and
+# bearing. Only offer deposits the player has scouted and can still use.
+func _snap() -> String:
+	if view.placing == "gate":
+		_gate(view.pointer)
+	match Buildings.spec(view.placing).get("site", ""):
+		"shore":
+			var shore := Terrain.shore(view.pointer)
+			if not shore or shore.distance > SNAP_DISTANCE:
+				return "Build it on the shore"
+			view.pointer = shore.pos
+			view.angle = shore.normal.angle()
+		"deposit":
+			for i in side.offshore_deposits():
+				var point := Terrain.DEPOSITS[i]
+				if Terrain.distance(view.pointer, point) <= SNAP_DISTANCE:
+					view.pointer = point
+					return ""
+			return "Build it on an offshore deposit"
+	return ""
+
+
 # A slot may remember the open desk. Keep it separate from the simulation:
 # loading must never spend money, start an operation or confirm a dismissal.
 func panel(console) -> Dictionary:
@@ -769,6 +792,11 @@ func track(pos: Vector2, map_size := Vector2.ZERO) -> void:
 	view.site_issue = ""
 	if pos == Rules.IDLE or view.marquee.has_area():
 		return
+	if view.placing != "":
+		view.site_issue = _snap()
+		if view.site_issue:
+			view.issue = view.site_issue
+			return
 	if map_target():
 		_point_at(pos, map_size)
 	elif view.aim == "patrol":
@@ -777,8 +805,6 @@ func track(pos: Vector2, map_size := Vector2.ZERO) -> void:
 		view.valid = view.issue == ""
 	elif _preview_orders:
 		_preview_orders.plans = side.orders.plans.duplicate()
-		if view.placing == "gate":
-			_gate(pos)
 		view.site_issue = _mark(_preview_orders, view.pointer)
 		view.issue = view.site_issue
 		view.valid = view.issue == ""
@@ -792,8 +818,6 @@ func track(pos: Vector2, map_size := Vector2.ZERO) -> void:
 		if view.placing == "wall":
 			view.site_issue = _line(pos)
 		else:
-			if view.placing == "gate":
-				_gate(pos)
 			view.site_issue = side.problem(view.placing, view.pointer, view.angle)
 		view.issue = view.site_issue
 		view.valid = view.site_issue == ""
@@ -831,7 +855,7 @@ func click(pos: Vector2, repeat: bool, double := false, map_size := Vector2.ZERO
 			disarm()
 	elif _preview_orders:
 		track(pos)
-		if _report(_mark(side.orders, view.pointer)) and view.rallying:
+		if _report(view.site_issue) and _report(_mark(side.orders, view.pointer)) and view.rallying:
 			disarm()
 	elif view.placing != "":
 		track(pos)
