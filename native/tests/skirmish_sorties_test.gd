@@ -213,11 +213,20 @@ func _pair() -> void:
 	g.refresh(g.player, true)
 	g.player.declare_war()
 	check(not g.player.strike(AT + Vector2(350, 0)), "Order a close strike")
+	g.update(0.5)
+	g = _twin(g, "paired turns before a close strike")
+	a = g.find(a.id)
+	b = g.find(b.id)
+	var moving := true
 	for i in 600:
+		var before_a: Vector2 = a.pos
+		var before_b: Vector2 = b.pos
 		g.update(Game.TICK)
+		if a.pos == before_a or b.pos == before_b:
+			moving = false
 		if a.run or b.run:
 			break
-	check(a.run and b.run and absf(Terrain.distance(a.pos, b.pos) - 90) < 0.1, "Parallel passes start on the same tick")
+	check(moving and a.run and b.run and absf(Terrain.distance(a.pos, b.pos) - 90) < 0.1, "Parallel passes start on the same tick without waiting in place")
 	g.update(1.1)
 	var bombs := g.events.filter(func(e): return e.type == "shot" and e.kind == "bomb")
 	check(bombs.size() == 12, "Twelve bombs from two jets")

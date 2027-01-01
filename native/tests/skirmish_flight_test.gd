@@ -9,6 +9,7 @@ func _initialize() -> void:
 	for state in ["moves", "falls", "lands", "hidden"]:
 		_contact(state)
 	_split()
+	_close_turns()
 	_impacts()
 	print("Skirmish flight: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
@@ -139,3 +140,31 @@ func _impacts() -> void:
 	check(jet.hp == 60 and guard.hp == guard.max_hp - 100 and drone.flight == "parked", "Impacts and touchdown in one tick")
 	check(not g.player.train(f.b.id, "drone"), "Book a pad on the same tick")
 	_twin(g, "bomb, missile, touchdown and booking")
+
+
+func _close_turns() -> void:
+	var g := Game.new()
+	var longest := 0
+	for distance in [50, 250, 350, 499, 500]:
+		for i in 16:
+			var u := g.spawn(g.player, "jet", AT, i * TAU / 16)
+			u.height = 0.0
+			Game.Flight._plan(u, AT + Vector2(distance, 0))
+			var smooth := true
+			for tick in 240:
+				var p: Vector2 = u.pos
+				var angle: float = u.angle
+				u.height = minf(1.0, u.height + 1.0 / 90)
+				Game.Flight._line_up(g, u)
+				var step := Terrain.distance(p, u.pos)
+				var change := absf(angle_difference(angle, u.angle))
+				# A chord is slightly shorter than the arc it spans.
+				if step <= 0 or step > u.speed * Game.TICK + 0.01 or change * u.turn > step + 0.01:
+					smooth = false
+				if u.run:
+					longest = maxi(longest, tick + 1)
+					break
+			check(smooth and u.run and absf(angle_difference(u.angle,
+				((u.run.to - u.run.from) * Terrain.GROUND).angle())) < 0.001,
+				"Join the pass in motion at %d from heading %d" % [distance, i])
+	print("Longest close approach in 80 turns: %d ticks" % longest)

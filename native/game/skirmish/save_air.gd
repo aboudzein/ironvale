@@ -4,6 +4,7 @@ extends RefCounted
 const Check = preload("save_checks.gd")
 const Rules = preload("res://game/rules.gd")
 const Terrain = preload("res://game/terrain.gd")
+const Approach = preload("jobs/approach.gd")
 const Pads = preload("jobs/pads.gd")
 const AIR := ["home", "pad", "flight", "arms", "height", "left", "run"]
 const ORDERS := ["hold", "home", "move", "guard", "patrol", "attack", "strike"]
@@ -51,6 +52,8 @@ static func aircraft(row: Dictionary, u: Dictionary, next_id: int) -> bool:
 			or (row.order.type == "patrol" and not Check.point(row.order.get("to"))):
 		return false
 	if not row.order.get("watch", false) is bool or not row.order.get("mark", false) is bool:
+		return false
+	if row.order.has("curve") and (not row.order.curve is Vector3 or not row.order.curve.is_finite()):
 		return false
 	for key in ["start", "impact"]:
 		if row.order.has(key) and not Check.point(row.order[key]):
@@ -119,6 +122,12 @@ static func restore(g) -> bool:
 
 
 static func _pass_valid(u: Dictionary) -> bool:
+	if u.order.has("curve"):
+		var curve: Vector3 = u.order.curve
+		if u.kind != "jet" or not u.order.has("start") or absf(curve.x) > TAU + 0.001 or absf(curve.z) > TAU + 0.001 \
+				or curve.y < 0 or curve.y * u.turn > Terrain.WORLD.length() + 2 * u.turn \
+				or Terrain.distance(u.pos, Approach.position(u, u.order, curve)) > 1:
+			u.order.erase("curve")
 	if not u.run:
 		if not u.order.has("start"):
 			return true

@@ -3,6 +3,7 @@ extends RefCounted
 ## enters a ground navigation grid, including when it is on its pad.
 const Terrain = preload("res://game/terrain.gd")
 const Rules = preload("res://game/rules.gd")
+const Approach = preload("approach.gd")
 const Pads = preload("pads.gd")
 const Damage = preload("../damage.gd")
 const Movement = preload("../movement.gd")
@@ -82,6 +83,8 @@ static func _places(goal: Vector2, count: int) -> Array:
 static func _park(g, u: Dictionary, b: Dictionary) -> void:
 	u.pos = Pads.spot(b, u.pad)
 	u.flight = "parked"
+	u.order.erase("curve")
+	u.order.erase("depart")
 	if u.order.type == "home":
 		u.order = {"type": "hold", "target": 0, "pos": u.pos}
 	u.height = 0.0
@@ -145,6 +148,7 @@ static func step(g, s, u: Dictionary) -> void:
 	if u.run:
 		_pass(g, u)
 	elif u.retreating or u.order.type in ["hold", "home"] or u.arms <= 0:
+		u.order.erase("curve")
 		u.destination = Pads.spot(b, u.pad)
 		if _toward(g, u, u.destination):
 			u.flight = "landing"
@@ -263,40 +267,40 @@ static func _engage(g, u: Dictionary, t: Dictionary, goal: Vector2) -> void:
 # Commit to fixed ground coordinates. Moving the approach every tick
 # would let even a slow vehicle keep a jet turning indefinitely.
 static func _plan(u: Dictionary, target: Vector2) -> void:
-	var bearing: float = ((u.pos - target) * Terrain.GROUND).angle()
-	for i in 16:
-		var turn := ceili(i * 0.5) * (-1 if i % 2 else 1)
-		var axis := Vector2.from_angle(bearing + turn * TAU / 16.0)
+	var offset: Vector2 = (u.pos - target) * Terrain.GROUND
+	var bearing := offset.angle()
+	# At short range a pass from one side can save a full circuit.
+	# Long approaches keep the direct bearing whenever possible.
+	var close: bool = offset.length() < PASS + 2 * u.turn
+	var best := INF
+	for turn in [0, 1, -1, 2, -2, 3, -3, 4]:
+		var axis := Vector2.from_angle(bearing + turn * TAU / 8.0)
 		# At the boundary slide the release line inland. Each of the
 		# six impacts still has a distinct point on a 160-unit line.
 		var margin := axis.abs() * RELEASE / Terrain.GROUND
 		var impact := target.clamp(margin, Terrain.WORLD - margin)
 		var start := impact + axis * PASS / Terrain.GROUND
-		if Terrain.inside(start):
+		if not Terrain.inside(start):
+			continue
+		var curve := Approach.plan(u, {"start": start, "impact": impact})
+		var cost := Approach.length(curve)
+		if u.height < 1 and cost < 1:
+			cost += TAU * 4
+		if cost < best:
 			u.order.start = start
 			u.order.impact = impact
-			return
+			u.order.curve = curve
+			best = cost
+		if not close or best <= PI:
+			break
 
 
 static func _line_up(g, u: Dictionary) -> void:
 	var o: Dictionary = u.order
-	if not o.has("start") or not _toward(g, u, o.start):
+	if not o.has("start") or not Approach.advance(g, u):
 		return
-	var bearing: float = ((o.impact - o.start) * Terrain.GROUND).angle()
-	u.angle = rotate_toward(u.angle, bearing, u.speed / u.turn * g.TICK)
-	if u.height < 1.0 - 1e-9 or absf(angle_difference(u.angle, bearing)) > 0.001:
-		return
-	if o.has("wing"):
-		var mate: Dictionary = g.find(o.wing)
-		if mate.has("order") and mate.hp > 0 and mate.order.get("wing") == u.id and not mate.retreating:
-			o.formed = true
-			if not mate.order.get("formed", false):
-				return
-			if not o.has("depart"):
-				o.depart = g.tick + 1
-				mate.order.depart = o.depart
-			if g.tick < o.depart:
-				return
+	o.erase("curve")
+	o.erase("depart")
 	u.run = {"from": o.start, "to": o.impact, "dropped": 0}
 	o.erase("start")
 	o.erase("impact")
@@ -367,13 +371,18 @@ static func strike(g, s, pos: Vector2) -> String:
 	var upper: Vector2 = last.max(lead.order.start) + across.abs()
 	var shift := (Terrain.WORLD - upper).min(Vector2.ZERO) - lower.min(Vector2.ZERO)
 	var start: Vector2 = lead.order.start + shift
+	var ticks := 90
 	for i in 2:
 		var u: Dictionary = g.find(ids[i])
 		var offset := across * (2 * i - 1)
 		var goal := (center + shift + offset).clamp(Vector2.ZERO, Terrain.WORLD)
 		u.order = {"type": "strike", "target": 0, "pos": goal, "wing": ids[1 - i],
 			"start": (start + offset).clamp(Vector2.ZERO, Terrain.WORLD), "impact": goal}
+		u.order.curve = Approach.plan(u, u.order)
+		ticks = maxi(ticks, ceili(Approach.length(u.order.curve) * u.turn / (u.speed * g.TICK)))
 		u.retreating = false
 		Pads.launch(g, u)
+	for id in ids:
+		g.find(id).order.depart = g.tick + ticks
 	g.event(s, "strike", {"pos": pos, "ids": ids})
 	return ""

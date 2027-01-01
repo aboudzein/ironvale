@@ -118,6 +118,7 @@ static func orphan(g, s, u: Dictionary, center: Vector2, exclude := 0) -> void:
 		launch(g, u)
 	release(g, u)
 	u.run = {}
+	u.order.erase("curve")
 	if u.order.type == "strike":
 		u.order = {"type": "home", "target": 0, "pos": u.pos}
 	u.retreating = true
