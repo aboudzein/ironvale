@@ -11,9 +11,9 @@ const Research = preload("jobs/research.gd")
 const Operations = preload("res://game/catalogs/operations.gd")
 const Hack = preload("jobs/hack.gd")
 const Trade = preload("jobs/trade.gd")
-# Repeated Vector2 interpolation can move the remaining segment a few
-# thousandths into a tangent. This allowance never affects live routing.
-const CLEARANCE_EPSILON := 0.02
+# Repeated Vector2 interpolation can move the remaining segment inside a tangent
+# on a long leg. This allowance never affects live routing or hacker range.
+const CLEARANCE_EPSILON := 1.0
 const OWNERS := ["player", "rival"]
 const ORDERS := ["hold", "move", "attack", "guard", "enter", "mend", "capture", "repair"]
 
@@ -88,14 +88,14 @@ static func building(row: Dictionary, b: Dictionary) -> bool:
 			and (not row.truck or b.jobs.has("truck"))
 
 
-static func unit(row: Dictionary, u: Dictionary, g, planners: Dictionary, next_id: int) -> bool:
+static func unit(row: Dictionary, u: Dictionary, g, next_id: int) -> bool:
 	if not integer(row.hp, 1, u.max_hp) or not number(row.cooldown, 0, u.interval) or not number(row.slow, 0, 0.85):
 		return false
 	if not number(row.aim, -INF) or not number(row.refit_progress, 0, 1) or not point(row.post):
 		return false
 	if row.refitting and (row.moving or row.inside or row.level == 3 or u.armor == "soldier" or u.kind == "vanguard"):
 		return false
-	if not row.refitting and row.refit_progress != 0 or not integer(row.route_revision, 0, g.layout_revision):
+	if not row.refitting and row.refit_progress != 0 or not integer(row.route_revision, -1, g.layout_revision):
 		return false
 	if row.order.get("type") not in ORDERS or not point(row.order.get("pos")) \
 			or not integer(row.order.get("target"), 0, next_id - 1) \
@@ -108,7 +108,7 @@ static func unit(row: Dictionary, u: Dictionary, g, planners: Dictionary, next_i
 		return false
 	if (action in ["attack", "capture", "enter", "mend", "repair"]) != (row.order.target != 0):
 		return false
-	if row.moving != (not row.path.is_empty()) or row.path.size() > 4096:
+	if row.moving != (not row.path.is_empty()) or row.path.size() > 4096 or not row.path.all(point):
 		return false
 	# Destinations and leg endpoints are copied, never interpolated.
 	if row.destination != (row.path.back() if row.moving else Rules.IDLE):
@@ -117,14 +117,7 @@ static func unit(row: Dictionary, u: Dictionary, g, planners: Dictionary, next_i
 		var b: Dictionary = g.find(row.inside)
 		return b.get("owner") == row.owner and b.has("garrison") and row.id in b.garrison \
 				and "garrison" in u.can and not row.moving and row.pos == b.pos
-	var key := str(row.owner, u.radius)
-	if not planners.has(key):
-		planners[key] = Routes.new(Routes.obstacles(g, row.owner), u.radius - CLEARANCE_EPSILON)
-	# A command may have placed a building just before saving. Its new
-	# layout invalidates older paths before any unit takes another step.
-	if row.route_revision != g.layout_revision:
-		return row.path.all(point)
-	return planners[key].valid_path(row.pos, row.path)
+	return true
 
 
 static func truck(t: Variant, g, last: int, next_id: int) -> bool:
@@ -146,23 +139,24 @@ static func truck(t: Variant, g, last: int, next_id: int) -> bool:
 	if not integer(r.deliveries) or not integer(r.work, 0, 281) or not number(r.length) or not number(r.progress, 0, 1) \
 			or not number(r.angle, -INF) or not number(r.cargo, 0, 1) or r.path.size() > 4096 or r.leg.size() > 4096:
 		return false
+	if not r.path.all(point) or not r.leg.all(point):
+		return false
+	for p in [r.dock, r.mine, r.ore]:
+		if p != Rules.IDLE and not point(p):
+			return false
 	if t.kind == "freight":
 		return freight(g, b, r)
 	if r.state in ["idle", "blocked"]:
 		return r.leg.is_empty() and r.path.is_empty() and (point(r.pos) or r.pos == Rules.IDLE)
 	if r.state not in ["outbound", "loading", "returning", "unloading"] or r.ore not in Terrain.ORE:
 		return false
-	if not point(r.pos) or r.path.size() < 2 or r.path.front() != r.dock or r.path.back() != r.mine \
-			or not r.path.all(point) or not r.leg.all(point):
+	if not point(r.pos) or r.path.size() < 2 or r.path.front() != r.dock or r.path.back() != r.mine:
 		return false
 	if (r.state in ["outbound", "returning"]) != (not r.leg.is_empty()) or (r.work >= 174) != (r.state in ["returning", "unloading"]):
 		return false
 	if not r.leg.is_empty() and r.leg.back() != (r.mine if r.state == "outbound" else r.dock):
 		return false
-	if g.fleet.dirty:
-		return true
-	var planner := Routes.new(Routes.obstacles(g, b.owner), Haul.RADIUS - CLEARANCE_EPSILON)
-	return planner.valid_path(r.dock, r.path) and planner.valid_path(r.pos, r.leg)
+	return true
 
 
 static func transients(g, data: Dictionary) -> bool:
@@ -262,7 +256,7 @@ static func _hacker(g, s, h: Dictionary) -> bool:
 	if h.op == "defend":
 		return not h.target and h.work == 1.0 and h.state == "connected"
 	var known: Dictionary = s.scouted.get(h.target, {})
-	if not known or not Hack.accepts(known, h.op) or Terrain.distance(origin.pos, known.pos) > (origin.stats.reach if h.seat else origin.hack_reach) + CLEARANCE_EPSILON:
+	if not known or not Hack.accepts(known, h.op) or Terrain.distance(origin.pos, known.pos) > (origin.stats.reach if h.seat else origin.hack_reach) + 0.02:
 		return false
 	if h.state == "breaking":
 		return h.work < 1.0 and h.held == 0
@@ -285,7 +279,7 @@ static func freight(g, b: Dictionary, r: Dictionary) -> bool:
 	if bill.size() != 4 or bill.get("id") != b.id or bill.get("way") not in ["buy", "sell"] or bill.get("alloy") != b.stats.lot \
 			or not integer(bill.get("amount")) or bill.amount not in b.jobs.trade[bill.way]:
 		return false
-	if not point(r.mine) or not Trade.at_edge(r.mine) or not point(r.dock) or not r.path.all(point) or not r.leg.all(point):
+	if not point(r.mine) or not Trade.at_edge(r.mine) or not point(r.dock):
 		return false
 	if r.state == "blocked":
 		return not r.path and not r.leg
@@ -297,7 +291,77 @@ static func freight(g, b: Dictionary, r: Dictionary) -> bool:
 		return false
 	if r.path.size() < 2 or (state == "loading" and (r.path.front() != r.dock or r.path.back() != r.mine)):
 		return false
-	if g.fleet.dirty or r.layout != g.layout_revision:
-		return true
-	var planner := Routes.new(Routes.obstacles(g, b.owner), Haul.RADIUS - CLEARANCE_EPSILON)
-	return planner.valid_path(r.pos, r.path if state == "loading" else r.leg)
+	return true
+
+
+# Geometry is derived. Keep the exact waypoints of usable roads, and let
+# the normal layout-change handlers replace obsolete ones before moving.
+# Wait for gate access, observer samples and operator links to be restored.
+static func routes(g) -> void:
+	for side in g.sides:
+		var layout := Routes.obstacles(g, side.id)
+		var planners := {}
+		var moved := false
+		for u in side.units:
+			if u.inside:
+				continue
+			if not planners.has(u.radius):
+				planners[u.radius] = Routes.new(layout, u.radius - CLEARANCE_EPSILON)
+			var soft: Routes = planners[u.radius]
+			if (u.route_revision != g.layout_revision and soft._open(u.pos)) or soft.valid_path(u.pos, u.path):
+				continue
+			var live: Routes = g.planner(side.id, u.radius)
+			# The first leg out of a closing gate uses the exact radius.
+			if live.valid_path(u.pos, u.path):
+				continue
+			u.route_revision = -1
+			if not soft._open(u.pos):
+				u.pos = _nearest(live, u.pos)
+				if not u.moving and u.order.type == "hold":
+					u.post = u.pos
+					u.order.pos = u.pos
+				for h in side.hackers:
+					if h.unit == u.id and h.op:
+						side.unhack(h.id)
+				moved = true
+		var roads := Routes.new(layout, Haul.RADIUS - CLEARANCE_EPSILON)
+		for t in side.trucks:
+			var r: Dictionary = t.rig
+			if r.pos == Rules.IDLE or (t.kind == "freight" and r.pos == r.home and r.state == "blocked"):
+				continue
+			var covered_dock: bool = r.dock != Rules.IDLE and not roads._open(r.dock)
+			var covered := not roads._open(r.pos)
+			if covered:
+				r.pos = _nearest(g.planner(side.id, t.radius), r.pos)
+				moved = true
+			if t.kind == "truck":
+				if covered or covered_dock or not roads.valid_path(r.pos, r.leg) \
+						or (r.path and not roads.valid_path(r.dock, r.path)):
+					g.fleet.dirty = true
+			elif covered or covered_dock or (r.layout == g.layout_revision \
+					and not roads.valid_path(r.pos, r.path if r.state == "loading" else r.leg)):
+				r.layout = -1
+				if covered_dock:
+					var bays := Trade._berths(g, g.find(t.home), t, g.planner(side.id, t.radius))
+					if bays:
+						bays.sort_custom(func(a, b): return Terrain.distance(a, r.dock) < Terrain.distance(b, r.dock))
+						r.dock = bays.front()
+				if (covered or covered_dock) and r.state != "blocked":
+					Trade._block(r, g.find(t.home), side, "Planning a road")
+			g.fleet._sync(t)
+		if moved:
+			side.intel.advance()
+			g.index_field(side)
+
+
+static func _nearest(routes: Routes, origin: Vector2) -> Vector2:
+	# Search in ground units as for gate eviction. A lake can cover many
+	# more rings than a building, so widen the steps after the first 200.
+	var distance := 4
+	while distance < (Terrain.WORLD * Terrain.GROUND).length():
+		for i in 32:
+			var p := origin + Vector2.from_angle(i * TAU / 32) * distance / Terrain.GROUND
+			if routes._open(p):
+				return p
+		distance += 4 if distance < 200 else 16
+	return origin

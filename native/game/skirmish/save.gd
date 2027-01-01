@@ -148,6 +148,7 @@ static func restore(data: Dictionary, make_commander := Callable()) -> Game:
 		if s.hackers:
 			Crew.count(s)
 	Game.Hack.sync(g)
+	Check.routes(g)
 	for i in g.player.outposts:
 		if i in g.rival.outposts:
 			return null
@@ -241,7 +242,6 @@ static func _gate_walls(g: Game, pending: Variant) -> bool:
 
 static func _units(g: Game, d: Dictionary) -> bool:
 	var last := 0
-	var planners := {}
 	for row in d.units:
 		if not Check.record(row, last, d.next_id) or Units.spec(row.kind).is_empty() or g.find(row.id):
 			return false
@@ -251,7 +251,7 @@ static func _units(g: Game, d: Dictionary) -> bool:
 		last = row.id
 		g._next_id = last
 		var u := g.spawn(s, row.kind, row.pos, row.angle, true)
-		if row.size() != UNIT.size() or not Check.fields(row, u, UNIT) or not Check.unit(row, u, g, planners, d.next_id):
+		if row.size() != UNIT.size() or not Check.fields(row, u, UNIT) or not Check.unit(row, u, g, d.next_id):
 			return false
 		u.merge(row, true)
 		Research.unit(s, u)

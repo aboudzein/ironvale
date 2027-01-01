@@ -236,7 +236,7 @@ func _grazing() -> void:
 	var site := g.structure(g.player, "factory", Vector2(8000, 3700))
 	var u := g.spawn(g.player, "tank", site.pos - Vector2(300, 0))
 	g.refresh(g.player, true)
-	for overlap in [0.008, 1.0]:
+	for overlap in [0.008, 0.22, 1.0, 40.0]:
 		var mid: Vector2 = site.pos + Vector2(0, site.radius + u.radius - overlap) / Terrain.GROUND
 		u.pos = mid - Vector2(200, 0)
 		u.destination = mid + Vector2(200, 0)
@@ -245,5 +245,56 @@ func _grazing() -> void:
 		u.route_revision = g.layout_revision
 		g.refresh(g.player)
 		g.player.intel.reset(g.player)
-		var copy := Save.restore(Save.capture(g))
-		check((copy != null) == (overlap < 0.01), "Saved route overlap %s" % overlap)
+		var data := Save.capture(g)
+		var copy := Save.restore(data)
+		check(copy != null, "Restore a route overlapping by %s" % overlap)
+		if not copy:
+			continue
+		if overlap <= 1.0:
+			check(Save.capture(copy) == data, "Ordinary interpolation drift keeps the exact path")
+		else:
+			var tank := copy.find(u.id)
+			check(tank.route_revision != copy.layout_revision, "Queue an obstructed route for replanning")
+			copy.update(Game.TICK)
+			check(tank.route_revision == copy.layout_revision and tank.path != u.path
+					and copy.planner(tank.owner, tank.radius).valid_path(u.pos, [tank.pos] + tank.path),
+					"Detour before taking the first step")
+	for invalid in [Vector2.INF, Vector2(NAN, 1), Vector2(-2, 1), "bad"]:
+		var data := Save.capture(g)
+		data.units.back().path.push_front(invalid)
+		check(Save.restore(data) == null, "Invalid route point " + str(invalid))
+	var large := Save.capture(g)
+	large.units.back().path.resize(4097)
+	large.units.back().path.fill(u.destination)
+	check(Save.restore(large) == null, "Reject oversized route")
+	u.pos = site.pos
+	g.player.intel.reset(g.player)
+	var cleared := Save.restore(Save.capture(g))
+	check(cleared != null and cleared.planner(u.owner, u.radius)._open(cleared.find(u.id).pos),
+			"Move a covered tank to free ground")
+	check(cleared != null and Save.restore(Save.capture(cleared)) != null, "Resave the displaced tank before a tick")
+	_ore_routes()
+
+
+func _ore_routes() -> void:
+	var g := Game.new({"commander": false})
+	var t: Dictionary = g.player.trucks.front()
+	var home: Vector2 = g.find(t.home).pos
+	for field in ["pos", "dock", "path", "leg"]:
+		var data := Save.capture(g)
+		var r: Dictionary = data.trucks.front().rig
+		if field == "dock":
+			r.dock = home
+			r.path[0] = home
+		elif field == "pos":
+			r.pos = home
+		else:
+			r[field].insert(1 if field == "path" else 0, home)
+		var copy := Save.restore(data)
+		check(copy != null and copy.fleet.dirty, "Plan a new haul after a covered " + field)
+		if copy:
+			copy.update(Game.TICK)
+			var rig: Dictionary = copy.find(t.id).rig
+			var routes := copy.planner(t.owner, t.radius)
+			check(routes.valid_path(rig.dock, rig.path) and routes.valid_path(rig.pos, rig.leg),
+					"Safe haul from the first tick after a covered " + field)

@@ -12,6 +12,7 @@ func _initialize() -> void:
 		_budget(owner)
 		_auto(owner)
 		_replacements(owner)
+	_restore_road()
 	_coincide()
 	_markets()
 	print("Skirmish freight: %d passed, %d failed" % [passed, failed])
@@ -259,3 +260,25 @@ func _markets() -> void:
 			check(t.state == "loading" and Trade.at_edge(t.mine) and s.alloy == 10, "Market from %s %s" % [file, pos])
 			if file.ends_with("twin-lakes.json"):
 				check(t.mine in Terrain.FRONTS, "Use a map approach behind the cliffs")
+
+
+func _restore_road() -> void:
+	var f := _port("player")
+	f.s.trade(f.b.id, "sell")
+	check(_until(f, "outbound"), "Leave with cargo for a road recovery")
+	f.g.update(1)
+	for field in ["pos", "dock", "leg"]:
+		var data := Save.capture(f.g)
+		var r: Dictionary = data.trucks.back().rig
+		if field == "leg":
+			r.leg.push_front(HOME)
+		else:
+			r[field] = HOME
+		var copy := Save.restore(data)
+		check(copy != null and copy.find(f.t.id).rig.layout == -1, "Invalidate freight " + field)
+		if copy:
+			var truck := copy.find(f.t.id)
+			copy.update(Game.TICK)
+			var road := copy.planner(truck.owner, truck.radius)
+			check(truck.cargo == 1.0 and truck.rig.bill == r.bill and road._open(truck.dock)
+					and road.valid_path(truck.pos, truck.rig.leg), "Replan freight without losing cargo " + field)

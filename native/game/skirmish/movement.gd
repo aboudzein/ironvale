@@ -133,6 +133,7 @@ static func _replan(g, u: Dictionary, target: Dictionary, changed: bool) -> bool
 
 static func step(g, u: Dictionary, breaches: Dictionary) -> void:
 	var side = g.side(u.owner)
+	var invalid: bool = u.route_revision == -1
 	var changed: bool = g.layout_revision != u.route_revision
 	u.route_revision = g.layout_revision
 	if u.order.type == "attack":
@@ -144,7 +145,7 @@ static func step(g, u: Dictionary, breaches: Dictionary) -> void:
 			var post: Vector2 = u.order.pos
 			stop(u)
 			order(g, side, [u.id], "guard", post)
-		elif _replan(g, u, target, changed):
+		elif invalid or _replan(g, u, target, changed):
 			var plan := assault(g, u, target, breaches)
 			u.order.pos = target.pos
 			u.breach = plan.get("breach", 0)
