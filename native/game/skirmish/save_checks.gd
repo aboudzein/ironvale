@@ -128,7 +128,7 @@ static func unit(row: Dictionary, u: Dictionary, g, next_id: int) -> bool:
 		return false
 	if not number(row.aim, -INF) or not number(row.refit_progress, 0, 1) or not point(row.post):
 		return false
-	if row.refitting and (row.moving or row.inside or row.level == 3 or u.armor == "soldier" or u.kind == "vanguard"):
+	if row.refitting and (row.moving or row.level == 3 or u.armor == "soldier" or u.kind == "vanguard"):
 		return false
 	if not row.refitting and row.refit_progress != 0 or not integer(row.route_revision, -1, g.layout_revision):
 		return false

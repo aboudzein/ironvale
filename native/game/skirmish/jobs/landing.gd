@@ -80,6 +80,8 @@ static func board(g, u: Dictionary) -> void:
 	if Terrain.distance(u.pos, craft.pos) > RAMP:
 		Movement.stop(u)
 		return
+	if u.refitting:
+		g.Refit.finish(g, u)
 	u.inside = craft.id
 	u.pos = craft.pos
 	Movement.stop(u)

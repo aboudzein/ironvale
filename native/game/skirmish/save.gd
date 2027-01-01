@@ -295,6 +295,9 @@ static func _units(g: Game, d: Dictionary) -> bool:
 				u.pos = host.pos
 				if u.id not in host.aboard:
 					return false
+				# Earlier sea matches allowed paid refits on board.
+				if u.refitting:
+					Game.Refit.finish(g, u)
 			elif u.pos != host.pos or "garrison" not in u.can or u.id not in host.get("garrison", []):
 				return false
 		for id in u.get("aboard", []):

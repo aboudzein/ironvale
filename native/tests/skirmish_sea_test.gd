@@ -19,6 +19,7 @@ func _initialize() -> void:
 		_launch(owner)
 		_battle(owner)
 		_crossing(owner)
+		_refit_aboard(owner)
 	print("Skirmish sea: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
 
@@ -300,3 +301,26 @@ func _rigs() -> void:
 	check(not s.load(craft.id, [s.vanguard]), "Board beside a busy Shipyard")
 	g.update(15)
 	check(craft.aboard == [s.vanguard] and not s.unload(craft.id, craft.pos), "Unload immediately at the same beach")
+
+
+func _refit_aboard(owner: String) -> void:
+	var g := _bay()
+	var s := g.side(owner)
+	var craft := g.spawn(s, "lander", Vector2(1900, 2870))
+	var tank := g.spawn(s, "tank", Vector2(1450, 2870))
+	g.refresh(s, true)
+	check(not s.load(craft.id, [tank.id]), "Order a tank aboard")
+	g.update(8)
+	var cash := s.credits
+	var metal := s.alloy
+	check(tank.inside == craft.id and s.refit(tank.id) and not s.refit_cost(tank.id)
+			and not tank.refitting and s.credits == cash and s.alloy == metal, "No refits on board")
+	var raw := Save.capture(g)
+	var row: Dictionary = raw.units.filter(func(u): return u.id == tank.id).front()
+	row.refitting = true
+	row.refit_progress = 0.5
+	var copy := Save.restore(raw)
+	check(copy != null and copy.find(tank.id).level == 2 and not copy.find(tank.id).refitting
+			and copy.side(owner).credits == cash and copy.side(owner).alloy == metal
+			and copy.find(tank.id).inside == craft.id and Save.restore(Save.capture(copy)) != null,
+			"Honor an already paid refit from a crossing save exactly once")
