@@ -91,6 +91,8 @@ static func _station(b: Dictionary, infantry: bool) -> bool:
 
 
 static func dispatch(g, side, u: Dictionary) -> String:
+	if u.layer == "sea":
+		return "Requires a reachable Shipyard"
 	var infantry: bool = u.armor == "soldier"
 	var choices := []
 	for b in side.buildings:

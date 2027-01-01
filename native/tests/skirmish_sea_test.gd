@@ -17,6 +17,7 @@ func _initialize() -> void:
 	for owner in ["player", "rival"]:
 		_launch(owner)
 		_battle(owner)
+		_crossing(owner)
 	print("Skirmish sea: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
 
@@ -214,3 +215,54 @@ func _warning() -> void:
 	Game.Sea.reveal(g, sub)
 	g.update(Game.TICK)
 	check(g.events.any(func(e): return e.get("kind") == "sea" and e.id == site.id), "A newly surfaced submarine sounds over lingering ships")
+
+
+func _crossing(owner: String) -> void:
+	var g := Game.new({"commander": false})
+	var s := g.side(owner)
+	var ids := []
+	var west := owner == "player"
+	for kind in ["tank", "rifle", "rocket", "engineer"]:
+		ids.append(g.spawn(s, kind, Vector2(1400 if west else 3800, 2800 + ids.size() * 90)).id)
+	var craft := g.spawn(s, "lander", Vector2(1900 if west else 3250, 2870))
+	g.refresh(s, true)
+	check(s.unload(craft.id, craft.pos) == "Nobody is on board", "Empty Landing Craft")
+	check(s.load(craft.id, [craft.id]) == "Only ground units can board", "No ships inside ships")
+	check(s.load(craft.id, ids + [s.vanguard]) == "Not enough room", "Four places")
+	var issue := s.load(craft.id, ids)
+	check(not issue, "Board at the nearest shore " + issue)
+	if issue:
+		return
+	g.update(0.5)
+	check(Save.restore(Save.capture(g)) != null, "Save while boarding")
+	g.update(9)
+	check(craft.aboard.size() == 4 and ids.all(func(id): return g.find(id).inside == craft.id and g.find(id) not in s.field_records), "Crew out of sight aboard")
+	check(g.events.filter(func(e): return e.type == "boarded").size() == 4, "Boarding events")
+	issue = s.unload(craft.id, Vector2(3450 if west else 1700, 2870))
+	check(not issue, "Cross for a landing " + issue)
+	if issue:
+		return
+	g.update(5)
+	check(s.unload(craft.id, craft.pos) == "No beach here", "No unloading in open water")
+	var raw := Save.capture(g)
+	var copy := Save.restore(raw)
+	check(copy != null and Save.capture(copy) == raw, "Save a crossing with four aboard")
+	if not copy:
+		return
+	var sunk := Save.restore(raw)
+	var ship := sunk.find(craft.id)
+	var kinds: Array = ship.aboard.map(func(id): return sunk.find(id).kind)
+	sunk.alert("lost", ship)
+	Weapon.hit(sunk, ship, ship.hp, sunk.enemy(owner).hq)
+	Weapon.resolve(sunk)
+	check(ids.all(func(id): return not sunk.find(id)) and not sunk.find(craft.id), "All four lost with their craft")
+	check(sunk.events.any(func(e): return e.get("kind") == "lost" and e.get("aboard") == kinds)
+			and sunk.events.any(func(e): return e.type == "destroy" and e.get("aboard") == kinds), "A lost craft always names the passengers")
+	g.events.clear()
+	g.update(15)
+	copy.update(15)
+	check(g.events == copy.events and Save.capture(g) == Save.capture(copy), "The same landing after restore")
+	check(not craft.aboard and ids.all(func(id):
+		var u := g.find(id)
+		return not u.inside and not Terrain.blocked(u.pos, u.radius) and (u.pos.x > 3410 if west else u.pos.x < 1740)), "Four units on the far bank")
+	check(g.events.any(func(e): return e.type == "ashore" and e.craft == craft.id and e.ids.size() == 4), "All land together")

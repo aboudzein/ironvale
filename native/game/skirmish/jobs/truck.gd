@@ -79,7 +79,7 @@ func _danger(g, owner: String, path: Array) -> bool:
 		var reach: float = stats.range
 		if u.get("inside", 0):
 			var bunker: Dictionary = g.find(u.inside)
-			if not bunker.working:
+			if not bunker.get("working", false):
 				continue
 			reach += bunker.stats.bonus
 		var center: Vector2 = u.pos * Terrain.GROUND

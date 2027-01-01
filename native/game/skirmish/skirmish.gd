@@ -307,6 +307,12 @@ func remove(record: Dictionary) -> void:
 		Hack.removed(self, record, "It was destroyed" if record.hp <= 0 else "It was removed")
 	if record.has("garrison") and record.garrison:
 		Garrison.leave(self, s, record, true)
+	if record.has("aboard"):
+		for id in record.aboard.duplicate():
+			var passenger := find(id)
+			s.lost[passenger.kind] = s.lost.get(passenger.kind, 0) + 1
+			s.orders.lost(passenger)
+			remove(passenger)
 	_records.erase(record.id)
 	shooters.erase(record)
 	if record.has("ready"):
@@ -335,7 +341,9 @@ func remove(record: Dictionary) -> void:
 	else:
 		if record.inside:
 			var bunker := find(record.inside)
-			if bunker:
+			if bunker.has("aboard"):
+				bunker.aboard.erase(record.id)
+			elif bunker:
 				bunker.garrison.erase(record.id)
 			record.inside = 0
 		if record.layer == "air":
@@ -431,7 +439,14 @@ func _step() -> void:
 		if not u.inside:
 			if u.moving or u.order.type == "attack" or u.slow > 0:
 				Movement.step(self, u, breaches)
-			if u.order.type == "enter":
+			if u.has("aboard") and u.aboard:
+				for id in u.aboard:
+					find(id).pos = u.pos
+				if u.order.type == "unload":
+					Faction.Landing.arrive(self, u)
+			if u.order.type == "board":
+				Faction.Landing.board(self, u)
+			elif u.order.type == "enter":
 				Garrison.arrive(self, u)
 			elif u.order.type == "capture" and not u.moving:
 				arrivals.append(u)

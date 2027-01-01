@@ -15,7 +15,7 @@ const Trade = preload("jobs/trade.gd")
 # on a long leg. This allowance never affects live routing or hacker range.
 const CLEARANCE_EPSILON := 1.0
 const OWNERS := ["player", "rival"]
-const ORDERS := ["hold", "move", "attack", "guard", "enter", "mend", "capture", "repair"]
+const ORDERS := ["hold", "move", "attack", "guard", "enter", "mend", "capture", "repair", "board"]
 
 
 static func integer(n: Variant, low := 0, high := 2147483647) -> bool:
@@ -136,7 +136,7 @@ static func unit(row: Dictionary, u: Dictionary, g, next_id: int) -> bool:
 		return false
 	if action == "enter" and "garrison" not in u.can:
 		return false
-	if (action in ["attack", "capture", "enter", "mend", "repair"]) != (row.order.target != 0):
+	if (action in ["attack", "capture", "enter", "mend", "repair", "board"]) != (row.order.target != 0):
 		return false
 	if row.moving != (not row.path.is_empty()) or row.path.size() > 4096 or not row.path.all(point):
 		return false
@@ -144,9 +144,7 @@ static func unit(row: Dictionary, u: Dictionary, g, next_id: int) -> bool:
 	if row.destination != (row.path.back() if row.moving else Rules.IDLE):
 		return false
 	if row.inside:
-		var b: Dictionary = g.find(row.inside)
-		return b.get("owner") == row.owner and b.has("garrison") and row.id in b.garrison \
-				and "garrison" in u.can and not row.moving and row.pos == b.pos
+		return action == "hold" and not row.moving
 	return true
 
 
@@ -216,7 +214,7 @@ static func transients(g, data: Dictionary) -> bool:
 			return false
 	for a in data.alerts:
 		if not a is Dictionary or not point(a.get("pos")) or not integer(a.get("until"), data.tick, data.tick + 480) \
-				or a.get("kind") not in ["attack", "power", "ready", "lost", "blocked", "air", "fuel"] or a.get("owner") not in OWNERS:
+				or a.get("kind") not in ["attack", "power", "ready", "lost", "blocked", "air", "sea", "fuel"] or a.get("owner") not in OWNERS:
 			return false
 	for ruin in data.ruins:
 		if not record(ruin, 0, data.next_id) or not integer(ruin.get("burn"), 0, 2400 if ruin.kind == "offshore" else 0) \
@@ -361,6 +359,8 @@ static func routes(g) -> void:
 			u.route_revision = -1
 			if not soft._open(u.pos):
 				u.pos = _nearest(live, u.pos)
+				for id in u.get("aboard", []):
+					g.find(id).pos = u.pos
 				if not u.moving and u.order.type == "hold":
 					u.post = u.pos
 					u.order.pos = u.pos

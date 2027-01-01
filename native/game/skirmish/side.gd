@@ -1,4 +1,5 @@
 extends RefCounted
+const Landing = preload("jobs/landing.gd")
 const Flight = preload("jobs/flight.gd")
 const Pads = preload("jobs/pads.gd")
 ## Match-owned side. Commanders attach to side.commander and implement
@@ -254,6 +255,14 @@ func hold(ids: Array) -> String:
 
 func patrol(ids: Array, from: Vector2, to: Vector2) -> String:
 	return Flight.order(game, self, ids, "patrol", from, 0, to)
+
+
+func load(craft: int, ids: Array) -> String:
+	return Landing.embark(game, self, game.find(craft), ids)
+
+
+func unload(craft: int, pos: Vector2) -> String:
+	return Landing.unload(game, self, game.find(craft), pos)
 
 
 func home(ids: Array) -> String:

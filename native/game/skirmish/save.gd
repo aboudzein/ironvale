@@ -281,6 +281,22 @@ static func _units(g: Game, d: Dictionary) -> bool:
 			return false
 		u.merge(row, true)
 		Research.unit(s, u)
+	# A passenger can be older than its transport. Check both directions
+	# only after every unit has its permanent ID again.
+	for u in g.units:
+		if u.inside:
+			var host := g.find(u.inside)
+			if host.get("owner") != u.owner or u.layer != "ground":
+				return false
+			if host.has("aboard"):
+				u.pos = host.pos
+				if u.id not in host.aboard:
+					return false
+			elif u.pos != host.pos or "garrison" not in u.can or u.id not in host.get("garrison", []):
+				return false
+		for id in u.get("aboard", []):
+			if g.find(id).get("inside") != u.id:
+				return false
 	for b in g.structures:
 		var previous := 0
 		for id in b.garrison:

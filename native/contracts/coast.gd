@@ -288,3 +288,18 @@ func _clear_edges(edges: Array, a: Vector2, b: Vector2, radius: float, lo: Vecto
 		if points[0].distance_squared_to(points[1]) < radius * radius:
 			return false
 	return true
+
+
+# Project onto each section first. Long straight shores also need
+# alternatives when a building blocks the closest point.
+func beaches(pos: Vector2) -> Array:
+	var at := pos * _ground
+	var options := []
+	for edge: Edge in _edges:
+		var nearest := Geometry2D.get_closest_point_to_segment(at, edge.a, edge.b)
+		var count := ceili(edge.a.distance_to(edge.b) / 100)
+		for i in count:
+			var p := nearest if not i else edge.a.lerp(edge.b, float(i) / count)
+			options.append({"pos": p / _ground, "normal": edge.normal, "distance": p.distance_squared_to(at)})
+	options.sort_custom(func(a, b): return a.distance < b.distance)
+	return options
