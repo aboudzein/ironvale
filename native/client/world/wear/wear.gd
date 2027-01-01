@@ -83,13 +83,14 @@ func _init() -> void:
 
 ## Show one building and return the time its machinery should run on. `pose` is
 ## the state you give Library.animate. It shapes the next level of a wall.
-func building(s: Dictionary, model: Node3D, clock: float, pose := {}) -> float:
+## `cut` says that its current was taken from outside, whatever its record says.
+func building(s: Dictionary, model: Node3D, clock: float, pose := {}, cut := false) -> float:
 	var id: int = s.id
 	var fresh: bool = _met.get(id, -9) < _frame - 1 and not _held.has(id)
 	_met[id] = _frame
 	var light: bool = s.radius <= LIGHT
 	var health: float = float(s.hp) / s.max_hp
-	var lit: bool = not s.ready or (s.on and s.powered) or s.kind == "wall"
+	var lit: bool = not s.ready or (s.on and s.powered and not cut) or s.kind == "wall"
 	var record: Record = _records.get(id)
 	if record == null:
 		if lit and s.raising == 0 and health >= SOUND and not s.mending:

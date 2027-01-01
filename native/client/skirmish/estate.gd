@@ -94,6 +94,9 @@ class Actor:
 	var trade := ""
 	var project := ""
 	var docked := []
+	# A hacker is in it, so it stands as a model of its own, and what they do there.
+	var held := false
+	var spell: Array = []
 	# Walls: the neighbours this pose was made for, and its parts in the world.
 	var joined: Variant = null
 	var open := -1.0
@@ -130,6 +133,10 @@ var visited := 0
 var moved := 0
 ## Units under repair, as ranks.gd found them.
 var patients: Array[Dictionary] = []
+## Set by the field: signals.gd.
+var signals
+var _held := {}
+var _seats := {}
 var _sight := []
 var _revision := -1
 var _layout := -1
@@ -247,6 +254,8 @@ func present(events: Array, clock: float, dt: float) -> void:
 			_actors[event.id].hurt = clock
 			_actors[event.id].stale = true
 	_serve()
+	if signals:
+		_listen()
 	_bury(clock)
 	var panned := _look()
 	# The Union's buildings can only come and go when the player's sight changes.
@@ -479,7 +488,10 @@ func _show(record: Dictionary, live: bool, clock: float, dt: float) -> bool:
 	# A gun that nobody watched has long finished turning.
 	_point(actor, age, clock, maxf(dt, clock - actor.visited) if actor.first != _frame else dt)
 	var pose := actor.pose
-	pose.working = record.working and live
+	# A plant whose lights were taken, and a hall whose doors were barred.
+	pose.working = record.working and live and "blackout" not in actor.spell
+	pose.locked = "lock" in actor.spell
+	pose.hackers = _seats.get(record.id, 0)
 	pose.trade = _trading(actor, record)
 	pose.project = record.project
 	pose.work = record.work
@@ -502,17 +514,17 @@ func _show(record: Dictionary, live: bool, clock: float, dt: float) -> bool:
 		pose.progress = fposmod(clock / 9.0, 1.0)
 	if not live and actor.memory.is_empty():
 		actor.memory = _remembered(record)
-	var time := wear.building(record if live else actor.memory, actor.node, clock, pose)
+	var time := wear.building(record if live else actor.memory, actor.node, clock, pose, "blackout" in actor.spell)
 	wear.hold(actor.id)
 	# Seen from far away, machinery can move on every other frame.
 	if actor.watched and (_camera.zoom >= 0.55 or (_frame + actor.id) % 2 == 0 or actor.first == _frame):
 		Library.animate(actor.node, time, pose)
-		if not pose.working and pose.busy != "":
+		if (not pose.working or pose.locked) and pose.busy != "":
 			# The line keeps its half-built vehicle, but nobody is welding.
 			for part in actor.node.get_children():
 				if part.name.begins_with("Arc") or part.name.begins_with("Sparks"):
 					part.visible = false
-	_exhaust(actor, live and record.working and (actor.kind != "factory" or pose.busy != ""), clock)
+	_exhaust(actor, live and pose.working and not pose.locked and (actor.kind != "factory" or pose.busy != ""), clock)
 	_note(actor, record, clock)
 	actor.asleep = wear.settled(actor.id, clock) and (not live or ((pose.busy == "" or actor.serves) and pose.project == "" and not record.mending and age > CALM))
 	# The current drives every machine, so one without it stands still.
@@ -552,6 +564,8 @@ func _raise(record: Dictionary, level: int) -> Actor:
 	for job: String in record.get("jobs", {}):
 		if job in ["produce", "garrison", "trade", "research"]:
 			actor.simple = false
+	if signals and signals.holds.has(actor.id):
+		_possess(actor)
 	actor.visited = _clock
 	actor.node = Library.structure(record.kind, level, record.style)
 	actor.node.position = Camera.ground(record.pos)
@@ -672,12 +686,12 @@ func _fortify(actor: Actor, live: bool, clock: float) -> void:
 		actor.stall.poses = poses
 	var moving: bool = record.open > 0.0 and record.open < 1.0
 	var sound: bool = record.raising == 0 and not record.mending and record.hp >= record.max_hp * 0.94
-	if live and not sound:
+	if live and (not sound or actor.held):
 		wear.building(record, actor.node, clock, {"links": actor.links, "open": record.open})
 		wear.hold(actor.id)
 	else:
 		wear.release(actor.id)
-	actor.node.visible = (live and not sound) or moving
+	actor.node.visible = (live and not sound) or moving or actor.held
 	if moving:
 		Library.animate(actor.node, clock, {"links": actor.links, "open": record.open, "working": true})
 	if actor.node.visible:
@@ -703,6 +717,38 @@ func _offsets(record: Dictionary) -> Array:
 			way = way + step if (way + step).length() < (way - step).length() else way - step
 		list.append(way.rotated(-record.angle))
 	return list
+
+
+## Hackers wake the building they go into, work on or leave, and the one they sit in.
+func _listen() -> void:
+	for id: int in signals.holds:
+		if _actors.has(id):
+			_possess(_actors[id])
+	for id: int in _held:
+		if not signals.holds.has(id) and _actors.has(id):
+			_possess(_actors[id])
+	if not signals.holds.is_empty() or not _held.is_empty():
+		_held.clear()
+		for id: int in signals.holds:
+			_held[id] = true
+	if signals.seats != _seats:
+		for list: Dictionary in [signals.seats, _seats]:
+			for id: int in list:
+				if _actors.has(id):
+					_actors[id].stale = true
+		_seats = signals.seats.duplicate()
+
+
+func _possess(actor: Actor) -> void:
+	var held: bool = signals.holds.has(actor.id)
+	var spell: Array = signals.holds[actor.id].spells if held else []
+	if actor.held == held and actor.spell == spell:
+		return
+	actor.held = held
+	actor.spell = spell
+	actor.stale = true
+	if not actor.live and actor not in _fading:
+		_fading.append(actor)
 
 
 func _serve() -> void:

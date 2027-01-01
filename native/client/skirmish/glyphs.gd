@@ -39,6 +39,42 @@ static func stroke(c: CanvasItem, kind: String, at: Vector2, r: float, tint: Col
 		"capture", "rally":
 			c.draw_line(at + Vector2(-0.52, -0.95) * r, at + Vector2(-0.52, 1.0) * r, tint, wide, true)
 			_fill(c, at, r, tint, [[-0.52, -0.95], [0.86, -0.48], [-0.52, 0.08]])
+		"breach":
+			# Somebody types, and nobody knows what yet.
+			c.draw_polyline(_points(at, r, [[-0.85, -0.62], [-0.18, 0.0], [-0.85, 0.62]]), tint, wide * 1.2, true)
+			c.draw_line(at + Vector2(0.10, 0.66) * r, at + Vector2(0.92, 0.66) * r, tint, wide * 1.2, true)
+		"investigate":
+			# An eye.
+			c.draw_arc(at + Vector2(0, 0.62) * r, r * 1.16, -PI * 0.5 - 0.98, -PI * 0.5 + 0.98, 14, tint, wide * 0.95, true)
+			c.draw_arc(at - Vector2(0, 0.62) * r, r * 1.16, PI * 0.5 - 0.98, PI * 0.5 + 0.98, 14, tint, wide * 0.95, true)
+			c.draw_circle(at, r * 0.30, tint, true, -1, true)
+		"siphon":
+			# A coin on its way out.
+			c.draw_circle(at - Vector2(0.42, 0) * r, r * 0.58, tint, true, -1, true)
+			c.draw_line(at + Vector2(-0.42, -0.26) * r, at + Vector2(-0.42, 0.26) * r, DARK, wide, true)
+			c.draw_line(at + Vector2(0.30, 0) * r, at + Vector2(0.96, 0) * r, tint, wide * 1.1, true)
+			c.draw_polyline(_points(at, r, [[0.56, -0.44], [1.02, 0.0], [0.56, 0.44]]), tint, wide * 1.1, true)
+		"blackout":
+			# A bulb without light.
+			c.draw_arc(at - Vector2(0, 0.26) * r, r * 0.62, PI * 0.80, PI * 2.20, 20, tint, wide, true)
+			c.draw_polyline(_points(at, r, [[-0.50, 0.10], [-0.26, 0.46], [0.26, 0.46], [0.50, 0.10]]), tint, wide, true)
+			c.draw_line(at + Vector2(-0.24, 0.84) * r, at + Vector2(0.24, 0.84) * r, tint, wide * 1.1, true)
+			c.draw_line(at + Vector2(-0.24, -0.50) * r, at + Vector2(0.24, -0.02) * r, tint, wide * 0.8, true)
+			c.draw_line(at + Vector2(0.24, -0.50) * r, at + Vector2(-0.24, -0.02) * r, tint, wide * 0.8, true)
+		"lock":
+			c.draw_arc(at - Vector2(0, 0.18) * r, r * 0.46, PI, TAU, 14, tint, wide, true)
+			_fill(c, at, r, tint, [[-0.74, -0.14], [0.74, -0.14], [0.74, 0.88], [-0.74, 0.88]])
+			c.draw_line(at + Vector2(0, 0.20) * r, at + Vector2(0, 0.56) * r, DARK, wide, true)
+		"takeover":
+			# A gun that looks back at its owner.
+			_fill(c, at, r, tint, [[-0.10, -0.06], [0.84, -0.06], [0.84, 0.72], [-0.10, 0.72]])
+			c.draw_line(at + Vector2(0.1, 0.30) * r, at + Vector2(-0.98, 0.30) * r, tint, wide * 1.3, true)
+			c.draw_arc(at + Vector2(0.12, -0.20) * r, r * 0.66, PI * 1.06, PI * 1.85, 14, tint, wide * 0.9, true)
+			_fill(c, at, r, tint, [[-0.86, -0.56], [-0.22, -0.56], [-0.56, 0.02]])
+		"open":
+			for side: int in [-1, 1]:
+				c.draw_line(at + Vector2(side * 0.24, -0.86) * r, at + Vector2(side * 0.24, 0.86) * r, tint, wide, true)
+				c.draw_polyline(_points(at, r, [[side * 0.58, -0.40], [side * 0.98, 0.0], [side * 0.58, 0.40]]), tint, wide, true)
 		"enter":
 			c.draw_polyline(_points(at, r, [[0.05, -0.9], [0.9, -0.9], [0.9, 0.9], [0.05, 0.9]]), tint, wide, true)
 			c.draw_line(at + Vector2(-1.0, 0) * r, at + Vector2(0.30, 0) * r, tint, wide, true)

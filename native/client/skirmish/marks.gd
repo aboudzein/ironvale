@@ -45,6 +45,10 @@ const SQUADS := ["rifle", "rocket", "engineer", "operator"]
 const SORE := 5.0
 const PING := 3.2
 const NOWHERE := Vector2(-1, -1)
+## Hackers: cyan for the player's own, red for somebody else's. A trace counts as
+## close from here on.
+const INTRUDER := Color("ff4a35")
+const CLOSE := 0.66
 
 var _game
 var _camera: Camera
@@ -55,6 +59,8 @@ var _hurt := {}
 var _sweep := 0.0
 var _pings: Array[Dictionary] = []
 var _notes: Array[Dictionary] = []
+# Where the next sign over a building in somebody's hands goes, by its id.
+var _tops := {}
 
 
 static func blank() -> Dictionary:
@@ -95,6 +101,11 @@ func present(view: Dictionary, events: Array, clock: float) -> void:
 			"trained":
 				if event.side == "player":
 					_note(event.pos, Units.spec(event.kind).name + " ready", CYAN)
+			"siphon":
+				if event.side == "player":
+					_note(event.pos, "+%d" % event.amount, GOLD)
+				elif _game.find(event.target).get("owner") == "player":
+					_note(event.pos, "-%d" % event.amount, INTRUDER)
 			"trade":
 				if event.side == "player":
 					_note(event.pos, "+%d" % event.amount if event.way == "sell" else "+%d alloy" % event.alloy, GOLD if event.way == "sell" else GREEN)
@@ -117,6 +128,8 @@ func _draw() -> void:
 		_blueprints()
 		_choices()
 		_standing()
+		if not _field.signals.holds.is_empty():
+			_guests()
 	for note in _notes:
 		Effects._label(self, _camera.to_screen(note.pos, 0.4), (_clock - note.start) / 1.5, note.text, note.tint)
 	if open:
@@ -238,13 +251,16 @@ func _reach(record: Dictionary) -> void:
 	var at := _spot(record)
 	if record.has("order"):
 		_ring(at, record.get("range", 0.0), CYAN, 0.05)
+		_ring(at, record.get("hack_reach", 0.0), CYAN, 0.0, true)
 		return
 	if record.has("home"):
 		return
 	var stats: Dictionary = record.stats
 	var live: bool = record.working
-	if stats.get("reach", 0) > 0:
+	if stats.get("reach", 0) > 0 and not record.jobs.has("hack"):
 		_ring(at, stats.reach, GREEN, 0.05, true)
+	if record.jobs.has("hack"):
+		_ring(at, stats.reach, CYAN if live else RED, 0.0, true)
 	if stats.get("range", 0) > 0:
 		var wide: bool = record.kind == "radar"
 		_ring(at, stats.range, CYAN if live else RED, 0.0 if wide else 0.06, wide or record.kind == "shield")
@@ -361,6 +377,7 @@ func _blueprints() -> void:
 # Health and state -------------------------------------------------------------
 
 func _standing() -> void:
+	_tops.clear()
 	for record: Dictionary in _game.structures:
 		if record.owner == "player" or _game.sees(record.pos):
 			_building(record)
@@ -397,6 +414,9 @@ func _building(record: Dictionary) -> void:
 	elif own and record.level > 1 and not fort and _camera.zoom > 0.55:
 		_pips(_camera.to_screen(record.pos) + Vector2(record.radius * 0.94, record.radius * 0.30) * _camera.zoom, record.level)
 	if not own:
+		if _field.signals.holds.has(record.id):
+			_tops[record.id] = Vector2(top.x, y)
+			y -= 40.0
 		if focus and _view.hover == record.id:
 			_name(record, Vector2(top.x, y), "")
 		return
@@ -414,6 +434,12 @@ func _building(record: Dictionary) -> void:
 		_cells(Vector2(top.x, y - 1), record.stats.get("slots", 2), record.garrison.size(), GREEN)
 		y -= 11.0
 	var sign := _trouble(record)
+	if sign != "mend" and _field.signals.holds.has(record.id):
+		# The hacker's own sign says it better.
+		sign = ""
+		if focus and record.why != "":
+			_plate(Vector2(top.x, y - 10), record.why, INTRUDER)
+			y -= 24.0
 	if sign != "":
 		var size := clampf(30.0 * sqrt(_camera.zoom), 17.0, 30.0)
 		var tint := GREEN if sign == "mend" else AMBER
@@ -423,6 +449,9 @@ func _building(record: Dictionary) -> void:
 		if focus and record.why != "":
 			_plate(Vector2(top.x, y - 10), record.why, AMBER)
 			y -= 24.0
+	if _field.signals.holds.has(record.id):
+		_tops[record.id] = Vector2(top.x, y)
+		y -= 40.0
 	if _view.hover == record.id and record.id not in _view.selected:
 		_name(record, Vector2(top.x, y), "")
 
@@ -469,6 +498,50 @@ func _mobile(record: Dictionary) -> void:
 		y -= size + 4.0
 	if _view.hover == record.id and record.id not in _view.selected:
 		_name(record, Vector2(top.x, y), "")
+
+
+# Hackers ----------------------------------------------------------------------
+
+## Who is in each building: one sign for each of them, with the operation once it
+## is known. The dial around it is the break-in while it runs, and then the trace.
+func _guests() -> void:
+	for id: int in _field.signals.holds:
+		var hold = _field.signals.holds[id]
+		var record := _record(id)
+		if record.is_empty():
+			continue
+		var at: Vector2 = _tops.get(id, _camera.to_screen(record.pos, _roof(record) + 0.06) - Vector2(0, 8))
+		if not _on_field(at, 60.0):
+			continue
+		var size := clampf(34.0 * sqrt(_camera.zoom), 21.0, 38.0)
+		var count: int = hold.guests.size()
+		for i in count:
+			_guest(hold.guests[i], hold.own, at + Vector2((i - (count - 1) * 0.5) * (size + 9.0), -size * 0.5 - 7.0), size)
+
+
+func _guest(guest, own: bool, at: Vector2, size: float) -> void:
+	at = at.round()
+	var r := size * 0.5
+	var inside: bool = guest.state == "connected"
+	var tint := CYAN if own else INTRUDER
+	var close: bool = inside and guest.trace >= CLOSE
+	var beat := 0.5 + 0.5 * sin(_clock * 9.0)
+	draw_circle(at, r + 2.5, DARK, true, -1, true)
+	if inside and not own:
+		draw_circle(at, r - 2.5, Color(INTRUDER, 0.92), true, -1, true)
+	draw_arc(at, r, 0, TAU, 36, Color(tint, 0.28), 2.6, true)
+	var share: float = guest.trace if inside else guest.work
+	# The trace is bad news for whoever it closes in on.
+	var dial := tint
+	if inside:
+		dial = (RED if close else AMBER) if own else GREEN
+		if close:
+			dial = dial.lerp(Color.WHITE, beat * 0.55)
+	if share > 0.0:
+		draw_arc(at, r, -PI * 0.5, -PI * 0.5 + TAU * clampf(share, 0.0, 1.0), 36, dial, 3.0, true)
+	var sign: String = guest.op if (inside or own) and guest.op != "" else "breach"
+	var ink := Color(tint, 1.0 if inside else 0.72) if own or not inside else Color("2a0805")
+	Glyphs.stroke(self, sign, at, r * 0.62, ink)
 
 
 ## Classic health bar in notches. It flashes white on a hit.
@@ -545,7 +618,8 @@ func _contacts() -> void:
 		if record.owner == "player" or record.inside or _game.sees(record.pos):
 			continue
 		var at := _camera.to_screen(record.pos)
-		if _on_field(at) and _game.detected(record.pos):
+		# A hacker's trail leads to an operator for a while, radar or not.
+		if _on_field(at) and (_game.detected(record.pos) or _game.player.traced.has(record.id)):
 			var pulse := fposmod(_clock * 0.72 + record.pos.x * 0.0008, 1.0)
 			var fade := 1.0 - smoothstep(0.15, 1.0, pulse)
 			Ink.haze(self, at, Vector2.ONE * 15, Color(RED, fade * 0.58))
@@ -617,6 +691,8 @@ func _placement() -> void:
 		_ring(pos, stats.range, tint, 0.0 if spec.jobs.has("radar") else 0.06)
 	if stats.get("minimum", 0) > 0:
 		_ring(pos, stats.minimum, RED, 0.04)
+	if spec.jobs.has("hack"):
+		_ring(pos, stats.reach, CYAN if _view.valid else RED, 0.0, true)
 	var foot := _camera.to_screen(pos) + Vector2(0, (spec.radius * Terrain.ASPECT) * _camera.zoom + 22)
 	var price: int = spec.price
 	var title: String = spec.name

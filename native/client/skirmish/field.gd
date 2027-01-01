@@ -12,6 +12,9 @@ extends Node3D
 ##   fire.gd     everything that is shot, and where it lands
 ##   crowd.gd    people at work between the buildings
 ##   grounds.gd  concrete, roads and equipment that join a base
+##   signals.gd  what the player may know about hackers, read once a frame
+##   wire.gd     the lines from the player's hackers to their targets
+##   grip.gd     what a hacker does to a building, on the building
 ##   marks.gd    selection, health, orders and the building ghost's labels
 const Buildings = preload("res://game/catalogs/structures.gd")
 const Library = preload("res://client/models/library.gd")
@@ -22,13 +25,16 @@ const Crowd = preload("crowd.gd")
 const Estate = preload("estate.gd")
 const Fire = preload("fire.gd")
 const Ghost = preload("ghost.gd")
+const Grip = preload("grip.gd")
 const Grounds = preload("grounds.gd")
 const Marks = preload("marks.gd")
 const Ranks = preload("ranks.gd")
 const Shroud = preload("res://client/world/shroud.gd")
+const Signals = preload("signals.gd")
 const Streets = preload("res://client/terrain/streets.gd")
 const Terrain = preload("res://game/terrain.gd")
 const Valley = preload("res://client/terrain/valley.gd")
+const Wire = preload("wire.gd")
 const TICK := 1.0 / 60.0
 
 var lens := Camera3D.new()
@@ -39,6 +45,9 @@ var fire := Fire.new()
 var crowd := Crowd.new()
 var marks := Marks.new()
 var grounds := Grounds.new()
+var signals := Signals.new()
+var wire := Wire.new()
+var grip := Grip.new()
 var clock := 0.0
 var _game
 var _camera: Camera
@@ -76,9 +85,10 @@ func setup(game, camera: Camera) -> void:
 	_camera.apply_to(lens)
 	add_child(lens)
 	lens.make_current()
-	for layer: Node in [_terrain, grounds, estate, ranks, fire, crowd, _ghost]:
+	for layer: Node in [_terrain, grounds, estate, ranks, fire, crowd, grip, _ghost]:
 		add_child(layer)
 	grounds.setup(_terrain.ground_cover)
+	estate.signals = signals
 	estate.setup(game, camera)
 	ranks.wear = estate.wear
 	ranks.doorway = estate.doorway
@@ -91,6 +101,7 @@ func setup(game, camera: Camera) -> void:
 	_ghost.setup(game, grounds)
 	_cargo.assign(_crates(self))
 	add_child(shroud)
+	add_child(wire)
 	add_child(marks)
 	marks.setup(game, camera, self)
 
@@ -119,6 +130,7 @@ func warm() -> bool:
 
 func backdrop() -> void:
 	shroud.visible = false
+	wire.visible = false
 	marks.visible = false
 
 
@@ -144,7 +156,7 @@ func survey(plan) -> void:
 
 
 func _reveal(on: bool) -> void:
-	for layer: Node in [_terrain, grounds, estate, ranks, fire, crowd, shroud, marks]:
+	for layer: Node in [_terrain, grounds, estate, ranks, fire, crowd, grip, shroud, wire, marks]:
 		layer.visible = on
 
 
@@ -167,14 +179,18 @@ func present(view: Dictionary, events: Array, dt: float) -> void:
 	dt = maxf(0.0, now - clock)
 	clock = now
 	_camera.apply_to(lens)
+	signals.read(_game)
 	estate.present(events, clock, dt)
+	ranks.dishes = signals.dishes
 	ranks.present(events, clock, _game.time + _bank - TICK, dt)
 	fire.present(events, clock)
 	estate.settle(clock)
+	grip.present(signals, estate, clock)
 	crowd.present(estate, clock)
 	_land()
 	_ghost.present(view)
 	shroud.present(_game.intel, _camera)
+	wire.present(signals, estate, ranks, _camera, clock)
 	marks.present(view, events, clock)
 
 
