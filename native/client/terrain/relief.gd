@@ -158,7 +158,8 @@ func _shape_coast() -> void:
 		var d := coast.reach[k]
 		if d <= -Coastline.BAND:
 			continue
-		var soft := coast.sand[k]
+		# Half sand is no kind of shore, so one turns into the other within a step or two.
+		var soft := smoothstep(0.30, 0.55, coast.sand[k])
 		if d > 0.0:
 			var shelf := maxf(-0.30 * d, Coastline.FLOOR)
 			var drop := maxf(-0.20 - 1.9 * d, Coastline.FLOOR)
@@ -248,7 +249,7 @@ func worn(at: Vector2) -> float:
 
 ## 1 at the water's edge to 0 where the meadow begins, along sand only.
 func _strand(k: int) -> float:
-	return clampf(1.0 + minf(coast.reach[k], 0.0) / BEACH, 0.0, 1.0) * coast.sand[k]
+	return clampf(1.0 + minf(coast.reach[k], 0.0) / BEACH, 0.0, 1.0) * smoothstep(0.25, 0.50, coast.sand[k])
 
 
 ## The land as square tiles, which the engine skips outside the view. Each is a pair
@@ -410,7 +411,7 @@ func _brink(k: int) -> Vector3:
 	var soft := coast.sand[k]
 	if off.length() > 0.001:
 		at += off.normalized() * (0.06 if coast.reach[k] > 0.0 else 0.015)
-	at = at.lerp(here, smoothstep(0.3, 0.8, soft))
+	at = at.lerp(here, smoothstep(0.55, 0.85, soft))
 	return Vector3(at.x, heights[k], at.y)
 
 

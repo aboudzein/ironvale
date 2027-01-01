@@ -6,6 +6,7 @@ const Definition = preload("res://contracts/map_definition.gd")
 const Coastline = preload("res://client/terrain/coastline.gd")
 const Relief = preload("res://client/terrain/relief.gd")
 const Valley = preload("res://client/terrain/valley.gd")
+const Looks = preload("res://tests/support/looks.gd")
 const MAPS := ["res://maps/kestrel-sound.json", "res://tests/fixtures/bay.json"]
 var _passed := 0
 var _failed := 0
@@ -83,6 +84,16 @@ func _scene(id: String) -> void:
 	_check(extra <= 10, "%s: the sea and its scenery take %d draw calls" % [id, extra])
 	_check(valley.get_node("Water").mesh.material.shader == Valley.SEA, "%s: old water on a coast" % id)
 	_check(valley._buoys.instance_count == Terrain.DEPOSITS.size(), "%s: a deposit has no buoy" % id)
+	# Whoever rehearses the samples has rehearsed the map.
+	var heap := Node3D.new()
+	for piece in Valley.samples():
+		heap.add_child(piece)
+	var known := Looks.of(heap)
+	heap.free()
+	for type: String in Valley._batches:
+		if type != "Gull":
+			for node in valley.find_children(type + "*", "MultiMeshInstance3D", false, false):
+				_check(known.has_all(Looks.of(node).keys()), "%s: nobody can rehearse %s" % [id, type])
 	var other := Valley.new()
 	root.add_child(other)
 	valley.set_drilled(1)

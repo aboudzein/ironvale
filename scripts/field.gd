@@ -787,3 +787,29 @@ func navy() -> void:
 		var owner: String = fleet[i].owner
 		_stage.side(owner).move([fleet[i].id], _stage.middle + Vector2((-120 if owner == "player" else 160) + (i % 2) * 90, -200 + (i % 4) * 130))
 	_cues = [[1.6, func() -> void: _stage.game.Weapon.hit(_stage.game, fleet[5], 9999, 0)]]
+
+
+## Both harbours of Kestrel Sound with everything that stands at the water: shipyards on
+## a straight and a slanting beach and next to a cliff, batteries behind them, and a rig
+## over the deposit. at=0,0 is the northern one.
+func harbour() -> void:
+	_stage.middle = Vector2(6700, 2050)
+	var game = _stage.game
+	_stage.put("player", "hq", -200, -710)
+	_stage.put("player", "power", 200, -760, 3)
+	_stage.put("player", "power", 420, -700, 3)
+	_stage.put("rival", "hq", -5600, 3900)
+	for spot: Array in [[Vector2(-60, -290), 1, {}], [Vector2(-700, -60), 2, {"queue": ["frigate"], "progress": [0.6]}], [Vector2(660, -30), 3, {}]]:
+		var shore := Terrain.shore(_stage.middle + spot[0])
+		var at: Vector2 = shore.pos - _stage.middle
+		print("Shipyard at %s: %s" % [shore.pos, game.player.problem("shipyard", shore.pos)])
+		_stage.put("player", "shipyard", at.x, at.y, spot[1], {"angle": shore.normal.angle()}.merged(spot[2]))
+	for spot: Array in [[Vector2(-380, -330), 2], [Vector2(330, -350), 3]]:
+		print("Battery at %s: %s" % [_stage.middle + spot[0], game.player.problem("coastal", _stage.middle + spot[0])])
+		_stage.put("player", "coastal", spot[0].x, spot[0].y, spot[1])
+	var well: Vector2 = Terrain.DEPOSITS[0] - _stage.middle
+	_stage.put("player", "offshore", well.x, well.y, 2)
+	_stage.unit("player", "boat", 300, 330)
+	_stage.unit("player", "lander", -250, 420)
+	_stage.explore("player")
+	_stage.open()

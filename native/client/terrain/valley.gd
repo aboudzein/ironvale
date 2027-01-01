@@ -221,6 +221,25 @@ func _generate() -> void:
 	_placements.clear()
 
 
+## One of everything that stands on the current map, in a small heap at the origin. The
+## ground, the water and the gulls are in every picture from the first one on, but the
+## graphics chip meets a wreck, a lighthouse or a rock only when somebody looks there.
+## rehearsal.gd can show this once behind its curtain. The caller frees the nodes.
+static func samples() -> Array[MultiMeshInstance3D]:
+	var heap: Array[MultiMeshInstance3D] = []
+	for type: String in _batches:
+		if type == "Gull":
+			continue
+		var batch: MultiMesh = _batches[type][0]
+		var piece := MultiMeshInstance3D.new()
+		piece.name = type
+		piece.multimesh = _batch(batch.mesh, [[Transform3D.IDENTITY, Color.WHITE]], type == "Station")
+		if type.rstrip("0123456789") in LITTLE:
+			piece.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		heap.append(piece)
+	return heap
+
+
 static func _triangles(mesh: ArrayMesh) -> int:
 	var count := 0
 	for i in mesh.get_surface_count():
