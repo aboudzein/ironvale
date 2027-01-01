@@ -12,6 +12,9 @@ const PER_FRAME := 2
 ## A picture shows the thing at work: squads stand, walls join their neighbours.
 const POSE := {"working": true, "work": 1.0, "links": [Vector2(0.52, 0), Vector2(-0.52, 0)], "open": 0.0, "garrison": 0, "shot_age": 100.0}
 const STANCE := {"alive": 5, "doing": "stand", "walked": 0.0, "speed": 0.0, "aim": 0.0, "shot_age": 100.0, "phase": 0.0}
+## The room one standing soldier takes. The mesh of a squad holds its limbs in
+## pieces, and the shader puts them together, so it can't tell.
+const FIGURE := AABB(Vector3(-0.09, 0.0, -0.09), Vector3(0.18, 0.20, 0.18))
 var _icons := {}
 var _wanted := []
 
@@ -162,6 +165,8 @@ static func _silhouette(model: Node3D, view: Basis) -> AABB:
 				bounds = bounds.expand(local * point)
 		elif part is MultiMeshInstance3D and part.multimesh:
 			var box: AABB = part.multimesh.mesh.get_aabb()
+			if part.name == "Figures":
+				box = FIGURE
 			for i in part.multimesh.instance_count:
 				var at: Transform3D = local * part.multimesh.get_instance_transform(i)
 				for corner in 8:
