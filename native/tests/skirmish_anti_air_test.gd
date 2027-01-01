@@ -5,6 +5,7 @@ func _initialize() -> void:
 	Terrain.use_map(Terrain.decode(preload("res://maps/highland-reach.json").data))
 	_weapons()
 	_bursts()
+	_cadence()
 	_missiles()
 	_swarm()
 	_warning()
@@ -166,3 +167,17 @@ func _warning() -> void:
 	g.tick += 1801
 	Weapon.Air.listen(g, g.player, g.rival)
 	check(g.events.size() == 3 and not g.player.sees(u.pos), "Siren after 30 quiet seconds under fog")
+
+
+func _cadence() -> void:
+	var g := Game.new()
+	var gun := g.structure(g.player, "flak", AT)
+	gun.raising = 2
+	g.finish_site(gun)
+	g.structure(g.player, "power", AT - Vector2(225, 0))
+	var target := g.spawn(g.rival, "gunship", AT)
+	for side in g.sides:
+		g.refresh(side, true)
+	for i in 91:
+		Weapon.step(g)
+	check(target.hp == target.max_hp - 5 * 25, "Five bursts from tick zero through tick 90")

@@ -153,4 +153,5 @@ static func service(g, b: Dictionary, u: Dictionary) -> void:
 		if u.arms > 1.0 - 1e-9:
 			u.arms = 1.0
 	if u.arms == 1.0:
+		u.armed_tick = g.tick
 		signal_event(g, u, "armed")

@@ -125,7 +125,7 @@ static func step(g, side) -> void:
 	for u in side.units:
 		u.mending = false
 	for u in side.aircraft:
-		if u.flight != "parked" or u.arms < 1.0 or u.hp >= u.max_hp:
+		if u.flight != "parked" or u.arms < 1.0 or u.hp >= u.max_hp or u.get("armed_tick") == g.tick:
 			continue
 		var site: Dictionary = g.find(u.home)
 		if g.Pads.operating(site):

@@ -107,9 +107,17 @@ static func _formation(g, side, selected: Dictionary, group: Array, pos: Vector2
 	return {}
 
 
+static func _footprint(target: Dictionary) -> int:
+	if target.has("ready"):
+		return target.id
+	if target.get("layer") == "air" and target.armor == "light":
+		return target.home
+	return 0
+
+
 static func assault(g, u: Dictionary, target: Dictionary, planners := {}, grouped := false) -> Dictionary:
 	var reach: float = u.range - 2.0
-	var ignore: int = target.id if target.has("ready") else 0
+	var ignore := _footprint(target)
 	var planner: Routes = g.planner(u.owner, u.radius, ignore)
 	var path: Array = planner.formation(u.pos, target.pos, planners) if grouped else planner.route(u.pos, target.pos)
 	if not path.is_empty():
@@ -129,7 +137,7 @@ static func _replan(g, u: Dictionary, target: Dictionary, changed: bool) -> bool
 		return true
 	if not u.moving:
 		return Terrain.distance(u.pos, target.pos) > u.range
-	var ignore: int = target.id if target.has("ready") else 0
+	var ignore := _footprint(target)
 	return not g.planner(u.owner, u.radius, ignore).valid_path(u.pos, u.path)
 
 

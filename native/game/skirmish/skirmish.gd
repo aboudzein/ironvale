@@ -245,7 +245,7 @@ func finish_site(b: Dictionary) -> void:
 	if b.jobs.has("pads"):
 		while b.pads.size() < stats.pads:
 			b.pads.append(0)
-	if stats.has("rounds"):
+	if stats.has("rounds") and (b.level == 1 or b.rounds > 0):
 		b.rounds += stats.rounds - (b.stats.rounds if b.level > 1 else 0)
 	b.stats = stats
 	if side(b.owner).researched:
@@ -325,6 +325,8 @@ func remove(record: Dictionary) -> void:
 				bunker.garrison.erase(record.id)
 			record.inside = 0
 		if record.layer == "air":
+			if shots:
+				shots = shots.filter(func(shot): return shot.get("homing") != record.id)
 			Pads.release(self, record)
 			s.aircraft.erase(record)
 		units.erase(record)

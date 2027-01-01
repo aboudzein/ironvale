@@ -195,7 +195,11 @@ static func _circle(g, u: Dictionary, center: Vector2) -> void:
 
 
 static func _target(g, s, origin: Vector2, reach: float) -> Dictionary:
-	for t in g.enemy(s.id).field.candidates(origin, reach):
+	var field = g.enemy(s.id).field
+	var first: Dictionary = field.first(origin, reach)
+	if not first or s.sees(first.pos):
+		return first
+	for t in field.candidates(origin, reach):
 		if t.hp > 0 and Terrain.distance(origin, t.pos) <= reach and s.sees(t.pos):
 			return t
 	return {}
@@ -219,7 +223,7 @@ static func _mission(g, s, u: Dictionary) -> void:
 	elif action == "patrol" and u.chasing:
 		goal = u.order.to
 	if u.kind != "drone" and g.phase == "combat" and (u.kind == "jet" or u.height >= 1.0 - 1e-9):
-		if action not in ["attack", "strike"]:
+		if action not in ["attack", "strike"] and not u.order.has("start"):
 			var origin: Vector2 = u.pos if action == "patrol" else goal
 			enemy = _target(g, s, origin, 500 if u.kind == "jet" else u.range + Movement.LEASH)
 		if u.kind == "jet" and (enemy or action in ["attack", "strike"] or u.order.has("start")):
@@ -261,10 +265,14 @@ static func _plan(u: Dictionary, target: Vector2) -> void:
 	for i in 16:
 		var turn := ceili(i * 0.5) * (-1 if i % 2 else 1)
 		var axis := Vector2.from_angle(bearing + turn * TAU / 16.0)
-		var start := target + axis * PASS / Terrain.GROUND
+		# At the boundary slide the release line inland. Each of the
+		# six impacts still has a distinct point on a 160-unit line.
+		var margin := axis.abs() * RELEASE / Terrain.GROUND
+		var impact := target.clamp(margin, Terrain.WORLD - margin)
+		var start := impact + axis * PASS / Terrain.GROUND
 		if Terrain.inside(start):
 			u.order.start = start
-			u.order.impact = target
+			u.order.impact = impact
 			return
 
 
@@ -278,7 +286,7 @@ static func _line_up(g, u: Dictionary) -> void:
 		return
 	if o.has("wing"):
 		var mate: Dictionary = g.find(o.wing)
-		if mate and mate.hp > 0 and mate.order.get("wing") == u.id and not mate.retreating:
+		if mate.has("order") and mate.hp > 0 and mate.order.get("wing") == u.id and not mate.retreating:
 			o.formed = true
 			if not mate.order.get("formed", false):
 				return
@@ -348,17 +356,19 @@ static func strike(g, s, pos: Vector2) -> String:
 	var lead: Dictionary = g.find(ids[0])
 	lead.order = {}
 	_plan(lead, pos)
-	var axis: Vector2 = ((pos - lead.order.start) * Terrain.GROUND).normalized()
+	var center: Vector2 = lead.order.impact
+	var axis: Vector2 = ((center - lead.order.start) * Terrain.GROUND).normalized()
 	var across := axis.orthogonal() * 45 / Terrain.GROUND
 	# Translate the pair as a whole at a map edge to retain 90 spacing.
-	var lower: Vector2 = pos.min(lead.order.start) - across.abs()
-	var upper: Vector2 = pos.max(lead.order.start) + across.abs()
+	var last := center + axis * RELEASE / Terrain.GROUND
+	var lower: Vector2 = last.min(lead.order.start) - across.abs()
+	var upper: Vector2 = last.max(lead.order.start) + across.abs()
 	var shift := (Terrain.WORLD - upper).min(Vector2.ZERO) - lower.min(Vector2.ZERO)
 	var start: Vector2 = lead.order.start + shift
 	for i in 2:
 		var u: Dictionary = g.find(ids[i])
 		var offset := across * (2 * i - 1)
-		var goal := (pos + shift + offset).clamp(Vector2.ZERO, Terrain.WORLD)
+		var goal := (center + shift + offset).clamp(Vector2.ZERO, Terrain.WORLD)
 		u.order = {"type": "strike", "target": 0, "pos": goal, "wing": ids[1 - i],
 			"start": (start + offset).clamp(Vector2.ZERO, Terrain.WORLD), "impact": goal}
 		u.retreating = false

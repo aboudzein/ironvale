@@ -43,6 +43,7 @@ func _edges() -> void:
 			if not Terrain.inside(u.pos) or u.retreating:
 				break
 		var bombs := g.events.filter(func(e): return e.type == "shot")
+		check(bombs.size() == 6 and absf(Terrain.distance(bombs[0].to, bombs[5].to) - 160) < 0.1, "Release line at " + str(p))
 		check(Terrain.inside(u.pos) and u.retreating and bombs.size() == 6 and bombs.all(
 			func(e): return Terrain.inside(e.to) and Terrain.inside(e.from)), "Complete pass at " + str(p))
 

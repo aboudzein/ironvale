@@ -192,7 +192,8 @@ static func step(g) -> void:
 		var mobile: bool = u.armor != "building"
 		if (mobile and u.refitting) or (not mobile and not u.working):
 			continue
-		u.cooldown = maxf(0, u.cooldown - g.TICK)
+		var previous: float = u.cooldown
+		u.cooldown = maxf(0, previous - g.TICK)
 		if u.cooldown > 1e-10:
 			continue
 		var stats: Dictionary = u if mobile else u.stats
@@ -207,6 +208,10 @@ static func step(g) -> void:
 		var t := _choose(g, u, stats, mobile, committed)
 		if t:
 			_fire(g, u, t, stats, mobile, committed)
+			# A 0.375 second burst interval is 22.5 ticks. Carry the
+			# fraction between consecutive shots, never across idle time.
+			if u.has("bursts") and previous > 1e-10:
+				u.cooldown += minf(0, previous - g.TICK)
 		elif mobile and not u.inside and not u.moving and u.order.type in ["hold", "guard"] and (g.tick + u.id) % 15 == 0:
 			_pursue(g, u, planners[u.owner])
 	resolve(g)

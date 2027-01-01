@@ -67,7 +67,12 @@ func discover(g) -> void:
 func _danger(g, owner: String, path: Array) -> bool:
 	if g.phase != "combat":
 		return false
-	for u in g.shooters:
+	var threats: Array = g.shooters
+	var aircraft: Array = g.enemy(owner).aircraft
+	if aircraft:
+		threats = threats + aircraft.filter(func(u):
+			return u.range and u.arms and u.flight == "flying" and not u.retreating)
+	for u in threats:
 		if "ground" not in u.get("stats", u).aims or g.weapon_owner(u) == owner or u.hp <= 0 or u.get("refitting", false) or not u.get("working", true):
 			continue
 		var stats: Dictionary = u.get("stats", u)

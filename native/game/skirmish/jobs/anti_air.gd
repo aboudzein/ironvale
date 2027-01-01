@@ -15,8 +15,14 @@ static func listen(g, side, enemy) -> void:
 	for u in enemy.aircraft:
 		if u.armor != "air" or u.hp <= 0:
 			continue
+		# A circle of empty space remains safe until the aircraft
+		# crosses its boundary or a building changes. Derived only.
+		if u.get("clear_layout", -1) == g.layout_revision and Terrain.distance(u.clear_pos, u.pos) < u.clear_radius:
+			continue
+		var nearest := INF
 		for b in side.buildings:
 			var d := Terrain.distance(b.pos, u.pos)
+			nearest = minf(nearest, d)
 			if d > best or b.hp <= 0:
 				continue
 			side.quiet_until = g.tick + 1801
@@ -25,6 +31,10 @@ static func listen(g, side, enemy) -> void:
 			if not closest or d < best or b.id < closest.id:
 				closest = b
 				best = d
+		if nearest > SIREN:
+			u.clear_layout = g.layout_revision
+			u.clear_pos = u.pos
+			u.clear_radius = nearest - SIREN - 1.0
 	if closest:
 		g.event(side, "alert", {"kind": "air", "id": closest.id, "pos": closest.pos})
 

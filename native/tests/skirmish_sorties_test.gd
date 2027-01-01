@@ -80,7 +80,7 @@ func _service_on_pad() -> void:
 	g.update(2)
 	check(u.hp == 380 and s.armed_in(u) == 1, "Arm first")
 	g.update(2)
-	check(u.hp in [388, 390] and s.credits - s.earned == bank - Game.Mend._cost(1100, 380, 420, u.hp - 380) and s.alloy <= alloy, "Repair after arming at the depot price")
+	check(u.hp == 388 and s.credits - s.earned == bank - Game.Mend._cost(1100, 380, 420, u.hp - 380) and s.alloy <= alloy, "Repair after arming at the depot price")
 	var hp: int = u.hp
 	g.update(1)
 	check(u.hp == hp + 8, "Eight health a second")
