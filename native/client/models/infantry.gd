@@ -13,6 +13,7 @@ extends "res://client/models/forge.gd"
 
 enum { PELVIS, CHEST, HEAD, THIGH, SHIN = 5, FOOT = 7, ARM = 9, FOREARM = 11, WEAPON = 13, COAT, CART = 16, WHEEL, WARHEAD, ARC, CASE, DISH, FEED, POLE }
 enum { RIFLE = 1, LAUNCHER, WELDER, MECHANIC, TROLLEY, OPERATOR }
+const Company = preload("res://client/models/company.gd")
 const SHADER = preload("res://client/models/infantry.gdshader")
 const SHADE = preload("res://client/models/infantry_shade.gdshader")
 const CINDER := "cinder"
@@ -70,7 +71,7 @@ static func squad(trades: Array, team: Color, style: String, convoy := false) ->
 		_meshes[key] = figure.finish()
 	var model := Node3D.new()
 	model.name = "Squad"
-	var figures := MultiMeshInstance3D.new()
+	var figures := Company.new()
 	figures.name = "Figures"
 	var crowd := MultiMesh.new()
 	crowd.transform_format = MultiMesh.TRANSFORM_3D
@@ -91,7 +92,7 @@ static func squad(trades: Array, team: Color, style: String, convoy := false) ->
 ## so those who only stand and breathe need no attention from anyone.
 static func beat(clock: float) -> void:
 	if _cloth:
-		_cloth.set_shader_parameter(&"tempo", fmod(clock, 3600.0))
+		Company.tune(_cloth, &"tempo", fmod(clock, 3600.0))
 
 
 static func animate(model: Node3D, state: Dictionary, time: float, dt: float) -> void:
@@ -102,7 +103,7 @@ static func animate(model: Node3D, state: Dictionary, time: float, dt: float) ->
 ## and where its fallen lie. The first pose after loading snaps into place.
 class Crew:
 	var _model: Node3D
-	var _figures: MultiMeshInstance3D
+	var _figures: Company
 	var _trades: Array
 	var _count := 0
 	var _convoy: bool
@@ -165,14 +166,14 @@ class Crew:
 		var gait := Vector4(state.get("walked", 0.0), _run, _duck, _heading - ground)
 		if gait != _gait:
 			_gait = gait
-			_figures.set_instance_shader_parameter(&"gait", gait)
+			_figures.tell(0, gait)
 		var act := Vector4(_aim, _mend, age, -1.0 if state.get("live", false) else fmod(time, 3600.0))
 		if act != _act:
 			_act = act
-			_figures.set_instance_shader_parameter(&"act", act)
+			_figures.tell(1, act)
 		if twist != _twist:
 			_twist = twist
-			_figures.set_instance_shader_parameter(&"twist", twist)
+			_figures.tell(2, Vector4(twist, 0, 0, 0))
 		_muster(clampi(state.get("alive", _count), 0, _count), state.get("phase", 0.0), fresh, dt)
 
 
@@ -215,14 +216,14 @@ class Crew:
 			if falling:
 				for i in crowd.instance_count:
 					if i < _count and _fell[i] >= 0.0:
-						crowd.set_instance_custom_data(i, Color(_seed(i), _trade(i), _fell[i], shown(i)))
+						_figures.describe(i, Color(_seed(i), _trade(i), _fell[i], shown(i)))
 			return
 		var far := 0.5
 		for i in crowd.instance_count:
 			var at := place(i)
 			var fell := _fell[i] if i < _count else -1.0
-			crowd.set_instance_transform(i, at)
-			crowd.set_instance_custom_data(i, Color(_seed(i), _trade(i), fell, shown(i)))
+			_figures.place(i, at)
+			_figures.describe(i, Color(_seed(i), _trade(i), fell, shown(i)))
 			far = maxf(far, at.origin.length() + 0.3)
 		_figures.custom_aabb = AABB(Vector3(-far, -0.05, -far), Vector3(far * 2.0, 0.4, far * 2.0))
 

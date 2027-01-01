@@ -1,7 +1,8 @@
 extends SceneTree
 ## What is drawn together must still look and move like separate things: the parts
-## of a building, and the flags and shades of a base.
+## of a building, the flags and shades of a base, and the soldiers of an army.
 const Coat = preload("res://client/models/coat.gd")
+const Company = preload("res://client/models/company.gd")
 const Details = preload("res://client/world/details.gd")
 const Library = preload("res://client/models/library.gd")
 const Twin = preload("res://client/models/twin.gd")
@@ -35,7 +36,8 @@ func _run() -> void:
 	_strip()
 	_lines()
 	_base()
-	_check(Twin._sets.is_empty(), "Rows outlived whoever stood in them")
+	_army()
+	_check(Twin._sets.is_empty() and Company._armies.is_empty(), "Rows outlived whoever stood in them")
 	print("Draws: %d passed, %d failed" % [_passed, _failed])
 	quit(1 if _failed else 0)
 
@@ -146,3 +148,29 @@ func _base() -> void:
 				"A flag is drawn where its building was")
 	for model in models:
 		model.free()
+
+
+func _army() -> void:
+	var squads := []
+	for i in 30:
+		var squad := Library.unit("rifle", 1, "vale")
+		squad.position = Vector3(i * 0.7, 0, 1.0)
+		root.add_child(squad)
+		Library.animate_unit(squad, {"doing": "walk", "alive": 5, "walked": i * 0.1, "speed": 0.9, "phase": i * 0.3}, 2.0, 0.05)
+		squads.append(squad)
+	_check(Company._armies.size() == 1, "Thirty squads take %d calls" % Company._armies.size())
+	var army = Company._armies.values()[0]
+	for i in [4, 11, 29]:
+		squads[i].visible = false
+	_check(army.squads.size() == 27, "Squads out of view are still drawn")
+	squads[4].visible = true
+	squads[7].free()
+	squads.remove_at(7)
+	for block in army.squads.size():
+		var figures: Company = army.squads[block]
+		_check(figures._block == block and figures.is_visible_in_tree(), "A squad lost its place in the ranks")
+		var at: int = figures._line * Company.TEXELS
+		_check(Company._table.cells[at].w == figures.global_position.x and Company._table.cells[at + 3].x == figures.get_parent().get_meta("crew")._gait.x,
+			"A squad walks in another one's boots")
+	for squad in squads:
+		squad.free()
