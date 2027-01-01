@@ -72,6 +72,7 @@ suites=(
   draws
   wear
   field
+  sky
   client
   skirmish_client
   console
