@@ -238,6 +238,11 @@ func remove(record: Dictionary) -> void:
 		trucks.erase(record)
 		s.trucks.erase(record)
 	else:
+		if record.inside:
+			var bunker := find(record.inside)
+			if bunker:
+				bunker.garrison.erase(record.id)
+			record.inside = 0
 		units.erase(record)
 		s.units.erase(record)
 		if record.id == s.vanguard:

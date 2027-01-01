@@ -1,4 +1,5 @@
 extends SceneTree
+const Save = preload("res://game/skirmish/save.gd")
 const Game = preload("res://game/skirmish/skirmish.gd")
 const Terrain = preload("res://game/terrain.gd")
 const Weapon = preload("res://game/skirmish/jobs/weapon.gd")
@@ -19,6 +20,7 @@ func _initialize() -> void:
 	Terrain.use_map(Terrain.decode(preload("res://maps/highland-reach.json").data))
 	for owner in ["player", "rival"]:
 		_bunker(owner)
+		_cover(owner)
 		_repairs(owner)
 		_capture(owner)
 		_return(owner)
@@ -163,3 +165,29 @@ func _refit(owner: String) -> void:
 	check(tank.level == 2 and tank.damage == 49 and s.refit(tank.id) == "" and s.alloy == 3, "Second refit")
 	g.update(6)
 	check(tank.level == 3 and tank.damage == 61 and tank.range == 372 and s.refit(tank.id) != "", "Final mark")
+
+
+func _cover(owner: String) -> void:
+	var g := Game.new({"commander": false})
+	var s := g.side(owner)
+	var b := g.structure(s, "bunker", AT)
+	var rifle := g.spawn(s, "rifle", AT - Vector2(110, 0))
+	var rocket := g.spawn(s, "rocket", AT + Vector2(110, 0))
+	var tank := g.spawn(g.enemy(owner), "tank", AT + Vector2(240, 0))
+	for side in g.sides:
+		g.refresh(side, true)
+	check(s.enter([rifle.id, rocket.id], b.id) == "", "Enter under fire")
+	g.update(1)
+	tank.order = {"type": "attack", "target": rifle.id, "pos": rifle.pos}
+	s.declare_war()
+	Weapon.step(g)
+	check(rifle.hp == rifle.max_hp and b.hp < b.max_hp, "Focus fire cannot bypass cover")
+	Weapon.hit(g, rifle, rifle.hp, tank.id)
+	Weapon.resolve(g)
+	check(b.garrison == [rocket.id], "Remove a casualty from its seat")
+	check(Save.restore(Save.capture(g)) != null,
+			"Garrison still restores")
+	if b.garrison == [rocket.id]:
+		Weapon.hit(g, b, b.hp, tank.id)
+		Weapon.resolve(g)
+		check(not rocket.inside and not g.find(b.id), "Surviving squad escapes")
