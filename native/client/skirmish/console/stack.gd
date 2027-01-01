@@ -19,7 +19,8 @@ extends Control
 ##   stock    money, crew, power              looked at every 6th, drawn if changed
 ##   tabs, cards, dock, strip, panel          the same way, each at its own pace
 ##   clocks   sweeps over the cards           every 3rd while something is built
-##   bench    trucks, lines, units to train   every 4th while something moves
+##   bench    trucks, lines, units to train   every 4th while something moves, and with
+##                                            the panel for a building in hand
 ##   muster   quick buttons                   looked at every 6th, drawn if changed
 ##   panel    the selection                   every 3rd if changed, a group every 6th
 ##   goal     the rival HQ on the ground      with the camera
@@ -44,6 +45,8 @@ const Picture = preload("res://client/skirmish/console/picture.gd")
 ## The enemy is counted once in this many frames. The base is looked over half as
 ## often, because the events tell when a building comes or goes.
 const LOOK := 6
+## Clocks and percentages move once in this many frames, all of them in the same one.
+const ROUND := 3
 ## What can't wait for a turn. The commander took something else in hand, or only
 ## its details changed: a selected army lost a unit, or the site under the
 ## pointer is refused for another reason. When a building comes or goes, the
@@ -71,6 +74,7 @@ var _hand := 0
 var _detail := 0
 var _parts := []
 var _panel
+var _bench
 var _arrows
 var _runners := []
 var _pointer := Vector2(-1, -1)
@@ -98,10 +102,10 @@ func _init(console, hud, canvas: GDScript) -> void:
 	_part("cards", 12, 11, BASE | HAND, func(): c.deck(_at), func(): return c.deck_face(_at), _around("deck"))
 	_part("goal", 1, 0, 0, func(): Scope.objective(c), func(): return _lens() if Scope.hidden(c) else 0)
 	_part("below", 4, 1, 0, func(): _run(&"below"), func(): return _runs(&"below"))
-	_part("clocks", 3, 0, BASE | HAND, func(): c.clocks(_at), func(): return Cards.clocks_face(c), _around("deck"), true)
+	_part("clocks", ROUND, 1, BASE | HAND, func(): c.clocks(_at), func(): return Cards.clocks_face(c), _around("deck"), true)
 	_part("bench", 4, 3, BASE | HAND, func(): c.bench(_at), func(): return c.bench_face(_at), _around("deck"), true)
 	_part("muster", LOOK, 3, HAND | DETAIL, func(): Muster.draw(c, _at.jump), func(): return Muster.face(c), _around("jump"))
-	_part("panel", 3, 1, BASE | HAND | DETAIL, func(): Selection.draw(c, _at.panel), func(): return Selection.face(c), _around("panel"))
+	_part("panel", ROUND, 1, BASE | HAND | DETAIL, func(): Selection.draw(c, _at.panel), func(): return Selection.face(c), _around("panel"))
 	_part("strip", 30, 1, 0, func(): c.strip(_at.orders), func(): return hash(c.brief(true)), _around("orders"))
 	_part("dock", LOOK, 5, BASE | HAND, func(): Dock.draw(c, _at.dock), func(): return Dock.face(c), _around("dock"))
 	_part("tray", 4, 1, BASE | HAND, func(): Tray.draw(c), func(): return Tray.face(c), func(): return Tray.place(c), true)
@@ -112,6 +116,7 @@ func _init(console, hud, canvas: GDScript) -> void:
 	_part("hint", 12, 6, BASE | HAND, func(): c.hint())
 	_part("notes", 1, 0, 0, _notes, func(): return hud.notices())
 	_panel = get_node("panel")
+	_bench = get_node("bench")
 	_arrows = get_node("markers")
 	# These paint what the others hand them, so they come last in the frame.
 	_runners = [get_node("below"), get_node("above")]
@@ -205,10 +210,12 @@ func present() -> void:
 	if whole:
 		_at = c.places()
 	# One thing in hand can have a clock. A group only has numbers.
-	_panel.every = 3 if view.sites.size() + view.army.size() < 2 else LOOK
-	# A trace has no more than fifteen steps a second.
-	if c.building().get("breaches", []):
-		_panel.every = 4
+	_panel.every = ROUND if view.sites.size() + view.army.size() < 2 else LOOK
+	# What fills the deck says the same as the panel below it, so they go together.
+	_bench.every = ROUND if c.desk() != "" else 4
+	_bench.turn = 1 if c.desk() != "" else 3
+	if whole or (_frame + 1) % ROUND == 0:
+		c.next_round()
 	var pointer: Vector2 = _hud.pointer if menu == "" else Vector2(-1, -1)
 	var moved := pointer != _pointer
 	_pointer = pointer

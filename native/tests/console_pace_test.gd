@@ -80,6 +80,7 @@ func _run() -> void:
 	await _building()
 	await _camera()
 	await _hover()
+	await _percentages()
 	await _clicks()
 	await _gone()
 	await _alerts()
@@ -345,6 +346,33 @@ func _hover() -> void:
 	hud.pointer = Vector2(hud.size.x - 4, 300)
 	await _frame()
 	_check(_since(before).frame == 0, "The bare plate is not a button")
+
+
+## A card, a panel and a row show one number, at any speed of the game.
+func _percentages() -> void:
+	var g := Skirmish.new({"commander": false, "seed": 5})
+	g.player.credits = 9000
+	await _open(g)
+	var site := g.structure(g.player, "cannon", Terrain.START[0] + Vector2(-700, 900), 0.0, false)
+	g.player.projects.append([site.id])
+	g.refresh(g.player, true)
+	hud.console.open("defense")
+	var said := func(part: String) -> Array:
+		return hud.console.stack.get_node(part).texts.map(func(item): return item[0]).filter(func(text): return text is String and text.ends_with("%"))
+	for picked in [false, true]:
+		hud.view.sites = [site.id] if picked else []
+		await _play(g, 6)
+		var apart := 0
+		for i in 60:
+			# Ten frames a second at double speed, with the pointer on the move.
+			g.update(0.1)
+			hud.pointer = _region(["speed", "city", "halt", "build/wall"][i % 4]).get_center()
+			hud.console.hear([])
+			await _frame()
+			apart += int(said.call("clocks").is_empty() or said.call("clocks")[0] not in said.call("panel"))
+			if site.work > 0.9:
+				site.work = 0.1
+		_check(apart == 0, "%d of 60 frames show two different percentages" % apart)
 
 
 func _clicks() -> void:

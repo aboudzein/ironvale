@@ -42,7 +42,7 @@ static func face(c) -> Array:
 		# A site counts in the rest of its line, and no site at all shows every job.
 		if c.picked.is_empty() or not c.picked[0].ready:
 			for b: Dictionary in c.raising:
-				list.append([b.id, b.work, b.why, b.raising])
+				list.append([b.id, c.now(b), b.why, b.raising, c.crewed(b)])
 		for b: Dictionary in c.picked:
 			for id in b.get("garrison", []):
 				list.append(c.game.find(id).get("hp", 0))
@@ -363,10 +363,10 @@ static func _raise(c, r: Rect2, b: Dictionary) -> void:
 	var h = c.h
 	if b.raising > 0:
 		h.well(r)
-		h.draw_rect(Rect2(r.position + Vector2(1,1), Vector2((r.size.x-2) * b.work, r.size.y-2)), Color("2c5a66"))
-		h.draw_rect(Rect2(r.position.x+1, r.end.y-3, (r.size.x-2) * b.work, 2), h.CYAN)
+		h.draw_rect(Rect2(r.position + Vector2(1,1), Vector2((r.size.x-2) * c.now(b), r.size.y-2)), Color("2c5a66"))
+		h.draw_rect(Rect2(r.position.x+1, r.end.y-3, (r.size.x-2) * c.now(b), 2), h.CYAN)
 		h.label("LEVEL %d" % b.raising, r.position.x+8, r.get_center().y-0.5, 14, h.WHITE)
-		h.label("%d%%" % floori(b.work * 100), r.position.x, r.get_center().y-0.5, 14, h.CYAN, r.size.x-27, Sidebar.RIGHT, Sidebar.figures())
+		h.label("%d%%" % floori(c.now(b) * 100), r.position.x, r.get_center().y-0.5, 14, h.CYAN, r.size.x-27, Sidebar.RIGHT, Sidebar.figures())
 		h.button("halt", Rect2(r.end.x-22, r.position.y+2, 20, r.size.y-4), "×", false, 16)
 		return
 	if b.level >= Rulebook.LEVELS:
@@ -413,7 +413,12 @@ static func _glyph(h, key: String, at: Vector2, b: Dictionary, tint: Color) -> v
 
 static func _left(c, b: Dictionary) -> float:
 	var rate: float = c.side.get("rate") if c.side.get("rate") else 1.0
-	return Rulebook.structures.seconds(b.kind, maxi(1, b.raising)) * (1.0 - b.work) / rate
+	return Rulebook.structures.seconds(b.kind, maxi(1, b.raising)) * (1.0 - c.now(b)) / rate
+
+
+## What a site without a crew waits for, in the words of the rules.
+static func waiting(b: Dictionary) -> String:
+	return b.why if b.why != "" else "Waiting for a construction crew"
 
 
 static func _site(c, r: Rect2, b: Dictionary) -> void:
@@ -430,10 +435,10 @@ static func _site(c, r: Rect2, b: Dictionary) -> void:
 	var seconds := 0.0
 	for id in job:
 		var site: Dictionary = c.game.find(id)
-		back += floori(Rulebook.structures.price(site.kind) * (1.0 - site.work) + 1e-8)
+		back += floori(Rulebook.structures.price(site.kind) * (1.0 - c.now(site)) + 1e-8)
 		seconds += _left(c, site)
 	var first: Dictionary = c.game.find(job.front())
-	var idle: bool = first.why != "" and first.why != "Under construction"
+	var idle: bool = not c.crewed(first)
 	Bezel.heading(c, r, Rulebook.name(b.kind).to_upper(), h.CYAN, "SITE", h.CYAN, true)
 	var x := r.position.x + SIDE
 	var w := r.size.x - SIDE * 2
@@ -441,13 +446,13 @@ static func _site(c, r: Rect2, b: Dictionary) -> void:
 	if m.stage > 0:
 		_stage(c, Rect2(x, y, w, m.stage), b)
 		y += m.stage + 6
-	y = _health(c, Rect2(x, y, w, 20), b, [first.why if idle else "One crew at work", h.GOLD if idle else h.CYAN])
+	y = _health(c, Rect2(x, y, w, 20), b, [waiting(first) if idle else "One crew at work", h.GOLD if idle else h.CYAN])
 	var bar := Rect2(x, y, w, m.gauge)
 	h.well(bar)
-	h.gradient(Rect2(bar.position + Vector2(1,1), Vector2((w-2) * b.work, bar.size.y-2)), Color("3b7583"), Color("204048"))
+	h.gradient(Rect2(bar.position + Vector2(1,1), Vector2((w-2) * c.now(b), bar.size.y-2)), Color("3b7583"), Color("204048"))
 	for i in range(1, 12):
 		h.draw_rect(Rect2(bar.position.x + i * w / 12, bar.position.y+1, 1, bar.size.y-2), Color(0,0,0,0.25))
-	h.label("%d%%" % floori(b.work * 100), x+10, bar.get_center().y-0.5, 22, h.WHITE, -1, Sidebar.LEFT, Sidebar.figures())
+	h.label("%d%%" % floori(c.now(b) * 100), x+10, bar.get_center().y-0.5, 22, h.WHITE, -1, Sidebar.LEFT, Sidebar.figures())
 	var note := "%s left" % Rulebook.seconds(seconds)
 	if job.size() > 1:
 		note = "%s for the line" % Rulebook.seconds(seconds)
@@ -501,21 +506,21 @@ static func _bare(h, r: Rect2, text: String, tint: Color) -> void:
 static func _job(c, r: Rect2, b: Dictionary) -> void:
 	var h = c.h
 	var hover: bool = r.has_point(h.pointer)
-	var waiting: bool = b.why != "" and b.why != "Under construction"
+	var waits: bool = not c.crewed(b)
 	h.box(r, Color("2c3437") if hover else Color("1b2124"), Color("b9c0c0") if hover else Color("343d40"), 3)
-	h.draw_rect(Rect2(r.position + Vector2(1,1), Vector2((r.size.x-2) * b.work, r.size.y-2)), Color(0.29, 0.56, 0.63, 0.28))
-	h.draw_rect(Rect2(r.position.x+1, r.end.y-3, (r.size.x-2) * b.work, 2), h.GOLD if waiting else h.CYAN)
+	h.draw_rect(Rect2(r.position + Vector2(1,1), Vector2((r.size.x-2) * c.now(b), r.size.y-2)), Color(0.29, 0.56, 0.63, 0.28))
+	h.draw_rect(Rect2(r.position.x+1, r.end.y-3, (r.size.x-2) * c.now(b), 2), h.GOLD if waits else h.CYAN)
 	var bay := Rect2(r.position + Vector2(3,1), Vector2(36, r.size.y-4))
 	Cards.structure(h, bay, b.kind)
 	var right := r.end.x - 8
-	var text := "%d%%" % floori(b.work * 100)
+	var text := "%d%%" % floori(c.now(b) * 100)
 	if r.size.y < 27:
 		# A short row keeps the name and how far it is. Waiting turns it gold.
-		h.label(text, r.position.x, r.get_center().y-0.5, 14, h.GOLD if waiting else h.WHITE, r.size.x-8, Sidebar.RIGHT, Sidebar.figures())
+		h.label(text, r.position.x, r.get_center().y-0.5, 14, h.GOLD if waits else h.WHITE, r.size.x-8, Sidebar.RIGHT, Sidebar.figures())
 		var w := Sidebar.title(h, Rulebook.name(b.kind).to_upper(), bay.end.x+7, r.get_center().y-0.5, right-bay.end.x-48, h.WHITE, 14, 12)
 		if b.raising > 1:
 			h.label("LV %d" % b.raising, bay.end.x+13+w, r.get_center().y-0.5, 12, h.CYAN)
-		elif waiting:
+		elif waits:
 			h.label("WAITS", bay.end.x+13+w, r.get_center().y-0.5, 12, h.GOLD)
 		h.area(r, "site/%d" % b.id)
 		return
@@ -523,8 +528,8 @@ static func _job(c, r: Rect2, b: Dictionary) -> void:
 	h.label(Rulebook.seconds(_left(c, b)), r.position.x, r.get_center().y+6.5, 12, h.MUTED, r.size.x-8, Sidebar.RIGHT, h.BODY)
 	var x := bay.end.x + 7
 	Sidebar.title(h, Rulebook.name(b.kind).to_upper(), x, r.get_center().y-7, right-x-40, h.WHITE, 15, 12)
-	var note: String = b.why if waiting else ("New building" if b.raising == 1 else "Upgrade to level %d" % b.raising)
-	h.label(Sidebar.cut(note, right-x-40, 12, h.BODY), x, r.get_center().y+6.5, 12, h.GOLD if waiting else h.MUTED, -1, Sidebar.LEFT, h.BODY)
+	var note: String = waiting(b) if waits else ("New building" if b.raising == 1 else "Upgrade to level %d" % b.raising)
+	h.label(Sidebar.cut(note, right-x-40, 12, h.BODY), x, r.get_center().y+6.5, 12, h.GOLD if waits else h.MUTED, -1, Sidebar.LEFT, h.BODY)
 	h.area(r, "site/%d" % b.id)
 
 

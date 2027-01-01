@@ -24,12 +24,12 @@ static func keys(b: Dictionary) -> Array:
 	return pairs(b).reduce(func(sum, pair): return sum + pair, []).map(func(id): return "research/" + id)
 
 
-static func left(b: Dictionary) -> float:
-	return Rulebook.Projects.seconds(b.project) * (1.0 - b.research)
+static func left(c, b: Dictionary) -> float:
+	return Rulebook.Projects.seconds(b.project) * (1.0 - c.now(b, "research"))
 
 
 static func face(c, b: Dictionary) -> Array:
-	var list := [b.id, b.level, b.project, b.research, b.working]
+	var list := [b.id, b.level, b.project, c.now(b, "research"), b.working]
 	for key in keys(b):
 		list.append(c.side.researchable(b.id, key.get_slice("/", 1)))
 	return list
@@ -69,7 +69,7 @@ static func _plate(c, r: Rect2, b: Dictionary, id: String, slot: int) -> void:
 	var y := r.position.y + (step * 0.5 + 1 if not deep else 13.0)
 	if here:
 		h.box(r, Color("162a31"), h.CYAN, 3)
-		h.draw_rect(Rect2(r.position + Vector2(1,1), Vector2((r.size.x-2) * b.research, r.size.y-2)), Color("2c5a66"))
+		h.draw_rect(Rect2(r.position + Vector2(1,1), Vector2((r.size.x-2) * c.now(b, "research"), r.size.y-2)), Color("2c5a66"))
 	elif done:
 		h.box(r, Color("1c2d22"), Color("6fa581"), 3)
 	elif open:
@@ -92,8 +92,8 @@ static func _plate(c, r: Rect2, b: Dictionary, id: String, slot: int) -> void:
 	var foot := r.end.y - (step * 0.5 + 1 if not deep else 13.0)
 	if here:
 		h.button("abandon", Rect2(r.end.x-23, r.position.y+3, 20, minf(20, r.size.y-6)), "×", false, 16)
-		h.label("%d%%" % floori(b.research * 100), x, foot, 14, h.CYAN if b.working else h.RED, -1, Sidebar.LEFT, Sidebar.figures())
-		h.label("%s left" % Rulebook.seconds(left(b)) if b.working else "Stopped", x, foot, 12, h.WHITE, right-x, Sidebar.RIGHT, h.BODY)
+		h.label("%d%%" % floori(c.now(b, "research") * 100), x, foot, 14, h.CYAN if b.working else h.RED, -1, Sidebar.LEFT, Sidebar.figures())
+		h.label("%s left" % Rulebook.seconds(left(c, b)) if b.working else "Stopped", x, foot, 12, h.WHITE, right-x, Sidebar.RIGHT, h.BODY)
 		return
 	if not open:
 		var tag: String = TAGS.get(reason, reason.to_upper().replace("REQUIRES ", ""))
@@ -126,7 +126,7 @@ static func gauge(c, r: Rect2, b: Dictionary) -> void:
 			text = "RESEARCH IN ANOTHER LAB"
 		h.label(text, r.position.x, y, 14, h.GOLD if any else h.MUTED, r.size.x, Sidebar.CENTER)
 		return
-	h.draw_rect(Rect2(r.position + Vector2(1,1), Vector2((r.size.x-2) * b.research, r.size.y-2)), Color("2c5a66"))
-	h.draw_rect(Rect2(r.position.x+1, r.end.y-3, (r.size.x-2) * b.research, 2), h.CYAN)
+	h.draw_rect(Rect2(r.position + Vector2(1,1), Vector2((r.size.x-2) * c.now(b, "research"), r.size.y-2)), Color("2c5a66"))
+	h.draw_rect(Rect2(r.position.x+1, r.end.y-3, (r.size.x-2) * c.now(b, "research"), 2), h.CYAN)
 	h.label(Rulebook.Projects.spec(b.project).name.to_upper(), r.position.x+10, y, 15, h.WHITE)
-	h.label("%s left" % Rulebook.seconds(left(b)) if b.working else "Stopped", r.position.x, y, 13, h.CYAN if b.working else h.RED, r.size.x-10, Sidebar.RIGHT, h.BODY)
+	h.label("%s left" % Rulebook.seconds(left(c, b)) if b.working else "Stopped", r.position.x, y, 13, h.CYAN if b.working else h.RED, r.size.x-10, Sidebar.RIGHT, h.BODY)

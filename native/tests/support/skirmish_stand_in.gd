@@ -126,6 +126,8 @@ class Party extends RefCounted:
 	## Not in the contract yet. The console copes without them.
 	var strike_ticks := 0
 	var lost := {}
+	## The sites with a crew at work.
+	var active := []
 	var hackers := []
 	var researched := []
 	var flows := {"siphoned": 0, "stolen": 0, "sold": 0, "bought": 0}
@@ -421,6 +423,7 @@ func raise(b: Dictionary, level: int, work: float) -> void:
 	b.work = work
 	b.hp = roundi(b.max_hp * work) if level == 1 else b.hp
 	b.why = "Under construction" if level == 1 else ""
+	player.active.append(b)
 
 
 func spawn(side: Party, kind: String, pos: Vector2, level := 1) -> Dictionary:
@@ -599,6 +602,7 @@ func _base(complete: bool) -> void:
 	raise(waiting, 1, 0.0)
 	waiting.hp = 60
 	waiting.why = "Waiting for a construction crew"
+	player.active.erase(waiting)
 	var works := of("factory")
 	works.queue = ["tank", "tank", "scout"]
 	works.progress = [0.61]

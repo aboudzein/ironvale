@@ -163,6 +163,8 @@ var _parting := 0
 ## The last trips of each Terminal, and lines about connections that just ended.
 var trips := {}
 var farewells := []
+# How far sites and projects were in this round, by id.
+var _progress := {}
 var _refusals := {}
 var _nearest := []
 var _reports := {}
@@ -230,6 +232,25 @@ func look() -> void:
 	_missing.clear()
 	_refusals.clear()
 	_nearest.clear()
+
+
+## Whether a crew is at work there. `why` is written for the player and says nothing
+## to a program.
+func crewed(b: Dictionary) -> bool:
+	return side.active.any(func(site): return site.id == b.id)
+
+
+## How far a site or a project is. The number stands still until the next round of
+## drawing, so that a card, a panel and a row never say different things.
+func now(b: Dictionary, what := "work") -> float:
+	var key := [b.id, what]
+	if not _progress.has(key):
+		_progress[key] = b[what]
+	return _progress[key]
+
+
+func next_round() -> void:
+	_progress.clear()
 
 
 ## Which of the enemy's units can be made out, and which are only an echo.

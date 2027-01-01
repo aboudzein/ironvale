@@ -28,7 +28,7 @@ static func _furthest(c, tab: String) -> float:
 	for kind in c.sites:
 		if Rulebook.spec(kind).get("tab") == tab:
 			for b: Dictionary in c.sites[kind]:
-				best = maxf(best, maxf(b.work, 0.04))
+				best = maxf(best, maxf(c.now(b), 0.04))
 	return best
 
 
@@ -197,7 +197,7 @@ static func state(c, kind: String) -> Dictionary:
 		"funded": c.side.credits >= rules.price,
 		"powered": rules.power <= 0 or c.side.demand + rules.power <= c.side.supply,
 		"placing": c.h.view.placing == kind,
-		"sites": under, "work": under.map(func(b): return b.work).max() if not under.is_empty() else 0.0,
+		"sites": under, "work": under.map(func(b): return c.now(b)).max() if not under.is_empty() else 0.0,
 	}
 
 
