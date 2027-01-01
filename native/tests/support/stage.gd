@@ -77,6 +77,24 @@ func unit(owner: String, kind: String, x: float, y: float, more := {}) -> Dictio
 	return u
 
 
+## An aircraft in the air, without a pad. Give it an order before the scene opens, or
+## it looks for one.
+func craft(owner: String, kind: String, x: float, y: float, more := {}) -> Dictionary:
+	return unit(owner, kind, x, y, more)
+
+
+## An aircraft that belongs to an Airfield, on its pad or in the air above `at`.
+func based(home: Dictionary, kind: String, pad: int, at := Vector2.INF, more := {}) -> Dictionary:
+	var u := game.spawn(side(home.owner), kind, game.Pads.spot(home, pad), game.Pads.heading(home))
+	game.Pads.bind(u, home, pad)
+	if at == Vector2.INF:
+		game.Flight._park(game, u, home)
+	else:
+		u.pos = middle + at
+	u.merge(more, true)
+	return u
+
+
 ## One of a side's hackers at any point of an operation: a new one in a Bureau's
 ## seat, or the one a Field Operator brings. Place everything else first.
 func hacker(from: Dictionary, op := "", target := {}, state := "idle", work := 1.0, trace := 0.0) -> Dictionary:

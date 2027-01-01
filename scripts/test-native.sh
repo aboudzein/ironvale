@@ -79,6 +79,8 @@ suites=(
   wear
   field
   sky
+  marks
+  wing
   client
   skirmish_client
   console

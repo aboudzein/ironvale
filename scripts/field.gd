@@ -15,6 +15,7 @@ extends SceneTree
 ##   map     a bundled map id                         stats   1 prints the cost of a frame
 const Camera = preload("res://client/input/camera.gd")
 const Field = preload("res://client/skirmish/field.gd")
+const Fog = preload("res://game/skirmish/fog.gd")
 const Marks = preload("res://client/skirmish/marks.gd")
 const Stage = preload("res://tests/support/stage.gd")
 const Terrain = preload("res://game/terrain.gd")
@@ -615,3 +616,96 @@ func storming() -> void:
 		elif b.kind == "shield":
 			_stage.hacker(far, "investigate", b, "breaking", 0.6)
 	_stage.open(true)
+
+
+## An Airfield of the third level at work: aircraft arming and ready on their pads,
+## one that takes off, one that comes home and a drone on its rounds.
+func airfield() -> void:
+	_capitals()
+	_stage.put("player", "power", 420, -130, 3)
+	_stage.put("player", "power", 420, 60, 3)
+	_stage.put("player", "radar", -330, -40, 2)
+	_stage.put("player", "flak", -260, 210, 2)
+	_stage.put("player", "skyguard", 260, 250, 2)
+	var home := _stage.put("player", "airfield", 0, 0, 3)
+	_stage.based(home, "drone", 0)
+	_stage.based(home, "jet", 1, Vector2.INF, {"arms": 0.0, "cooldown": 7.0})
+	var starts := _stage.based(home, "jet", 2)
+	_stage.based(home, "gunship", 3, Vector2.INF, {"arms": 0.5})
+	var comes := _stage.based(home, "jet", 4, Vector2(-620, 260), {"arms": 0.0, "angle": -0.3})
+	var rounds := _stage.based(home, "drone", 5, Vector2(120, -230))
+	_stage.open()
+	for u: Dictionary in _stage.game.player.aircraft:
+		u.order = {"type": "hold", "target": 0, "pos": u.pos}
+	_stage.game.player.patrol([rounds.id], _stage.middle + Vector2(240, -210), _stage.middle + Vector2(-220, -190))
+	_stage.game.player.home([comes.id])
+	_cues = [[0.8, func() -> void: _stage.game.player.move([starts.id], _stage.middle + Vector2(380, 330))]]
+
+
+## Both headquarters, out of the picture. Without them the first loss ends the match.
+func _capitals() -> void:
+	_stage.put("player", "hq", -1900, 1000)
+	_stage.put("rival", "hq", 2300, 1000)
+
+
+## Aircraft without a pad: the clock runs, and two of them run dry.
+func circling() -> void:
+	_capitals()
+	var post := _stage.put("player", "cannon", 0, 0, 2)
+	_stage.put("player", "power", 200, 40, 2)
+	for i in 6:
+		var at := Vector2.from_angle(i * TAU / 6.0) * (260.0 if i % 3 == 0 else 110.0) / Terrain.GROUND
+		var u := _stage.craft("player", ["jet", "gunship", "drone"][i % 3], at.x, at.y, {"angle": i * TAU / 6.0 + PI * 0.5})
+		u.merge({"flight": "circling", "post": post.pos, "retreating": true, "left": [1500, 2400, 110, 700, 300, 70][i]}, true)
+	_stage.open()
+
+
+## Jets and Gunships of both sides through each other's Flak and Skyguards.
+func dogfight() -> void:
+	_capitals()
+	var sent := []
+	for s in 2:
+		var owner: String = ["player", "rival"][s]
+		var way := -1.0 if s == 0 else 1.0
+		for i in 2:
+			_stage.put(owner, "power", way * 720, -140 + i * 200, 3)
+		for i in 3:
+			_stage.put(owner, "flak", way * (430 - i * 60), -230 + i * 210, 2)
+		_stage.put(owner, "skyguard", way * 560, 330, 2)
+		var home := _stage.put(owner, "airfield", way * 1100, 0, 3)
+		for i in 6:
+			var kind: String = ["jet", "gunship", "jet", "drone", "jet", "gunship"][i]
+			var u := _stage.based(home, kind, i, Vector2(way * (600 + i * 50), -300 + i * 120), {"angle": PI if s else 0.0})
+			sent.append([owner, u.id, Vector2(-way * 430, -200 + i * 80), Vector2(way * 300, 300 - i * 90)])
+	_stage.explore("player")
+	_stage.open(true)
+	for row: Array in sent:
+		_stage.side(row[0]).patrol([row[1]], _stage.middle + row[2], _stage.middle + row[3])
+
+
+## Four Union jets on their pass over a base, and Gunships behind them.
+func raid() -> void:
+	_city("player")
+	for i in 3:
+		_stage.put("player", "flak", -330 + i * 330, 430 - i * 120, 2)
+	_stage.put("player", "skyguard", 60, -430, 2)
+	var home := _stage.put("rival", "airfield", -1700, -300, 3)
+	_stage.put("rival", "power", -1900, 0, 3)
+	_stage.put("rival", "hq", -1900, 500)
+	var aims := [Vector2(265, -130), Vector2(-40, 265), Vector2(-250, 130), Vector2(300, 110)]
+	for i in 4:
+		var way := Vector2.from_angle(0.25 - i * 0.1)
+		var goal: Vector2 = aims[i]
+		var from: Vector2 = goal - way * 500.0 / Terrain.GROUND
+		var at: Vector2 = from - way * (120.0 + i * 130.0) / Terrain.GROUND
+		var u := _stage.based(home, "jet", i, at, {"angle": way.angle(), "run": {"from": _stage.middle + from, "to": _stage.middle + goal, "dropped": 0}})
+		u.order = {"type": "strike", "target": 0, "pos": _stage.middle + goal}
+	var ships := []
+	for i in 2:
+		ships.append(_stage.based(home, "gunship", 4 + i, Vector2(-760, -60 + i * 190)).id)
+	_stage.explore("rival")
+	_stage.open(true)
+	_stage.game.rival.scouted = {}
+	for b: Dictionary in _stage.game.player.buildings:
+		Fog.remember(_stage.game.rival, b)
+	_stage.game.rival.attack(ships, _stage.game.player.buildings[12].id)
