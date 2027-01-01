@@ -116,7 +116,7 @@ static func _service(g, side, b: Dictionary) -> void:
 	if not infantry and b.stats.reach > 0:
 		for t in side.buildings:
 			if t.ready and t.hp < t.max_hp and Terrain.distance(t.pos, b.pos) <= b.stats.reach:
-				_heal(g, side, t, 5, side.orders.enabled and not t.repair_requested)
+				_heal(g, side, t, 5, side.orders.enabled and (not t.repair_requested or t.auto_repair))
 
 
 static func step(g, side) -> void:

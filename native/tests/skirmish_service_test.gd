@@ -28,6 +28,7 @@ func _initialize() -> void:
 		_return(owner)
 		_interrupted(owner)
 		_repair_queue(owner)
+		_depot_reserve(owner)
 		_refit(owner)
 	print("Skirmish service: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
@@ -277,3 +278,24 @@ func _repair_queue(owner: String) -> void:
 	s.credits = 0
 	g.update(0.2)
 	check(hq.hp == hq.max_hp - 1, "An unpaid manual job does not stop a free HQ repair")
+
+
+func _depot_reserve(owner: String) -> void:
+	var g := Game.new({"commander": false})
+	var s := g.side(owner)
+	var depot := g.structure(s, "depot", AT)
+	depot.raising = 3
+	g.finish_site(depot)
+	var plant := g.structure(s, "power", AT + Vector2(300, 0))
+	g.refresh(s, true)
+	plant.hp = 200
+	s.orders.change("auto/enabled/on")
+	s.orders.change("auto/repair/on")
+	s.orders.change("auto/reserve/3000")
+	s.credits = 1000
+	g.update(2)
+	check(depot.working and plant.auto_repair and plant.hp == 200 and s.credits == 1000 + s.earned,
+			"Level three building repairs respect the standing reserve")
+	s.repair(plant.id)
+	g.update(1)
+	check(plant.hp == 225, "Explicit repair can authorize the depot to spend the reserve")
