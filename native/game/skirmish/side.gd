@@ -142,8 +142,8 @@ func waiting(site: int) -> String:
 	return _building(site).get("why", "Select your own building")
 
 
-func problem(kind: String, pos: Vector2, angle := 0.0) -> String:
-	return Builders.problem(game, self, kind, pos, angle, [])
+func problem(kind: String, pos: Vector2, angle := 0.0, preview := false) -> String:
+	return Builders.problem(game, self, kind, pos, angle, [], false, false, preview)
 
 
 func place(kind: String, pos: Vector2, angle := 0.0) -> String:

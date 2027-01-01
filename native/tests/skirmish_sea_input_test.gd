@@ -7,6 +7,7 @@ var refusal := ""
 func _initialize() -> void:
 	Terrain.use_map(Terrain.decode(preload("res://tests/fixtures/bay.json").data))
 	_placement()
+	_blind_slip()
 	_submarines()
 	_landing()
 	_flotilla()
@@ -364,3 +365,39 @@ func _lost_order() -> void:
 	orders.track(craft.pos)
 	_button(at, false)
 	_check(tank.inside == craft.id and not orders.busy(), "Boarding before release must not select the building")
+
+
+## The far bank of this narrow inlet is just beyond the Radar Station's sight.
+func _blind_slip() -> void:
+	_field()
+	var s := game.player
+	s.credits = 50000
+	game.structure(s, "factory", WEST + Vector2(-440, 600))
+	game.structure(s, "radar", Vector2(2170, 940))
+	game.refresh(s, true)
+	game.update(Game.TICK)
+	var site := Terrain.shore(Vector2(2400, 950))
+	var opposite := Terrain.shore(Vector2(2696, 950))
+	orders.choose("shipyard")
+	orders.track(site.pos)
+	_check(orders.view.valid and not game.sees(opposite.pos), "A clear slip facing an unseen bank")
+	var yard := game.structure(game.rival, "shipyard", opposite.pos, opposite.normal.angle())
+	game.refresh(game.rival, true)
+	game.update(Game.TICK)
+	orders.track(site.pos)
+	_check(orders.view.valid and not orders.view.issue, "The pointer reveals a Shipyard across the inlet")
+	_press(KEY_L)
+	orders.track(site.pos)
+	_check(orders.view.valid and not orders.view.issue, "A plan reveals a Shipyard across the inlet")
+	_press(KEY_L)
+	orders.choose("shipyard")
+	var before := s.credits
+	orders.click(site.pos, false)
+	_check(refusal == "Cannot build here" and s.credits == before, "A blocked exit needs a neutral refusal")
+	s.scouted[yard.id] = yard.duplicate(true)
+	orders.track(site.pos)
+	_check(orders.view.issue == "No way out to sea", "Explain a known obstruction")
+	game.remove(yard)
+	game.refresh(game.rival, true)
+	orders.track(site.pos)
+	_check(orders.view.issue == "No way out to sea", "Do not disclose a sale in fog")

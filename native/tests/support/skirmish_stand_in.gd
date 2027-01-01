@@ -187,7 +187,7 @@ class Party extends RefCounted:
 	func waiting(site: int) -> String:
 		return game.find(site).get("why", "")
 
-	func problem(kind: String, _pos: Vector2, _angle := 0.0) -> String:
+	func problem(kind: String, _pos: Vector2, _angle := 0.0, _preview := false) -> String:
 		var needs := missing(kind)
 		if not needs.is_empty():
 			return "Requires " + game.book.spec(needs[0]).name

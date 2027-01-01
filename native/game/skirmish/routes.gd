@@ -251,10 +251,14 @@ func configure(g, owner: String, ignore: int, friendly_only := false) -> void:
 		return
 	_ignore = ignore
 	_revision_seen = g.layout_revision
+	set_obstacles(g.structures, owner, ignore, friendly_only)
+
+
+func set_obstacles(structures: Array, owner: String, ignore := 0, friendly_only := false) -> void:
 	var current := {}
 	_obstacles.clear()
 	_gates.clear()
-	for b in g.structures:
+	for b in structures:
 		if _sea and b.fort:
 			continue
 		if friendly_only and b.owner != owner:

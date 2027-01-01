@@ -885,7 +885,7 @@ func track(pos: Vector2, map_size := Vector2.ZERO) -> void:
 		if view.placing == "wall":
 			view.site_issue = _line(pos)
 		else:
-			view.site_issue = side.problem(view.placing, view.pointer, view.angle)
+			view.site_issue = side.problem(view.placing, view.pointer, view.angle, true)
 		view.issue = view.site_issue
 		view.valid = view.site_issue == ""
 	else:

@@ -64,6 +64,9 @@ var scouted := player.scouted
 var layout_revision := 0
 var fleet := Truck.new()
 var _planners := {}
+var _channel: Routes
+var _charted := []
+var _chart_revision := -1
 var _assaults := {}
 var _bank := 0.0
 var _next_id := 1
@@ -94,6 +97,7 @@ func _init(options := {}, site := Rules.IDLE, restoring := false) -> void:
 # results or mutable AStar state belong in a checkpoint.
 func prepare_routes() -> void:
 	if Terrain.coastal:
+		charted_sea()
 		for kind in Units.ids("shipyard"):
 			planner(player.id, Units.spec(kind).radius, 0, true)
 	for s in sides:
@@ -101,6 +105,20 @@ func prepare_routes() -> void:
 			planner(s.id, radius)
 			if radius != 30.0: # Trucks never assault.
 				assault_planner(s.id, radius, 0)
+
+
+## The slip preview must not borrow the navy's knowledge of the far bank.
+## Scouting a new building can change this chart without changing the layout.
+func charted_sea() -> Routes:
+	if not _channel:
+		_channel = Routes.new([], Units.spec("frigate").radius, "", true)
+		_channel.prepare()
+	var known := player.scouted.keys()
+	if _chart_revision != layout_revision or known != _charted:
+		_chart_revision = layout_revision
+		_charted = known
+		_channel.set_obstacles(player.buildings + player.scouted.values(), player.id)
+	return _channel
 
 
 func assault_planner(owner: String, radius: float, ignore: int) -> Routes:

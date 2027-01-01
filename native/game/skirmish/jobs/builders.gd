@@ -17,7 +17,7 @@ static func missing(side, kind: String) -> Array:
 
 
 static func problem(g, side, kind: String, pos: Vector2, angle: float, replace: Array,
-		planning := false, placing := false) -> String:
+		planning := false, placing := false, preview := false) -> String:
 	var spec := Buildings.spec(kind)
 	if g.finished():
 		return "Match complete"
@@ -43,8 +43,12 @@ static func problem(g, side, kind: String, pos: Vector2, angle: float, replace: 
 	for p in Wall.slots(kind, pos, angle):
 		if not Harbor.fits(spec, p, angle):
 			return "Build it on the shore" if spec.get("site") == "shore" else "Terrain obstructed"
-		if spec.get("site") == "shore" and not Harbor.exit_clear(g, side, p, angle):
-			return "No way out to sea"
+		if spec.get("site") == "shore":
+			var charted: bool = side == g.player and (planning or preview or placing)
+			if charted and not g.charted_sea().open_sea(Harbor.slip(p, angle)):
+				return "No way out to sea"
+			if (placing or not charted) and not Harbor.exit_clear(g, side, p, angle):
+				return "Cannot build here" if charted else "No way out to sea"
 		if placing and spec.get("site") == "deposit" and g.ruins.any(func(r): return r.pos == p and r.get("burn", 0) > 0):
 			return "Cannot build here"
 		for i in Terrain.SUPPLIES.size():

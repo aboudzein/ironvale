@@ -245,7 +245,7 @@ func _issue(site: Dictionary) -> String:
 		return "Requires an Engineering Yard"
 	var spec := Buildings.spec(site.kind)
 	var issue := _funds(spec.price, spec.name)
-	return issue if issue else side.problem(site.kind, site.pos, site.angle)
+	return issue if issue else side.problem(site.kind, site.pos, site.angle, true)
 
 
 func _city(execute: bool) -> String:
