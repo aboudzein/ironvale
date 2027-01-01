@@ -6,6 +6,7 @@ const Valley = preload("res://client/terrain/valley.gd")
 const Relief = preload("res://client/terrain/relief.gd")
 const Streets = preload("res://client/terrain/streets.gd")
 const Camera = preload("res://client/input/camera.gd")
+const Cargo = preload("res://client/world/cargo.gd")
 const HIGHLAND = preload("res://maps/highland-reach.json")
 var _passed := 0
 var _failed := 0
@@ -29,6 +30,7 @@ func _run() -> void:
 	_clearings(first)
 	Terrain.use_map(Terrain.decode(HIGHLAND.data))
 	var highland := _survey()
+	_economy(highland)
 	_check(first.get_node("Land").mesh != highland.get_node("Land").mesh, "A new survey replaces cached relief")
 	_check(first.get_node("Water").position != highland.get_node("Water").position, "Existing scenes keep their own water")
 	highland.free()
@@ -56,6 +58,28 @@ func _survey() -> Valley:
 		and water.mesh.size.x >= end.length() * 3, "Water covers a rotated overview")
 	_check(valley._posts.size() == Terrain.CAMPS.size(), "One pennant per authored lookout")
 	return valley
+
+
+## What stands around on the map must not cost a draw call for every piece.
+func _economy(valley: Valley) -> void:
+	var nodes := valley.find_children("*", "GeometryInstance3D", true, false)
+	_check(nodes.size() < 1000, "The land takes %d nodes" % nodes.size())
+	var posts := nodes.filter(func(node: Node) -> bool: return node is MultiMeshInstance3D and node.multimesh == valley._outposts)
+	_check(posts.size() == 1 and posts[0].multimesh.instance_count == Terrain.CAMPS.size() and posts[0].multimesh.mesh.get_surface_count() == 1,
+		"All lookouts share a draw call")
+	var other := Valley.new()
+	root.add_child(other)
+	valley.set_claimed(1)
+	_check(valley._posts[1] and not valley._posts[0] and not other._posts[1] and valley._outposts != other._outposts, "One lookout changed hands in every scene")
+	valley.set_claimed(1, false)
+	_check(not valley._posts[1], "A lookout cannot be lost again")
+	valley.set_claimed(Terrain.CAMPS.size())
+	other.free()
+	var crate := Cargo.create_box()
+	var twin := Cargo.create_box()
+	_check(crate is MeshInstance3D and crate.get_child_count() == 0 and crate.mesh == twin.mesh and crate.mesh.get_surface_count() == 1, "Supplies are one shared piece")
+	crate.free()
+	twin.free()
 
 
 func _custom_map() -> void:

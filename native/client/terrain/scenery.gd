@@ -66,22 +66,6 @@ func _box(at: Vector3, size: Vector3, tone: Color, chamfer := 0.006) -> void:
 	_cap(lid, at + Vector3.UP * size.y / 2.0, tone.lightened(0.09))
 
 
-func _finish(metal := 0.0, glow := Color.BLACK) -> ArrayMesh:
-	var material := StandardMaterial3D.new()
-	material.vertex_color_use_as_albedo = true
-	material.vertex_color_is_srgb = true
-	material.albedo_color = Color(0.70, 0.72, 0.75)
-	material.roughness = 0.94 - metal
-	material.metallic = metal
-	material.cull_mode = BaseMaterial3D.CULL_DISABLED
-	if glow != Color.BLACK:
-		material.emission_enabled = true
-		material.emission = glow
-		material.emission_energy_multiplier = 0.16
-	_tool.set_material(material)
-	return _tool.commit()
-
-
 func _leaf(p: Vector3, uv: Vector2, normal: Vector3, color: Color) -> void:
 	_tool.set_uv(uv)
 	_tool.set_normal(normal)
@@ -317,7 +301,18 @@ func tuft(material: Material, kind := 0) -> ArrayMesh:
 	return _plant(material)
 
 
-func station() -> ArrayMesh:
+## A lookout post with the pennant that shows who holds it. outpost.gdshader gives
+## the pennant its colour for each post on its own.
+func outpost(material: Material) -> ArrayMesh:
+	_tool.set_uv(Vector2.ZERO)
+	_station()
+	_tool.set_uv(Vector2.RIGHT)
+	_pennant(Color.BLACK)
+	_tool.set_material(material)
+	return _tool.commit()
+
+
+func _station() -> void:
 	var olive := Color("727759")
 	var stone := Color("aa9b7e")
 	var dark := Color("373f42")
@@ -345,11 +340,9 @@ func station() -> ArrayMesh:
 	_pole(Vector3(-0.222,0.509,0.045), 0.065, 0.098, dark)
 	_pole(Vector3(0.19,0.523,0.06), 0.083, 0.067, dark)
 	_pole(Vector3(0.19,0.534,0.06), 0.063, 0.063, metal)
-	return _finish(0.1)
 
 
-func pennant(active: bool) -> ArrayMesh:
-	var tone := Color("2178ff") if active else Color("fa9a14")
+func _pennant(tone: Color) -> void:
 	var base := Vector3(-0.222,1.124,0.045)
 	for i in 5:
 		var p := base + Vector3(0.072 * i, -0.011 * i, 0.041 * sin(1.4 * i))
@@ -359,4 +352,3 @@ func pennant(active: bool) -> ArrayMesh:
 		_face(p + drop, q, q + drop, tone)
 	_pole(Vector3(-0.222,1.15,0.045), 0.039, 0.06, tone)
 	_pole(Vector3(0.19,0.575,0.06), 0.057, 0.092, tone)
-	return _finish(0.04, tone)

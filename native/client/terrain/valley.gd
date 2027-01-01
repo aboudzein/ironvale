@@ -7,6 +7,7 @@ const Scenery = preload("res://client/terrain/scenery.gd")
 const EARTH = preload("res://client/terrain/meadow.gdshader")
 const LAKE = preload("res://client/terrain/lake.gdshader")
 const GRANITE = preload("res://client/terrain/granite.gdshader")
+const OUTPOST = preload("res://client/terrain/outpost.gdshader")
 const FOLIAGE = preload("res://client/terrain/foliage.gdshader")
 const SURFACE = preload("res://client/terrain/textures/ground.webp")
 const BUMPS = preload("res://client/terrain/textures/ground_normal.webp")
@@ -14,6 +15,11 @@ const MACRO = preload("res://client/terrain/textures/macro.webp")
 const RIPPLE = preload("res://client/terrain/textures/ripple.webp")
 const SPRAYS = preload("res://client/terrain/textures/foliage.webp")
 const LITTLE := ["Grass", "Sward", "Sedge", "Shale"]
+## Everything but the big trees is light enough to draw in tiles this many times the
+## size. Seen from afar that saves a third of the land's draw calls, for some tufts
+## and stones beyond the edge of a closer view.
+const TREES := "Pine"
+const WIDE := 2.0
 # Horizontal reach from a root to the outer leaves, measured before scaling.
 const SPREAD := {"Pine": 0.29, "Shrub": 0.44, "Deadfall": 0.52,
 	"Grass": 0.06, "Sward": 0.06, "Sedge": 0.09, "Shale": 0.52}
@@ -22,10 +28,10 @@ static var _revision := -1
 static var _ground: ArrayMesh
 static var _water: PlaneMesh
 static var _batches := {}
-static var _flags: Array[ArrayMesh] = []
-static var _lookouts: Array[Transform3D] = []
 var ground_cover: Array[MultiMeshInstance3D] = []
-var _posts: Array[MeshInstance3D] = []
+# Who holds each lookout, and the one draw call that shows all of them.
+var _posts: Array[bool] = []
+var _outposts: MultiMesh
 var _rng := RandomNumberGenerator.new()
 var _placements := {}
 var _grove_ground: Relief
@@ -34,8 +40,6 @@ var _grove_ground: Relief
 func _ready() -> void:
 	if not _ground or _revision != Land.revision:
 		_batches.clear()
-		_flags.clear()
-		_lookouts.clear()
 		_generate()
 		_revision = Land.revision
 	var land := MeshInstance3D.new()
@@ -54,24 +58,23 @@ func _ready() -> void:
 			var cluster := MultiMeshInstance3D.new()
 			cluster.name = type
 			cluster.multimesh = batch
+			if type == "Station":
+				# Posts change hands, and another scene may share this survey.
+				_outposts = _batch(batch.mesh, batch.get_meta("places"), true)
+				cluster.multimesh = _outposts
 			var kind: String = type.rstrip("0123456789")
 			if kind in LITTLE:
 				cluster.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			if SPREAD.has(kind):
+			if batch.has_meta("roots"):
 				ground_cover.append(cluster)
 			add_child(cluster)
-	for i in Land.CAMPS.size():
-		var marker := MeshInstance3D.new()
-		marker.name = "Lookout%d" % i
-		marker.mesh = _flags[0]
-		marker.transform = _lookouts[i]
-		add_child(marker)
-		_posts.append(marker)
+	_posts.resize(Land.CAMPS.size())
 
 
 func set_claimed(index: int, held := true) -> void:
 	if index >= 0 and index < _posts.size():
-		_posts[index].mesh = _flags[1 if held else 0]
+		_posts[index] = held
+		_outposts.set_instance_custom_data(index, Color(1.0 if held else 0.0, 0, 0, 0))
 
 
 func _generate() -> void:
@@ -87,7 +90,6 @@ func _generate() -> void:
 	_grass(relief)
 	for point in Land.CAMPS:
 		_add("Station", point * Land.GROUND / 100.0, Vector3.ONE, Color.WHITE, 0.0, _rng.randf_range(-0.66, -0.23))
-		_lookouts.append(_placements.Station.back()[0])
 	for trees in ["Pine0", "Pine1", "Pine2", "Pine3"]:
 		for item in _placements.get(trees, []):
 			var tree: Transform3D = item[0]
@@ -108,8 +110,10 @@ func _generate() -> void:
 	leaf.shader = FOLIAGE
 	leaf.set_shader_parameter("sprays", SPRAYS)
 	leaf.set_shader_parameter("macro", MACRO)
+	var lookout := ShaderMaterial.new()
+	lookout.shader = OUTPOST
 	var meshes := {
-		"Station": Scenery.new(927).station(),
+		"Station": Scenery.new(927).outpost(lookout),
 		"Ore": Scenery.new(901).rock(vein, 1 if Detail.light else 2),
 		"Grass": Scenery.new(412).tuft(leaf),
 		"Sward": Scenery.new(97).tuft(leaf, 1),
@@ -126,41 +130,54 @@ func _generate() -> void:
 		meshes["Shale%d" % i] = Scenery.new(622 + i).rock(stone, 1)
 	# Keep the number of batches in check at continental scale.
 	var tile_size := clampf(relief.region.length() * 0.106, 5.5, 10.5)
-	for type in _placements:
+	for type: String in _placements:
+		if type == "Station":
+			# Each scene draws its own posts, so this only keeps what they need.
+			var posts := MultiMesh.new()
+			posts.mesh = meshes[type]
+			posts.set_meta("places", _placements[type])
+			_batches[type] = [posts]
+			continue
 		var spread: float = SPREAD.get(type.rstrip("0123456789"), 0.0)
 		# Godot culls MultiMeshes as a unit. Regional groups avoid drawing the
 		# whole forest in the closer tactical view.
+		var size := tile_size * (1.0 if type.begins_with(TREES) else WIDE)
 		var tiles := {}
 		for item in _placements[type]:
 			var p: Vector3 = item[0].origin
-			var tile := Vector2i.ZERO
-			if type != "Station":
-				tile = Vector2i((Vector2(p.x, p.z) / tile_size + Vector2.ONE * 0.5).floor())
+			var tile := Vector2i((Vector2(p.x, p.z) / size + Vector2.ONE * 0.5).floor())
 			if not tiles.has(tile):
 				tiles[tile] = []
 			tiles[tile].append(item)
 		_batches[type] = []
 		for group: Array in tiles.values():
-			var batch := MultiMesh.new()
-			batch.transform_format = MultiMesh.TRANSFORM_3D
-			batch.use_colors = true
-			batch.mesh = meshes[type]
-			batch.instance_count = group.size()
+			var batch := _batch(meshes[type], group)
 			# Store compact CPU-side footprints to avoid reading back every
 			# instance from the renderer when a new mission starts.
-			var roots := PackedVector3Array()
-			for i in group.size():
-				var pose: Transform3D = group[i][0]
-				batch.set_instance_transform(i, pose)
-				batch.set_instance_color(i, group[i][1])
-				if spread > 0.0:
+			if spread > 0.0:
+				var roots := PackedVector3Array()
+				for item: Array in group:
+					var pose: Transform3D = item[0]
 					roots.append(Vector3(pose.origin.x, pose.origin.z, spread * pose.basis.x.length()))
-			if not roots.is_empty():
 				batch.set_meta("roots", roots)
 			_batches[type].append(batch)
 	_placements.clear()
-	for state in [false, true]:
-		_flags.append(Scenery.new(72).pennant(state))
+
+
+## Every place is a pose and a tint. Lookouts also keep who holds them.
+static func _batch(mesh: Mesh, places: Array, held := false) -> MultiMesh:
+	var batch := MultiMesh.new()
+	batch.transform_format = MultiMesh.TRANSFORM_3D
+	batch.use_colors = true
+	batch.use_custom_data = held
+	batch.mesh = mesh
+	batch.instance_count = places.size()
+	for i in places.size():
+		batch.set_instance_transform(i, places[i][0])
+		batch.set_instance_color(i, places[i][1])
+		if held:
+			batch.set_instance_custom_data(i, Color(0, 0, 0, 0))
+	return batch
 
 
 func _add(type: String, point: Vector2, size: Vector3, tint := Color.WHITE, y := 0.0, angle := INF) -> void:
