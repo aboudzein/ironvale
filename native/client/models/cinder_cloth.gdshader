@@ -7,10 +7,12 @@ uniform bool hanging = false;
 uniform float gust;
 // Four convex blades of the emblem, clockwise, in a unit square with Y up.
 uniform vec2 blades[16];
-instance uniform vec2 size = vec2(1.0);
-instance uniform float seed = 0.0;
+// Width and height in metres, which twin.gd hands over with each row.
+varying flat vec2 size;
 
 void vertex() {
+	size = INSTANCE_CUSTOM.xy;
+	float seed = INSTANCE_CUSTOM.z;
 	float run = hanging ? UV.y : UV.x;
 	float across = hanging ? UV.x : UV.y;
 	float reach = hanging ? size.y : size.x;

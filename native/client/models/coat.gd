@@ -151,7 +151,11 @@ func strip(bare: bool) -> void:
 	if is_instance_valid(_whole):
 		_whole.strip(bare)
 	for part in extras:
-		if is_instance_valid(part):
+		if not is_instance_valid(part):
+			continue
+		if part.has_method(&"strip"):
+			part.strip(bare)
+		else:
 			part.layers = 0 if bare else 1
 
 

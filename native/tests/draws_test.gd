@@ -2,7 +2,9 @@ extends SceneTree
 ## What is drawn together must still look and move like separate things: the parts
 ## of a building, and the flags and shades of a base.
 const Coat = preload("res://client/models/coat.gd")
+const Details = preload("res://client/world/details.gd")
 const Library = preload("res://client/models/library.gd")
+const Twin = preload("res://client/models/twin.gd")
 const Whole = preload("res://client/models/whole.gd")
 const KINDS := ["hq", "power", "refinery", "district", "factory", "radar", "cannon", "gatling", "missile", "tesla", "barrage",
 	"mortar", "shield", "yard", "barracks", "depot", "bunker", "bureau", "lab", "veil", "freight"]
@@ -32,6 +34,8 @@ func _run() -> void:
 	_turret()
 	_strip()
 	_lines()
+	_base()
+	_check(Twin._sets.is_empty(), "Rows outlived whoever stood in them")
 	print("Draws: %d passed, %d failed" % [_passed, _failed])
 	quit(1 if _failed else 0)
 
@@ -101,8 +105,9 @@ func _strip() -> void:
 	Library.animate(model, 6.0, {"working": true})
 	_check(not whole.shows(model.get_node("Squad")) and not whole.shows(model.get_node("Mast")) and whole.shows(model.get_node("Door0")),
 		"Soldiers drill on a building site")
+	_check(model.get_node("Flag")._bare, "A flag flies over a building site")
 	coat.off()
-	_check(whole.shows(model.get_node("Squad")), "The soldiers never came back")
+	_check(whole.shows(model.get_node("Squad")) and not model.get_node("Flag")._bare, "The soldiers never came back")
 	model.free()
 
 
@@ -117,3 +122,27 @@ func _lines() -> void:
 	for model in models:
 		model.free()
 	_check(Whole._table.used() == before, "A building that is gone keeps its line")
+
+
+# Shades and flags of a base: one call for each look, wherever they stand.
+func _base() -> void:
+	var models := []
+	for i in 40:
+		var model := Library.structure("power", 1, "cinder")
+		model.position = Vector3(i * 2.0, 0, 3.0)
+		Details.ground(model, 0.7, "hq")
+		root.add_child(model)
+		models.append(model)
+	_check(Twin._sets.size() == 2, "Forty flags and shades take %d calls" % Twin._sets.size())
+	for i in range(0, 40, 2):
+		models[i].get_node("Contact").visible = false
+	models[3].position.z = 8.0
+	models[3].force_update_transform()
+	for set in Twin._sets.values():
+		_check(set.twins.size() == (20 if set.twins[0].name == "Contact" else 40), "Hidden shades are still drawn")
+		for row in set.twins.size():
+			_check(set.twins[row]._row == row, "A row belongs to nobody")
+			_check(_near(RenderingServer.multimesh_instance_get_transform(set.rows, row), set.twins[row].global_transform) or DisplayServer.get_name() == "headless",
+				"A flag is drawn where its building was")
+	for model in models:
+		model.free()

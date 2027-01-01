@@ -2,6 +2,7 @@ extends RefCounted
 ## Contact shading and industrial exhaust are local to the model that owns them.
 const Footing = preload("res://client/world/footing.gdshader")
 const Arsenal = preload("res://client/models/arsenal.gd")
+const Twin = preload("res://client/models/twin.gd")
 static var _pads := {}
 static var _mist: QuadMesh
 
@@ -17,7 +18,8 @@ static func ground(model: Node3D, radius: float, kind: String) -> void:
 		shader.set_shader_parameter("vehicle", vehicle)
 		pad.material = shader
 		_pads[shape] = pad
-	var contact := MeshInstance3D.new()
+	# Vehicles are drawn in rows of their own, which copy this patch.
+	var contact: MeshInstance3D = MeshInstance3D.new() if vehicle else Twin.new()
 	contact.name = "Contact"
 	contact.mesh = _pads[shape]
 	contact.position.y = 0.009 if vehicle else 0.005

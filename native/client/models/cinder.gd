@@ -5,6 +5,7 @@ extends RefCounted
 const Arsenal = preload("res://client/models/arsenal.gd")
 const Coat = preload("res://client/models/coat.gd")
 const Forge = preload("res://client/models/cinder_forge.gd")
+const Twin = preload("res://client/models/twin.gd")
 const CLOTH = preload("res://client/models/cinder_cloth.gdshader")
 const MELT = preload("res://client/models/cinder_melt.gdshader")
 const EMBLEM := Forge.EMBLEM
@@ -117,14 +118,13 @@ static func _cloth(model: Node3D, label: String, at: Vector3, size: Vector2, tur
 		sheet.subdivide_depth = 12 if hanging else 4
 		sheet.center_offset = Vector3(0, -size.y * 0.5, 0) if hanging else Vector3(size.x * 0.5, 0, 0)
 		_cache[key] = sheet
-	var node := MeshInstance3D.new()
+	var node := Twin.new()
 	node.name = label
 	node.mesh = _cache[key]
 	node.material_override = _weave(hanging)
 	node.position = at.rotated(UP, YAW)
 	node.rotation.y = YAW + turn if hanging else 0.13
-	node.set_instance_shader_parameter("size", size)
-	node.set_instance_shader_parameter("seed", at.x * 7.0 + at.z * 3.0)
+	node.mark = Color(size.x, size.y, at.x * 7.0 + at.z * 3.0)
 	model.add_child(node)
 
 
