@@ -41,4 +41,4 @@ func _rules() -> void:
 		for key in ["price", "power", "radius", "sight", "order"]:
 			var bad := rule.duplicate(true)
 			bad[key] = 1000000
-			_check(Schema.error(bad) != "", kind + " accepted excessive " + key)
+			_check(not Buildings.valid(bad), kind + " accepted excessive " + key)

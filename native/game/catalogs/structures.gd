@@ -5,13 +5,9 @@ const Catalog = preload("res://game/catalog.gd")
 const Weapons = preload("res://contracts/weapon_schema.gd")
 const Registry = preload("registry.gd")
 const Rules = preload("res://game/rules.gd")
-const Units = preload("units.gd")
-const Damage = preload("res://game/skirmish/damage.gd")
+const Schema = preload("res://contracts/building_schema.gd")
 const HEALTH := {"city": 1600, "military": 4000, "defense": 2000}
-const JOBS := ["power", "income", "crew", "truck", "produce", "builders", "mend",
-	"garrison", "weapon", "shield", "radar", "recover", "wall", "gate", "hack", "research", "veil", "trade", "pads", "dock", "rig",
-	"scan", "silo", "bastion", "intercept"]
-const LISTS := ["units", "aims", "spots"]
+const LISTS := Schema.LISTS
 static var _scripts := {}
 static var _packs := {}
 
@@ -54,42 +50,7 @@ static func use_packs(extras: Dictionary) -> Dictionary:
 
 
 static func valid(s: Dictionary) -> bool:
-	if s.get("class") not in HEALTH or s.get("tab") not in HEALTH or not s.get("power") is int \
-			or not s.get("needs") is Array or not s.get("adds") is Array or s.adds.size() != 3 \
-			or not s.get("facts") is Array or not s.get("jobs") is Dictionary:
-		return false
-	for fact in s.facts:
-		if not fact is Array or fact.size() != 2:
-			return false
-	for job in s.jobs:
-		var params: Variant = s.jobs[job]
-		if job not in JOBS or not params is Dictionary:
-			return false
-		for key in params:
-			if key not in LISTS and params[key] is Array and params[key].size() != 3:
-				return false
-		if job == "hack" and (not params.get("seats") is Array or params.get("reach", 0) <= 0):
-			return false
-		if job == "research" and not params.get("projects") is Array:
-			return false
-		if job == "trade" and not params.has_all(["trucks", "buy", "sell", "lot"]):
-			return false
-		if job == "veil" and not params.has("cover"):
-			return false
-		if job == "pads" and (not params.get("spots") is Array or params.spots.size() != 6 or not params.has_all(["pads", "arm", "mend"])):
-			return false
-		if job == "weapon" and not Damage.valid_aims(params):
-			return false
-		if job == "produce":
-			if not params.get("units") is Array or not params.has("lines"):
-				return false
-			for unit in params.units:
-				if Units.spec(unit).is_empty():
-					return false
-		if job == "weapon" and (params.get("weapon") not in Damage.TABLE or not params.has("damage") \
-				or not params.has("range") or not params.has("interval")):
-			return false
-	return true
+	return Schema.error(s).is_empty()
 
 
 static func _load() -> void:
