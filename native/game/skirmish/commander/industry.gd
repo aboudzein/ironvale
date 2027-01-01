@@ -40,7 +40,7 @@ static func _power(s, plants: Array) -> void:
 static func _exposed(s, site: Dictionary) -> bool:
 	for b in Base.ground_guns(s):
 		var d := Terrain.distance(b.pos, site.pos)
-		if d >= b.stats.get("minimum", 0) and d <= maxf(b.stats.range, 330 if b.kind == "bunker" else 0):
+		if d >= b.stats.get("minimum", 0) and d <= maxf(b.stats.range, 330 if b.jobs.has("garrison") else 0):
 			return true
 	return false
 

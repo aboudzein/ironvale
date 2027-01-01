@@ -1,4 +1,5 @@
 extends "res://tests/every_building_test.gd"
+const Industry = preload("res://game/skirmish/commander/industry.gd")
 const Schema = preload("res://contracts/building_schema.gd")
 const Buildings = preload("res://game/catalogs/structures.gd")
 const Units = preload("res://game/catalogs/units.gd")
@@ -356,6 +357,7 @@ func _special_jobs() -> void:
 	g.rival.intel.remember(g.rival, bunker)
 	check(s.in_reach(gun.id) == boat.id, "Pack coastal guns see hulls in range")
 	check(g.rival.hostile_guns().any(func(b): return b.id == bunker.id), "Known garrison missing from threats")
+	check(Industry._exposed(g.rival, {"pos": bunker.pos + Vector2(300, 0)}), "Union avoids building next to a pack garrison")
 	var flak := g.structure(s, "test.flak", Vector2(1130, 2200))
 	flak.cooldown = flak.stats.interval
 	flak.raising = 2
