@@ -293,7 +293,7 @@ func step() -> void:
 			side.repair(b.id, true)
 		if fill and b.working and b.jobs.has("garrison") and b.garrison.size() < b.stats.slots:
 			for u in side.units:
-				if not u.inside and u.order.type == "hold" and "garrison" in u.can:
+				if u.damage > 0 and not u.inside and u.order.type == "hold" and "garrison" in u.can:
 					if side.enter([u.id], b.id) == "":
 						break
 

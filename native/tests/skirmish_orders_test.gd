@@ -54,6 +54,7 @@ func _initialize() -> void:
 	Weapon.resolve(g)
 	check(o.plans.size() == 1 and o.report().marked[0].why.contains("Yard"), "Remember lost sites")
 	_recover()
+	_fill()
 	check(o.change("auto/bunkers") == "" and o.report().bunkers, "Console bunker switch")
 	check(o.report().sites.barracks == {"count": 1, "ready": 1}, "Console level progress")
 	var state := o.snapshot()
@@ -82,3 +83,17 @@ func _recover() -> void:
 	check(s.orders.plans[0].kind == "power", "Power comes back before new sites")
 	g.update(30)
 	check(s.dark.is_empty() and yard.working and s.buildings.any(func(b): return b.kind == "power" and b.working), "Automation restores the grid")
+
+
+func _fill() -> void:
+	var g := Game.new({"commander": false})
+	var s := g.player
+	var b := g.structure(s, "bunker", Terrain.START[0] - Vector2(0, 350))
+	var engineer := g.spawn(s, "engineer", b.pos + Vector2(105, 0))
+	var rifle := g.spawn(s, "rifle", b.pos - Vector2(105, 0))
+	var rocket := g.spawn(s, "rocket", b.pos - Vector2(0, 105))
+	g.refresh(s, true)
+	s.orders.change("auto/toggle")
+	s.orders.change("auto/fill")
+	g.update(5)
+	check(b.garrison == [rifle.id, rocket.id] and not engineer.inside, "Reserve automatic seats for armed squads")
