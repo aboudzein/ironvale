@@ -252,7 +252,7 @@ static func _heavens(c, rect: Rect2, scale: Vector2) -> void:
 		var p: Vector2 = rect.position + each.to * scale
 		var tint: Color = h.GOLD if each.side == c.side.id else h.RED
 		var beat := 0.5 + 0.5 * cos(each.left / 30.0 * TAU)
-		_circle(h, rect, p, maxf(7.0, Arsenal.SCAR * scale.x), tint, 0.3 + 0.3 * beat)
+		_circle(h, rect, p, maxf(7.0, Arsenal.scar() * scale.x), tint, 0.3 + 0.3 * beat)
 		for d in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
 			h.line(p + d * 5, p + d * 13, tint, 2.0)
 

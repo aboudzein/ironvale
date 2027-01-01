@@ -66,10 +66,11 @@ static func kinds(tab := "") -> Array:
 ## The cards of a tab in order. A gate shares the card of the wall it goes in,
 ## and a kind without a price, such as the headquarters, is never for sale.
 static func cards(tab: String) -> Array:
-	return _keep("cards/" + tab, _deal.bind(tab))
+	return keep("cards/" + tab, _deal.bind(tab))
 
 
-static func _keep(key: String, make: Callable) -> Array:
+## A list that is made once and holds until the books or the sea change.
+static func keep(key: String, make: Callable) -> Array:
 	key += "/sea" if coastal() else ""
 	if not _kept.has(key):
 		_kept[key] = make.call()
@@ -151,7 +152,7 @@ static func raisable() -> Array:
 
 
 static func producers() -> Array:
-	return _keep("producers", func(): return kinds().filter(func(kind: String) -> bool: return spec(kind).jobs.has("produce")))
+	return keep("producers", func(): return kinds().filter(func(kind: String) -> bool: return spec(kind).jobs.has("produce")))
 
 
 static func trained(kind: String) -> Array:
@@ -172,7 +173,7 @@ static func desk(kind: String) -> String:
 ## The kinds an operation works on. An empty list means any.
 static func targets(op: String) -> Array:
 	var on: Array = Operations.spec(op).on
-	return _keep("targets/" + op, func():
+	return keep("targets/" + op, func():
 		return kinds().filter(func(kind): return kind != "hq" and on.any(func(job): return spec(kind).jobs.has(job))))
 
 
@@ -187,7 +188,7 @@ static func prey(op: String) -> String:
 
 ## Every unit a building can train, in the order of the buildings.
 static func soldiers() -> Array:
-	return _keep("soldiers", _enlist)
+	return keep("soldiers", _enlist)
 
 
 static func _enlist() -> Array:

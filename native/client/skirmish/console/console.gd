@@ -742,7 +742,7 @@ func still(key: String) -> String:
 		"unload": there = h.view.army.any(func(unit): return _ours(unit) and game.find(unit).get("aboard"))
 		"pad": there = _ours(id) and game.find(id).home in h.view.sites
 		"mark":
-			there = h.view.sites.any(func(site): return _ours(site) and game.find(site).kind == "airfield") \
+			there = h.view.sites.any(func(site): return _ours(site) and game.find(site).get("jobs", {}).has("pads")) \
 				or h.view.army.any(func(unit): return _ours(unit) and game.find(unit).kind == "jet")
 	return key if there else "block"
 

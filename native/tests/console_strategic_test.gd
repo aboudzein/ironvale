@@ -33,6 +33,7 @@ func _run() -> void:
 	await _by_itself()
 	await _explained()
 	await _packed()
+	await _from_creators()
 	await _book()
 	await _dry_land()
 	await _real_rules()
@@ -549,6 +550,40 @@ func _packed() -> void:
 				await _settle()
 				_check(_says("Comes with the pack “Northern Works”"), "The mark has to say what it means at %d" % height)
 				hud.pointer = Vector2(-1, -1)
+
+
+## What a building can do goes by its job, never by its name: an airfield and a Silo
+## that somebody else has made work like the game's own.
+func _from_creators() -> void:
+	var g := StandIn.new("arsenal")
+	for row in [["airfield", "skyport", "Sky Port"], ["silo", "pit", "Rocket Pit"], ["satellite", "dish", "Listening Dish"], ["bastion", "umbrella", "Umbrella"], ["interceptor", "net", "Safety Net"], ["reactor", "sun", "Small Sun"]]:
+		var spec: Dictionary = g.book.specs[row[0]].duplicate(true)
+		spec.merge({"name": row[2], "short": row[2], "pack": "Northern Works", "order": spec.order + 1}, true)
+		g.book.specs[row[1]] = spec
+	g.book.specs.pit.jobs.silo.reach = 520
+	var c := _open(g)
+	var built := {}
+	for kind in ["skyport", "pit", "dish", "umbrella", "net", "sun"]:
+		built[kind] = g.build(g.player, kind, 1, Vector2(3000 + built.size() * 300, 5600))
+	built.pit.clock = 0
+	built.umbrella.ready_in = 0
+	c.look()
+	for row in [["skyport", "mark"], ["pit", "fire_silo"], ["dish", "scan"], ["umbrella", "protect"], ["net", "ration"]]:
+		hud.view.sites = [built[row[0]].id]
+		await _settle()
+		_check(_region(row[1]).has_area() and hud.hit(_region(row[1]).get_center()) == row[1] and c.still(row[1]) == row[1], "%s lacks its button %s" % [row[0], row[1]])
+		_clean("%s from a pack" % row[0])
+	_check(c.desk() == "" and Rulebook.desk("skyport") == "pads", "Its deck has pads")
+	hud.view.sites = [built.sun.id]
+	await _settle()
+	_check(_says("IN REACH"), "Its blast counts what is near")
+	_check(Arsenal.scar() == 520.0, "The widest missile sets the circle on the radar")
+	hud.view.sites = []
+	for kind in ["skyport", "pit", "dish", "umbrella", "sun"]:
+		c.show_card(kind)
+		await _drawn()
+		_check(_region("build/" + kind).has_area(), "No card for " + kind)
+		_clean("The card of %s" % kind)
 
 
 # --- The manual --------------------------------------------------------------------
