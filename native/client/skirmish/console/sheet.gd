@@ -1,0 +1,83 @@
+extends "res://client/ui/skin.gd"
+## One part of the console on a canvas of its own. The engine keeps what it drew,
+## so a part costs nothing until stack.gd asks for it again. The modules draw on
+## it with the same calls they would use on the hud, and read the hud through it.
+const WIDTH := preload("res://client/input/camera.gd").SIDEBAR
+const NOWHERE := Vector2(-1, -1)
+var hud
+var console
+var paint: Callable
+## Frames between two looks at this part, and how far it is from the others.
+var every := 1
+var turn := 0
+## What this part answers to at once instead of at its next turn. See stack.gd.
+var heeds := 0
+## True while it waits for a frame with room after something happened to the base.
+var owed := false
+## What the part shows, where that is cheaper to say than to draw. While the
+## answer stays the same there is nothing to draw. Rounding here would leave a
+## bar a pixel short.
+var face: Callable
+var shown: Variant
+## Places that explain themselves, as the console registers them.
+var hints := []
+## The button the pointer was on when this was last drawn.
+var over := Rect2()
+## How often it has been drawn, for tests and the benchmark.
+var drawn := 0
+
+var game:
+	get: return hud.game
+var view: Dictionary:
+	get: return hud.view
+var camera:
+	get: return hud.camera
+var menu: String:
+	get: return hud.menu
+var fog_texture: Texture2D:
+	get: return hud.fog_texture
+var map_rect: Rect2:
+	get: return hud.map_rect
+	set(r): hud.map_rect = r
+var marker_positions: Dictionary:
+	get: return hud.marker_positions
+var sound_available: bool:
+	get: return hud.sound_available
+var muted: bool:
+	get: return hud.muted
+var speed: int:
+	get: return hud.speed
+var _portraits:
+	get: return hud._portraits
+
+
+func _init() -> void:
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+
+func _draw() -> void:
+	regions.clear()
+	hints.clear()
+	# Controls behind an open menu stay dark under the pointer.
+	pointer = hud.pointer if hud.menu == "" else NOWHERE
+	console.h = self
+	paint.call()
+	console.h = hud
+	over = under(pointer)
+	drawn += 1
+
+
+## The button at a point, or nothing.
+func under(at: Vector2) -> Rect2:
+	for i in range(regions.size() - 1, -1, -1):
+		if regions[i][0].has_point(at):
+			return regions[i][0] if regions[i][1] != "block" else Rect2()
+	return Rect2()
+
+
+func hit(at: Vector2) -> String:
+	return hud.hit(at)
+
+
+func map_title(width: int, px: int) -> String:
+	return hud.map_title(width, px)

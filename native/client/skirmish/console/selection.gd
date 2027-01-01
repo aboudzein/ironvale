@@ -19,6 +19,34 @@ const AIMS := {
 }
 
 
+## Everything the panel can show. A record carries its own state, and the numbers
+## of the bank decide what its buttons look like.
+static func face(c) -> Array:
+	var view: Dictionary = c.h.view
+	var list := [Stock.face(c), view.placing, view.planning, view.rallying, view.targeting, view.get("aim", ""),
+		view.get("site_issue", ""), view.valid, c.h.camera.inspecting, c.side.get("rate"),
+		c.brief().get("plans", 0) if view.planning else 0, c.missing(view.placing) if view.placing != "" else []]
+	for b: Dictionary in c.picked:
+		list.append([b.hash(), c.game.sees(b.pos)] if c.picked.size() == 1 else [b.id, b.hp, b.level, b.raising, b.ready, b.on, b.mending])
+	var units: Array = c.squad()
+	for u: Dictionary in units:
+		list.append([u.id, u.hp, u.level])
+	if units.size() == 1:
+		list.append([units[0].hash(), c.game.find(units[0].order.get("target", 0)).get("kind", "")])
+	elif units.is_empty() and c.picked.size() < 2:
+		# A site counts in the rest of its line, and no site at all shows every job.
+		if c.picked.is_empty() or not c.picked[0].ready:
+			for b: Dictionary in c.raising:
+				list.append([b.id, b.work, b.why, b.raising])
+		for b: Dictionary in c.picked:
+			for id in b.get("garrison", []):
+				list.append(c.game.find(id).get("hp", 0))
+			var truck: Dictionary = c.truck(b.id)
+			if not truck.is_empty():
+				list.append([c.truck_state(truck), truck.cargo])
+	return list
+
+
 static func draw(c, r: Rect2) -> void:
 	var view: Dictionary = c.h.view
 	var aim: String = view.get("aim", "")

@@ -40,6 +40,8 @@ var menu := ""
 var survey := Survey.new()
 ## Draws everything for a Skirmish. Null in the wave modes.
 var console: Console
+## What its parts are drawn on. A test or a benchmark may bring its own.
+var canvas: GDScript = preload("res://client/skirmish/console/sheet.gd")
 var speed := 1
 var muted := false
 var sound_available := false
@@ -83,6 +85,8 @@ func setup(mission, controller, viewport, registry) -> void:
 	order_time = 0
 	extension_snapshot = registry.structures()
 	field_tips = registry.tips()
+	if console:
+		console.close()
 	console = Console.new(self) if game.get("mode") == "skirmish" else null
 	if console:
 		queue_redraw()
@@ -198,6 +202,13 @@ func record_order(note: String) -> void:
 	order_time = 3.6
 
 
+## A part of the console can be a few frames old, so ask whether what the pointer
+## is on still exists.
+func hit(at: Vector2) -> String:
+	var key := super(at)
+	return console.still(key) if console and menu == "" else key
+
+
 func _draw() -> void:
 	if not game:
 		return
@@ -207,12 +218,9 @@ func _draw() -> void:
 		return
 	if console and menu != "survey":
 		console.draw()
-		Radar.markers(self)
-		if menu == "":
-			_receipt()
-			console.hint()
-			_toast()
 		return
+	if console:
+		console.hide()
 	var places := Sidebar.layout(size, console != null or game.no_rush)
 	# Controls behind an open menu stay dark under the pointer.
 	var aim := pointer
@@ -251,24 +259,36 @@ func _draw() -> void:
 	_toast()
 
 
-func _receipt() -> void:
-	if order_time > 0 and alert_time <= 0 and not camera.inspecting and not view.marquee.has_area():
-		var w := minf(530, BODY.get_string_size(_order, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + 116)
-		var receipt := Rect2(18,18,w,35)
-		if not receipt.grow(15).has_point(pointer):
-			box(receipt, Color("101819e6"), Color("475453"), 3)
-			draw_rect(Rect2(18,19,3,33), GREEN)
-			label("ORDERS", 34,35,17,GREEN)
-			line(Vector2(93,27),Vector2(93,45),EDGE)
-			label(_order, 107,35,16,WHITE,w-99,HORIZONTAL_ALIGNMENT_LEFT,BODY)
+## Everything the two messages at the top depend on.
+func notices() -> Array:
+	return [alert_time > 0, alert, bad_alert, _noting(), _order, menu, size]
 
 
-func _toast() -> void:
+func _noting() -> bool:
+	return order_time > 0 and alert_time <= 0 and not camera.inspecting and not view.marquee.has_area() \
+			and not _slip().grow(15).has_point(pointer)
+
+
+func _slip() -> Rect2:
+	return Rect2(18, 18, minf(530, BODY.get_string_size(_order, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + 116), 35)
+
+
+func _receipt(on = self) -> void:
+	if _noting():
+		var receipt := _slip()
+		on.box(receipt, Color("101819e6"), Color("475453"), 3)
+		on.draw_rect(Rect2(18,19,3,33), GREEN)
+		on.label("ORDERS", 34,35,17,GREEN)
+		on.line(Vector2(93,27),Vector2(93,45),EDGE)
+		on.label(_order, 107,35,16,WHITE,receipt.size.x-99,HORIZONTAL_ALIGNMENT_LEFT,BODY)
+
+
+func _toast(on = self) -> void:
 	if alert_time > 0:
 		var w := minf(790.0, BODY.get_string_size(alert, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x + 54)
 		var left: float = camera.field_rect().get_center().x - w * 0.5
-		box(Rect2(left, 21, w, 44), Color("14181af2"), RED if bad_alert else GREEN, 3, 6)
-		label(alert, left, 42, 20, RED if bad_alert else GREEN, w, HORIZONTAL_ALIGNMENT_CENTER, BODY)
+		on.box(Rect2(left, 21, w, 44), Color("14181af2"), RED if bad_alert else GREEN, 3, 6)
+		on.label(alert, left, 42, 20, RED if bad_alert else GREEN, w, HORIZONTAL_ALIGNMENT_CENTER, BODY)
 
 
 ## The report rehearses every order, so twice a second is often enough.

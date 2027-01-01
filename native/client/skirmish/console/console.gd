@@ -7,6 +7,7 @@ extends RefCounted
 ##   hud.hit(point)           the key under the pointer, "" over the battlefield
 ##   console.act(key)         carries out the keys marked * and returns true
 ##   console.hear(events)     once a frame, with the events of that frame
+##   console.refresh()        draws everything in the next frame, whether it changed or not
 ##   console.card(slot)       key for a number key, slot 0 to 8
 ##   console.producer(kind)   id of the next producer to select, 0 if there is none
 ##   console.place_of(key)    where an alert, a site or the rival HQ lies, or (-1, -1)
@@ -77,16 +78,16 @@ const Rulebook = preload("res://client/skirmish/console/rulebook.gd")
 const Scope = preload("res://client/skirmish/console/scope.gd")
 const Stock = preload("res://client/skirmish/console/stock.gd")
 const Cards = preload("res://client/skirmish/console/cards.gd")
+const Stack = preload("res://client/skirmish/console/stack.gd")
 const Board = preload("res://client/skirmish/console/board.gd")
 const Lines = preload("res://client/skirmish/console/lines.gd")
-const Muster = preload("res://client/skirmish/console/muster.gd")
-const Selection = preload("res://client/skirmish/console/selection.gd")
 const Alerts = preload("res://client/skirmish/console/alerts.gd")
-const Dock = preload("res://client/skirmish/console/dock.gd")
 const Tips = preload("res://client/skirmish/console/tips.gd")
 const Pages = preload("res://client/skirmish/console/pages.gd")
 const NOWHERE := Vector2(-1, -1)
 const KEYS := 9
+## Events that change what the base is, rather than how it is doing.
+const TURNS := ["build", "built", "upgrade", "sell", "collapse", "taken", "power", "war", "victory", "defeat"]
 ## A report may leave out what hasn't been set. Nothing is then off or empty.
 const QUIET := {
 	"enabled": false, "reserve": 0, "alloy": 0, "priority": "city", "reason": "", "last": "", "plans": 0, "rally": NOWHERE,
@@ -103,7 +104,10 @@ var tab := "city"
 var leaf := {"city": 0, "military": 0, "defense": 0}
 var alerts := Alerts.new()
 
-# One look at the base per frame. Every module draws from the same copy.
+## The canvases, and when each of them is drawn.
+var stack: Stack
+
+# One look at the base, taken by the stack. Every module draws from the same copy.
 var mine := []
 var army := []
 var owned := {}
@@ -114,10 +118,11 @@ var chosen := {}
 var vanguard := {}
 ## Enemy units by id: true in sight, false for an echo on the radar.
 var sighted := {}
+var hostiles := []
+## The few of them with an arrow at the edge of the field.
+var outlying := []
 var _missing := {}
-var _hints := []
 var _brief := {}
-var _briefed := 0
 # The producer whose units were put away to browse the build cards.
 var _aside := 0
 # Counted from events until the simulation keeps its own tally.
@@ -127,6 +132,17 @@ var _tolls := {}
 func _init(hud) -> void:
 	Rulebook.reset()
 	h = hud
+	stack = Stack.new(self, hud, hud.canvas)
+	hud.add_child(stack)
+
+
+## Take the canvases off the screen for good, or until the next draw.
+func close() -> void:
+	stack.free()
+
+
+func hide() -> void:
+	stack.visible = false
 
 
 func look() -> void:
@@ -178,16 +194,22 @@ func scan() -> void:
 	var us: String = side.id
 	var intel = game.intel
 	sighted = {}
+	hostiles = []
 	for u: Dictionary in game.units:
 		if u.owner == us or u.inside:
 			continue
 		if intel.visible(u.pos):
 			sighted[u.id] = true
+			hostiles.append(u)
 		elif game.detected(u.pos):
 			sighted[u.id] = false
 
 
 # --- Selection -------------------------------------------------------------------
+
+func aside() -> int:
+	return _aside
+
 
 ## The one building in hand, or {}.
 func building() -> Dictionary:
@@ -320,6 +342,8 @@ func turn(step: int) -> void:
 
 ## Keys that only change what the console shows. True when the key was one.
 func act(key: String) -> bool:
+	# Whatever the key does, the answer should be on the screen in the next frame.
+	stack.answer()
 	# Asking for a producer again brings its units back from behind the cards.
 	if key.get_slice("/", 0) in ["works", "producer", "site"]:
 		_aside = 0
@@ -337,8 +361,9 @@ func act(key: String) -> bool:
 func hear(events: Array) -> void:
 	if events.is_empty():
 		return
-	look()
 	for event: Dictionary in events:
+		if event.type in TURNS and event.get("side", side.id) == side.id:
+			stack.stir()
 		if event.type in ["destroy", "collapse", "truck_lost"] and event.has("side"):
 			if not _tolls.has(event.side):
 				_tolls[event.side] = {}
@@ -358,82 +383,105 @@ func tolls(whose: String) -> Dictionary:
 ## A place that explains itself without being a button, or that explains more
 ## than its key could.
 func zone(r: Rect2, key: String) -> void:
-	_hints.append([r, key])
+	h.hints.append([r, key])
 
 
 func zone_at(at: Vector2) -> String:
-	for hint in _hints:
-		if hint[0].has_point(at):
-			return hint[1]
-	return ""
+	return stack.zone_at(at)
 
 
-## The report rehearses every order, so twice a second is often enough.
-func brief() -> Dictionary:
-	var now := Time.get_ticks_msec()
-	if _brief.is_empty() or now - _briefed > 500 or h.menu == "directives":
+## The report rehearses every order, so the strip asks for a fresh one twice a
+## second and everyone else reads that.
+func brief(fresh := false) -> Dictionary:
+	if _brief.is_empty() or fresh or h.menu == "directives":
 		_brief = side.orders.report().merged(QUIET)
-		_briefed = now
 	return _brief
+
+
+## The key under the pointer, unless what it belongs to is gone. The picture can
+## be a few frames old. The answer to a click can't.
+func still(key: String) -> String:
+	var id := key.get_slice("/", 1).to_int()
+	var there := true
+	match key.get_slice("/", 0):
+		"site": there = _ours(id)
+		"rebuild": there = game.ruins.any(func(ruin): return ruin.id == id)
+		"alert": there = alerts.notes.any(func(note): return note.key == key)
+		"train", "cancel_job", "upgrade", "sell", "switch", "repair", "halt", "rally", "leave": there = h.view.sites.any(_ours)
+		"refit", "hold", "guard", "enter", "mend", "capture": there = h.view.army.any(_ours)
+	return key if there else "block"
+
+
+func _ours(id: int) -> bool:
+	return game.find(id).get("owner") == side.id
 
 
 # --- Drawing -----------------------------------------------------------------------
 
+## Once a frame, from the hud's own draw. The stack draws the parts that are due.
+## Only a page is drawn on the hud itself, over all of them.
 func draw() -> void:
-	look()
-	scan()
-	_hints.clear()
-	h.marker_positions.clear()
 	alerts.tick(self)
-	# Controls behind an open menu stay dark under the pointer.
-	var aim: Vector2 = h.pointer
+	stack.present()
 	if h.menu != "":
-		h.pointer = NOWHERE
-	var at := places()
-	_body(at)
-	_masthead(at)
-	Scope.land(self, at.map)
-	Scope.sight(self, at.map)
-	Scope.bases(self, at.map)
-	Scope.forces(self, at.map)
-	Scope.rings(self, at.map)
-	Scope.controls(self, at.nav)
-	Stock.draw(self, at.stock)
-	Cards.tabs(self, at.tabs)
-	var b := line()
-	if b.is_empty():
-		_deck(at)
-	else:
-		Lines.draw(self, at.deck, b)
-	Muster.draw(self, at.jump)
-	Selection.draw(self, at.panel)
-	_strip(at.orders)
-	Dock.draw(self, at.dock)
-	h.pointer = aim
-	if h.menu != "":
-		h.regions.clear()
 		Pages.draw(self)
-		return
-	Scope.objective(self)
-	alerts.draw(self)
-	alerts.point(h.marker_positions)
+
+
+## Draw everything again in the next frame.
+func refresh() -> void:
+	stack.refresh()
 
 
 ## Whole rows without a card go to the tab's board, if it has one.
-func _deck(at: Dictionary) -> void:
-	var step: float = at.cell.y + Layout.GAP
+func _given(at: Dictionary) -> int:
 	var used := maxi(1, ceili(cards().size() / float(Layout.COLUMNS)))
 	var wanted := Board.wants(self, tab) if leaf[tab] == 0 else 0.0
-	var given := mini(at.rows - used, ceili((wanted + Layout.GAP) / step)) if wanted > 0 else 0
-	Cards.draw(self, at.deck, at.cell, at.rows - given)
-	Cards.clocks(self, at.deck, at.cell)
+	return mini(at.rows - used, ceili((wanted + Layout.GAP) / (at.cell.y + Layout.GAP))) if wanted > 0 else 0
+
+
+func deck(at: Dictionary) -> void:
+	if line().is_empty():
+		Cards.draw(self, at.deck, at.cell, at.rows - _given(at))
+
+
+func deck_face(at: Dictionary) -> Array:
+	return [line().get("id", 0), _given(at), Cards.face(self)]
+
+
+func clocks(at: Dictionary) -> void:
+	if line().is_empty():
+		Cards.clocks(self, at.deck, at.cell)
+
+
+## The units of a producer in hand, or the tab at work below its cards.
+func bench(at: Dictionary) -> void:
+	var b := line()
+	if not b.is_empty():
+		Lines.draw(self, at.deck, b)
+		return
+	var given := _given(at)
 	if given > 0:
-		var height := given * step - Layout.GAP
+		var height: float = given * (at.cell.y + Layout.GAP) - Layout.GAP
 		Board.draw(self, Rect2(at.deck.position.x, at.deck.end.y - height, at.deck.size.x, height), tab)
 
 
+func bench_face(at: Dictionary) -> Array:
+	var b := line()
+	if not b.is_empty():
+		return [b.id, Lines.face(self, b)]
+	return [_given(at), tab, Board.face(self, tab)]
+
+
 func hint() -> void:
-	Tips.draw(self)
+	if h.menu == "":
+		Tips.draw(self)
+
+
+## Everything that only changes with the window or a switch.
+func chassis(at: Dictionary) -> void:
+	_body(at)
+	_masthead(at)
+	Scope.controls(self, at.nav)
 
 
 func _body(at: Dictionary) -> void:
@@ -464,7 +512,7 @@ func _masthead(at: Dictionary) -> void:
 
 
 ## Automation reports what it will do next, not just whether it is on.
-func _strip(r: Rect2) -> void:
+func strip(r: Rect2) -> void:
 	var d := brief()
 	var on: bool = d.get("enabled", false)
 	var hover: bool = r.has_point(h.pointer)

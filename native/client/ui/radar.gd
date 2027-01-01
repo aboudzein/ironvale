@@ -152,14 +152,16 @@ static func _flag(h, p: Vector2, tint: Color) -> void:
 	h.poly([p - Vector2(0,7), p + Vector2(8,-4.5), p - Vector2(0,2)], tint)
 
 
-static func markers(h) -> void:
+## Arrows at the edge of the field. A Skirmish names the enemy units worth one,
+## and learns which of them got it.
+static func markers(h, units := []) -> Array:
 	if not h.console:
 		h.marker_positions.clear()
 	if h.menu != "":
-		return
+		return []
 	var providers: Array = h.get_tree().get_nodes_in_group("ironvale_markers")
 	if providers.is_empty():
-		return
+		return []
 	var field: Rect2 = h.camera.field_rect()
 	var bounds := field.grow(-43)
 	var mid := bounds.get_center()
@@ -170,8 +172,8 @@ static func markers(h) -> void:
 		var side = h.game.player
 		hq = h.game.find(side.hq).get("pos", h.camera.headquarters)
 		tank = h.game.find(side.vanguard).get("pos", hq)
-		for enemy in h.game.rival.units:
-			if not enemy.inside and side.sees(enemy.pos):
+		for enemy in units:
+			if enemy.hp > 0 and not enemy.inside and side.sees(enemy.pos):
 				hostiles.append(enemy.pos)
 	else:
 		hq = h.game.buildings[0].pos
@@ -218,3 +220,4 @@ static func markers(h) -> void:
 		h.area(r, key)
 		if occupied.size() >= 5:
 			break
+	return h.marker_positions.values() if h.console else []

@@ -31,13 +31,20 @@ class Packs extends RefCounted:
 	func tips() -> Array: return []
 
 
-## A hud that remembers every text it draws and where its ink lies.
+## A hud that remembers every text it draws and where its ink lies. The console's
+## canvases report theirs as well, unless a page covers them.
 class Probe extends "res://client/ui/hud.gd":
 	var texts := []
 	var clipped := []
 
+	func _init() -> void:
+		canvas = Canvas
+
 	func label(text: String, x: float, y: float, px := 20, color := WHITE, w := -1.0, align := HORIZONTAL_ALIGNMENT_LEFT, font: Font = DISPLAY) -> void:
 		super(text, x, y, px, color, w, align, font)
+		note_label(text, x, y, px, w, align, font)
+
+	func note_label(text: String, x: float, y: float, px: int, w: float, align: HorizontalAlignment, font: Font) -> void:
 		if text.strip_edges() == "":
 			return
 		var wide := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
@@ -50,6 +57,9 @@ class Probe extends "res://client/ui/hud.gd":
 
 	func paragraph(text: String, x: float, y: float, w: float, lines := 2, col := MUTED, px := 18, align := HORIZONTAL_ALIGNMENT_LEFT) -> void:
 		super(text, x, y, w, lines, col, px, align)
+		note_paragraph(text, x, y, w, lines, px)
+
+	func note_paragraph(text: String, x: float, y: float, w: float, lines: int, px: int) -> void:
 		var all := BODY.get_multiline_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, w, px)
 		var shown := BODY.get_multiline_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, w, px, lines)
 		if all.y > shown.y + 1:
@@ -62,6 +72,18 @@ class Probe extends "res://client/ui/hud.gd":
 		if key == "block" and r.position == Vector2.ZERO and r.size == size:
 			texts.clear()
 			clipped.clear()
+
+
+class Canvas extends "res://client/skirmish/console/sheet.gd":
+	func label(text: String, x: float, y: float, px := 20, color := WHITE, w := -1.0, align := HORIZONTAL_ALIGNMENT_LEFT, font: Font = DISPLAY) -> void:
+		super(text, x, y, px, color, w, align, font)
+		if hud.menu == "":
+			hud.note_label(text, x, y, px, w, align, font)
+
+	func paragraph(text: String, x: float, y: float, w: float, lines := 2, col := MUTED, px := 18, align := HORIZONTAL_ALIGNMENT_LEFT) -> void:
+		super(text, x, y, w, lines, col, px, align)
+		if hud.menu == "":
+			hud.note_paragraph(text, x, y, w, lines, px)
 
 
 func _check(ok: bool, message: String) -> void:
@@ -123,6 +145,9 @@ func _open(g, height := 900, book = null, roster = null) -> Console:
 func _drawn() -> void:
 	hud.texts.clear()
 	hud.clipped.clear()
+	# These checks read a whole picture, so ask for one.
+	if hud.console:
+		hud.console.refresh()
 	hud.queue_redraw()
 	await process_frame
 	await process_frame

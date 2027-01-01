@@ -71,6 +71,11 @@ func building(kind: String, level := 1, style := "vale") -> Texture2D:
 	return _picture(["structure", kind, level, style])
 
 
+## Pictures taken so far. Whoever drew an outline in their place can draw again.
+func count() -> int:
+	return _icons.size()
+
+
 func soldier(kind: String, level := 1, style := "vale") -> Texture2D:
 	if kind not in VEHICLES and not ResourceLoader.exists(Library.UNITS % kind):
 		return null
