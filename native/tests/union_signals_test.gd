@@ -266,6 +266,7 @@ func _freight() -> void:
 
 
 func _forward_bureau() -> void:
+	Terrain.use_map(Terrain.decode(preload("res://maps/highland-reach.json").data))
 	var g := Game.new({"seed": 42, "style": "shadow", "rival_size": "large"})
 	var s := g.rival
 	var target := g.find(g.player.hq)
