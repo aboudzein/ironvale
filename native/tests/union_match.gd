@@ -44,6 +44,18 @@ class AirTrial extends Commander:
 		Air.plan(s, state, contacts, fly, cover)
 
 
+# Shore batteries are still available to the commander without ships.
+class SeaTrial extends Commander:
+	var sails: bool
+
+	func _init(style: String, size: String, enabled: bool) -> void:
+		super(style, size)
+		sails = enabled
+
+	func _fleet() -> bool:
+		return sails
+
+
 class Timed:
 	var ai
 	var cost := 0
@@ -88,6 +100,14 @@ class Timed:
 			by = "ground"
 			target = st.target
 			size = st.wave.size()
+		elif st.get("sea", {}).get("launched") == g.tick:
+			by = "sea"
+			for ship in s.ships:
+				if ship.order.type == "attack":
+					if target and target != ship.order.target:
+						audit_ok = false
+					target = ship.order.target
+					size += 1
 		elif air.get("launched") == g.tick:
 			by = "air"
 			for u in s.aircraft:
@@ -108,7 +128,7 @@ class Timed:
 		if by:
 			var report: Dictionary = readings.get(g.tick - 1200, {})
 			var ok: bool = report.get("by") == by and report.get("in") == 20 and report.get("target") == target
-			audit_ok = audit_ok and ok
+			audit_ok = audit_ok and ok and (by != "sea" or (size > 0 and report.get("size") == size))
 			print("AUDIT ", JSON.stringify({"tick": g.tick, "side": s.id, "by": by, "size": size,
 				"target": target, "target20": report.get("target", 0), "size20": report.get("size", 0),
 				"eta": report.get("in", -1), "by20": report.get("by", ""), "ok": ok}))
@@ -128,7 +148,15 @@ func _initialize() -> void:
 			player not in Commander.STYLES + ["idle", "rush", "builder"]:
 		quit(2)
 		return
-	var g := Game.new({"seed": seed, "rival_size": size, "style": style})
+	var site := Rules.IDLE
+	for option in args:
+		if option.begins_with("start="):
+			site = Terrain.current.starts[int(option.trim_prefix("start="))]
+	var g := Game.new({"seed": seed, "rival_size": size, "style": style}, site)
+	if g.deployment_error:
+		push_error(g.deployment_error)
+		quit(2)
+		return
 	if "swap" in args:
 		g = _swapped(g)
 		if not g:
@@ -136,15 +164,21 @@ func _initialize() -> void:
 			return
 	_geometry(g)
 	var trial := "rival-flies" in args or "player-flies" in args or "ground-only" in args
+	var navy := "rival-sails" in args or "player-sails" in args or "no-fleets" in args
 	var paired := "rival-hacks" in args or "player-hacks" in args
-	if trial:
+	if navy:
+		g.rival.commander = SeaTrial.new(style, size, "rival-sails" in args)
+		g.rival.commander.prepare(g, g.rival)
+	elif trial:
 		g.rival.commander = AirTrial.new(style, size, "rival", Array(args))
 		g.rival.commander.prepare(g, g.rival)
 	elif paired:
 		g.rival.commander = Paired.new(style, size, "rival-hacks" in args)
 		g.rival.commander.prepare(g, g.rival)
 	g.rival.commander = Timed.new(g.rival.commander)
-	if trial:
+	if navy:
+		g.player.commander = Timed.new(SeaTrial.new(player, size, "player-sails" in args))
+	elif trial:
 		g.player.commander = Timed.new(AirTrial.new(player, size, "player", Array(args)))
 	elif paired:
 		g.player.commander = Timed.new(Paired.new(player, size, "player-hacks" in args))
@@ -247,7 +281,11 @@ func _opening(g) -> void:
 func _log(g, second: int) -> void:
 	var stamp := "%02d:%02d " % [floori(g.time / 60), int(g.time) % 60]
 	for e in g.events:
-		if e.type == "hack":
+		if e.type in ["boarded", "ashore"]:
+			print(stamp, e.side, " ", e.type, " #", e.craft, " ", e.ids, " at ", e.pos)
+		elif e.type == "hit" and Terrain.coastal and e.id == g.side(e.side).hq:
+			print(stamp, e.side, " HQ hit ", e.amount, " by ", g.find(e.from).get("kind", "unknown"), " #", e.from)
+		elif e.type == "hack":
 			print(stamp, e.side, " hack ", e.op, " ", e.state, " #", e.target, " ", e.why)
 		elif e.type == "trade":
 			print(stamp, e.side, " trade ", e.way, " ", e.amount)

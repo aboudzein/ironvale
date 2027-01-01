@@ -8,6 +8,7 @@
 # AIR_PAIRS=1 FIRST_SEED=151 scripts/union-matches.sh
 # SMALL_ONLY=1 FIRST_SEED=121 scripts/union-matches.sh
 # SHADOW_OPENINGS=1 scripts/union-matches.sh
+# SEA_SERIES=1 JOBS=6 scripts/union-matches.sh   # ranked, openings, pairs and manual starts
 set -euo pipefail
 cd "$(dirname "$0")/.."
 if [[ $# -gt 0 ]]; then
@@ -25,8 +26,29 @@ echo "Match logs in $logs"
 styles=(armor air shadow)
 opponents=(air shadow air shadow armor armor shadow armor armor air)
 matches=()
-maps=(highland-reach twin-lakes foundry-plains)
-if [[ ${AIR_PAIRS:-0} == 1 ]]; then
+maps=(highland-reach twin-lakes foundry-plains kestrel-sound)
+if [[ ${SEA_SERIES:-0} == 1 ]]; then
+  # Seven replays per inland map and nine battles on the Sound.
+  sizes=(medium large)
+  for ((i=0; i<30; i++)); do
+    map=$((i%4))
+    j=$((i/4+map))
+    if ((i>=28)); then map=3; j=$((i/4+i-25)); fi
+    seed=$((${FIRST_SEED:-141}+i))
+    matches+=("${maps[map]} ${sizes[j%2]} $seed ${styles[j%3]} ${opponents[j%10]}")
+  done
+  for size in small medium large; do
+    for opening in idle rush builder; do
+      matches+=("kestrel-sound $size 42 armor $opening")
+    done
+  done
+  for ((i=0; i<10; i++)); do
+    matches+=("kestrel-sound ${sizes[i/2%2]} $((181+i)) shadow shadow pair")
+  done
+  for site in 0 1 2 3; do
+    matches+=("kestrel-sound medium 191 shadow shadow start=$site")
+  done
+elif [[ ${AIR_PAIRS:-0} == 1 ]]; then
   for ((round=0; round<10; round++)); do
     seed=$((${FIRST_SEED:-151} + round))
     size=medium
@@ -70,8 +92,21 @@ else
   done
 fi
 export logs
-printf '%s\n' "${matches[@]}" | xargs -P "${JOBS:-4}" -n 5 bash -c '
+printf '%s\n' "${matches[@]}" | nice -n 5 xargs -P "${JOBS:-4}" -L 1 bash -c '
   file="$logs/$1-$2-$3-$4-$5.log"
+  if [[ ${6:-} == pair ]]; then
+    status=0
+    starts=()
+    if (($3 % 2 == 0)); then starts=(swap); fi
+    for fleet in rival-sails player-sails; do
+      pair="${file%.log}-$fleet.log"
+      scripts/union-matches.sh "${@:1:5}" "$fleet" "${starts[@]}" >"$pair" 2>&1 || status=1
+      grep "^RESULT" "$pair" || status=1
+      if grep -q "ERROR:" "$pair"; then status=1; fi
+    done
+    exit "$status"
+  fi
+  if [[ ${6:-} == start=* ]]; then file="${file%.log}-$6.log"; fi
   if [[ ${AIR_PAIRS:-0} == 1 ]]; then
     status=0
     flyer=rival
