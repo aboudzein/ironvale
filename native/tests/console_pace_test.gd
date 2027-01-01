@@ -92,6 +92,7 @@ func _run() -> void:
 	await _intruder_left()
 	await _lost_reading()
 	await _signals_on_radar()
+	await _several_traces()
 	await _freight_history()
 	await _lab_clock()
 	await _dark_hire()
@@ -922,3 +923,24 @@ func _freight_history() -> void:
 	hud.console.hear(g.events)
 	await _frames(12)
 	_check(hud.console.trips.is_empty(), "A sold Terminal should leave no trip history behind")
+
+
+func _several_traces() -> void:
+	const Hacks = preload("res://client/skirmish/console/hacks.gd")
+	var stage := Stage.new("highland-reach")
+	stage.put("player", "hq", -500, 0)
+	stage.put("player", "power", -500, 250, 3)
+	var a := stage.put("player", "bureau", -200, -250)
+	var b := stage.put("player", "bureau", -200, 250)
+	var target := stage.put("rival", "hq", 900, 0)
+	var plant := stage.put("rival", "power", 750, 240)
+	var first := stage.hacker(a, "investigate", target, "connected", 1.0, 0.99999)
+	var second := stage.hacker(b, "investigate", plant, "connected", 1.0, 0.99999)
+	stage.open()
+	var g := stage.game
+	await _open(g)
+	g.update(TICK)
+	hud.console.hear(g.events)
+	for agent in [first, second]:
+		var name := Hacks.callsign(hud.console, agent.id)
+		_check(hud.console.alerts.notes.any(func(note): return note.id == agent.seat and name in note.text), "A trace should name the hacker in that Bureau: " + name)

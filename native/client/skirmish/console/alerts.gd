@@ -114,14 +114,20 @@ func hear(c, events: Array) -> void:
 	# A dead unit is gone by now, but the event of its death still has its kind.
 	var fallen := {}
 	var reported := {}
-	var found := ""
+	var found := {}
 	for event: Dictionary in events:
 		if event.type == "alert" and event.kind == "lost":
 			reported[event.get("id", 0)] = true
 		if event.type in ["destroy", "collapse", "truck_lost"]:
 			fallen[event.get("id", 0)] = event.get("kind", "truck")
 		if event.type == "hack" and event.state == "cut" and event.get("side", c.side.id) == c.side.id:
-			found = Hacks.callsign(c, event.id)
+			for each: Dictionary in c.hackers():
+				if each.id == event.id:
+					var origin: int = each.seat if each.seat else each.unit
+					if not found.has(origin):
+						found[origin] = []
+					found[origin].append(Hacks.callsign(c, event.id))
+					break
 	for event: Dictionary in events:
 		# Nearby losses share one warning in the simulation. Each fallen
 		# building still needs its own button to rebuild that particular site.
@@ -133,7 +139,7 @@ func hear(c, events: Array) -> void:
 		if fallen.has(id):
 			event = event.merged({"what": fallen[id]})
 		if event.kind == "traced":
-			event = event.merged({"sign": found})
+			event = event.merged({"signs": found.get(id, [])})
 		if event.kind == "breach" and c.game.find(id).get("breaches", []).is_empty():
 			continue
 		_add(c, event)
@@ -185,7 +191,10 @@ static func _wording(c, event: Dictionary) -> String:
 		"shut": return "%s is off" % title
 		"traced":
 			if thing.get("owner") == c.side.id:
-				return "%s was traced" % event.sign if event.get("sign", "") != "" else "We were traced"
+				var signs: Array = event.get("signs", [])
+				if signs.size() > 1:
+					return "%d hackers were traced" % signs.size()
+				return "%s was traced" % signs[0] if signs else "We were traced"
 			return "%s found" % title
 	return title if title else str(event.kind).capitalize()
 
