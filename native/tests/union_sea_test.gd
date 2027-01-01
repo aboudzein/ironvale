@@ -1,5 +1,6 @@
 extends "res://tests/skirmish_sea_test.gd"
 const Commander = preload("res://game/skirmish/commander/commander.gd")
+const Escort = preload("res://game/skirmish/commander/escort.gd")
 const Navy = preload("res://game/skirmish/commander/navy.gd")
 const Ports = preload("res://game/skirmish/commander/ports.gd")
 const Signals = preload("res://game/skirmish/commander/signals.gd")
@@ -22,7 +23,10 @@ func _initialize() -> void:
 	_submerging()
 	_battery()
 	_gun_range()
-	_union_crossing()
+	_spotters()
+	_radar_fire()
+	_union_crossing(false)
+	_union_crossing(true)
 	print("Union sea: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
 
@@ -238,13 +242,68 @@ func _gun_range() -> void:
 	var frigate := g.spawn(s, "frigate", EAST + Vector2.LEFT * 220)
 	var target := g.structure(g.player, "power", WEST - Vector2.RIGHT * 662)
 	s.scouted.clear()
+	g.spawn(s, "scout", target.pos + Vector2.UP * 150)
+	g.refresh(s, true)
+	s.scouted.clear()
 	Fog.remember(s, target)
 	check(not Navy._objective(s, frigate), "Leave clearance for the hull before promising a bombardment")
 	frigate.range = 805
 	check(Navy._objective(s, frigate).get("id") == target.id, "Long Barrels bring the same target into reach")
 
 
-func _union_crossing() -> void:
+func _spotters() -> void:
+	var g := Game.new({"commander": false})
+	var s := g.rival
+	var ship := g.spawn(s, "frigate", WEST + Vector2.RIGHT * 565)
+	var gun := g.structure(g.player, "coastal", WEST - Vector2.RIGHT * 120)
+	var plant := g.structure(g.player, "power", WEST - Vector2.RIGHT * 400)
+	g.structure(g.player, "power", WEST + Vector2(-400, 300))
+	g.refresh(g.player, true)
+	g.refresh(s, true)
+	Fog.remember(s, plant)
+	check(not s.detected(plant.pos) and not Navy._objective(s, ship), "Remembered ground is not a firing solution")
+	var spotter := g.spawn(s, "scout", WEST + Vector2(-280, 80))
+	g.refresh(s, true)
+	g.player.declare_war()
+	Fog.remember(s, gun)
+	var sea := {"shipyard": EAST, "ashore": g.tick, "escort": {"id": ship.id, "beach": WEST, "post": WEST + Vector2(1240, 0)}}
+	check(not Navy._objective(s, ship), "No unsupported rush at a known coastal battery")
+	check(Escort.step(s, sea) and ship.order.target == gun.id, "A spotted gun gets priority over a soft target")
+	g.remove(spotter)
+	g.refresh(s, true)
+	check(Escort.step(s, sea) and ship.order.type == "guard", "Withdraw to the screen when the spotter is gone")
+	g.spawn(s, "scout", WEST + Vector2(-280, 80))
+	g.refresh(s, true)
+	check(Escort.step(s, sea) and ship.order.target != gun.id, "Do not run the same battery twice")
+	ship.hp = 1
+	s.orders.change("auto/enabled/on")
+	s.orders.change("auto/retreat/25")
+	check(not Escort.step(s, sea) and not sea.has("escort"), "Respect the fleet retreat line")
+
+
+func _radar_fire() -> void:
+	var g := Game.new({"commander": false})
+	var s := g.rival
+	var ship := g.spawn(s, "frigate", WEST + Vector2.RIGHT * 565)
+	var target := g.structure(g.player, "power", WEST - Vector2.RIGHT * 120)
+	g.structure(s, "power", WEST + Vector2(-400, 900))
+	var radar := g.structure(s, "radar", WEST + Vector2(-400, 1000))
+	g.refresh(s, true)
+	s.scouted.clear()
+	Fog.remember(s, target)
+	g.player.declare_war()
+	check(not s.sees(target.pos) and Navy._objective(s, ship).get("id") == target.id,
+			"Radar alone can spot a known building")
+	var state := {"sortie": 0, "danger": true, "sea": {"shipyard": EAST, "launched": g.tick,
+			"mission": {"target": target.id, "pos": target.pos, "in": 0, "ids": [ship.id]}}}
+	check(not s.attack([ship.id], target.id), "Allow an attack with a working radar")
+	s.switch(radar.id)
+	Navy.step(s, state)
+	check(not s.detected(target.pos) and not state.sea.has("mission") and ship.order.type != "attack",
+			"Break off a bombardment when radar goes dark")
+
+
+func _union_crossing(escorted: bool) -> void:
 	Terrain.use_map(Terrain.decode(Bay.data))
 	var g := Game.new({"style": "shadow", "rival_size": "medium"})
 	var s = g.rival
@@ -252,6 +311,8 @@ func _union_crossing() -> void:
 	var hq := g.find(g.player.hq)
 	Fog.remember(s, hq)
 	var craft := g.spawn(s, "lander", EAST + Vector2.LEFT * 190)
+	if escorted:
+		g.spawn(s, "frigate", EAST + Vector2.LEFT * 400)
 	var ids := []
 	for i in 4:
 		ids.append(g.spawn(s, "siege", ai.state.plan.apron).id)
@@ -263,12 +324,18 @@ func _union_crossing() -> void:
 		if ai.next_attack().get("by") == "sea":
 			break
 	var report := ai.next_attack()
-	check(report.get("by") == "sea" and report.get("size") == 1 and report.get("in") == 20 \
-			and report.get("target") == hq.id and craft.aboard.size() == 4, "Announce one loaded craft, not five units")
+	check(report.get("by") == "sea" and report.get("size") == (2 if escorted else 1) and report.get("in") == 20 \
+			and report.get("target") == hq.id and craft.aboard.size() == 4, "Announce only the crossing hulls")
 	if report.get("by") != "sea":
 		return
 	g.update(23)
 	check(craft.order.type == "unload" and craft.moving, "Cross after twenty seconds")
+	check(ai.state.sea.has("escort") == escorted, "Dispatch the announced escort with the craft")
+	if escorted:
+		var bad: Dictionary = ai.state.sea.duplicate(true)
+		bad.escort.id += 1
+		check(not Navy.valid(bad), "Only the announced escort belongs to the crossing")
+		check(not Navy.valid({"batteries": ["5"]}), "Reject malformed battery memory")
 	var crossing: Dictionary = ai.state.sea.mission.duplicate(true)
 	var saved := Save.capture(g)
 	var twin := Save.restore(bytes_to_var(var_to_bytes(saved)), func(_g, _s): return Commander.new())

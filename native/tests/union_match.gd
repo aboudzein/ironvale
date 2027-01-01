@@ -12,6 +12,8 @@ var previous := {}
 var attacks := {}
 var rush := false
 var covered := {}
+var known_units := {}
+var last_hit := {}
 
 
 # Hold style, seed, budget and the two opening inventories fixed.
@@ -110,6 +112,10 @@ class Timed:
 					if ship.aboard.size() != 4 or Terrain.distance(ship.order.pos, st.sea.mission.beach) > 450:
 						audit_ok = false
 					print("CROSSING ", s.id, " ", g.tick, " ", ship.id, " ", ship.aboard, " to ", ship.order.pos)
+					size += 1
+				elif ship.id == st.sea.get("escort", {}).get("id"):
+					if ship.kind != "frigate" or ship.order.type != "guard" or ship.order.pos != st.sea.escort.post:
+						audit_ok = false
 					size += 1
 				elif ship.order.type == "attack":
 					if target and target != ship.order.target:
@@ -286,8 +292,29 @@ func _opening(g) -> void:
 					print("RUSH ", g.time)
 
 
+func _naval_log(g, stamp: String) -> void:
+	# A lethal hit can remove either end of a shot before the end of
+	# this second. Resolve it from the observer's previous roster.
+	for s in g.sides:
+		for r in s.units + s.buildings + s.trucks:
+			known_units[r.id] = r.kind
+	for e in g.events:
+		if e.type in ["destroy", "collapse", "truck_lost"]:
+			known_units[e.id] = e.kind
+	for e in g.events:
+		if e.type == "shot" and e.get("structure_kind") == "frigate":
+			print(stamp, e.side, " frigate #", e.id, " fires at ", known_units.get(e.target, "unknown"), " #", e.target)
+		elif e.type == "hit":
+			last_hit[e.id] = e.from
+		elif e.type == "destroy" and e.kind == "frigate":
+			var source: int = last_hit.get(e.id, 0)
+			print(stamp, e.side, " frigate #", e.id, " sunk by ", known_units.get(source, "unknown"), " #", source)
+
+
 func _log(g, second: int) -> void:
 	var stamp := "%02d:%02d " % [floori(g.time / 60), int(g.time) % 60]
+	if Terrain.coastal:
+		_naval_log(g, stamp)
 	for e in g.events:
 		if e.type in ["boarded", "ashore"]:
 			print(stamp, e.side, " ", e.type, " #", e.craft, " ", e.ids, " at ", e.pos)
