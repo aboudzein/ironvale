@@ -85,4 +85,5 @@ Each part of the console is a canvas that keeps its picture until [stack.gd](nat
 - Keep each commit focused, independently meaningful and runnable. Explain why a gameplay change helps the player.
 - Maintainers push directly to `main` after testing. Outside contributors can submit a pull request from a fork. Preserve individual commits. Squash merging is disabled. Never force-push to `main`.
 - Keep credentials, tokens, generated builds, Godot's local cache and dependency directories out of version control. Commit the source assets, their import settings and script UIDs.
-- Include the origin and license of new assets in the [asset notes](assets/README.md). Use original or compatibly licensed material that others can redistribute and modify.
+- Include the origin and license of new assets in the [asset notes](assets/README.md). Use original material, or material whose license lets others redistribute, modify and sell it. Ironvale itself may be sold by its owner, so assets limited to noncommercial use can't be included.
+- You keep the copyright to what you contribute. By sending a change to the game, you confirm you have the right to do so, and you allow the owner of Ironvale to use, change, sell and relicense it as part of the game, permanently and without payment. This doesn't apply to extensions you publish yourself.

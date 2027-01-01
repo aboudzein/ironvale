@@ -4,7 +4,7 @@
 
 ![A Vale Command base in Skirmish, with its sidebar, jets on the pads of an Airfield and guns against tanks and aircraft](.github/skirmish.jpg)
 
-Ironvale is an open-source 3D real-time strategy game built in Godot. Build a base, wall it in, run it with standing orders, hack your rival, bomb them from the air and destroy the Cinder Union before it destroys you. It runs offline on Linux and Apple silicon Macs.
+Ironvale is a 3D real-time strategy game built in Godot, with its source open to read, change and share. Build a base, wall it in, run it with standing orders, hack your rival, bomb them from the air and destroy the Cinder Union before it destroys you. It runs offline on Linux and Apple silicon Macs.
 
 To start, choose **New Game → Skirmish → Start with Outpost**. You get a headquarters, a power plant, a refinery with its truck, two guns and your command tank, Vanguard. Nobody attacks until you declare war.
 
@@ -216,4 +216,4 @@ The [earlier browser prototype](https://aboudzein.github.io/ironvale/) remains p
 
 ## License
 
-Ironvale uses the [MIT license](LICENSE). The [asset notes](assets/README.md) document the original generated terrain, sprites, fonts and synthesized effects. Barlow and Barlow Condensed use the [SIL Open Font License 1.1](native/assets/fonts/OFL.txt). Desktop packages include the Godot Engine and third-party notices.
+Ironvale is free to play, change and share, but not to sell, under the [PolyForm Noncommercial license](LICENSE). **Your extensions are yours.** Do whatever you want with them, including selling them. Version 0.13.0 and earlier stay under the MIT license. The [asset notes](assets/README.md) document the original generated terrain, sprites, fonts and synthesized effects. Barlow and Barlow Condensed use the [SIL Open Font License 1.1](native/assets/fonts/OFL.txt). Desktop packages include the Godot Engine and third-party notices.

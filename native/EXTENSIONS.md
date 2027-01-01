@@ -2,6 +2,8 @@
 
 There are two ways to extend the finished game. Players can drop JSON packs into the user extensions folder. Contributors who need custom behavior can add a trusted Godot module to the source project. To put a new building or unit in the game itself, see [Contributing](../CONTRIBUTING.md#add-a-building).
 
+**Your extensions are yours.** Share them, sell them and license them however you like. The [license](../LICENSE) says what you may copy from the game.
+
 ## Add a weapon without recompiling
 
 For a ready-made example, copy the entire [harbor folder](../examples/harbor/) into the directory shown by **Open Folder**, then follow steps 3 and 4. The Linux zip also contains this example. To write the pack by hand, use the full procedure below.
