@@ -23,6 +23,7 @@ func _initialize() -> void:
 		_cover(owner)
 		_repairs(owner)
 		_capture(owner)
+		_gate(owner)
 		_return(owner)
 		_refit(owner)
 	print("Skirmish service: %d passed, %d failed" % [passed, failed])
@@ -191,3 +192,25 @@ func _cover(owner: String) -> void:
 		Weapon.hit(g, b, b.hp, tank.id)
 		Weapon.resolve(g)
 		check(not rocket.inside and not g.find(b.id), "Surviving squad escapes")
+
+
+func _gate(owner: String) -> void:
+	var g := Game.new({"commander": false})
+	var s := g.side(owner)
+	var enemy := g.enemy(owner)
+	var gate := g.structure(s, "gate", AT)
+	var tank := g.spawn(s, "tank", AT)
+	g.refresh(s, true)
+	check(s.switch(gate.id) == "" and s.move([tank.id], AT + Vector2(0, 240)) == "", "Drive out after shutdown")
+	g.update(4)
+	check(s.switch(gate.id) == "" and s.move([tank.id], AT) == "", "Park in reopened gate")
+	g.update(5)
+	check(Terrain.distance(tank.pos, AT) < 1, "Parked on gate")
+	var engineer := g.spawn(enemy, "engineer", AT - Vector2(0, 90))
+	g.refresh(enemy, true)
+	gate.hp = 200
+	s.declare_war()
+	check(enemy.capture([engineer.id], gate.id) == "", "Capture occupied gate")
+	g.update(2)
+	check(gate.owner == enemy.id and s.move([tank.id], AT + Vector2(0, 240)) == "", "Drive out after capture")
+	check(Save.restore(Save.capture(g)) != null, "Save as tank leaves captured gate")

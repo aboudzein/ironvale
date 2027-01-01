@@ -7,6 +7,7 @@ const Refit = preload("refit.gd")
 const Capture = preload("capture.gd")
 const Mend = preload("jobs/mend.gd")
 const Garrison = preload("jobs/garrison.gd")
+const Gate = preload("jobs/gate.gd")
 const Weapon = preload("jobs/weapon.gd")
 const Movement = preload("movement.gd")
 const Produce = preload("jobs/produce.gd")
@@ -155,6 +156,8 @@ func switch(site: int) -> String:
 	if not b or not b.ready or site == hq:
 		return "Choose a finished building other than headquarters"
 	b.on = not b.on
+	if b.jobs.has("gate") and not b.on:
+		Gate.close(game, self, b)
 	game.refresh(self, b.jobs.has("gate"))
 	return ""
 

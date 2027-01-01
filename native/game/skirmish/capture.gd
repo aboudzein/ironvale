@@ -2,6 +2,7 @@ extends RefCounted
 ## The squad is consumed only if the target still qualifies on arrival.
 const Movement = preload("movement.gd")
 const Garrison = preload("jobs/garrison.gd")
+const Gate = preload("jobs/gate.gd")
 const Terrain = preload("res://game/terrain.gd")
 const Rules = preload("res://game/rules.gd")
 
@@ -70,6 +71,8 @@ static func arrive(g, u: Dictionary) -> void:
 	for other in s.units:
 		if other.order.target == b.id or other.breach == b.id:
 			Movement.stop(other)
+	if b.jobs.has("gate"):
+		Gate.close(g, old, b)
 	g.refresh(old, true)
 	g.refresh(s, true)
 	g.event(s, "taken", {"id": b.id, "from": old.id, "pos": b.pos, "kind": b.kind, "unit": u.id})
