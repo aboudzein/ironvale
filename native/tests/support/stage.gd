@@ -167,3 +167,16 @@ func battlefield() -> void:
 		for i in 150:
 			var kind: String = ["tank", "rifle", "scout", "rocket", "tank", "siege", "rifle", "engineer"][i % 8]
 			unit(owner, kind, way * (170.0 + (i / 25) * 66), -620 + (i % 25) * 52)
+
+
+## So many aircraft in the air around a place, and a third as many guns that shoot at
+## them without ever bringing one down. Half of everything is hostile.
+func scramble(count: int, at := Vector2.ZERO) -> void:
+	for s in 2:
+		for i in 6:
+			put(["player", "rival"][s], "power", (-1 if s == 0 else 1) * (900 + i * 170), 1100, 3)
+	for i in count / 3:
+		put("player" if i % 2 else "rival", "skyguard" if i % 4 == 0 else "flak", at.x - 700 + (i % 10) * 150, at.y - 420 + (i / 10) * 800, 2)
+	for i in count:
+		var u := craft("player" if i % 2 else "rival", ["jet", "gunship", "jet", "drone"][i % 4], at.x - 560 + (i % 10) * 120, at.y - 300 + (i / 10) * 110)
+		u.merge({"flight": "circling", "left": 3500, "post": u.pos, "retreating": true, "max_hp": 1000000, "hp": 1000000 - (i % 4) * 230000}, true)

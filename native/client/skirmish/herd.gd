@@ -84,6 +84,15 @@ func move(stall: Stall) -> void:
 			pen.rows.set_instance_custom_data(slots[i], stall.motion)
 
 
+## The quick way for something with two rows that only moved on, like an aircraft and
+## its shadow. It has to be in view.
+func slide(stall: Stall, first: Transform3D, second: Transform3D) -> void:
+	stall.poses[0] = first
+	stall.poses[1] = second
+	stall.pens[0].rows.set_instance_transform(stall.slots[0], first)
+	stall.pens[1].rows.set_instance_transform(stall.slots[1], second)
+
+
 ## The last row moves into the gap. The same thing may own several rows of a pen.
 func leave(stall: Stall) -> void:
 	if not stall.inside:

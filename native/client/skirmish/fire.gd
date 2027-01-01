@@ -29,6 +29,8 @@ const RIPPLE = preload("ripple.gdshader")
 enum { STREAK, TRAIL, BOLT, FLARE, GLOW, BEAM, WAKE }
 ## Seconds of a wake that one row covers.
 const LINK := 0.1
+## A link that is laid ahead reaches this many seconds. Lay the next before it ends.
+const REACH := 0.2
 const SEGMENTS := 22
 ## More than this many puffs in the air, and small hits make do with a flash.
 const CROWDED := 2600
@@ -158,7 +160,7 @@ class Wake:
 	var life := 1.0
 	var seed := 0.0
 	var link := LINK
-	# Black smoke from one that is about to go.
+	# Black smoke from one that is about to go, with fire where it begins.
 	var grave := false
 
 
@@ -182,7 +184,7 @@ func stretch(trail: Wake, to: Vector3, yaw: float, clock: float, straight := fal
 		return
 	var way := to - trail.from
 	var bow := 0.0 if straight else clampf(angle_difference(trail.yaw, yaw), -1.0, 1.0) * way.length() * 0.125
-	_lines.write(trail.row, Vector3(trail.since, age, age + trail.life), Vector3(trail.wide, 0.0, bow), Vector3(WAKE, trail.seed, 1.0),
+	_lines.write(trail.row, Vector3(trail.since, age, age + trail.life), Vector3(trail.wide, 0.0, bow), Vector3(WAKE, trail.seed, 2.0 if trail.grave else 1.0),
 		trail.from, trail.tint, Color(way.x, way.y, way.z, 0.0))
 	if age >= trail.link:
 		_ending.append([clock + trail.life, _lines, trail.row])
@@ -190,6 +192,17 @@ func stretch(trail: Wake, to: Vector3, yaw: float, clock: float, straight := fal
 		trail.from = to
 		trail.since = clock
 		trail.yaw = yaw
+
+
+## The next link starts here. Where it ends is a guess, `ahead` along the turn it is in
+## after REACH seconds, and the next one puts that right. So nothing has to be written
+## in between.
+func link(trail: Wake, at: Vector3, ahead: Vector3, yaw: float, turn: float, clock: float) -> void:
+	if clock > trail.since:
+		trail.link = 0.0
+		stretch(trail, at, yaw, clock)
+	_lines.write(trail.row, Vector3(clock, REACH, REACH + trail.life), Vector3(trail.wide, 0.0, turn * REACH * ahead.length() * 0.125),
+		Vector3(WAKE, trail.seed, 2.0 if trail.grave else 1.0), at, trail.tint, Color(ahead.x, ahead.y, ahead.z, 0.0))
 
 
 ## Nothing more comes after this. What hangs in the air fades by itself.

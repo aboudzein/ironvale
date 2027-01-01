@@ -17,6 +17,7 @@ varying flat vec4 tone;
 varying flat vec3 look;  // kind, age 0 to 1, seed
 varying float heat;
 varying float cover;
+varying float burning;
 
 const int STREAK = 0;
 const int TRAIL = 1;
@@ -47,6 +48,7 @@ void vertex() {
 	float v = UV.y;
 	heat = 1.0;
 	cover = strength;
+	burning = 0.0;
 	tone = COLOR;
 	look = vec3(float(kind), clamp(age / max(timing.z, 0.0001), 0.0, 1.0), seed);
 	if (timing.z <= 0.0 || age < 0.0 || age >= timing.z) {
@@ -79,7 +81,10 @@ void vertex() {
 				u = v * min(age / timing.y, 1.0);
 				float thin = clamp((age - u * timing.y) / (timing.z - timing.y), 0.0, 1.0);
 				wide *= 0.40 + 2.4 * sqrt(thin);
-				cover *= pow(1.0 - thin, 1.3) * smoothstep(0.0, 0.05, thin);
+				// Twice the strength is a fire. It burns for the first moment of the smoke.
+				burning = (cover - 1.0) * smoothstep(0.11, 0.0, thin);
+				wide *= 1.0 + burning * 0.9;
+				cover = pow(1.0 - thin, 1.3) * smoothstep(0.0, 0.05, thin);
 				heat = timing.x + u * timing.y;
 			} else if (kind == FLARE) {
 				u = v;
@@ -136,6 +141,8 @@ void fragment() {
 		float billow = texture(grain, vec2(heat * 1.3 + look.z, UV.x * 0.35 + look.z * 0.7)).r;
 		solid = smoothstep(0.0, 0.7, soft * (0.5 + billow)) * tone.a;
 		light = color * solid * (0.78 + 0.4 * (1.0 - UV.x));
+		float lick = smoothstep(0.30, 0.95, soft * (0.45 + texture(grain, vec2(clock * 2.3 + heat * 3.0, UV.x * 0.5 + look.z)).r)) * burning;
+		light = mix(light, mix(vec3(1.0, 0.30, 0.05), vec3(1.0, 0.85, 0.45), lick * soft), lick);
 	} else if (kind == BOLT) {
 		float fade = pow(1.0 - u, 0.7);
 		float core = smoothstep(0.80, 0.94, soft);

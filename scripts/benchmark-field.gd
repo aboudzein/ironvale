@@ -10,6 +10,9 @@ extends SceneTree
 ##   frames  how many frames to measure
 ##   hackers 12 puts that many connections over the two bases, a few of them into the
 ##           player's own, with four freight trucks and a veil. None by default
+##   air     60 puts that many aircraft over the view, half of them hostile, with a third
+##           as many guns that shoot at them without ever bringing one down
+##   army    0 leaves out the bases and armies on the ground
 ##
 ## On Linux the time this thread spent waiting for a processor is taken out, so
 ## the numbers mean the same on a busy machine. They leave out the graphics card.
@@ -19,7 +22,7 @@ const Marks = preload("res://client/skirmish/marks.gd")
 const Stage = preload("res://tests/support/stage.gd")
 const TICK := 1.0 / 60.0
 const WAITS := "/proc/thread-self/schedstat"
-var _options := {"zoom": "0.97", "at": "-900,0", "frames": "120", "hackers": "0"}
+var _options := {"zoom": "0.97", "at": "-900,0", "frames": "120", "hackers": "0", "air": "0", "army": "1"}
 var _spent := {}
 var _frames: PackedFloat64Array = []
 
@@ -57,9 +60,13 @@ func _run() -> void:
 		_spent.clear()
 		_frames.clear()
 		var stage := Stage.new("highland-reach", Vector2(2140, 1450))
-		stage.battlefield()
+		if _options.army != "0":
+			stage.battlefield()
+		stage.explore("player")
 		if _options.hackers != "0":
 			_invite(stage, _options.hackers.to_int())
+		if _options.air != "0":
+			stage.scramble(_options.air.to_int(), Vector2(offset[0].to_float(), offset[1].to_float()))
 		stage.open(not quiet)
 		var camera := Camera.new()
 		camera.size = Vector2(1600, 900)
@@ -82,6 +89,7 @@ func _run() -> void:
 			_time("signals", field.signals.read.bind(stage.game))
 			_time("buildings", field.estate.present.bind(events, clock, TICK))
 			_time("units", field.ranks.present.bind(events, clock, clock - TICK, TICK))
+			_time("aircraft", field.wing.present.bind(events, clock, TICK))
 			_time("fire", field.fire.present.bind(events, clock))
 			_time("wear", field.estate.settle.bind(clock))
 			_time("grips", field.grip.present.bind(field.signals, field.estate, clock))
@@ -125,4 +133,4 @@ func _invite(stage: Stage, count: int) -> void:
 
 func _report(label: String, spent: Array) -> void:
 	spent.sort()
-	print("  %-10s %6.2f ms   worst %6.2f" % [label, spent[spent.size() / 2] / 1000.0, spent[-1] / 1000.0])
+	print("  %-10s %6.2f ms   best tenth %6.2f   worst %6.2f" % [label, spent[spent.size() / 2] / 1000.0, spent[spent.size() / 10] / 1000.0, spent[-1] / 1000.0])

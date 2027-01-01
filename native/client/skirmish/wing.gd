@@ -43,6 +43,14 @@ const LIES := 12.0
 const SINKS := 2.5
 ## Aircraft that turn into wrecks on one frame.
 const WRECKS := 2
+## One that only cruises is looked at closely on one frame in so many. On the others
+## it is moved on and turned, which is all that can be seen.
+const SELDOM := 4
+## Seconds between the links of a trail, and how late one may be.
+const LINKS := 0.12
+const LATE := 0.06
+const ACROSS := 1.0 / Camera.UNITS
+const DOWN := 1.0 / (Camera.UNITS * Terrain.ASPECT)
 
 class Craft:
 	var id := 0
@@ -63,11 +71,20 @@ class Craft:
 	# Where it is drawn: on the map, how far up from 0 to 1, and in metres.
 	var spot := Vector2.ZERO
 	var up := 0.0
+	var cruise := 0.0
 	var at := Vector3.ZERO
 	var yaw := 0.0
 	# Both smoothed over a few ticks, so that it eases into a turn.
 	var turn := 0.0
 	var fast := 0.0
+	# How it leaned the last time that was worked out, and for what.
+	var leant := Basis.IDENTITY
+	var lean_turn := INF
+	var lean_fast := INF
+	var lean_up := INF
+	var steady := false
+	# When its trails are due for their next link.
+	var due := INF
 	var arms := -1.0
 	# Its pad, where that is on the map and which way it is turned.
 	var home := 0
@@ -88,8 +105,8 @@ class Craft:
 	var volley := 0
 	var trails := []
 	var smoke = null
-	var flame := {}
 	# Only for one that is coming down.
+	var flame := {}
 	var fell := -INF
 	var start := Vector3.ZERO
 	var tumble := Basis.IDENTITY
@@ -115,6 +132,10 @@ var _roster: Array[Craft] = []
 var _falling: Array[Craft] = []
 var _strength := 0
 var _newest := 0
+var _frame := 0
+# The same for every aircraft on a frame: how far it turns toward its heading.
+var _share := 0.0
+var _most := 0.0
 var _sight := Transform2D.IDENTITY
 var _window := Rect2()
 
@@ -153,7 +174,13 @@ func present(events: Array, clock: float, dt: float) -> void:
 	if _game.units.size() != _strength or (_strength > 0 and _game.units[-1].id != _newest):
 		_muster()
 	var panned := _look()
+	_frame += 1
+	_share = 1.0 - exp(-14.0 * dt)
+	_most = SWING * dt
 	for craft in _roster:
+		if craft.steady and (_frame + craft.id) % SELDOM and not panned and clock < craft.due + LATE:
+			_cruise(craft)
+			continue
 		if craft.still and not panned and not ranks.ticked:
 			continue
 		_fly(craft, panned, clock, dt)
@@ -205,6 +232,7 @@ func _enlist(unit: Dictionary) -> Craft:
 	craft.low = unit.height
 	craft.high = unit.height
 	craft.up = unit.height
+	craft.cruise = Aloft.lift(unit, 1.0)
 	craft.heading = -unit.angle
 	craft.yaw = craft.heading
 	craft.at = Aloft.place(unit)
@@ -246,6 +274,22 @@ func _dismiss(craft: Craft) -> void:
 
 # In the air -------------------------------------------------------------------
 
+func _cruise(craft: Craft) -> void:
+	var unit := craft.unit
+	if ranks.ticked:
+		craft.before = craft.after
+		craft.after = unit.pos
+	var spot := craft.before.lerp(craft.after, ranks.blend)
+	craft.spot = spot
+	craft.yaw += clampf(angle_difference(craft.yaw, -unit.angle) * _share, -_most, _most)
+	craft.at = Vector3(spot.x * ACROSS, craft.at.y, spot.y * DOWN)
+	if craft.veiled:
+		return
+	visited += 1
+	var turn := Basis(Vector3.UP, craft.yaw)
+	herd.slide(craft.stall, Transform3D(turn * craft.leant, craft.at), Transform3D(turn, Vector3(craft.at.x, 0.012, craft.at.z)))
+
+
 func _fly(craft: Craft, panned: bool, clock: float, dt: float) -> void:
 	var unit := craft.unit
 	if ranks.ticked:
@@ -265,16 +309,17 @@ func _fly(craft: Craft, panned: bool, clock: float, dt: float) -> void:
 				and craft.high <= 0.0 and is_equal_approx(craft.arms, loaded(unit)) and unit.flight == "parked":
 			return
 	var blend: float = ranks.blend
-	var ease := 1.0 - exp(-8.0 * dt)
+	var ease := 1.0 - exp(-8.0 * dt * (SELDOM if craft.steady else 1))
 	craft.spot = craft.before.lerp(craft.after, blend)
 	craft.up = lerpf(craft.low, craft.high, blend)
-	_approach(craft, unit)
+	if craft.up < 1.0 or unit.retreating or unit.destination == craft.berth or craft.home != unit.home:
+		_approach(craft, unit)
 	var turned := craft.yaw
-	craft.yaw += clampf(angle_difference(craft.yaw, craft.heading) * (1.0 - exp(-14.0 * dt)), -SWING * dt, SWING * dt)
+	craft.yaw += clampf(angle_difference(craft.yaw, craft.heading) * _share, -_most, _most)
 	if dt > 0.0:
 		craft.turn = lerpf(craft.turn, (craft.yaw - turned) / dt, ease)
 	craft.fast = lerpf(craft.fast, craft.speed, ease)
-	craft.at = Aloft.place(unit, craft.spot, craft.up)
+	craft.at = Vector3(craft.spot.x * ACROSS, craft.cruise if craft.up >= 1.0 else Aloft.lift(unit, craft.up), craft.spot.y * DOWN)
 	if craft.kind != "jet":
 		# Rotors never hold it quite still.
 		craft.at.y += sin(clock * 1.7 + craft.phase * TAU) * 0.022 * craft.up
@@ -286,16 +331,18 @@ func _fly(craft: Craft, panned: bool, clock: float, dt: float) -> void:
 			craft.let = unit.run.dropped
 		fire.release(craft, unit.run, clock)
 		craft.arms = minf(craft.arms, 1.0 - craft.let / 6.0)
+	craft.steady = craft.low >= 1.0 and craft.high >= 1.0 and unit.run.is_empty() and unit.destination != craft.berth
 	craft.still = unit.flight == "parked" and craft.before == craft.after and craft.high <= 0.0 and craft.low <= 0.0 \
 		and absf(angle_difference(craft.yaw, craft.heading)) < 0.002
 	var shown: bool = craft.seen and _window.has_point(_sight * craft.spot)
 	craft.veiled = not shown
-	_trail(craft, shown, clock)
+	if not craft.trails.is_empty() or craft.smoke or craft.health < HURT or (craft.speed > FAST and craft.kind == "jet"):
+		_trail(craft, shown, clock)
 	if not shown:
 		herd.leave(craft.stall)
 		return
 	visited += 1
-	_pose(craft, Basis(Vector3.UP, craft.yaw) * Aircraft.lean(craft.kind, craft.fast, craft.turn, craft.up), craft.arms, clock,
+	_pose(craft, Basis(Vector3.UP, craft.yaw) * _lean(craft), craft.arms, clock,
 		Aloft.DECK * (1.0 - smoothstep(0.0, 0.35, craft.up)))
 
 
@@ -351,12 +398,22 @@ func _pose(craft: Craft, facing: Basis, share: float, clock: float, floor_at := 
 	herd.enter(stall)
 
 
+## Worked out again only when it would look different.
+func _lean(craft: Craft) -> Basis:
+	if absf(craft.turn - craft.lean_turn) > 0.02 or absf(craft.fast - craft.lean_fast) > 0.04 or craft.up != craft.lean_up:
+		craft.lean_turn = craft.turn
+		craft.lean_fast = craft.fast
+		craft.lean_up = craft.up
+		craft.leant = Aircraft.lean(craft.kind, craft.fast, craft.turn, craft.up)
+	return craft.leant
+
+
 ## One of its places in the world: "arms", "gun", "jets", "tips" or "smoke".
 func point(craft: Craft, name: String, which := 0) -> Vector3:
 	var places := Aircraft.points(craft.kind, name)
 	if places.is_empty():
 		return craft.at
-	return craft.at + Basis(Vector3.UP, craft.yaw) * (Aircraft.lean(craft.kind, craft.fast, craft.turn, craft.up) * (places[which % places.size()] as Vector3))
+	return craft.at + Basis(Vector3.UP, craft.yaw) * (_lean(craft) * (places[which % places.size()] as Vector3))
 
 
 ## Where a round leaves it. Its racks take turns.
@@ -367,31 +424,28 @@ func muzzle(craft: Craft, _to: Vector3) -> Vector3:
 # Behind it --------------------------------------------------------------------
 
 func _trail(craft: Craft, shown: bool, clock: float) -> void:
+	var bad := craft.health < DYING
 	var fast: bool = shown and craft.kind == "jet" and craft.speed > FAST and craft.up > 0.9
+	var hurt: bool = shown and craft.health < HURT and craft.up > 0.15
+	if (not fast and not craft.trails.is_empty()) or (craft.smoke and (not hurt or craft.smoke.grave != bad)):
+		_cut(craft, clock)
+	# Each link is laid ahead of the aircraft, along the way it is going.
+	if not (fast or hurt) or (clock < craft.due and is_finite(craft.due)):
+		return
+	craft.due = clock + LINKS
+	var ahead: Vector3 = Basis(Vector3.UP, craft.yaw + craft.turn * fire.REACH * 0.5).x * craft.speed * fire.REACH
 	if fast:
 		for i in 2:
 			var tip := point(craft, "tips", i)
 			if craft.trails.size() <= i:
 				craft.trails.append(fire.wake(tip, craft.yaw, clock, 0.016, VAPOUR, 0.75))
-			fire.stretch(craft.trails[i], tip, craft.yaw, clock)
-	elif not craft.trails.is_empty():
-		for trail in craft.trails:
-			fire.cut(trail, clock)
-		craft.trails.clear()
-	var bad := craft.health < DYING
-	if shown and craft.health < HURT and craft.up > 0.15:
+			fire.link(craft.trails[i], tip, ahead, craft.yaw, craft.turn, clock)
+	if hurt:
 		var tail := point(craft, "smoke")
-		if craft.smoke and craft.smoke.grave != bad:
-			fire.cut(craft.smoke, clock)
-			craft.smoke = null
 		if craft.smoke == null:
 			craft.smoke = fire.wake(tail, craft.yaw, clock, 0.075 if bad else 0.045, SOOT if bad else SMOKE, 1.7 if bad else 1.2)
 			craft.smoke.grave = bad
-		fire.stretch(craft.smoke, tail, craft.yaw, clock)
-	elif craft.smoke:
-		fire.cut(craft.smoke, clock)
-		craft.smoke = null
-	_burn(craft, shown and bad, clock, 0.7)
+		fire.link(craft.smoke, tail, ahead, craft.yaw, craft.turn, clock)
 
 
 func _burn(craft: Craft, on: bool, clock: float, size: float) -> void:
@@ -406,13 +460,18 @@ func _burn(craft: Craft, on: bool, clock: float, size: float) -> void:
 		craft.flame = {}
 
 
-func _clean(craft: Craft, clock: float) -> void:
+func _cut(craft: Craft, clock: float) -> void:
 	for trail in craft.trails:
 		fire.cut(trail, clock)
 	craft.trails.clear()
 	if craft.smoke:
 		fire.cut(craft.smoke, clock)
 		craft.smoke = null
+	craft.due = INF
+
+
+func _clean(craft: Craft, clock: float) -> void:
+	_cut(craft, clock)
 	if not craft.flame.is_empty():
 		if is_finite(clock):
 			wear.air.stop(craft.flame, clock)

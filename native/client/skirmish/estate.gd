@@ -72,6 +72,9 @@ class Actor:
 	var lofty := false
 	var pitch := 0.0
 	var raise := INF
+	var rest := 0.0
+	# The measures of its mount, as its model's file has them.
+	var known := {}
 	var rounds := 0
 	# An Airfield's hangar door, and the last look at who stands on its pads.
 	var hangar := false
@@ -250,13 +253,12 @@ func muzzle(actor: Actor, to: Vector3) -> Vector3:
 ## The end of a barrel or tube that tilts on its mount, in the frame of the turret.
 ## Their files say where the hinge is and how long they are.
 func _tip(actor: Actor) -> Vector3:
-	var file := _file(actor)
-	var known := file.get_script_constant_map()
+	var known := actor.known
 	var tilt := Basis(Vector3.BACK, actor.pitch)
 	if known.has("GAUGE"):
 		return known.PIVOT + tilt * Vector3(known.LENGTH[actor.level - 1], 0, known.GAUGE * (1.0 if actor.volley % 2 else -1.0))
 	var tubes: int = known.COUNT[actor.level - 1]
-	return known.HINGE + tilt * (file.slot(clampi(actor.record.rounds, 0, tubes - 1), tubes) + Vector3(known.LONG, 0, 0))
+	return known.HINGE + tilt * (_file(actor).slot(clampi(actor.record.rounds, 0, tubes - 1), tubes) + Vector3(known.LONG, 0, 0))
 
 
 func present(events: Array, clock: float, dt: float) -> void:
@@ -491,7 +493,7 @@ func _run(actor: Actor, clock: float) -> void:
 	if actor.serves:
 		pose.progress = fposmod(clock / 9.0, 1.0)
 	actor.visited = clock
-	if actor.moves:
+	if actor.moves or clock - actor.shot < CALM:
 		Library.animate(actor.node, wear.time(actor.id, clock), pose)
 
 
@@ -580,9 +582,10 @@ func _show(record: Dictionary, live: bool, clock: float, dt: float) -> bool:
 					part.visible = false
 	_exhaust(actor, live and pose.working and not pose.locked and (actor.kind != "factory" or pose.busy != ""), clock)
 	_note(actor, record, clock)
-	actor.asleep = wear.settled(actor.id, clock) and (not live or ((pose.busy == "" or actor.serves) and pose.project == "" and not record.mending and age > CALM and pose.get("reload", 0.0) <= 0.0))
-	# The current drives every machine, so one without it stands still.
+	# The current drives every machine, so one without it stands still. A gun that is
+	# firing only turns and recoils, and that is no reason to go through everything.
 	actor.sweeps = pose.working and (actor.turret != null or actor.kind == "bunker")
+	actor.asleep = wear.settled(actor.id, clock) and (not live or ((pose.busy == "" or actor.serves) and pose.project == "" and not record.mending and (age > CALM or actor.sweeps) and pose.get("reload", 0.0) <= 0.0))
 	actor.moves = pose.working and not Library.rests(actor.node, pose)
 	return true
 
@@ -640,7 +643,9 @@ func _raise(record: Dictionary, level: int) -> Actor:
 	actor.hangar = record.get("jobs", {}).has("pads")
 	actor.lofty = actor.turret != null and Structures.stats(record.kind, level).get("aims", []) == ["air"] and _file(actor) != null
 	if actor.lofty:
-		actor.pitch = _file(actor).get_script_constant_map().REST
+		actor.known = _file(actor).get_script_constant_map()
+		actor.rest = actor.known.REST
+		actor.pitch = actor.rest
 	if actor.turret:
 		actor.mount = actor.turret.position
 		actor.turret.rotation.y = Arsenal.YAW - 0.9
@@ -673,8 +678,7 @@ func _point(actor: Actor, age: float, clock: float, dt: float) -> void:
 	if actor.turret:
 		actor.turret.rotation.y = actor.aim
 	if actor.lofty:
-		var rest: float = _file(actor).get_script_constant_map().REST
-		actor.pitch = lerpf(actor.pitch, rest if age > 3.0 or not is_finite(actor.raise) else actor.raise, 1.0 - exp(-(16.0 if age < 0.5 else 2.2) * dt))
+		actor.pitch = lerpf(actor.pitch, actor.rest if age > 3.0 or not is_finite(actor.raise) else actor.raise, 1.0 - exp(-(16.0 if age < 0.5 else 2.2) * dt))
 
 
 ## Who stands on the pads of an Airfield, how far each is armed, and whether the
