@@ -644,7 +644,7 @@ func _break_ins() -> void:
 	await _frames(8)
 	c.alerts.advance(1.0)
 	await _drawn()
-	_check(_says("Power Plant is off") and _says("SWITCH ON") and "shut/%d" % plant.id in _keys(), "What was switched off should be offered back")
+	_check(_says("Power Plant is off") and _says("SWITCH ON") and "wake/%d" % plant.id in _keys(), "What was switched off should be offered back")
 	# The headquarters can't be switched off, and Defend knows who is free.
 	g.breach(g.of("hq"), "investigate", 0.5)
 	c.hear([{"type": "alert", "side": "player", "kind": "breach", "id": g.player.hq, "pos": Vector2.ZERO}])
@@ -1210,9 +1210,13 @@ func _real_signals() -> void:
 	c.alerts.advance(1.0)
 	await _drawn()
 	_check(mine.breaches.is_empty() and _says("Power Plant is off"), "Switching it off should throw them out")
+	hud.orders.action("shut/%d" % mine.id, c)
+	_check(not mine.on, "A second press on a button that is gone must not switch it on")
+	hud.orders.action("wake/%d" % mine.id, c)
+	await _drawn()
+	_check(mine.on and not _says("Power Plant is off"), "The alert should switch it back on")
 	# A Lab and a Terminal.
 	var lab: Dictionary = side.buildings.filter(func(b): return b.kind == "lab")[0]
-	side.switch(mine.id)
 	hud.view.sites = [lab.id]
 	await _drawn()
 	_check("research/armor" in _keys() and side.research(lab.id, "armor") == "", "Start a project")

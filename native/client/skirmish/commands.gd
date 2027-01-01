@@ -738,6 +738,10 @@ func action(key: String, console) -> bool:
 		"unhack": _report(side.unhack(arg.to_int()))
 		"dismiss": _report(side.dismiss(arg.to_int()))
 		"shut": _shut(arg.to_int())
+		"wake":
+			var b: Dictionary = game.find(arg.to_int())
+			if b and not b.on:
+				_report(side.switch(b.id))
 		"defend":
 			console.look()
 			var spare: Dictionary = console.spare()

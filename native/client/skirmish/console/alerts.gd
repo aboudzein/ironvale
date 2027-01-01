@@ -38,6 +38,8 @@ func tick(c) -> void:
 	notes = notes.filter(func(note):
 		if note.kind == "power":
 			return not c.side.dark.is_empty()
+		if note.kind == "shut" and c.game.find(note.id).get("on", true):
+			return false
 		if note.kind == "traced":
 			return not c.game.find(note.id).is_empty()
 		return note.kind == "lost" or not note.id or c.game.find(note.id).get("owner") == c.side.id)
@@ -261,7 +263,7 @@ func draw(c) -> void:
 			_countdown(h, Rect2(r.position - Vector2(slide * 60, 0), r.size), note, alpha)
 			_answers(c, Rect2(r.end.x + 5, r.position.y, 104, r.size.y), note)
 		elif note.kind == "shut":
-			h.button("shut/%d" % note.id, Rect2(r.end.x + 5, r.position.y, 104, ROW.y), "SWITCH ON", false, 15)
+			h.button("wake/%d" % note.id, Rect2(r.end.x + 5, r.position.y, 104, ROW.y), "SWITCH ON", false, 15)
 		if not ruin.is_empty():
 			var again := Rect2(r.end.x + 5, r.position.y, 82, ROW.y)
 			h.button("rebuild/%d" % ruin.id, again, "")

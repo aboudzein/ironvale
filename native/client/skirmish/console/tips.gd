@@ -60,8 +60,8 @@ static func draw(c) -> void:
 		"project": _project(c, parts[1])
 		"trade": _trade(c, parts[1])
 		"unhack", "dismiss": _line(h, LINES[parts[0]], h.pointer.x < h.size.x - h.WIDTH)
-		"shut":
-			_line(h, "Without power there is nothing to hack. They are out at once." if c.zone_at(h.pointer) == "shut" else "Give it power again", true, BESIDE)
+		"shut": _line(h, "Without power there is nothing to hack. They are out at once.", true, BESIDE)
+		"wake": _line(h, "Give it power again", true, BESIDE)
 		"defend":
 			var why: String = c.defenseless()
 			_line(h, why if why != "" else "Break-ins take twice as long, and intruders are found twice as fast", true, BESIDE)

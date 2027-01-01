@@ -70,7 +70,8 @@ extends RefCounted
 ## research/<project>  1 to 6     player.research(selected Lab, project)
 ## abandon                        player.abandon(selected Lab)
 ## trade/<mode>        1 to 4     player.trade(selected Terminal, mode)
-## shut/<building>                player.switch(building), from an alert
+## shut/<building>                player.switch(building) from an alert, only to turn it off
+## wake/<building>                The same to turn it back on once the intruders are out
 ## defend                         player.hack(console.spare().id, "defend", 0). Without one
 ##                                say why, as console.defenseless() has it
 ## incoming                       Move the camera to console.place_of("incoming"), where
@@ -581,7 +582,7 @@ func still(key: String) -> String:
 		"train", "cancel_job", "upgrade", "sell", "switch", "repair", "halt", "rally", "leave", "research", "abandon", "trade": there = h.view.sites.any(_ours)
 		"op": there = not seated().is_empty()
 		"hacker", "unhack", "dismiss": there = hackers().any(func(each): return each.id == id)
-		"recruit", "shut": there = _ours(id)
+		"recruit", "shut", "wake": there = _ours(id)
 		"incoming": there = not _reports.is_empty()
 		"refit", "hold", "guard", "enter", "mend", "capture": there = h.view.army.any(_ours)
 	return key if there else "block"
