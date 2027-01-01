@@ -25,6 +25,7 @@ var _groups := {}
 var _last_group := 0
 var _last_recall := 0
 var _truck := 0
+var _preview_orders
 
 
 func _init(match_game, viewport) -> void:
@@ -42,6 +43,7 @@ func busy() -> bool:
 
 
 func disarm() -> void:
+	_preview_orders = null
 	view.placing = ""
 	view.aim = ""
 	view.targeting = false
@@ -265,15 +267,15 @@ func _context(b: Dictionary) -> String:
 	if not b:
 		return "move"
 	if b.owner != side.id:
-		if b.has("ready") and b.kind != "hq" and b.hp * 4 < b.max_hp and game.sees(b.pos) and _eligible("capture"):
+		if b.get("ready", false) and b.kind != "hq" and b.hp * 4 < b.max_hp and game.sees(b.pos) and _eligible("capture"):
 			return "capture"
 		return "attack"
-	if b.kind == "bunker" and _eligible("enter"):
-		return "enter"
 	if b.kind == "depot" and _eligible("repair"):
 		return "repair"
-	if b.hp < b.max_hp and b.armor != "soldier" and _eligible("mend"):
+	if b.hp < b.max_hp and not b.has("home") and b.get("ready", true) and b.armor != "soldier" and _eligible("mend"):
 		return "mend"
+	if b.kind == "bunker" and _eligible("enter"):
+		return "enter"
 	return "move"
 
 
@@ -309,6 +311,9 @@ func move(pos: Vector2) -> void:
 
 
 func choose(kind: String) -> void:
+	if view.planning:
+		view.placing = "" if view.placing == kind else kind
+		return
 	if view.placing == kind:
 		disarm()
 		return
@@ -317,6 +322,32 @@ func choose(kind: String) -> void:
 	var missing: Array = side.missing(kind)
 	if missing:
 		message.emit("Requires " + Buildings.spec(missing[0]).name, true)
+
+
+func _automatic(key: String) -> void:
+	if key not in ["auto/plan", "auto/rally"] or not side.orders.has_method("plan"):
+		_report(side.orders.change("auto/fill" if key == "auto/bunkers" else key))
+		return
+	var leaving: bool = view.planning and key == "auto/plan"
+	var kind: String = view.placing
+	cancel()
+	if leaving:
+		return
+	# Rehearse the real commands on a private order book. Hovering must
+	# never change the player's plan or rally point, even for a frame.
+	_preview_orders = side.orders.get_script().new(side)
+	view.planning = key == "auto/plan"
+	view.rallying = not view.planning
+	if view.planning:
+		view.placing = kind
+
+
+func _mark(book, pos: Vector2) -> String:
+	if view.rallying:
+		return book.set_rally(pos) if Terrain.inside(pos) else "Outside the map"
+	if view.placing == "":
+		return book.cancel_plan(pos)
+	return book.plan(view.placing, pos, view.angle)
 
 
 func begin_wall(pos: Vector2) -> void:
@@ -379,7 +410,18 @@ func track(pos: Vector2) -> void:
 	view.site_issue = ""
 	if pos == Rules.IDLE or view.marquee.has_area():
 		return
-	if view.placing != "":
+	if _preview_orders:
+		_preview_orders.plans = side.orders.plans.duplicate()
+		if view.placing == "gate":
+			_gate(pos)
+		view.site_issue = _mark(_preview_orders, view.pointer)
+		view.issue = view.site_issue
+		view.valid = view.issue == ""
+		if view.rallying:
+			view.hint = "Choose a rally point for new units"
+		elif view.placing == "":
+			view.hint = "Choose a card or click a marked site to remove it"
+	elif view.placing != "":
 		if view.placing == "wall":
 			view.site_issue = _line(pos)
 		else:
@@ -401,7 +443,11 @@ func track(pos: Vector2) -> void:
 
 func click(pos: Vector2, repeat: bool, double := false) -> void:
 	_prune()
-	if view.placing != "":
+	if _preview_orders:
+		track(pos)
+		if _report(_mark(side.orders, view.pointer)) and view.rallying:
+			disarm()
+	elif view.placing != "":
 		track(pos)
 		var issue: String = view.site_issue
 		if issue == "":
@@ -441,6 +487,7 @@ func action(key: String, console) -> bool:
 		return true
 	var arg := key.get_slice("/", 1)
 	match key.get_slice("/", 0):
+		"auto": _automatic(key)
 		"build": choose(arg)
 		"train": _report(side.train(_single(), arg))
 		"cancel_job": _report(side.untrain(_single()))

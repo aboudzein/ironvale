@@ -45,6 +45,12 @@ func _initialize() -> void:
 	_orders()
 	_base()
 	_wall()
+	# The simulation is landing independently of the command layer.
+	var player := Game.new().player
+	if player.has_method("refit_cost"):
+		_support()
+	if player.orders.has_method("plan"):
+		_plans()
 	print("Skirmish commands: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
 
@@ -241,3 +247,79 @@ func _wall() -> void:
 	_check(v.valid and v.pointer.is_equal_approx(h + Vector2(260, 0)) and absf(cos(v.angle)) < 0.001, "Snap and turn a gate")
 	cmd.click(point, false)
 	_check(s.forts.size() == 9 and s.forts.back().kind == "gate", "Gate replaces three sections")
+
+
+func _support() -> void:
+	var g := Game.new()
+	var s := g.player
+	var cmd := Commands.new(g, Camera.new())
+	var v := cmd.view
+	var bunker := g.structure(s, "bunker", CENTER)
+	var rifle := g.spawn(s, "rifle", CENTER - Vector2(220, 0))
+	var engineer := g.spawn(s, "engineer", CENTER + Vector2(0, 120))
+	var tank := g.spawn(s, "tank", CENTER - Vector2(420, 0))
+	var depot := g.structure(s, "depot", CENTER - Vector2(850, 0))
+	var plant := g.structure(g.rival, "power", CENTER + Vector2(310, 0))
+	for side in g.sides:
+		g.refresh(side, true)
+	cmd.click(rifle.pos, false)
+	cmd.click(tank.pos, true)
+	cmd.move(bunker.pos)
+	g.update(2)
+	cmd.track(CENTER)
+	_check(rifle.inside == bunker.id and v.army == [tank.id], "Only the squad enters the Bunker")
+	cmd.click(CENTER, false)
+	cmd.action("leave", self)
+	_check(not rifle.inside and not bunker.garrison, "Empty a selected Bunker")
+	tank.hp -= 70
+	cmd.click(tank.pos, false)
+	cmd.move(depot.pos)
+	_check(tank.order.target == depot.id and tank.retreating, "Send the vehicle to service")
+	g.update(12)
+	_check(tank.hp == tank.max_hp and not tank.retreating, "Repaired vehicle returns to the field")
+	cmd.action("refit", self)
+	g.update(4)
+	_check(tank.level == 2, "Refit the selected tank")
+	cmd.click(engineer.pos, false)
+	bunker.hp -= 100
+	cmd.move(bunker.pos)
+	g.update(3)
+	_check(bunker.hp > bunker.max_hp - 100 and engineer.order.target == bunker.id, "Engineer repairs an allied structure")
+	cmd.action("primary", self)
+	plant.hp = 300
+	cmd.move(plant.pos)
+	_check(engineer.order.type == "capture", "Issue a capture order")
+	g.update(6)
+	cmd.track(plant.pos)
+	_check(plant.owner == s.id and not g.find(engineer.id) and not v.army, "Capture consumes and deselects the engineer")
+
+
+func _plans() -> void:
+	var g := Game.new()
+	var s := g.player
+	var cmd := Commands.new(g, Camera.new())
+	var v := cmd.view
+	var book = s.orders
+	var at := Terrain.START[0] - Vector2(0, 245)
+	s.credits = 0
+	cmd.action("auto/plan", self)
+	cmd.choose("bunker")
+	cmd.track(at)
+	_check(v.planning and v.valid and not book.plans, "Preview a locked, unfunded site without adding it")
+	cmd.click(at, false)
+	cmd.track(at)
+	_check(v.planning and not v.valid and book.plans.size() == 1, "Preview detects a duplicate plan")
+	cmd.choose("bunker")
+	cmd.track(at)
+	_check(v.valid and book.plans.size() == 1, "Preview removal leaves the order in place")
+	cmd.click(at, false)
+	_check(not book.plans and not s.credits, "Unmark a site")
+	cmd.action("auto/rally", self)
+	cmd.track(at)
+	_check(v.rallying and v.valid and book.rally != at, "Preview a global rally point")
+	cmd.click(at, false)
+	_check(not cmd.aiming() and book.rally == at, "Set a global rally point")
+	cmd.action("auto/clear_rally", self)
+	cmd.action("auto/bunkers", self)
+	cmd.action("auto/more/retreat", self)
+	_check(book.rally != at and book.fill and book.retreat == 45, "Standing orders through console keys")
