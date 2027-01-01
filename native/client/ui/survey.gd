@@ -17,7 +17,7 @@ const NONE := Vector2(-1, -1)
 ## How wide the column beside the map is, and the least air between its parts.
 const WIDTH := 284.0
 const LEAST := 8.0
-## How far the rival may grow before war is declared, in buildings.
+## The rival’s building limit applies throughout the match.
 const SIZES := Rules.LIMITS
 var seed := 1
 var camera := Camera.new()
@@ -260,10 +260,9 @@ func _legend(h, x: float, y: float) -> void:
 		x += 16 + h.BODY.get_string_size(item[0], HORIZONTAL_ALIGNMENT_LEFT, -1, px).x + gap
 
 
-## The rival builds during the ceasefire too. This is where it stops and waits.
 func _rival_size(h, x: float, y: float) -> void:
 	h.label("RIVAL BASE", x+1, y, 16, h.GOLD)
-	h.label("before you declare war", x, y+0.5, 14, h.MUTED, 283, HORIZONTAL_ALIGNMENT_RIGHT, h.BODY)
+	h.label("limit for the whole match", x, y+0.5, 14, h.MUTED, 283, HORIZONTAL_ALIGNMENT_RIGHT, h.BODY)
 	for i in SIZES.size():
 		var size: String = SIZES.keys()[i]
 		var r := Rect2(x + i * 96, y+13, 92, 46)

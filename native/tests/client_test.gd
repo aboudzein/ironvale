@@ -121,6 +121,17 @@ func _fog_texture() -> void:
 	fog.free()
 
 
+class MenuText extends "res://client/ui/skin.gd":
+	var labels := []
+
+	func label(text: String, _x: float, _y: float, _px := 20, _color := WHITE, _w := -1.0,
+			_align := HORIZONTAL_ALIGNMENT_LEFT, _font: Font = DISPLAY) -> void:
+		labels.append(text)
+
+	func tab(_key: String, _r: Rect2, _text: String, _active: bool, _px := 17) -> void:
+		pass
+
+
 func _run() -> void:
 	_camera()
 	_fog_texture()
@@ -152,6 +163,10 @@ func _run() -> void:
 	await _drawn()
 	_check(hud.menu == "survey" and Terrain.current.id == "highland-reach", "New Game should offer the large battlefield")
 	_check(hud.survey.skirmish, "Skirmish should be the first choice for a new game")
+	var copy := MenuText.new()
+	hud.survey._rival_size(copy, 0, 0)
+	_check("limit for the whole match" in copy.labels, "New Game must explain that the limit lasts through the war")
+	copy.free()
 	_click_action("no_rush")
 	await _drawn()
 	_click_action("outpost")
