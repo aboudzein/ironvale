@@ -114,9 +114,6 @@ static func start(g, s, h: Dictionary, op: String, id: int) -> String:
 	h.state = "breaking" if id else "connected"
 	h.work = 0.0 if id else 1.0
 	_event(g, h, h.state, "")
-	var b: Dictionary = g.find(id)
-	if b and b.owner != s.id and b.powered:
-		g.event(g.side(b.owner), "alert", {"kind": "breach", "id": id, "pos": b.pos})
 	sync(g)
 	return ""
 
@@ -311,6 +308,9 @@ static func _publish(g) -> bool:
 			if h.state == "connected" or old.has(h.target):
 				_leave(g, h, "It went dark")
 			continue
+		# A dark target can come online midway through a break-in.
+		if not old.has(b.id) and not g.intrusions.has(b.id):
+			g.event(g.side(b.owner), "alert", {"kind": "breach", "id": b.id, "pos": b.pos})
 		g.intrusions[b.id] = b
 		var op: String = h.op if h.state == "connected" else ""
 		if op:

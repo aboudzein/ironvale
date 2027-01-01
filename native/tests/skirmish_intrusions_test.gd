@@ -30,6 +30,7 @@ func _initialize() -> void:
 		_interrupt(owner)
 		_bureau(owner)
 		_blackout_save(owner)
+		_power_alert(owner)
 		_headquarters(owner)
 	print("Skirmish intrusions: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
@@ -318,3 +319,17 @@ func _friendly_gun(owner: String) -> void:
 	check(gun.hp == hp and gun.spell.has("takeover"), "Leave a friendly gun alone")
 	check(f.s.attack([tank.id], gun.id) == "" and Weapon._choose(g, tank, tank, true).get("id") == gun.id,
 			"An explicit target still overrides fire control")
+
+
+func _power_alert(owner: String) -> void:
+	var f := _field(owner)
+	var g: Game = f.g
+	var h := _seat(f)
+	f.victim.switch(f.factory.id)
+	g.events.clear()
+	f.s.hack(h, "investigate", f.factory.id)
+	check(not f.factory.breaches, "No alert from a dark site")
+	f.victim.switch(f.factory.id)
+	g.update(9)
+	check(g.events.filter(func(e): return e.type == "alert" and e.kind == "breach" and e.id == f.factory.id).size() == 1,
+			"Announce the break-in when power returns")
