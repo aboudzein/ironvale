@@ -279,7 +279,7 @@ static func _place(site: String) -> String:
 static func _berth(c, id: int) -> void:
 	var h = c.h
 	var u: Dictionary = c.game.find(id)
-	if u.is_empty():
+	if c.still("site/%d" % id) == "block":
 		return
 	var text: String = "Being repaired" if u.mending else (u.why if u.why != "" else "Waits for its turn")
 	card(h, Rulebook.name(u.kind).to_upper(), [["row", [["HEALTH", "%d/%d" % [ceili(u.hp), u.max_hp], h.WHITE]]], ["text", text + "."], ["note", "Click to select it. With an order it leaves as soon as it can sail.", h.MUTED]], "AT THE QUAY", h.CYAN)

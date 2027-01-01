@@ -675,7 +675,10 @@ func still(key: String) -> String:
 	var id := key.get_slice("/", 1).to_int()
 	var there := true
 	match key.get_slice("/", 0):
-		"site": there = _ours(id)
+		"site":
+			there = _ours(id)
+			if there and Fleet.sails(game.find(id)):
+				there = h.view.sites.any(func(site): return _ours(site) and id in game.find(site).get("dock", []))
 		"rebuild": there = game.ruins.any(func(ruin): return ruin.id == id)
 		"alert": there = alerts.notes.any(func(note): return note.key == key)
 		"train", "cancel_job", "upgrade", "sell", "switch", "repair", "halt", "rally", "leave", "research", "abandon", "trade": there = h.view.sites.any(_ours)

@@ -122,6 +122,7 @@ func _run() -> void:
 	await _air_orders()
 	await _sea_hints()
 	await _harbor()
+	await _empty_berth()
 	await _ships()
 	await _unseen()
 	await _sea_alerts()
@@ -2439,3 +2440,16 @@ func _wave_modes() -> void:
 		_check(hud.console == null, "A wave mode drew the Skirmish console")
 		_check("primary" in _keys() and ("build/cannon" in _keys()) == not waves, "A wave mode lost its own screen")
 		_check(not _keys().any(func(key): return key.begins_with("producer/") or key == "military"), "Skirmish controls in a wave mode")
+
+
+func _empty_berth() -> void:
+	var g := StandIn.new("sea")
+	_open(g, 720)
+	var yard: Dictionary = g.of("shipyard")
+	hud.view.sites = [yard.id]
+	await _drawn()
+	var berth := _region("site/%d" % yard.dock[0]).get_center()
+	var ship: int = yard.dock[0]
+	_check(hud.hit(berth) == "site/%d" % ship, "A ship can be picked at the quay")
+	yard.dock.erase(ship)
+	_check(hud.hit(berth) == "block", "An empty berth must stop taking clicks before the next drawing")
