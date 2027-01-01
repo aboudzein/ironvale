@@ -363,7 +363,7 @@ func draw() -> void:
 	look()
 	_hints.clear()
 	h.marker_positions.clear()
-	alerts.tick(h.menu == "")
+	alerts.tick(self)
 	# Controls behind an open menu stay dark under the pointer.
 	var aim: Vector2 = h.pointer
 	if h.menu != "":

@@ -92,6 +92,7 @@ func _run() -> void:
 	await _card_states()
 	await _wall_job()
 	await _alerts()
+	await _old_alerts()
 	await _producers()
 	_table()
 	await _new_game()
@@ -504,6 +505,29 @@ func _alerts() -> void:
 	hud.menu = ""
 	c.alerts.advance(60)
 	_check(c.alerts.notes.is_empty() and c.place_of("alert") == Console.NOWHERE, "Old alerts should fade")
+
+
+func _old_alerts() -> void:
+	var g := Skirmish.new({"commander": false})
+	var c := _open(g)
+	var b := g.structure(g.player, "cannon", Terrain.START[0] - Vector2(0, 245))
+	g.alert("ready", b)
+	c.hear(g.events)
+	g.events.clear()
+	g.Weapon.hit(g, b, b.hp, g.rival.hq)
+	g.Weapon.resolve(g)
+	c.hear(g.events)
+	await _drawn()
+	_check(c.alerts.notes.size() == 1 and c.alerts.notes[0].kind == "lost" and c.place_of("alert") == b.pos,
+			"Only the loss should remain after a completed building falls")
+	var plant: Dictionary = g.player.buildings.filter(func(site): return site.kind == "power")[0]
+	g.events.clear()
+	g.player.switch(plant.id)
+	c.hear(g.events)
+	_check(c.alerts.notes[0].kind == "power", "Report the power cut")
+	g.player.switch(plant.id)
+	await _drawn()
+	_check(c.alerts.notes.all(func(note): return note.kind != "power"), "Restoring power clears the warning")
 
 
 # --- Keys, New Game, the other modes -------------------------------------------------

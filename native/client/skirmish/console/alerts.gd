@@ -20,9 +20,14 @@ var _last := 0
 
 
 ## Battle time. It stops with the game, so nothing fades behind a menu.
-func tick(running: bool) -> void:
+func tick(c) -> void:
+	# A loss still points to the battlefield. Other reports need a live subject.
+	notes = notes.filter(func(note):
+		if note.kind == "power":
+			return not c.side.dark.is_empty()
+		return note.kind == "lost" or not note.id or c.game.find(note.id).get("owner") == c.side.id)
 	var now := Time.get_ticks_msec()
-	if running and _last > 0:
+	if c.h.menu == "" and _last > 0:
 		advance(minf((now - _last) / 1000.0, 0.1))
 	_last = now
 
