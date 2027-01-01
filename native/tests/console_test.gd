@@ -92,6 +92,7 @@ func _run() -> void:
 	await _card_states()
 	await _wall_job()
 	await _stopped_truck()
+	await _blueprint()
 	await _alerts()
 	await _old_alerts()
 	await _producers()
@@ -439,6 +440,20 @@ func _stopped_truck() -> void:
 	g.update(0.1)
 	await _drawn()
 	_check(_says("1 WORKING") and truck.pos != pos, "The truck should get back to work when power returns")
+
+
+func _blueprint() -> void:
+	var g := Skirmish.new({"commander": false})
+	_open(g, 1440)
+	hud.orders.choose("missile")
+	hud.orders.track(Vector2(-1, -1))
+	await _drawn()
+	_check(_says("Requires Radar Station") and not _says("Ready to build"), "A locked card still needs its prerequisite over the sidebar")
+	g.player.credits = 0
+	hud.orders.choose("power")
+	hud.orders.track(Vector2(-1, -1))
+	await _drawn()
+	_check(_says("Insufficient credits") and not _says("Ready to build"), "An unfunded blueprint should not claim to be ready")
 
 
 func _producers() -> void:

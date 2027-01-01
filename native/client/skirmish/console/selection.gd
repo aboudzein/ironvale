@@ -488,6 +488,14 @@ static func _blueprint(c, r: Rect2, kind: String) -> void:
 	Sidebar.gauges(h, Rect2(x, y, w, 36), items)
 	y += 44
 	var issue: String = h.view.get("site_issue", "")
+	if issue == "" and not h.view.valid:
+		var missing: Array = c.missing(kind)
+		if missing:
+			issue = "Requires " + Rulebook.name(missing[0])
+		elif c.side.builders_used >= c.side.builders_total:
+			issue = "All construction crews are busy"
+		elif c.side.credits < rules.price:
+			issue = "Insufficient credits"
 	if issue != "":
 		h.label(Sidebar.cut(issue, w, 15, h.BODY), x, y+5, 15, h.RED, w, Sidebar.CENTER, h.BODY)
 	elif strained:
