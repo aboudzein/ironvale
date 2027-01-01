@@ -98,7 +98,9 @@ static func building(b: Dictionary, projects: Array) -> void:
 		b.applied.append("mining")
 		stats.load = roundi(stats.load * Projects.spec("mining").factor)
 		stats.alloy = roundi(stats.alloy * Projects.spec("mining").factor)
-	if "barrels" in projects and b.kind == "mortar":
+	# API 1 weapons keep their original fixed range even with a mortar sprite.
+	if "barrels" in projects and b.jobs.has("weapon") and stats.minimum > 0 \
+			and not Buildings.spec(b.kind).get("legacy_weapon", false):
 		b.applied.append("barrels")
 		stats.range = roundi(stats.range * Projects.spec("barrels").factor)
 	if "loaders" in projects and b.jobs.has("weapon"):

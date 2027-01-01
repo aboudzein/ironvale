@@ -16,6 +16,7 @@ func _initialize() -> void:
 	_manifests()
 	_hostile()
 	_play()
+	_barrels()
 	_relief()
 	_guide()
 	print("Pack buildings: %d passed, %d failed" % [passed, failed])
@@ -364,3 +365,38 @@ func _special_jobs() -> void:
 	g.finish_site(flak)
 	g.refresh(s, true)
 	check(flak.cooldown == 0.375 and Save.restore(Save.capture(g)) != null, "Upgrade during a longer reload")
+
+
+func _barrels() -> void:
+	Terrain.use_map(Terrain.decode(preload("res://maps/highland-reach.json").data))
+	var entry := _entry("cannon")
+	entry.jobs.weapon.minimum = 270
+	var extras: Dictionary = _parse([entry]).structures
+	var old: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://extensions/longbow/extension.json"))
+	old.structures[0].sprite = "mortar"
+	extras.merge(Manifest.parse(JSON.stringify(old)).structures)
+	var previous := Buildings.use_packs(extras)
+	var g := Game.new({"commander": false})
+	var s := g.player
+	for side in g.sides:
+		side.researched.append("barrels")
+	var gun := g.structure(g.rival, "test.cannon", AT)
+	var legacy := g.structure(s, "longbow.battery", AT + Vector2(800, 0))
+	var engineer := g.spawn(s, "engineer", AT - Vector2(250, 0))
+	for side in g.sides:
+		g.refresh(side, true)
+	var initial: int = gun.stats.range
+	gun.hp = 1
+	s.declare_war()
+	s.capture([engineer.id], gun.id)
+	g.update(2)
+	var captured: int = gun.stats.range
+	gun.raising = 2
+	g.finish_site(gun)
+	var upgraded: int = gun.stats.range
+	s.researched.append("loaders")
+	Game.Research.apply(g, s, "loaders")
+	check(gun.owner == s.id and initial == 345 and captured == 345 and upgraded == 368
+			and gun.stats.range == 368 and gun.applied == ["barrels", "loaders"]
+			and legacy.stats.range == 540, "One Long Barrels bonus through capture, upgrade and another project, none on API 1")
+	Buildings.use_packs(previous)

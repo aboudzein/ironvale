@@ -42,6 +42,7 @@ static func use_packs(extras: Dictionary) -> Dictionary:
 		var source: Dictionary = catalog[id]
 		var entry := spec(source.sprite).duplicate(true)
 		entry.erase("short")
+		entry.legacy_weapon = true
 		if source.has("pack"):
 			entry.pack = source.pack
 			entry.pack_version = source.pack_version
