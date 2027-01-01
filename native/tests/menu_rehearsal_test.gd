@@ -38,6 +38,13 @@ func _run() -> void:
 	var survey := Rehearsal.done
 	_check(survey > title and survey < Rehearsal.EARLY.size() and preview.get_ref() == app._preparation,
 		"Carry on in New Game with the same viewport")
+	app.action("map_import")
+	var entry: LineEdit = app._picker.get_line_edit()
+	entry.text = "north-bay.json"
+	entry.grab_focus()
+	_rest(10)
+	_check(Rehearsal.done == survey and entry.text == "north-bay.json", "Wait while the commander types a map name")
+	app._picker.hide()
 	app.action("outpost")
 	_check(not preview.get_ref() and not app._preparation, "Release the menu viewport on deployment")
 	var fog: Texture2D = app.hud.fog_texture
@@ -58,6 +65,7 @@ func _run() -> void:
 	_check(app.world._rehearsed == survey and Rehearsal.done == Rehearsal.EARLY.size()
 		and not app._warming and steps == Rehearsal.EARLY.size() - survey, "The curtain only rehearses missing steps")
 	app._main_menu()
+	_check(app.hud.fog_texture != fog, "Release the previous match's fog when returning to the title")
 	await _drawn()
 	_rest(4 * Rehearsal.LATE.size() + 12)
 	_check(not Rehearsal.needed() and not app._preparation, "Free the last preview after the final step")

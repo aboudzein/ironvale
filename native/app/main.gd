@@ -97,10 +97,10 @@ func _activate(next) -> void:
 		orders.model_for_pick = world.model_for_pick
 	else:
 		orders.wing = world.wing
-		# The radar is visible while the curtain delays the first field
-		# update. Start with this match's sight, including on a reload.
-		world.shroud.present(game.intel, camera)
-		hud.fog_texture = world.shroud.texture
+	# A menu or curtain can delay the first field update. Never keep
+	# the previous map's fog on the radar in the meantime.
+	world.shroud.present(game.intel, camera)
+	hud.fog_texture = world.shroud.texture
 	hud.size = camera.size
 	hud.setup(game, orders, camera, extensions)
 	hud.at_title = false
