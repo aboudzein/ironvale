@@ -502,6 +502,11 @@ func _gate(pos: Vector2) -> void:
 # A slot may remember the open desk. Keep it separate from the simulation:
 # loading must never spend money, start an operation or confirm a dismissal.
 func panel(console) -> Dictionary:
+	if view.army.any(func(id): return Aloft.flies(game.find(id))):
+		var flight := {"flight": view.army.duplicate(), "follow": camera.inspecting}
+		if view.aim == "patrol":
+			flight.patrol = view.patrol
+		return flight
 	if not at_desk(true) or (aiming() and view.aim != "hack"):
 		return {}
 	console.look()
@@ -513,7 +518,45 @@ func panel(console) -> Dictionary:
 	return {"ids": view.selected.duplicate(), "hacker": id, "op": view.hack.get("op", "")}
 
 
+# A selection may mix air and ground. Treat bad optional view data as a
+# closed panel, never as an order and never as a reason to refuse the save.
+func _restore_flight(data: Dictionary) -> void:
+	if not data.flight is Array or not data.get("follow") is bool:
+		return
+	var ids: Array = data.flight
+	if not ids or ids.size() > side.units.size() or (data.follow and ids.size() != 1):
+		return
+	var seen := {}
+	var aircraft := false
+	var center := Vector2.ZERO
+	for id in ids:
+		if not id is int or seen.has(id) or not _own(id):
+			return
+		var record: Dictionary = game.find(id)
+		if not record.has("order"):
+			return
+		seen[id] = true
+		aircraft = aircraft or Aloft.flies(record)
+		center += _center(record)
+	if not aircraft:
+		return
+	var start: Variant = data.get("patrol", Rules.IDLE)
+	if not start is Vector2 or start != Rules.IDLE and not Terrain.inside(start):
+		return
+	_selection(true, ids)
+	if data.follow:
+		inspect()
+	else:
+		camera.focus(start if start != Rules.IDLE else center / ids.size())
+	if data.has("patrol"):
+		view.aim = "patrol"
+		view.patrol = start
+
+
 func restore_panel(data: Dictionary, console) -> void:
+	if data.has("flight"):
+		_restore_flight(data)
+		return
 	if not data.get("ids") is Array or not data.get("hacker") is int or not data.get("op") is String:
 		return
 	var ids: Array = data.ids

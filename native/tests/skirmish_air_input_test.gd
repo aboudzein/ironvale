@@ -11,6 +11,7 @@ func _initialize() -> void:
 	_follow()
 	_orders()
 	_marks()
+	_restore()
 	print("Skirmish air input: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
 
@@ -253,3 +254,35 @@ func _marks() -> void:
 	orders.track(CENTER)
 	_button(mini, false)
 	_check(not orders.busy() and camera._aim == previous and not dispatch.orders.marks, "Loss between press and release cancels marking")
+
+
+func _restore() -> void:
+	_field()
+	var jet := _aircraft("jet", CENTER)
+	var tank := game.spawn(game.player, "tank", CENTER + Vector2(200, 0))
+	var start := CENTER + Vector2(240, 140)
+	var prior: Dictionary = jet.order.duplicate(true)
+	_click(Aloft.to_screen(camera, jet))
+	_press(KEY_I)
+	_press(KEY_Z)
+	_click(camera.to_screen(start))
+	var saved: Dictionary = bytes_to_var(var_to_bytes(orders.panel(hud)))
+	camera = Camera.new()
+	orders = Commands.new(game, camera)
+	orders.restore_panel(saved, hud)
+	_check(orders.view.army == [jet.id] and camera.inspecting, "Resume the selected jet in follow mode")
+	_check(orders.view.patrol == start and orders.view.aim == "patrol" and jet.order == prior, "Keep the first point without issuing patrol")
+	var dispatch := Dispatch.new()
+	orders.side = dispatch
+	var end := CENTER + Vector2(350, 240)
+	_click(camera.to_screen(end))
+	_check(dispatch.calls == [["patrol", [jet.id], start, end]], "Finish patrol after loading")
+	orders.side = game.player
+	orders.cancel()
+	for patch in [{"flight": [jet.id, jet.id]}, {"flight": [tank.id]}, {"flight": [game.player.hq]},
+			{"flight": [game.rival.vanguard]}, {"flight": ["jet"]}, {"follow": 1},
+			{"patrol": Vector2.INF}, {"patrol": Vector2(-50, 10)}, {"patrol": "bad"}]:
+		orders.restore_panel(saved.merged(patch, true), hud)
+		_check(not orders.busy() and not camera.inspecting, "Ignore invalid aircraft panel")
+	orders.restore_panel({"flight": [tank.id, jet.id], "follow": false}, hud)
+	_check(orders.view.army == [jet.id, tank.id] and not orders.aiming(), "Restore mixed selection")
