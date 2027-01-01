@@ -13,6 +13,8 @@ extends SceneTree
 ##   air     60 puts that many aircraft over the view, half of them hostile, with a third
 ##           as many guns that shoot at them without ever bringing one down
 ##   army    0 leaves out the bases and armies on the ground
+##   ships   40 puts that many ships of both sides on the open sea, all of them sailing, and
+##           nothing else. 0 is the same empty sea, to compare
 ##
 ## On Linux the time this thread spent waiting for a processor is taken out, so
 ## the numbers mean the same on a busy machine. They leave out the graphics card.
@@ -21,8 +23,9 @@ const Field = preload("res://client/skirmish/field.gd")
 const Marks = preload("res://client/skirmish/marks.gd")
 const Stage = preload("res://tests/support/stage.gd")
 const TICK := 1.0 / 60.0
+const SEA := Vector2(9300, 3800)
 const WAITS := "/proc/thread-self/schedstat"
-var _options := {"zoom": "0.97", "at": "-900,0", "frames": "120", "hackers": "0", "air": "0", "army": "1"}
+var _options := {"zoom": "0.97", "at": "-900,0", "frames": "120", "hackers": "0", "air": "0", "army": "1", "ships": ""}
 var _spent := {}
 var _frames: PackedFloat64Array = []
 
@@ -59,8 +62,16 @@ func _run() -> void:
 	for quiet: bool in [true, false]:
 		_spent.clear()
 		_frames.clear()
-		var stage := Stage.new("highland-reach", Vector2(2140, 1450))
-		if _options.army != "0":
+		var sea: bool = _options.ships != ""
+		if sea:
+			offset = ["0", "0"]
+		var stage := Stage.new("kestrel-sound", SEA) if sea else Stage.new("highland-reach", Vector2(2140, 1450))
+		var sail := Callable()
+		if sea:
+			stage.put("player", "hq", -5600, -2400)
+			stage.put("rival", "hq", -5600, 2400)
+			sail = stage.flotilla(_options.ships.to_int())
+		elif _options.army != "0":
 			stage.battlefield()
 		stage.explore("player")
 		if _options.hackers != "0":
@@ -68,6 +79,8 @@ func _run() -> void:
 		if _options.air != "0":
 			stage.scramble(_options.air.to_int(), Vector2(offset[0].to_float(), offset[1].to_float()))
 		stage.open(not quiet)
+		if sea:
+			sail.call()
 		var camera := Camera.new()
 		camera.size = Vector2(1600, 900)
 		camera.center = stage.middle + Vector2(offset[0].to_float(), offset[1].to_float())
@@ -90,6 +103,7 @@ func _run() -> void:
 			_time("buildings", field.estate.present.bind(events, clock, TICK))
 			_time("units", field.ranks.present.bind(events, clock, clock - TICK, TICK))
 			_time("aircraft", field.wing.present.bind(events, clock, TICK))
+			_time("ships", field.armada.present.bind(events, clock, TICK))
 			_time("fire", field.fire.present.bind(events, clock))
 			_time("wear", field.estate.settle.bind(clock))
 			_time("grips", field.grip.present.bind(field.signals, field.estate, clock))

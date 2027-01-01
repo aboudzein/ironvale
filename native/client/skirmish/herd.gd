@@ -100,6 +100,12 @@ func slide(stall: Stall, first: Transform3D, second: Transform3D) -> void:
 	stall.pens[1].rows.set_instance_transform(stall.slots[1], second)
 
 
+## Something with one mesh moves on, and nothing else about it has changed.
+func shift(stall: Stall, pose: Transform3D) -> void:
+	stall.poses[0] = pose
+	stall.pens[0].rows.set_instance_transform(stall.slots[0], pose)
+
+
 ## The last row moves into the gap. The same thing may own several rows of a pen.
 func leave(stall: Stall) -> void:
 	if not stall.inside:

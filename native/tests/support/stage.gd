@@ -180,3 +180,21 @@ func scramble(count: int, at := Vector2.ZERO) -> void:
 	for i in count:
 		var u := craft("player" if i % 2 else "rival", ["jet", "gunship", "jet", "drone"][i % 4], at.x - 560 + (i % 10) * 120, at.y - 300 + (i / 10) * 110)
 		u.merge({"flight": "circling", "left": 3500, "post": u.pos, "retreating": true, "max_hp": 1000000, "hp": 1000000 - (i % 4) * 230000}, true)
+
+
+## A fleet of both sides that sails up and down in the middle of the view and is hard to
+## sink. Every kind has as many, and each ship draws its wake. Needs open sea and, before
+## open(), a headquarters for each side. Returns what starts it, for after open().
+func flotilla(count: int) -> Callable:
+	var ships := []
+	for i in count:
+		var owner := "player" if i % 2 else "rival"
+		var u := unit(owner, ["boat", "lander", "submarine", "frigate"][(i / 2) % 4], -560 + (i % 8) * 160, -300 + (i / 8) * 150,
+			{"max_hp": 1000000, "hp": 1000000 - (i % 4) * 230000})
+		if u.kind == "submarine":
+			u.merge({"hidden": false, "shown": 1000000}, true)
+		ships.append(u)
+	return func() -> void:
+		for i in ships.size():
+			var way := Vector2(900 if i % 16 < 8 else -900, 120)
+			side(ships[i].owner).patrol([ships[i].id], ships[i].pos + way, ships[i].pos - way)

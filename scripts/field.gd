@@ -14,6 +14,7 @@ extends SceneTree
 ##   hackers how many of them have somebody inside, in `held`
 ##   air     how many aircraft fly in `swarm`, and army=0 leaves out the ground forces
 ##   water   1 shows nothing but water, until the sea of a map is drawn
+##   ships   how many of them sail in `regatta`
 ##   map     a bundled map id                         stats   1 prints the cost of a frame
 const Camera = preload("res://client/input/camera.gd")
 const Field = preload("res://client/skirmish/field.gd")
@@ -25,7 +26,7 @@ const STEP := 1.0 / 30.0
 ## Level ground with room for a whole base and ore beside it.
 const OPEN := {"highland-reach": Vector2(2140, 1450), "kestrel-sound": Vector2(9300, 3800)}
 var _options := {"scene": "base", "zoom": "0.97", "run": "1.0", "frames": "1", "gap": "6", "yaw": "0", "at": "0,0",
-	"map": "highland-reach", "stats": "0", "level": "2", "owner": "player", "hackers": "99", "air": "60", "army": "1", "water": "0", "launch": "0.6", "mark": "shipyard", "out": "user://field.png"}
+	"map": "highland-reach", "stats": "0", "level": "2", "owner": "player", "hackers": "99", "air": "60", "army": "1", "water": "0", "launch": "0.6", "mark": "shipyard", "ships": "40", "out": "user://field.png"}
 var _stage: Stage
 var _view := {}
 # Things that happen during the run, as [seconds, what].
@@ -884,6 +885,17 @@ func landing() -> void:
 	var game = _stage.game
 	_cues = [[0.3, func() -> void: print("load ", game.player.load(craft[0].id, walkers))],
 		[0.6, func() -> void: print("unload ", game.player.unload(craft[1].id, craft[1].pos))]]
+
+
+## A fleet under way, for the cost of wakes. Use map=kestrel-sound, and ships=0 for the
+## same sea without them.
+func regatta() -> void:
+	_stage.put("player", "hq", -5600, -2400)
+	_stage.put("rival", "hq", -5600, 2400)
+	var sail := _stage.flotilla(_options.ships.to_int())
+	_stage.explore("player")
+	_stage.open()
+	sail.call()
 
 
 ## Marks at the water. `mark` is the building in hand, or "unload" for a craft that is

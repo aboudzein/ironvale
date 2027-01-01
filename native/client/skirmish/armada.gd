@@ -41,8 +41,13 @@ const HARBOR := 130.0
 const OPEN := 420.0
 const ACROSS := 1.0 / Camera.UNITS
 const DOWN := 1.0 / (Camera.UNITS * Terrain.ASPECT)
+## No ship gets this far in a tick, in map units and squared.
+const LEAP := 80.0 * 80.0
 ## One that just sails is looked at closely on one frame in so many.
 const SELDOM := 4
+## The swell and the guns are worked out on one frame in so many, and on every one for a
+## moment after a shot. In between a ship only moves on, and keeps its trim.
+const TRIMS := 3
 ## Foam: seconds between two links of it, and how far each is laid ahead. Slower than
 ## this, in metres a second, a hull leaves nothing on the water.
 const LINKS := 0.3
@@ -56,6 +61,7 @@ class Vessel:
 	var id := 0
 	var unit: Dictionary
 	var kind := ""
+	var swing := 1.5
 	var own := true
 	var style := ""
 	var stall: Herd.Stall
@@ -65,6 +71,11 @@ class Vessel:
 	var spot := Vector2.ZERO
 	var at := Vector3.ZERO
 	var yaw := 0.0
+	# Where it is turning to, how it lies in the water, and since when nobody looked.
+	var angle := 0.0
+	var heading := 0.0
+	var trim := Transform3D.IDENTITY
+	var waited := 0.0
 	# Metres and radians a second, both smoothed.
 	var speed := 0.0
 	var turn := 0.0
@@ -110,6 +121,9 @@ var _leaving: Array[Vessel] = []
 var _fleet: Array[Dictionary] = []
 var _strength := -1
 var _newest := 0
+var _turned := 0.0
+var _ticked := false
+var _blend := 1.0
 var _frame := 0
 var _sight := Transform2D.IDENTITY
 var _window := Rect2()
@@ -162,6 +176,9 @@ func present(events: Array, clock: float, dt: float) -> void:
 		_muster()
 	if not _fleet.is_empty() or not _vessels.is_empty():
 		_look()
+		_turned = 1.0 - exp(-5.0 * dt)
+		_ticked = ranks.ticked
+		_blend = ranks.blend
 		for unit in _fleet:
 			_follow(unit, clock, dt)
 	for i in range(_leaving.size() - 1, -1, -1):
@@ -201,6 +218,7 @@ func _launch(unit: Dictionary) -> Vessel:
 	ship.id = unit.id
 	ship.unit = unit
 	ship.kind = unit.kind
+	ship.swing = SWING.get(unit.kind, 1.5)
 	ship.own = unit.owner == "player"
 	ship.style = "vale" if ship.own else "cinder"
 	ship.before = unit.pos
@@ -208,6 +226,8 @@ func _launch(unit: Dictionary) -> Vessel:
 	ship.spot = unit.pos
 	ship.at = Vector3(unit.pos.x * ACROSS, WATER, unit.pos.y * DOWN)
 	ship.yaw = Bores.yaw(unit.angle)
+	ship.angle = unit.angle
+	ship.heading = ship.yaw
 	ship.phase = fposmod(unit.id * 0.618034, 1.0) * 20.0
 	ship.risen = _depth(unit)
 	ship.swell = _swell(unit.pos)
@@ -226,9 +246,9 @@ func _drawn(kind: String, style: String) -> Array[Herd.Pen]:
 
 func _follow(unit: Dictionary, clock: float, dt: float) -> void:
 	var ship: Vessel = _vessels.get(unit.id)
-	if ranks.ticked or ship == null:
+	if _ticked or ship == null:
 		# Nothing of a ship is touched before this has been asked.
-		if not Eyes.see(_game, unit):
+		if unit.owner != "player" and not Eyes.see(_game, unit):
 			if ship:
 				_vanish(ship, clock)
 			return
@@ -237,26 +257,38 @@ func _follow(unit: Dictionary, clock: float, dt: float) -> void:
 			_vessels[unit.id] = ship
 		else:
 			# A loaded game or a sudden placement must not slide across the map.
-			ship.before = unit.pos if Terrain.distance(ship.after, unit.pos) > 90.0 else ship.after
-			ship.after = unit.pos
-	ship.spot = ship.before.lerp(ship.after, ranks.blend)
-	var was := ship.yaw
-	var most: float = SWING.get(ship.kind, 1.5) * dt
-	ship.yaw += clampf(angle_difference(ship.yaw, Bores.yaw(unit.angle)) * (1.0 - exp(-5.0 * dt)), -most, most)
-	ship.at.x = ship.spot.x * ACROSS
-	ship.at.z = ship.spot.y * DOWN
-	if dt > 0.0:
-		var ease := 1.0 - exp(-2.5 * dt)
-		ship.turn = lerpf(ship.turn, (ship.yaw - was) / dt, ease)
+			var pos: Vector2 = unit.pos
+			ship.before = pos if ship.after.distance_squared_to(pos) > LEAP else ship.after
+			ship.after = pos
+			if unit.angle != ship.angle:
+				ship.angle = unit.angle
+				ship.heading = Bores.yaw(ship.angle)
+	var spot := ship.before.lerp(ship.after, _blend)
+	ship.spot = spot
+	ship.at = Vector3(spot.x * ACROSS, WATER, spot.y * DOWN)
+	ship.waited += dt
+	var turning := 0.0
+	if ship.yaw != ship.heading and dt > 0.0:
+		var most: float = ship.swing * dt
+		turning = clampf(angle_difference(ship.yaw, ship.heading) * _turned, -most, most)
+		ship.yaw += turning
+		turning /= dt
+	if (dt == 0.0 or ((_frame + ship.id) % TRIMS and clock - ship.shot > 0.5)) and ship.stall.inside and not ship.veiled:
+		herd.shift(ship.stall, Transform3D(Basis(Vector3.UP, ship.yaw), ship.at) * ship.trim)
+		return
+	if ship.waited > 0.0:
+		var ease := 1.0 - exp(-2.5 * ship.waited)
+		ship.turn = lerpf(ship.turn, turning, ease)
 		ship.speed = lerpf(ship.speed, unit.speed * ACROSS if unit.moving else 0.0, ease)
-	if (_frame + unit.id) % SELDOM == 0 or ship.veiled:
+	if (_frame + ship.id) % (SELDOM * TRIMS) < TRIMS or ship.veiled:
 		_tend(ship, unit)
 	if ship.veiled:
 		_calm(ship, clock)
 		_clear(ship, clock)
 		herd.leave(ship.stall)
 		return
-	_work(ship, unit, clock, dt)
+	_work(ship, unit, clock, ship.waited)
+	ship.waited = 0.0
 	_pose(ship, clock, 0.0)
 	if clock >= ship.due or ship.crest == null:
 		_foam(ship, clock)
@@ -345,7 +377,7 @@ func _calm(ship: Vessel, clock: float) -> void:
 func _smoke(ship: Vessel, clock: float) -> void:
 	var burns := 0 if ship.health >= HURT or ship.risen < 0.4 else (2 if ship.health < SINKING else 1)
 	var places := Ships.points(ship.kind, "smoke")
-	var lies := place(ship, clock)
+	var lies := ship.stall.poses[0]
 	if burns != ship.burns:
 		_clear(ship, clock)
 		ship.burns = burns
@@ -374,7 +406,8 @@ func _pose(ship: Vessel, clock: float, sunk: float) -> void:
 	visited += 1
 	var time := clock + ship.phase
 	var kick := 1.0 - smoothstep(0.0, 0.2, clock - ship.shot)
-	ship.stall.poses[0] = place(ship, clock, sunk)
+	ship.trim = Ships.lie(ship.kind, ship.speed, ship.turn, ship.health, sunk, ship.swell * ship.risen, time)
+	ship.stall.poses[0] = Transform3D(Basis(Vector3.UP, ship.yaw), ship.at) * ship.trim
 	ship.stall.motion = Ships.motion(ship.kind, ship.aim, ship.tool, kick, ship.risen, ship.cargo, ship.health)
 	# The lamps and the radar go by the clock the field gives all rows.
 	herd.enter(ship.stall)
