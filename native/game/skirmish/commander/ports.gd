@@ -160,8 +160,11 @@ static func patrol(s, state: Dictionary) -> void:
 		if u.retreating or u.kind == "lander":
 			continue
 		var frigate: bool = u.kind == "frigate"
-		if u.order.type != "hold" and not (frigate and u.order.type == "guard" and u.id != sea.get("escort", {}).get("id") \
-				and u.id not in sea.get("mission", {}).get("ids", [])):
+		# Automatic repairs return the ship to guard its old post.
+		# A ship promised to an attack or a crossing keeps that order.
+		if u.id == sea.get("escort", {}).get("id") or u.id in sea.get("mission", {}).get("ids", []):
+			continue
+		if u.order.type != "hold" and not ((frigate or u.kind == "boat") and u.order.type == "guard"):
 			continue
 		var reach := 1050 if u.kind == "boat" else 1450
 		var start: Vector2 = bank.pos + bank.normal * 390 / Terrain.GROUND

@@ -21,6 +21,7 @@ func _initialize() -> void:
 	_air_budget()
 	_refits()
 	_warnings()
+	_resume_patrol()
 	_submerging()
 	_battery()
 	_gun_range()
@@ -217,6 +218,27 @@ func _warnings() -> void:
 		report["in"] -= 1
 		check(ai.next_attack() == report, "Keep the announced hull and target")
 	check(hull.order.type == "attack" and hull.order.target == rig.id, "The promised submarine sails")
+
+
+func _resume_patrol() -> void:
+	Terrain.use_map(Terrain.decode(Bay.data))
+	var g := _bay()
+	var s = g.rival
+	g.structure(s, "shipyard", EAST, PI)
+	var boat := g.spawn(s, "boat", Vector2(3020, 2190))
+	g.refresh(s, true)
+	boat.hp = 25
+	s.orders.enabled = true
+	g.update(1)
+	check(boat.retreating and boat.order.type == "repair", "A wounded Patrol Boat goes to the slip")
+	g.update(16)
+	check(boat.hp == boat.max_hp and boat.order.type == "guard", "The crew returns a repaired boat to its old post")
+	var state := {"sea": {"shipyard": EAST, "mission": {"ids": [boat.id]}}}
+	Ports.patrol(s, state)
+	check(boat.order.type == "guard", "Keep a ship assigned to a mission at its station")
+	state.sea.erase("mission")
+	Ports.patrol(s, state)
+	check(boat.order.type == "patrol", "Resume the circuit after repairs")
 
 
 func _submerging() -> void:
