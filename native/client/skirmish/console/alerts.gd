@@ -47,7 +47,7 @@ func hear(c, events: Array) -> void:
 	var reported := {}
 	for event: Dictionary in events:
 		if event.type == "alert" and event.kind == "lost":
-			reported[event.id] = true
+			reported[event.get("id", 0)] = true
 		if event.type in ["destroy", "collapse", "truck_lost"]:
 			fallen[event.get("id", 0)] = event.get("kind", "truck")
 	for event: Dictionary in events:
@@ -104,13 +104,11 @@ static func _detail(c, event: Dictionary) -> String:
 			if thing.get("max_hp", 0) > 0:
 				return "%d%% health left" % ceili(100.0 * thing.hp / thing.max_hp)
 		"blocked":
-			return str(thing.get("why", "")) if str(thing.get("why", "")) != "" else "Something is in the way"
+			return str(thing.get("why", "")) if str(thing.get("why", "")) != "" else "Check exit and rally point"
 		"ready":
 			if thing.get("level", 1) > 1 and thing.has("stats"):
 				return "Now at level %d" % thing.level
 			return "Construction finished" if thing.has("stats") else "Waiting for orders"
-		"lost":
-			return "Can be rebuilt" if thing.has("at") and _yard(c) else "Destroyed"
 	return ""
 
 
@@ -126,6 +124,8 @@ func draw(c) -> void:
 		var note: Dictionary = notes[i]
 		var left := LIFE - age(note)
 		var ruin := _ruin(c, note)
+		if note.kind == "lost":
+			note.detail = "Can be rebuilt" if ruin else "Destroyed"
 		var r := Rect2(14, y, ROW.x, ROW.y)
 		var hover: bool = r.has_point(h.pointer)
 		if hover:

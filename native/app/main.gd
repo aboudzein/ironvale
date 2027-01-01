@@ -179,7 +179,7 @@ func _report(events: Array) -> void:
 		match event.type:
 			"rally_blocked": _notify("Rally blocked    •    " + event.text, true)
 			"automatic": hud.record_order(event.text)
-			"blocked": _notify("Exit blocked    •    Clear the doorway" if game is Skirmish else "Factory exit blocked    •    Move vehicles away from the doors", true)
+			"blocked": _notify("Route blocked    •    Clear the exit or move the rally point" if game is Skirmish else "Factory exit blocked    •    Move vehicles away from the doors", true)
 			"capture": _notify("Lookout secured    •    Permanent radar coverage")
 			"pickup": _notify("Supply cache recovered    +%d credits" % event.amount)
 			"breach": _notify("Headquarters hit    −%d HP" % event.amount, true)

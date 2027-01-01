@@ -9,7 +9,7 @@ const Ledger = preload("res://client/skirmish/console/ledger.gd")
 const Rulebook = preload("res://client/skirmish/console/rulebook.gd")
 const TOPICS := [
 	["BUILD", "Pick a card or press 1–9, then click scouted ground. Shift repeats, Esc cancels. [ and ] turn pages. U upgrades a site or refits a unit."],
-	["POWER AND CREWS", "Keep power above demand. O sets the order of cuts. Yards add builders. Districts provide crew. C opens the ledger."],
+	["POWER AND CREWS", "Keep power above demand. O sets the order of cuts. Yards add builders. Housing provides crew. C opens the ledger."],
 	["INCOME", "Keep a short, safe route to ore. The refinery pays when a truck unloads. L marks future building sites for standing orders."],
 	["TRAIN", "B cycles through Barracks and Vehicle Works. Pick a unit card to train. Right-click the ground to set a rally point."],
 	["SELECT", "Click or drag a box. Shift toggles members. Double-click a unit for its kind in view. G selects the army, T selects Vanguard."],
