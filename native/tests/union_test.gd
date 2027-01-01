@@ -4,6 +4,7 @@ const Legacy = preload("res://game/skirmish/legacy.gd")
 const Routes = preload("res://game/navigation.gd")
 const Save = preload("res://game/skirmish/save.gd")
 const Commander = preload("res://game/skirmish/commander/commander.gd")
+const Siege = preload("res://game/skirmish/commander/siege.gd")
 const Industry = preload("res://game/skirmish/commander/industry.gd")
 const Weapon = preload("res://game/skirmish/jobs/weapon.gd")
 const Terrain = preload("res://game/terrain.gd")
@@ -30,6 +31,7 @@ func _initialize() -> void:
 	_column()
 	_checkpoint()
 	_inherited()
+	_wings()
 	_lakeside()
 	_services()
 	print("Union command: %d passed, %d failed" % [passed, failed])
@@ -227,6 +229,42 @@ func _raids() -> void:
 	_check(ai._target(s, ai.state.need) == refinery.id, "An exposed refinery attracts an opening raid")
 	ai.state.sortie = 1
 	_check(ai._target(s, ai.state.need) == hq.id, "Replacement refineries cannot distract a full column forever")
+
+
+func _wings() -> void:
+	var g := Game.new({"rival_size": "medium"})
+	var s := g.rival
+	g.update(16)
+	var ai: Commander = s.commander
+	var st: Dictionary = ai.state
+	g.player.declare_war()
+	st.sortie = 2
+	_check(Siege.active(s, st), "Use a second approach after two failed attacks")
+	var hq: Dictionary = s.scouted[st.goal]
+	var battery: Dictionary = s.scouted.values().filter(func(b): return b.kind == "power")[0]
+	_check(Siege._battery(s, hq, battery.pos) == battery, "Silence a working plant first")
+	var wounded := hq.duplicate()
+	wounded.hp = 1000
+	_check(not Siege._battery(s, wounded, battery.pos), "Stay on a damaged headquarters")
+	st.target = st.goal
+	st.wave = s.units.map(func(u): return u.id)
+	st.initial = st.wave.size()
+	st.forming = true
+	st.launched = g.tick
+	st.messengers.clear()
+	Siege.assemble(g, s, st, ai._send)
+	_check(st.wings[0].pos != st.wings[1].pos and st.wings[0].ids and st.wings[1].ids,
+			"Both columns have a different approach")
+	var data: Dictionary = bytes_to_var(var_to_bytes(Save.capture(g)))
+	var copy := Save.restore(data, func(_game, _side): return Commander.new())
+	_check(copy != null, "Save both columns before dispatch")
+	if copy:
+		g.events.clear()
+		g.update(5)
+		copy.update(5)
+		_check(g.events == copy.events and Save.capture(g) == Save.capture(copy), "Both columns resume exactly")
+	data.rival.commander.wings[1].ids = data.rival.commander.wings[0].ids
+	_check(not Save.restore(data, func(_game, _side): return Commander.new()), "Reject a unit assigned to both columns")
 
 
 func _lakeside() -> void:

@@ -1,6 +1,7 @@
 extends RefCounted
 ## Spend from the live ledger. An unstarted site is just a reservation.
 const Buildings = preload("res://game/catalogs/structures.gd")
+const Siege = preload("siege.gd")
 const Units = preload("res://game/catalogs/units.gd")
 const Terrain = preload("res://game/terrain.gd")
 const RESTORE := ["power", "refinery", "factory", "barracks", "district", "yard",
@@ -119,7 +120,8 @@ static func step(s, state: Dictionary) -> void:
 		return
 	# Spend surplus beyond the next replacement and training bill on
 	# range. Never interrupt a march, emergency defence or withdrawal.
-	if s.credits >= 2350 and s.alloy >= 26 and not state.danger:
+	var late := Siege.active(s, state)
+	if s.credits >= (1350 if late else 2350) and s.alloy >= 26 and not state.danger:
 		for u in s.units:
 			if u.kind == "siege" and u.level < 3 and not u.moving and not u.refitting \
 					and not u.retreating and u.id not in state.wave:
@@ -135,6 +137,10 @@ static func step(s, state: Dictionary) -> void:
 	if state.counter:
 		goals.siege += 3
 		goals.tank = 0 if small else 1
+	if late:
+		# Leave crew and cash for heavy guns. Engineers follow the
+		# assault and can take abandoned structures under observation.
+		goals = {"siege": 17 if state.limit == 22 else 10, "engineer": 2, "scout": 1}
 	for kind in goals:
 		if counts.get(kind, 0) >= goals[kind]:
 			continue

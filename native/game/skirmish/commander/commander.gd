@@ -2,6 +2,7 @@ extends RefCounted
 ## Only public map landmarks, the side's own records and its observations
 ## enter the plan. Orders in transit are part of the checkpoint too.
 const Buildings = preload("res://game/catalogs/structures.gd")
+const Siege = preload("siege.gd")
 const Base = preload("base.gd")
 const Industry = preload("industry.gd")
 const Terrain = preload("res://game/terrain.gd")
@@ -35,6 +36,8 @@ func restore(data: Dictionary) -> bool:
 	if plan.has("opening") and (not plan.opening is int or plan.opening < 1 or plan.opening > plan.sites.size()):
 		return false
 	if plan.has("threat") and (not plan.threat is Vector2 or not Terrain.inside(plan.threat)):
+		return false
+	if data.has("wings") and not Siege.valid(data.wings):
 		return false
 	if not plan.get("index") is int or plan.index < 0 or plan.index >= Base.POINTS \
 			or not plan.get("best") is float or not is_finite(plan.best) or not plan.get("ore") is Array:
@@ -173,6 +176,7 @@ func _observe(g, s) -> void:
 	var nearest := 850.0 if state.plan.has("threat") else 650.0
 	var danger := {}
 	var artillery := {}
+	var visible := []
 	for b in s.scouted.values():
 		if s.sees(b.pos):
 			if not state.goal and not state.seen.has(b.id) and not b.fort:
@@ -187,6 +191,8 @@ func _observe(g, s) -> void:
 		if c.kind == "truck":
 			state.truck = {"id": c.id, "pos": c.pos, "at": g.tick}
 			continue
+		if c.id:
+			visible.append(c)
 		if c.kind == "siege" and state.wave:
 			artillery = c
 		var d := Terrain.distance(c.pos, hq.pos)
@@ -211,6 +217,8 @@ func _observe(g, s) -> void:
 			state.need = _strength(g) + (2 if state.limit == 22 else 0)
 			state.failed = false
 	if g.phase != "combat" or s.strike_ticks:
+		return
+	if Siege.active(s, state) and Siege.strike(s, visible, state):
 		return
 	if danger and s.sees(danger.pos):
 		s.strike(danger.pos)
@@ -366,11 +374,16 @@ func _field(g, s) -> void:
 	if state.limit > 8 and s.crew_total - s.crew_used < 3 and siege.size() >= 4 and not s.builders_used \
 			and not s.buildings.any(func(b): return "siege" in b.queue):
 		state.need = mini(state.need, siege.size())
-	state.target = _target(s, siege.size())
+	var late := Siege.active(s, state)
+	if late:
+		state.need = Siege.strength(s, state, siege.size())
+	state.target = state.goal if late else _target(s, siege.size())
 	if not state.target:
 		state.reason = "Scout likely headquarters sites"
 		return
 	state.reason = "Gather siege vehicles to break " + (state.counter if state.counter else "the perimeter")
+	if late:
+		state.reason = "Reserve crew and upgrade siege vehicles for a two-sided assault"
 	if g.phase != "combat" or g.tick < state.rest or siege.size() < state.need:
 		return
 	state.wave = siege
@@ -385,8 +398,11 @@ func _field(g, s) -> void:
 	state.raid.clear()
 	var target: Dictionary = s.scouted[state.target]
 	state.commit = 0
+	state.erase("wings")
 	state.forming = state.limit > 8 and target.kind == "hq"
-	if state.forming:
+	if late:
+		Siege.assemble(g, s, state, _send)
+	elif state.forming:
 		state.approach = _approach(g, s, target.pos)
 		_send(state.wave, 0, state.approach)
 	else:
@@ -442,12 +458,17 @@ func _fight(g, s, scouts: Array) -> void:
 	var battered: bool = state.wave.size() * 3 < state.initial
 	if state.target and s.scouted[state.target].hp < 1200:
 		battered = false
+	if state.get("wings"):
+		battered = state.wave.size() <= 1 and state.wave.size() * 6 < state.initial and \
+				state.target and s.scouted[state.target].hp * 2 >= s.scouted[state.target].max_hp
 	if not state.target or battered or g.tick - state.launched > 14400:
 		state.reason = "Withdraw the survivors and regroup"
 		_send(state.wave + state.raid, 0, state.plan.apron)
 		state.wave.clear()
 		return
-	if state.forming:
+	if state.get("wings"):
+		Siege.press(g, s, state, _send)
+	elif state.forming:
 		state.reason = "Assemble on the weaker flank"
 		var ready := 0
 		for p in state.last_positions.values():
