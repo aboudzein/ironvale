@@ -19,6 +19,7 @@ func _initialize() -> void:
 	_perimeter()
 	_ports()
 	_air_budget()
+	_refits()
 	_warnings()
 	_submerging()
 	_battery()
@@ -168,6 +169,26 @@ func _air_budget() -> void:
 	check(not st.sea.has("shipyard"), "Do not buy a second front as soon as the runway opens")
 	Ports.observe(s, st, [{"kind": "boat"}], true)
 	check(st.sea.has("shipyard") and st.sea.get("sighted"), "Air answers a visible fleet without waiting")
+
+
+func _refits() -> void:
+	Terrain.use_map(Terrain.decode(Bay.data))
+	var g := Game.new({"style": "shadow"})
+	var s = g.rival
+	var ai: Commander = s.commander
+	for site in [["power", -260], ["refinery", 0], ["factory", 260]]:
+		if not s.buildings.any(func(b): return b.kind == site[0]):
+			g.structure(s, site[0], ai.state.plan.apron + Vector2(-420, site[1]))
+	var craft := g.spawn(s, "lander", EAST + Vector2.LEFT * 240)
+	var aboard := g.spawn(s, "siege", craft.pos)
+	aboard.inside = craft.id
+	craft.aboard.append(aboard.id)
+	var waiting := g.spawn(s, "siege", ai.state.plan.apron)
+	g.refresh(s, true)
+	s.credits = 9000
+	s.alloy = 200
+	Industry.step(s, ai.state)
+	check(waiting.refitting and not aboard.refitting, "A siege vehicle aboard must not hold up the refits ashore")
 
 
 func _warnings() -> void:

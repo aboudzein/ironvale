@@ -305,7 +305,7 @@ static func step(s, state: Dictionary) -> void:
 	if s.credits >= threshold and s.alloy >= 26 and (not state.danger or contested):
 		for u in s.units:
 			if u.kind == "siege" and u.level < (2 if contested and s.credits < 1350 else 3) and not u.moving and not u.refitting \
-					and not u.retreating and u.id not in state.wave and u.id not in state.get("sea", {}).get("troops", []):
+					and not u.inside and not u.retreating and u.id not in state.wave and u.id not in state.get("sea", {}).get("troops", []):
 				if state.has("countdown") and state.countdown <= Refit.DURATION[u.level - 1]:
 					continue
 				s.refit(u.id)
