@@ -149,9 +149,10 @@ func present(events: Array, clock: float, dt: float) -> void:
 						craft.boarding[event.id] = clock + ranks.WADES * 0.9
 			"launched":
 				# It has slid down the slip, and the water makes room.
-				if _game.sees(event.pos):
+				var unit: Dictionary = _game.find(event.id)
+				if unit and _game.sees(event.pos) and _game.shows(unit):
 					var at := Camera.ground(event.pos, WATER)
-					var out: Vector3 = Basis(Vector3.UP, Bores.yaw(_game.find(event.id).get("angle", 0.0))).z
+					var out: Vector3 = Basis(Vector3.UP, Bores.yaw(unit.angle)).z
 					for side: float in [-1.0, 1.0]:
 						fire.splash(at + out * side * 0.22, clock, 0.5)
 			"destroy":

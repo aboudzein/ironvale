@@ -31,7 +31,7 @@ func _initialize() -> void:
 
 
 func _run() -> void:
-	for test: Callable in [_kinds, _sail, _sink, _secret, _dive, _hold, _still, _shore, _slip, _battery, _plots, _wakes, _torpedo, _ramp, _fleet]:
+	for test: Callable in [_kinds, _sail, _sink, _secret, _secret_launch, _dive, _hold, _still, _shore, _slip, _battery, _plots, _wakes, _torpedo, _ramp, _fleet]:
 		test.call()
 		await process_frame
 	print("Armada: %d passed, %d failed" % [_passed, _failed])
@@ -462,4 +462,25 @@ func _fleet() -> void:
 		unit.merge({"moving": true, "path": [unit.pos + Vector2(400, 0)], "destination": unit.pos + Vector2(400, 0)}, true)
 	_play(stage, field, 1.5)
 	_check(field.armada.herd.count() == 4 and field.armada.herd.rows() == 40, "40 ships take %d calls" % field.armada.herd.count())
+	field.free()
+
+
+## A submerged launch in visible water is still private.
+func _secret_launch() -> void:
+	var stage := _sea()
+	stage.unit("player", "frigate", -200, 0)
+	var sub := stage.unit("rival", "submarine", 60, 40)
+	stage.open()
+	var g := stage.game
+	var field := _raise(stage)
+	_play(stage, field, TICK)
+	_check(g.sees(sub.pos) and not g.shows(sub), "The slip is visible and its submarine is not")
+	var before := _picture(field)
+	g.event(g.rival, "launched", g.describe(sub))
+	_play(stage, field, TICK)
+	_check(_picture(field) == before, "A hidden submarine splashes on launch")
+	var boat := g.spawn(g.player, "boat", sub.pos)
+	g.event(g.player, "launched", g.describe(boat))
+	_play(stage, field, TICK)
+	_check(field.fire.count() > 0 or field.estate.wear.air.count() > 0, "A launch in sight needs its splash")
 	field.free()
