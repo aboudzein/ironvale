@@ -44,6 +44,61 @@ static func forward(s, state: Dictionary) -> bool:
 	return s.game.time >= 1680 and not state.plan.has("threat") and active(s, state)
 
 
+# Read a gun's own route after its departure order has taken effect.
+# A straight line to the objective can put the rally point in the sea.
+static func rendezvous(s, state: Dictionary) -> Vector2:
+	if state.wave.size() < 3:
+		return Vector2.INF
+	var center: Vector2 = s.scouted.get(state.goal, s.scouted[state.target]).pos
+	for u in s.units:
+		if u.id not in state.wave or u.kind != "siege" or not u.path or Terrain.distance(u.pos, center) < LONG_APPROACH:
+			continue
+		var guns := Base.ground_guns(s)
+		for radius in [1450, 2100, 2450]:
+			var path := Routes.approach(u.pos, u.path, center, radius)
+			if not path:
+				continue
+			var p: Vector2 = path.back()
+			if absf(Terrain.distance(p, center) - radius) > 5 or Terrain.blocked(p, 160):
+				continue
+			if guns.any(func(b): return Terrain.distance(p, b.pos) < b.stats.range + 320):
+				continue
+			return p
+		break
+	return Vector2.INF
+
+
+static func gather(g, s, state: Dictionary, send: Callable) -> bool:
+	if g.tick - state.launched == 60:
+		var post := rendezvous(s, state)
+		if post.is_finite():
+			state.march = {"post": post, "until": g.tick + 135 * 60}
+			send.call(state.wave, 0, post)
+	if not state.has("march"):
+		return false
+	var post: Vector2 = state.march.post
+	var close := 0
+	for p in state.last_positions.values():
+		if Terrain.distance(p, post) < 360:
+			close += 1
+	if close:
+		state.march.until = mini(state.march.until, g.tick + 50 * 60)
+	if close * 6 < state.wave.size() * 5 and g.tick < state.march.until:
+		state.reason = "Gather the column outside the perimeter"
+		return true
+	state.erase("march")
+	if state.get("wings") and state.forming:
+		for wing in state.wings:
+			send.call(wing.ids.filter(func(id): return id in state.wave), 0, wing.pos)
+		state.deployed = g.tick
+	elif state.forming:
+		state.approach = post
+		state.deployed = g.tick
+	else:
+		send.call(state.wave, state.target, s.scouted[state.target].pos)
+	return false
+
+
 static func staging(plan: Dictionary, hq: Vector2, opposite := false) -> Vector2:
 	var rear: Vector2 = ((plan.apron - hq) * Terrain.GROUND).normalized()
 	for turn in [-1.15, -0.9, -1.45, -0.65, -0.4]:
@@ -360,7 +415,7 @@ static func press(g, s, state: Dictionary, send: Callable) -> void:
 			for id in wing.ids:
 				if state.last_positions.has(id) and Terrain.distance(state.last_positions[id], wing.pos) < 430:
 					ready += 1
-		if ready * 4 < state.wave.size() * 3 and g.tick - state.launched < 4200:
+		if ready * 4 < state.wave.size() * 3 and g.tick - state.get("deployed", state.launched) < 4200:
 			return
 		state.forming = false
 		if reserve(s, state) and g.time >= 1200 and not state.get("hook"):

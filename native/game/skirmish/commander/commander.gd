@@ -76,6 +76,11 @@ func restore(data: Dictionary) -> bool:
 		return false
 	if plan.has("battery") and (not plan.battery is Vector2 or not Terrain.inside(plan.battery)):
 		return false
+	if data.has("march") and (not Terrain.coastal or not data.march is Dictionary \
+			or not data.march.get("post") is Vector2 or not Terrain.inside(data.march.post) or not data.march.get("until") is int):
+		return false
+	if not data.get("deployed", 0) is int:
+		return false
 	if data.has("wings") and not Siege.valid(data.wings):
 		return false
 	if not plan.get("index") is int or plan.index < 0 or plan.index >= Base.POINTS \
@@ -581,6 +586,8 @@ func _field(g, s) -> void:
 	state.last_positions.clear()
 	state.initial = state.wave.size()
 	state.launched = g.tick
+	state.erase("march")
+	state.erase("deployed")
 	state.erase("route_retry")
 	state.sortie += 1
 	state.raid.clear()
@@ -678,6 +685,7 @@ func _fight(g, s, scouts: Array) -> void:
 		state.erase("wings")
 		state.commit = 0
 		state.forming = false
+		state.erase("march")
 		state.target = _target(s, state.wave.size())
 		if state.target:
 			_send(state.wave, state.target, s.scouted[state.target].pos)
@@ -700,6 +708,8 @@ func _fight(g, s, scouts: Array) -> void:
 		_send(state.wave + state.raid, 0, state.plan.apron)
 		state.wave.clear()
 		return
+	if Terrain.coastal and Siege.gather(g, s, state, _send):
+		return
 	# A failed route or a lost secondary target can leave one member
 	# idle. Do not interrupt staging, a firing line or orders in flight.
 	if not state.forming and not state.commit and not state.messengers:
@@ -717,7 +727,7 @@ func _fight(g, s, scouts: Array) -> void:
 		for p in state.last_positions.values():
 			if Terrain.distance(p, state.approach) < 420:
 				ready += 1
-		if ready * 4 >= state.wave.size() * 3 or g.tick - state.launched > 5400:
+		if ready * 4 >= state.wave.size() * 3 or g.tick - state.get("deployed", state.launched) > 5400:
 			state.forming = false
 			var hq: Vector2 = s.scouted[state.target].pos
 			var flank: Vector2 = ((state.approach - hq) * Terrain.GROUND).normalized()
