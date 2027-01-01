@@ -2,7 +2,7 @@ extends SceneTree
 ## Writes Skirmish saves with the game it runs on, for later versions to open.
 ## Run it once on each released commit and keep the files:
 ##
-##   godot --headless --path native --script "$PWD/scripts/keep-saves.gd" -- "$PWD/native/tests/fixtures/skirmish-012"
+##   godot --headless --path native --script "$PWD/scripts/keep-saves.gd" -- "$PWD/native/tests/fixtures/skirmish-013"
 ##
 ## The releases suite opens every save in every such folder.
 const Commander = preload("res://game/skirmish/commander/commander.gd")
@@ -21,6 +21,7 @@ func _initialize() -> void:
 	_keep("ceasefire", _ceasefire())
 	_keep("jobs", _jobs())
 	_keep("signals", _signals())
+	_keep("wings", _wings())
 	_map("twin-lakes")
 	_keep("late", _late())
 	quit()
@@ -147,6 +148,68 @@ func _jobs() -> Game:
 	return g
 
 
+## Aircraft of both sides in every state: on their pads, being armed, on patrol, in
+## the middle of a bombing pass, in a fight and circling without a pad, with bombs in
+## the air.
+func _wings() -> Game:
+	var g := Game.new({"seed": 21, "rival_size": "medium", "style": "air"})
+	var s := g.player
+	var v := g.rival
+	var mind = v.commander
+	v.commander = null
+	for side in g.sides:
+		_supply(g, side)
+		for kind in ["power", "power", "power", "district", "district", "district", "radar", "barracks", "factory"]:
+			_raise(side, kind, 3 if kind in ["power", "district"] else 1)
+	var ours := _raise(s, "airfield", 3)
+	var theirs := _raise(v, "airfield", 2)
+	_raise(v, "flak")
+	_raise(s, "flak")
+	_raise(s, "skyguard", 2)
+	for kind in ["jet", "jet", "jet", "jet", "gunship"]:
+		s.train(ours.id, kind)
+	for kind in ["jet", "jet", "gunship", "drone"]:
+		v.train(theirs.id, kind)
+	g.update(170)
+	s.train(ours.id, "drone")
+	g.update(15)
+	for pair in [[s, v], [v, s]]:
+		for b in pair[1].buildings:
+			if b.id not in pair[0].scouted:
+				Fog.remember(pair[0], b)
+	s.declare_war()
+	var of := func(side, kind: String) -> Array: return side.units.filter(func(u): return u.kind == kind).map(func(u): return u.id)
+	var site := func(side, kind: String) -> Dictionary: return side.buildings.filter(func(b): return b.kind == kind and b.ready)[0]
+	var jets: Array = of.call(s, "jet")
+	var home: Vector2 = g.find(s.hq).pos
+	var say := func(what: String, error: String) -> void:
+		if error:
+			print("  no %s: %s" % [what, error])
+	say.call("raid", v.attack(of.call(v, "jet") + of.call(v, "gunship"), site.call(s, "power").id))
+	say.call("watch", v.guard(of.call(v, "drone"), home))
+	say.call("patrol", s.patrol(of.call(s, "drone"), home + Vector2(700, 0), home + Vector2(0, 700)))
+	say.call("first pair", s.attack([jets[0], jets[1]], site.call(v, "refinery").id))
+	say.call("gunship", s.guard(of.call(s, "gunship"), home + Vector2(900, 200)))
+	s.orders.change("auto/cover/2")
+	s.mark(site.call(v, "power").id)
+	# One of the pair has dropped half its bombs, and the Union has just lost its pads.
+	for i in 3600:
+		g.update(Game.TICK)
+		if jets.any(func(id): return g.find(id) and g.find(id).run.get("dropped", 0) >= 3):
+			break
+	Weapon.hit(g, theirs, 999999, s.hq)
+	Weapon.resolve(g)
+	g.update(Game.TICK * 2)
+	v.commander = mind
+	var states := {}
+	for u in g.units:
+		if u.layer == "air":
+			var key := "%s %s%s" % [u.owner, u.flight, " in its pass" if u.run else ""]
+			states[key] = states.get(key, 0) + 1
+	print("  ", states, ", shots ", g.shots.map(func(shot): return shot.weapon))
+	return g
+
+
 ## Hackers of both sides in each other's bases, one of them about to be traced,
 ## while a Lab works, freight is on the road and a veil hides part of the base.
 func _signals() -> Game:
@@ -157,13 +220,7 @@ func _signals() -> Game:
 	var mind = v.commander
 	v.commander = null
 	for side in g.sides:
-		side.credits = 90000
-		side.alloy = 400
-		# Somebody has to look at the ground before anything can stand on it.
-		for i in 4:
-			g.spawn(side, "scout", _clear(g, g.find(side.hq).pos + Vector2.from_angle(TAU * i / 4.0) * 700.0 / Terrain.GROUND))
-		g.refresh(side, true)
-		g.update(0.1)
+		_supply(g, side)
 		for kind in ["power", "power", "district", "district", "radar", "barracks", "factory"]:
 			_raise(side, kind, 3 if kind in ["power", "district"] else 1)
 	var lab := _raise(s, "lab")
@@ -234,6 +291,17 @@ func _signals() -> Game:
 			print("  %s %d: %s %s, work %.2f, trace %.2f" % [side.id, h.id, h.op, h.state, h.work, h.trace])
 	v.commander = mind
 	return g
+
+
+## Money for everything, and somebody who looks at the ground before anything can
+## stand on it.
+func _supply(g: Game, side) -> void:
+	side.credits = 90000
+	side.alloy = 400
+	for i in 4:
+		g.spawn(side, "scout", _clear(g, g.find(side.hq).pos + Vector2.from_angle(TAU * i / 4.0) * 700.0 / Terrain.GROUND))
+	g.refresh(side, true)
+	g.update(0.1)
 
 
 ## Where a straight wall fits.
