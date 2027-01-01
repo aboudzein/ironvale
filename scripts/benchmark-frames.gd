@@ -12,6 +12,10 @@ extends SceneTree
 ## With offscreen=1 it draws without needing a visible window, for a locked or
 ## sleeping screen. Every frame is then read back, which waits for the graphics
 ## card to finish and adds the time to copy a whole picture. A real frame costs less.
+##
+## pictures=FOLDER saves the last frame of every row, to see what was measured.
+## A frame that takes four times as long as the others gets a line of its own with
+## what the game was doing.
 const Camera = preload("res://client/input/camera.gd")
 const Commands = preload("res://client/skirmish/commands.gd")
 const Field = preload("res://client/skirmish/field.gd")
@@ -21,6 +25,7 @@ const WARM := 90
 const VIEWS := {"normal": 0.97, "close": 2.2, "far": 0.3}
 var _frames := 600
 var _offscreen := false
+var _pictures := ""
 
 
 class Packs extends RefCounted:
@@ -34,6 +39,8 @@ func _initialize() -> void:
 	for argument in OS.get_cmdline_user_args():
 		if argument.begins_with("frames="):
 			_frames = maxi(1, argument.trim_prefix("frames=").to_int())
+		if argument.begins_with("pictures="):
+			_pictures = argument.trim_prefix("pictures=")
 		_offscreen = _offscreen or argument == "offscreen=1"
 	_run.call_deferred()
 
@@ -73,6 +80,10 @@ func _measure(label: String, war: bool, zoom: float, sidebar: bool) -> void:
 	hud.visible = sidebar
 	var frames := PackedFloat64Array()
 	var script := PackedFloat64Array()
+	var notes := []
+	var said := []
+	var work := 0.0
+	var before := _resources()
 	var last := Time.get_ticks_usec()
 	var warm := mini(WARM, _frames)
 	for i in warm + _frames:
@@ -85,20 +96,40 @@ func _measure(label: String, war: bool, zoom: float, sidebar: bool) -> void:
 		last = now
 		# The game never simulates more than a twentieth of a second at once.
 		var step := minf(passed / 1000.0, 0.05)
+		var now_held := _resources()
+		if i >= warm:
+			notes.append([passed, i - warm, work, said, now_held[0] - before[0], (now_held[1] - before[1]) / 1048576.0])
+		before = now_held
 		game.update(step)
 		var events: Array = game.events.duplicate()
+		said = events.map(func(e): return e.type)
 		game.events.clear()
 		hud.console.hear(events)
 		field.present(orders.view, events, step)
 		hud.fog_texture = field.shroud.texture
 		hud.queue_redraw()
+		work = (Time.get_ticks_usec() - now) / 1000.0
 		if i >= warm:
 			frames.append(passed)
-			script.append((Time.get_ticks_usec() - now) / 1000.0)
+			script.append(work)
+	if _pictures:
+		if _offscreen:
+			RenderingServer.force_draw(false)
+		else:
+			await RenderingServer.frame_post_draw
+		DirAccess.make_dir_recursive_absolute(_pictures)
+		root.get_texture().get_image().save_png(_pictures.path_join(label.replace(",", "").replace(" ", "-") + ".png"))
 	frames.sort()
 	script.sort()
 	var middle := frames[frames.size() / 2]
 	print("%-22s %8.2f %8.2f %8.2f %8.2f %8d" % [label, middle, frames[int(frames.size() * 0.95)], frames[-1], script[script.size() / 2], roundi(1000.0 / middle)])
+	for note: Array in notes:
+		if note[0] > middle * 4.0:
+			print("  frame %d took %.1f ms, %.1f of it script, after %s, %+d resources, %+.1f MB on the card" % [note[1], note[0], note[2], note[3], note[4], note[5]])
 	hud.free()
 	field.free()
 	await process_frame
+
+
+func _resources() -> Array:
+	return [int(Performance.get_monitor(Performance.OBJECT_RESOURCE_COUNT)), Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED)]
