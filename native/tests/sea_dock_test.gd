@@ -6,6 +6,7 @@ func _initialize() -> void:
 	for owner in ["player", "rival"]:
 		_queue(owner)
 		_retreat(owner)
+		_crossing_repairs(owner)
 		_loss(owner)
 	_capture()
 	_launches()
@@ -96,6 +97,43 @@ func _retreat(owner: String) -> void:
 	g.refresh(s, true)
 	check(not s.repair(craft.id) and s.load(craft.id, [s.vanguard]) and s.unload(craft.id, pos)
 			and craft.id in b.dock and craft.retreating, "Boarding and landing respect the retreat line")
+
+
+func _crossing_repairs(owner: String) -> void:
+	var g := _bay()
+	var s := g.side(owner)
+	var west := owner == "player"
+	var yard := g.structure(s, "shipyard", Vector2(WEST.x if west else EAST.x, 2270), 0 if west else PI)
+	var craft := g.spawn(s, "lander", Vector2(1900 if west else 3250, 2870))
+	var tank := g.spawn(s, "tank", Vector2(1400 if west else 3800, 2870))
+	g.refresh(s, true)
+	s.orders.enabled = true
+	check(not s.load(craft.id, [tank.id]), "Board before setting out")
+	g.update(9)
+	check(not s.unload(craft.id, Vector2(3450 if west else 1700, 2870)), "Set a course for the far shore")
+	var home := Save.restore(Save.capture(g))
+	if not home:
+		check(false, "Save before the crossing")
+		return
+	var near: Dictionary = home.find(craft.id)
+	near.hp = 25
+	home.update(1)
+	check(near.retreating and near.aboard == [tank.id], "Turn back with passengers when the berth is nearer")
+	g.update(7)
+	craft.hp = 25
+	g.update(1)
+	check(craft.order.type == "unload" and craft.aboard == [tank.id] and not yard.dock, "Finish the shorter crossing first")
+	var copy := Save.restore(Save.capture(g))
+	if not copy:
+		check(false, "Save the wounded craft on its way to the beach")
+		return
+	var manual := Save.restore(Save.capture(g))
+	check(not manual.side(owner).repair(craft.id) and manual.find(craft.id).retreating, "Manual repairs override the landing")
+	g.events.clear()
+	g.update(6)
+	copy.update(6)
+	check(not craft.aboard and not tank.inside and craft.retreating and yard.dock == [craft.id], "Unload before returning for repairs")
+	check(g.events == copy.events and Save.capture(g) == Save.capture(copy), "Resume the same landing and return after a save")
 
 
 func _loss(owner: String) -> void:

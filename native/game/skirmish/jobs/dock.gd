@@ -4,6 +4,7 @@ extends RefCounted
 const Terrain = preload("res://game/terrain.gd")
 const Units = preload("res://game/catalogs/units.gd")
 const Movement = preload("../movement.gd")
+const Routes = preload("../routes.gd")
 const Pads = preload("pads.gd")
 const Harbor = preload("harbor.gd")
 const WAIT := "Waiting for the repair slip"
@@ -69,6 +70,11 @@ static func dispatch(g, s, u: Dictionary, automatic := false) -> String:
 	for b in yards:
 		var path := _berth(g, b, u, b.dock.is_empty())
 		if path:
+			# Keep the ramp order when the passengers are closer to land
+			# than the ship is to its assigned berth. Compare the actual
+			# legs around islands. A manual recall always takes priority.
+			if automatic and u.order.type == "unload" and u.aboard and Routes.length_from(u.pos, u.path) < Routes.length_from(u.pos, path):
+				return ""
 			_sail(g, b, u, path, automatic)
 			b.dock.append(u.id)
 			return ""
