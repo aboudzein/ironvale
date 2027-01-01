@@ -165,11 +165,11 @@ func present(events: Array, clock: float, dt: float) -> void:
 					_lose(event, clock)
 			"airborne":
 				var riser: Craft = _crafts.get(event.id)
-				if riser:
+				if riser and _game.sees(event.pos):
 					wear.air.burst("puff", riser.at, clock, 1.1, event.id, Color("b9b1a070"))
 			"landed":
 				var guest: Craft = _crafts.get(event.id)
-				if guest:
+				if guest and _game.sees(event.pos):
 					wear.air.burst("puff", guest.at, clock, 0.9, event.id, Color("b9b1a088"))
 	if _game.units.size() != _strength or (_strength > 0 and _game.units[-1].id != _newest):
 		_muster()

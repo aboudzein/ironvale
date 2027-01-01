@@ -30,7 +30,7 @@ func _initialize() -> void:
 
 
 func _run() -> void:
-	for test: Callable in [_smooth, _rollout, _asleep, _fog, _turret, _pass, _missiles, _shot_down, _dry, _sides, _still, _many, _marks]:
+	for test: Callable in [_smooth, _rollout, _asleep, _fog, _hidden_pad, _turret, _pass, _missiles, _shot_down, _dry, _sides, _still, _many, _marks]:
 		await test.call()
 		await process_frame
 	print("Wing: %d passed, %d failed" % [_passed, _failed])
@@ -407,3 +407,20 @@ func _marks() -> void:
 			most = maxi(most, field.marks._brush.calls)
 		_check(most > 0 and most <= 16, "The marks of sixty aircraft take %d calls" % most)
 	field.free()
+
+
+func _hidden_pad() -> void:
+	for owner in ["rival", "player"]:
+		var set := _base(3, owner)
+		var stage: Stage = set.stage
+		var jet := stage.based(set.home, "jet", 0)
+		stage.open()
+		var field := _raise(stage)
+		_play(stage, field, TICK * 3)
+		var air = field.estate.wear.air
+		for event in ["airborne", "landed"]:
+			var before: int = air.count()
+			Pads.signal_event(stage.game, jet, event)
+			_play(stage, field, TICK)
+			_check((air.count() > before) == (owner == "player"), "%s dust at the %s Airfield" % [event, owner])
+		field.free()
