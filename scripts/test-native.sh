@@ -46,6 +46,7 @@ suites=(
   models
   library
   fort
+  freight_veil
   grounds
   city
   large_city
