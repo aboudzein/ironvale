@@ -76,6 +76,7 @@ func _run() -> void:
 	hud.sound_available = true
 	root.add_child(hud)
 	await _quiet()
+	await _pictures()
 	await _building()
 	await _camera()
 	await _hover()
@@ -85,6 +86,7 @@ func _run() -> void:
 	await _menus()
 	await _next_game()
 	await _arrows()
+	await _aside()
 	await _truth()
 	await _numbers()
 	await _wires()
@@ -180,7 +182,7 @@ func _quiet() -> void:
 			drawn += times
 		most = maxi(most, drawn)
 	var drawn := _since(before)
-	var wanted := {"markers": 10, "forces": 10, "muster": 10, "bases": 5, "hint": 5}
+	var wanted := {"markers": 10, "forces": 10, "bases": 5, "hint": 5}
 	for part in drawn:
 		_check(drawn[part] == wanted.get(part, 0), "A quiet second draws %s %d times" % [part, drawn[part]])
 	_check(most <= 4, "One quiet frame draws %d parts" % most)
@@ -191,6 +193,78 @@ func _quiet() -> void:
 		before = _counts()
 		await _frames(60)
 		_check(_since(before).panel == 0, "%d quiet buildings are drawn %d times" % [sites.size(), _since(before).panel])
+
+
+# --- Pictures --------------------------------------------------------------------
+
+## How often each part was painted into the picture that keeps it.
+func _paintings() -> Dictionary:
+	var counts := {}
+	for part in hud.console.stack._parts:
+		if part.picture:
+			counts[String(part.name)] = part.picture.made
+	return counts
+
+
+func _painted(before: Dictionary) -> Dictionary:
+	var now := _paintings()
+	for part in before:
+		now[part] -= before[part]
+	return now
+
+
+func _pictures() -> void:
+	await _open(StandIn.new("base"))
+	var before := _paintings()
+	await _frames(60)
+	var painted := _painted(before)
+	for part in painted:
+		_check(painted[part] == {"forces": 10, "bases": 5}.get(part, 0), "A quiet second paints %s %d times" % [part, painted[part]])
+	_check(painted.size() == 16, "%d parts are kept as pictures" % painted.size())
+	# In a battle a picture is painted with every drawing of its part, in the same
+	# frame, and never for any other reason.
+	var stage := Stage.new("highland-reach", Vector2(2140, 1450))
+	stage.battlefield()
+	stage.open(true)
+	await _open(stage.game)
+	hud.view.sites = [stage.game.player.buildings[3].id]
+	await _frames(3)
+	var most := 0
+	var late := 0
+	for i in 120:
+		var drawn := _counts()
+		before = _paintings()
+		if i == 40:
+			hud.console.open("military")
+		await _play(stage.game, 1)
+		drawn = _since(drawn)
+		painted = _painted(before)
+		# A new portrait paints all of them, and once more in the next frame.
+		if painted.values().min() > 0:
+			continue
+		late += int(painted.keys().any(func(part): return painted[part] != drawn[part]))
+		most = maxi(most, painted.values().reduce(func(sum, n): return sum + n, 0)) if i != 40 else most
+	_check(late == 0, "In %d frames a picture was not painted with its part" % late)
+	_check(most <= 7, "One frame of a battle paints %d pictures" % most)
+	# A new window paints everything at once in its own pixels, and once more for
+	# the portraits that are painted in that same frame.
+	before = _paintings()
+	hud.size = Vector2(1900, 1200)
+	hud.camera.size = hud.size
+	var corner := Vector2i((hud.size * hud.get_viewport().get_final_transform().get_scale()).ceil())
+	await _frame()
+	_check(_painted(before).values().min() == 1 and _painted(before).values().max() == 1, "A new size should paint every picture once")
+	for part in hud.console.stack._parts:
+		if part.picture:
+			_check(Rect2i(Vector2i.ZERO, corner).encloses(part.picture._pixels), "The picture of %s leaves the window" % part.name)
+	_check(hud.console.stack.get_node("frame").picture._pixels.end == corner, "The frame should reach the corner of the window")
+	before = _paintings()
+	await _frame()
+	_check(_painted(before).values().min() == 1, "The pictures should be painted again once the portraits are there")
+	await _frame()
+	before = _paintings()
+	await _frame()
+	_check(_painted(before).values().reduce(func(sum, n): return sum + n, 0) <= 4, "And then they should be left alone")
 
 
 func _building() -> void:
@@ -434,6 +508,37 @@ func _arrows() -> void:
 	scout.free()
 
 
+## An arrow that would lie on the alerts or on the hackers at work steps aside.
+func _aside() -> void:
+	var scout := Scout.new()
+	root.add_child(scout)
+	var g := Skirmish.new({"commander": false, "seed": 5})
+	g.player.credits = 9000
+	await _open(g)
+	var yard := g.structure(g.player, "bureau", Terrain.START[0] + Vector2(-700, 900))
+	g.refresh(g.player, true)
+	for i in 3:
+		g.alert("ready", yard)
+		hud.console.hear([{"type": "alert", "side": "player", "kind": ["ready", "attack", "blocked"][i], "id": yard.id, "pos": yard.pos}])
+	for i in 4:
+		g.Hack.create(g, g.player, yard.id, 0)
+		g.player.hackers[i].merge({"op": "investigate", "target": g.rival.hq, "state": "breaking", "work": 0.1}, true)
+	var tank: Dictionary = g.spawn(g.rival, "tank", Terrain.START[0])
+	var near := 0
+	for i in 24:
+		# Around the field, so that every edge has its turn.
+		hud.camera.center = Terrain.START[0] + Vector2.from_angle(TAU * i / 24) * 1500
+		tank.pos = Terrain.START[0] + Vector2(200, 0)
+		await _frames(7)
+		for region in hud.regions:
+			if region[1].begins_with("jump/"):
+				near += 1
+				for place: Rect2 in [hud.console.alerts.place(), hud.console.Tray.place(hud.console)]:
+					_check(not place.intersects(region[0]), "An arrow lies on %s with the field at %d degrees" % [place, i * 15])
+	_check(near >= 12, "Only %d arrows were there to look at" % near)
+	scout.free()
+
+
 # --- All at once -----------------------------------------------------------------
 
 func _menus() -> void:
@@ -586,6 +691,9 @@ func _wires() -> void:
 			hud.view.hack = {"hacker": g.player.hackers[0].id, "op": "lock"}
 		elif pair[0] != "":
 			hud.view.sites = [g.of(pair[0]).id]
+		# Let the alerts arrive, or their clocks come along with them.
+		await _frame()
+		hud.console.alerts.advance(1.0)
 		for change in _signals(g):
 			change[1].call()
 			await _agree("%s on the %s tab after %s" % [pair[0] if pair[0] else "nothing", pair[1], change[0]])
@@ -688,12 +796,23 @@ func _desks() -> void:
 		await _play(g, 30)
 		_check(g.player.hackers[0].state == state, "The hacker is " + g.player.hackers[0].state)
 		var drawn := await _play(g, 60)
+		for part in ["below", "above"]:
+			_check(drawn[part] >= 15 and drawn[part] <= 17, "While %s, what runs %s the text moves %d times a second" % [state, part, drawn[part]])
 		for part in ["tray", "bench", "alerts"]:
-			_check(drawn[part] >= 10 and drawn[part] <= 15, "While %s, %s is drawn %d times a second" % [state, part, drawn[part]])
+			_check(drawn[part] <= 1, "While %s, a bar drags %d drawings of %s along" % [state, drawn[part], part])
 		for part in ["cards", "tabs", "frame", "stock", "dock", "land", "sight", "clocks"]:
 			_check(drawn[part] <= 2, "While %s, a trace drags %d drawings of %s along" % [state, drawn[part], part])
 		_check(drawn.reading <= 5, "While %s, the reading is drawn %d times a second" % [state, drawn.reading])
 		await _play(g, 420)
+	# Every place that counts down for a hacker says the same in the same frame.
+	var apart := 0
+	var places := 0
+	for i in 130:
+		await _play(g, 1)
+		var said: Array = hud.console.stack.get_node("above").texts.map(func(item): return item[0]).filter(func(text): return text is String and text.length() < 6 and text.left(1).is_valid_int())
+		places = maxi(places, said.size())
+		apart += int(said.any(func(text): return text != said[0]))
+	_check(places == 3 and apart == 0, "%d places count down, and %d times they differ" % [places, apart])
 	# The same seen from the plant they are in.
 	hud.view.sites = [mine.id]
 	await _play(g, 30)
