@@ -236,6 +236,7 @@ func look() -> void:
 func scan() -> void:
 	var us: String = side.id
 	var intel = game.intel
+	var traced: Variant = side.get("traced")
 	sighted = {}
 	hostiles = []
 	for u: Dictionary in game.units:
@@ -244,7 +245,7 @@ func scan() -> void:
 		if intel.visible(u.pos):
 			sighted[u.id] = true
 			hostiles.append(u)
-		elif game.detected(u.pos):
+		elif game.detected(u.pos) or (traced and traced.has(u.id)):
 			sighted[u.id] = false
 
 

@@ -82,7 +82,7 @@ func _init(console, hud, canvas: GDScript) -> void:
 	_part("land", 1, 0, 0, func(): Scope.land(c, _at.map), func(): return hud.fog_texture)
 	_part("sight", 1, 0, 0, func(): Scope.sight(c, _at.map), _lens)
 	_part("bases", 12, 5, 0, func(): Scope.bases(c, _at.map))
-	_part("forces", LOOK, 2, 0, func(): Scope.forces(c, _at.map))
+	_part("forces", LOOK, LOOK - 2, 0, func(): Scope.forces(c, _at.map))
 	_part("rings", 2, 0, 0, func(): Scope.rings(c, _at.map), func(): return Scope.pulse(c))
 	_part("stock", LOOK, 0, BASE, func(): Stock.draw(c, _at.stock), func(): return Stock.face(c))
 	_part("tabs", LOOK, 1, BASE | HAND, func(): Cards.tabs(c, _at.tabs), func(): return Cards.tabs_face(c))

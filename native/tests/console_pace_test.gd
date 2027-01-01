@@ -91,6 +91,7 @@ func _run() -> void:
 	await _desks()
 	await _intruder_left()
 	await _lost_reading()
+	await _signals_on_radar()
 	await _battle()
 	hud.free()
 	Rulebook.structures = Rulebook.Buildings
@@ -790,3 +791,35 @@ func _lost_reading() -> void:
 	await _frame()
 	_check(hud.console.readings().is_empty() and not _says("reading", "READING THE ENEMY"), "Stop displaying a reading when its target falls")
 	_check(not _region(key).has_area() and _says("tray", "destroyed"), "Show the reason for disconnecting in place of the leave button")
+
+
+func _signals_on_radar() -> void:
+	var stage := Stage.new("highland-reach", Vector2(2140, 1450))
+	stage.put("player", "hq", -1450, 0)
+	var plant := stage.put("player", "power", 0, 0)
+	stage.put("rival", "hq", 1500, 0)
+	var operator := stage.unit("rival", "operator", 670, 0)
+	stage.hacker(operator, "investigate", plant, "connected", 1.0, 0.99999)
+	stage.open()
+	var g := stage.game
+	g.update(TICK)
+	await _open(g)
+	_check(g.player.traced.has(operator.id) and not g.detected(operator.pos), "The trace alone reveals the operator")
+	_check(hud.console.sighted.get(operator.id) == false, "A traced operator should give a contact on the minimap")
+	g.update(10.0)
+	await _frames(6)
+	_check(not hud.console.sighted.has(operator.id), "The operator should disappear when the trace expires")
+	stage.put("player", "radar", -200, 230)
+	var veil := stage.put("rival", "veil", 820, 0)
+	stage.open()
+	g.rival.switch(veil.id)
+	await _frames(8)
+	_check(hud.console.sighted.has(operator.id), "Radar picks the operator up again")
+	g.rival.switch(veil.id)
+	var forces: int = _counts().forces
+	for frame in 6:
+		await _frame()
+		if _counts().forces > forces:
+			break
+	_check(_counts().forces == forces + 1 and not g.detected(operator.pos) and not hud.console.sighted.has(operator.id),
+			"A new minimap drawing must not use a contact from before the veil went up")
