@@ -24,6 +24,7 @@ func _initialize() -> void:
 			_lamps(level, style)
 			_bowls(level, style)
 			_dark(level, style)
+			_ruin(level, style)
 			_rounds(level, style)
 			_shots(level, style)
 			_plot("satellite", 0.90, level, style)
@@ -106,6 +107,19 @@ func _dark(level: int, style: String) -> void:
 		Library.animate(model, time, {"working": false, "ready": 0.5})
 		_check(_ways(model) == ways, "The bowls of a dark station turn")
 	_check(Library.rests(model, {"working": false}) and not Library.rests(model, {"working": true}), "A dark station asks for attention, or a working one stands still")
+	model.free()
+
+
+## The tower comes down, and no bowl may hang in the air above the ruin.
+func _ruin(level: int, style: String) -> void:
+	var model := Library.structure("satellite", level, style)
+	Library.animate(model, 5.0, {"working": true, "ready": 0.5})
+	var before := _ways(model)
+	Satellite.fall(model, 0.0)
+	_check(range(3).all(func(i: int) -> bool: return _ways(model)[i].angle_to(before[i]) < 0.002), "The bowls jump when the tower begins to fall")
+	Satellite.fall(model, 1.0)
+	for label in ["Dish0", "Dish1", "Dish2", "Crown"]:
+		_check(model.get_node(label).position.y < 0.40, "%s hangs in the air" % label)
 	model.free()
 
 
