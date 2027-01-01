@@ -49,6 +49,7 @@ static func deliver(g, t: Dictionary, manifest: Dictionary) -> void:
 	data.pos = t.pos
 	if data.way == "sell":
 		s.flows.sold += data.amount
-		Income.pay(g, s, "trade", data.amount, 0, data)
+		Income.deposit(s, data.amount, 0)
 	else:
-		Income.pay(g, s, "trade", 0, data.alloy, data)
+		Income.deposit(s, 0, data.alloy)
+	g.event(s, "trade", data)

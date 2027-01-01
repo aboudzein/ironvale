@@ -11,11 +11,15 @@ static func step(g, side) -> void:
 	side.per_minute = side.earned - side.history.front()
 
 
-static func pay(g, side, type: String, credits: int, alloy: int, data: Dictionary) -> void:
+static func deposit(side, credits: int, alloy: int) -> void:
 	side.earned += credits
 	side.per_minute = side.earned - side.history.front()
 	side.credits += credits
 	side.alloy += alloy
-	# A trade receipt also names the goods already paid at dispatch.
-	data.merge({"amount": credits, "alloy": alloy})
+
+
+static func pay(g, side, type: String, credits: int, alloy: int, data: Dictionary) -> void:
+	deposit(side, credits, alloy)
+	data.amount = credits
+	data.alloy = alloy
 	g.event(side, type, data)
