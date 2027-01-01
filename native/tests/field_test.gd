@@ -28,7 +28,7 @@ func _initialize() -> void:
 
 
 func _run() -> void:
-	for test: Callable in [_smooth, _pause, _fog, _capture, _walls, _losses, _cancel, _load, _people, _ghosts, _bunker, _battle, _match]:
+	for test: Callable in [_smooth, _rollout, _pause, _fog, _capture, _walls, _losses, _cancel, _load, _people, _ghosts, _bunker, _battle, _match]:
 		await test.call()
 		await process_frame
 	print("Field: %d passed, %d failed" % [_passed, _failed])
@@ -86,6 +86,24 @@ func _smooth() -> void:
 	_check(steps.all(func(step: float) -> bool: return absf(step - expected) < expected * 0.05),
 		"A tank stutters between ticks: %s" % [steps.slice(0, 8)])
 	_check(last.distance_to(Camera.ground(tank.pos)) < tank.speed * TICK * 1.1 / Camera.UNITS, "The drawn tank fell behind its own")
+	field.free()
+
+
+func _rollout() -> void:
+	var stage := Stage.new("highland-reach", OPEN)
+	stage.put("player", "hq", 350, 0)
+	stage.put("player", "power", 0, -270)
+	stage.put("player", "factory", 0, 0, 2, {"queue": ["tank"], "progress": [0.98]})
+	stage.open()
+	var field := _raise(stage)
+	_play(stage, field, 0.7)
+	_check(stage.game.units.size() == 1, "The factory should have finished a tank")
+	var tank: Dictionary = stage.game.units[0]
+	var actor := field.ranks.find(tank.id)
+	_check(actor.gate.is_finite(), "The tank should leave through the factory door")
+	_play(stage, field, 1.5)
+	_check(not actor.gate.is_finite() and actor.spot.is_equal_approx(tank.pos),
+		"A tank with no rally point stayed in the factory door")
 	field.free()
 
 

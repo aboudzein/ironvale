@@ -348,7 +348,8 @@ func _march(actor: Actor, unit: Dictionary, clock: float, dt: float, shown: bool
 	var kick := 1.0 - smoothstep(0.0, 0.20, age)
 	var pose := actor.pose
 	var motion := Color(actor.walked, kick, pace, 0.0)
-	var still: bool = pace < 0.01 and kick <= 0.0 and not unit.moving and absf(angle_difference(actor.aim, bearing)) < 0.002
+	var still: bool = pace < 0.01 and kick <= 0.0 and not unit.moving and not actor.gate.is_finite() \
+		and absf(angle_difference(actor.aim, bearing)) < 0.002
 	if not still or actor.parked.is_empty():
 		pose.turret.rotation = Vector3(0, actor.aim, 0)
 		RunningGear.rock(pose.body, pose.turret, actor.walked, pace, kick, clock + actor.phase)
