@@ -65,6 +65,14 @@ static func setup(g, site: Vector2) -> String:
 		choices = choices.filter(func(p): return Terrain.distance(home, p) >= floor_distance)
 	elif site == Rules.IDLE:
 		choices = _mining_starts(g, fallback, home)
+	# A near-tie on a coastal map can otherwise put the Union behind
+	# the passes, too far inland to contest the player's shore.
+	if Terrain.coastal and site == Rules.IDLE and Terrain.shore(home).distance <= 900:
+		var ports := choices.filter(func(p): return Terrain.shore(p).distance <= 900)
+		if ports:
+			choices = ports
+			if choices.size() == 1:
+				candidates.push_front(choices.front())
 	if choices.size() > 1:
 		candidates.push_front(choices[g.rng.randi_range(0, choices.size() - 1)])
 	var best := {}

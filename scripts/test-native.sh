@@ -48,6 +48,7 @@ suites=(
   union
   union_signals
   union_air
+  union_sea
   spacing
   vision
   targeting
