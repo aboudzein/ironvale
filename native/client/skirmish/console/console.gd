@@ -257,6 +257,8 @@ func cards() -> Array:
 
 ## What a number key presses: a unit while a producer is open, else a card.
 func card(slot: int) -> String:
+	# Selection and a number key may arrive between two draws.
+	look()
 	var b := line()
 	if not b.is_empty():
 		var units := Rulebook.trained(b.kind)
