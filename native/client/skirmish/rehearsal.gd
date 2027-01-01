@@ -295,6 +295,8 @@ func _aircraft() -> void:
 
 func _ship() -> void:
 	_herd(Ships.create("boat", Forge.BLUE), false)
+	# On the slip it is a model of its own.
+	Library.animate(_put(Library.structure("shipyard")), 1.0, {"working": true, "busy": "boat", "progress": 0.5})
 
 
 func _shade() -> void:
