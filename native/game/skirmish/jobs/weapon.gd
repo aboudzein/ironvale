@@ -183,7 +183,8 @@ static func resolve(g) -> void:
 		g.alert("lost", record)
 		if record.has("ready"):
 			var ruin := data.duplicate()
-			ruin.merge({"owner": side.id, "radius": record.radius, "angle": record.angle, "at": g.time})
+			ruin.merge({"owner": side.id, "radius": record.radius, "angle": record.angle,
+				"style": record.style, "work": record.work, "at": g.time})
 			g.ruins.append(ruin)
 			g.event(side, "collapse", data)
 			changed[side.id] = true

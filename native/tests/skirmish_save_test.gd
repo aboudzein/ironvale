@@ -46,6 +46,7 @@ func _initialize() -> void:
 	g.update(4.173)
 	_replay(g)
 	_combat()
+	_ruins()
 	print("Skirmish saves: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
 
@@ -125,3 +126,16 @@ func _combat() -> void:
 	check(s.dark.size() > 0 and farm.raising and bunker.mending and bunker.garrison.size() == 1, "Concurrent work and blackout")
 	check(g.shots.size() > 0 and not g.rival.scouted.is_empty(), "Projectile and scouting")
 	_replay(g)
+
+
+func _ruins() -> void:
+	var g := Game.new()
+	var b := g.structure(g.rival, "barracks", Terrain.START[0] + Vector2(0, 800), 0.0, false)
+	b.work = 0.375
+	Weapon.hit(g, b, 5000, g.player.hq)
+	Weapon.resolve(g)
+	var data := Save.capture(g)
+	var copy := Save.restore(data)
+	check(copy != null and copy.ruins[0].style == "cinder" and copy.ruins[0].work == b.work, "Preserve unfinished ruins")
+	data.ruins[0].work = NAN
+	check(Save.restore(data) == null, "Reject invalid collapse progress")

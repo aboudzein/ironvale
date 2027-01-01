@@ -158,6 +158,7 @@ static func transients(g, data: Dictionary) -> bool:
 			return false
 	for ruin in data.ruins:
 		if not record(ruin, 0, data.next_id) or g.find(ruin.id) or not number(ruin.get("at"), g.time - 60, g.time) \
+				or not number(ruin.get("work"), 0, 1) or ruin.get("style") != ("vale" if ruin.owner == "player" else "cinder") \
 				or Buildings.spec(ruin.kind).get("radius", -1) != ruin.get("radius"):
 			return false
 	return true
