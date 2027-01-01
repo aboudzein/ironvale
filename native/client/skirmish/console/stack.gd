@@ -78,6 +78,8 @@ var _bench
 var _arrows
 var _runners := []
 var _pointer := Vector2(-1, -1)
+var _down := false
+var _grip := Vector2(-1, -1)
 
 
 func _init(console, hud, canvas: GDScript) -> void:
@@ -219,6 +221,12 @@ func present() -> void:
 	var pointer: Vector2 = _hud.pointer if menu == "" else Vector2(-1, -1)
 	var moved := pointer != _pointer
 	_pointer = pointer
+	# A button is held while the pointer is still on what it went down on.
+	var down: bool = menu == "" and _hud.down.call()
+	if down and not _down:
+		_grip = pointer
+	var touched := down or _down
+	_down = down
 	var room := true
 	# A portrait is painted in the frame it is asked for, perhaps after the picture
 	# that shows it. Once more in the next one is enough.
@@ -234,6 +242,11 @@ func present() -> void:
 			var now: Rect2 = sheet.under(pointer)
 			if now != sheet.over or sheet.name == &"hint":
 				sheet.over = now
+				must = true
+		if touched:
+			var held: Rect2 = sheet.under(pointer) if down and sheet.under(_grip) == sheet.under(pointer) else Rect2()
+			if held != sheet.held:
+				sheet.held = held
 				must = true
 		if not must and not (news & sheet.heeds) and (_frame + sheet.turn) % sheet.every != 0 and not (sheet.owed and room):
 			continue

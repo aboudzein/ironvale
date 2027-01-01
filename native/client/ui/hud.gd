@@ -26,6 +26,8 @@ const HINTS := {
 	"keys": "Move the number keys to these cards",
 	"start": "Send the next wave    Space", "strike": "Bomb a wide area once per wave    Space"
 }
+## Whether the left button is held. A test has no mouse and answers for itself.
+var down := func() -> bool: return Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
 var has_save := false
 var slots: Array[Dictionary] = []
 var save_error := ""

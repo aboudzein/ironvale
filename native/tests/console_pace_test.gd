@@ -80,6 +80,7 @@ func _run() -> void:
 	await _building()
 	await _camera()
 	await _hover()
+	await _hold()
 	await _percentages()
 	await _clicks()
 	await _gone()
@@ -346,6 +347,41 @@ func _hover() -> void:
 	hud.pointer = Vector2(hud.size.x - 4, 300)
 	await _frame()
 	_check(_since(before).frame == 0, "The bare plate is not a button")
+
+
+## Holding a button down looks different from resting on it, and only there.
+func _hold() -> void:
+	await _open(StandIn.new("base"))
+	var card := _region("build/depot")
+	var cards = hud.console.stack.get_node("cards")
+	hud.pointer = card.get_center()
+	await _frame()
+	_check(cards.held == Rect2(), "Resting on a card is not holding it")
+	var down := [true]
+	hud.down = func() -> bool: return down[0]
+	var before := _counts()
+	await _frame()
+	_check(cards.held == card and _since(before).cards == 1, "A held card should sink in the same frame")
+	_check(_since(before).dock == 0 and _since(before).stock == 0, "Holding one card draws other parts")
+	hud.pointer = _region("build/district").get_center()
+	await _frame()
+	_check(cards.held == Rect2(), "The card next to it was never pressed")
+	hud.pointer = card.get_center()
+	await _frame()
+	_check(cards.held == card, "Coming back holds it again")
+	down[0] = false
+	before = _counts()
+	await _frame()
+	_check(cards.held == Rect2() and _since(before).cards == 1, "Letting go should show at once")
+	# Pressed on the field and dragged onto a card, it holds nothing.
+	hud.pointer = Vector2(300, 400)
+	await _frame()
+	down[0] = true
+	await _frame()
+	hud.pointer = card.get_center()
+	await _frame()
+	_check(cards.held == Rect2(), "A drag from the field presses a card")
+	hud.down = func() -> bool: return false
 
 
 ## A card, a panel and a row show one number, at any speed of the game.

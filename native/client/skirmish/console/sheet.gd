@@ -23,6 +23,8 @@ var shown: Variant
 var hints := []
 ## The button the pointer was on when this was last drawn.
 var over := Rect2()
+## The button that is being held down.
+var held := Rect2()
 ## How often it has been drawn, for tests and the benchmark.
 var drawn := 0
 ## What keeps running on this part while the rest stays as it is, below its picture
@@ -72,11 +74,24 @@ func _draw() -> void:
 	pointer = hud.pointer if hud.menu == "" else NOWHERE
 	console.h = self
 	paint.call()
+	if held.has_area():
+		_press()
 	console.h = hud
 	over = under(pointer)
 	drawn += 1
 	if picture:
 		picture.reveal(not _blank)
+
+
+## A held button sinks in: darker, with the shadow of the plate around it. The map
+## is a place to point at and not a button.
+func _press() -> void:
+	if regions.any(func(region): return region[0] == held and region[1] == "minimap"):
+		return
+	draw_rect(held, Color(0, 0, 0, 0.3))
+	gradient(Rect2(held.position, Vector2(held.size.x, minf(9, held.size.y * 0.5))), Color(0, 0, 0, 0.6), Color(0, 0, 0, 0))
+	draw_rect(Rect2(held.position, Vector2(2, held.size.y)), Color(0, 0, 0, 0.35))
+	draw_rect(Rect2(held.position.x, held.end.y - 1, held.size.x, 1), Color(1, 1, 1, 0.22))
 
 
 ## Every part with something to show writes a word, and an empty one doesn't.
