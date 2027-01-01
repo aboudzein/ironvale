@@ -1,0 +1,214 @@
+extends RefCounted
+## Everything the console knows about a building or unit comes through here.
+## Cards, tooltips, panels and pages never name a kind, so a new rules file is
+## enough to appear on all of them. Tests hand in books of their own.
+const Sidebar = preload("res://client/ui/sidebar.gd")
+const Buildings = preload("res://game/catalogs/structures.gd")
+const Soldiers = preload("res://game/catalogs/units.gd")
+const TABS := ["city", "military", "defense"]
+const LEVELS := 3
+const VOWELS := "AEIOU"
+static var structures = Buildings:
+	set(book):
+		structures = book
+		_kept.clear()
+static var units = Soldiers:
+	set(book):
+		units = book
+		_kept.clear()
+## Lists that stay the same for as long as the books do. They are read many times
+## a frame, and the registries sort on every call.
+static var _kept := {}
+
+
+static func spec(kind: String) -> Dictionary:
+	return structures.spec(kind)
+
+
+static func name(kind: String) -> String:
+	var found := spec(kind)
+	if found.is_empty():
+		found = units.spec(kind)
+	return found.get("name", kind.capitalize())
+
+
+## The cards of a tab in order. A gate shares the card of the wall it goes in,
+## and a kind without a price, such as the headquarters, is never for sale.
+static func cards(tab: String) -> Array:
+	return _keep("cards/" + tab, _deal.bind(tab))
+
+
+static func _keep(key: String, make: Callable) -> Array:
+	if not _kept.has(key):
+		_kept[key] = make.call()
+	return _kept[key]
+
+
+static func _deal(tab: String) -> Array:
+	var list := []
+	var wall := -1
+	for kind in structures.ids(tab):
+		var rules := spec(kind)
+		if rules.price <= 0:
+			continue
+		if rules.jobs.has("gate") and wall >= 0:
+			list[wall].append(kind)
+			continue
+		if rules.jobs.has("wall"):
+			wall = list.size()
+		list.append([kind])
+	return list
+
+
+static func longest() -> int:
+	var most := 0
+	for tab in TABS:
+		most = maxi(most, cards(tab).size())
+	return most
+
+
+static func priced() -> Array:
+	var list := []
+	for tab in TABS:
+		for card in cards(tab):
+			list.append_array(card)
+	return list
+
+
+## The group a building belongs to when power runs short.
+static func group(kind: String) -> String:
+	var rules := spec(kind)
+	if rules.has("group"):
+		return rules.group
+	for pair in [["weapon", "guns"], ["shield", "shields"], ["radar", "radar"], ["research", "research"], ["hack", "hackers"], ["trade", "trade"]]:
+		if rules.jobs.has(pair[0]):
+			return pair[1]
+	return "production"
+
+
+## Every kind with a second level, the headquarters included.
+static func raisable() -> Array:
+	var list := []
+	for tab in TABS:
+		list.append_array(structures.ids(tab).filter(func(kind): return structures.price(kind, 2) > 0))
+	return list
+
+
+static func producers() -> Array:
+	return _keep("producers", func(): return structures.ids().filter(func(kind: String) -> bool: return spec(kind).jobs.has("produce")))
+
+
+static func trained(kind: String) -> Array:
+	return spec(kind).get("jobs", {}).get("produce", {}).get("units", [])
+
+
+## Every unit a building can train, in the order of the buildings.
+static func soldiers() -> Array:
+	return _keep("soldiers", _enlist)
+
+
+static func _enlist() -> Array:
+	var list := []
+	for kind in producers():
+		for unit in trained(kind):
+			if unit not in list and not units.spec(unit).is_empty():
+				list.append(unit)
+	return list
+
+
+## A name that fits a card. A rules file may bring its own in `short`. Otherwise
+## the last word gives way first, because the first one tells buildings apart.
+static func short(kind: String, w: float, px: int) -> String:
+	var rules := spec(kind)
+	var words: PackedStringArray = str(rules.get("short", rules.get("name", kind))).to_upper().split(" ")
+	var order := range(words.size() - 1, -1, -1).filter(func(i): return words[i].length() > 6)
+	order.append_array(range(words.size()).filter(func(i): return i not in order))
+	for i in order:
+		var whole := words[i]
+		for length in range(whole.length(), 3, -1):
+			if Sidebar.span(" ".join(words), px) <= w:
+				return " ".join(words)
+			if whole[length - 2] not in VOWELS:
+				words[i] = whole.left(length - 1) + "."
+	return Sidebar.cut(" ".join(words), w, px)
+
+
+## The same name at the larger of two sizes, if either holds it whole.
+static func label(kind: String, w: float, px: int) -> Array:
+	var full := str(spec(kind).get("short", spec(kind).get("name", kind))).to_upper()
+	for size in [px, px - 1]:
+		if Sidebar.span(full, size) <= w:
+			return [full, size]
+	return [short(kind, w, px - 1), px - 1]
+
+
+# --- Numbers ---------------------------------------------------------------------
+
+## How a statistic reads. Power is stored as what a building draws.
+static func reading(key: String, value: Variant) -> String:
+	if value is Array:
+		return str(value.size())
+	if value is String:
+		return value.to_upper()
+	if value == 0:
+		return "–"
+	match key:
+		"power": return Sidebar.signed(-int(value))
+		"interval", "delay", "seconds", "lasts": return ("%.1f s" if value != roundf(value) else "%d s") % value
+		"rate": return "%d%%" % roundi(value * 100)
+	if value is float and value != roundf(value):
+		return "%.1f" % value
+	return Sidebar.grouped(roundi(value))
+
+
+## What one level adds to a number, or "" when nothing changes.
+static func gain(key: String, now: Variant, next: Variant) -> String:
+	if now is Array or now is String:
+		return ""
+	var by: float = next - now
+	if absf(by) < 0.005:
+		return ""
+	match key:
+		"power": return Sidebar.signed(-roundi(by))
+		"rate": return "+%d%%" % roundi(by * 100)
+	if by != roundf(by):
+		return "%+.1f" % by
+	return Sidebar.signed(roundi(by))
+
+
+## Less is better for waiting times. Everything else should rise.
+static func better(key: String, by: float) -> bool:
+	return by < 0 if key in ["power", "interval", "delay"] else by > 0
+
+
+## Named numbers for a card, a tooltip or a panel. `live` is a standing building.
+static func facts(kind: String, level := 1, live := {}) -> Array:
+	var rules := spec(kind)
+	var now: Dictionary = live.stats if live.has("stats") else structures.stats(kind, level)
+	var next: Dictionary = structures.stats(kind, level + 1) if live.has("stats") and level < LEVELS else {}
+	var list := []
+	for fact in rules.get("facts", []):
+		var key: String = fact[1]
+		if not now.has(key):
+			continue
+		var item := {"name": fact[0], "key": key, "value": reading(key, now[key])}
+		if key == "shield" and live.has("charge"):
+			item.value = "%d/%d" % [live.charge, now.shield]
+		if next.has(key):
+			item.gain = gain(key, now[key], next[key])
+			item.good = item.gain == "" or better(key, next[key] - now[key])
+		list.append(item)
+	return list
+
+
+static func seconds(amount: float) -> String:
+	var whole := ceili(amount)
+	return "%d:%02d" % [whole / 60, whole % 60] if whole >= 60 else "%d s" % whole
+
+
+## The missing buildings of a card, as the screen names them.
+static func needs(missing: Array, w: float, px: int) -> String:
+	if missing.is_empty():
+		return ""
+	var more := " +%d" % (missing.size() - 1) if missing.size() > 1 else ""
+	return short(missing[0], w - Sidebar.span(more, px), px) + more
