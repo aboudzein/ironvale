@@ -33,6 +33,7 @@ func _initialize() -> void:
 		_squad(id)
 	_line()
 	_hackers()
+	_projects()
 	_borrowed()
 	print("Ironvale model library: %d passed, %d failed" % [_passed, _failed])
 	quit(1 if _failed else 0)
@@ -154,6 +155,47 @@ func _hackers() -> void:
 			_check(_seen(model, "Ring*").is_empty() and screens.get_instance_shader_parameter("feed").z == 0.0, "A dark Bureau still shines")
 			model.free()
 	_check(not Library.rests(_kept("bureau"), {"working": true}), "The antennas would never turn")
+
+
+# Each project has a rig of its own, in the bay that its level opens.
+func _projects() -> void:
+	const PAIRS := [["mining", "armor"], ["loaders", "ghost"], ["grid", "barrels"]]
+	for style in ["vale", "cinder"]:
+		for level in [1, 2, 3]:
+			var model := Library.structure("lab", level, style)
+			_check(_seen(model, "Rig_*").is_empty() and _seen(model, "Gauge").is_empty(), "An idle Lab has a rig out")
+			var bays := []
+			for tier in 3:
+				for project: String in PAIRS[tier]:
+					var state := {"working": true, "project": project, "progress": 0.25}
+					Library.animate(model, 3.0, state)
+					var open: bool = tier < level
+					_check(_seen(model, "Rig_*") == (["Rig_" + project] if open else []), "Level %d shows %s for %s" % [level, _seen(model, "Rig_*"), project])
+					if not open:
+						continue
+					_check(not Library.rests(model, state), "%s would stand still" % project)
+					var gauge: Node3D = model.get_node("Gauge")
+					var early := gauge.scale.x
+					if project == PAIRS[tier][0]:
+						bays.append(gauge.position.x)
+					_check(gauge.position.x == bays[tier], "Both projects of a level belong in one bay")
+					# A hologram shimmers in its shader, and turns as well.
+					var before := _pose(model)
+					var stirred := false
+					for later in [3.3, 3.8, 4.4]:
+						Library.animate(model, later, state)
+						stirred = stirred or _moved(before, _pose(model)).any(func(name): return name.begins_with("Move_"))
+					_check(stirred, "The %s rig does not work" % project)
+					state.progress = 0.75
+					Library.animate(model, 3.0, state)
+					_check(gauge.scale.x > early * 2.5, "The board does not follow the progress of " + project)
+			for i in range(1, bays.size()):
+				_check(bays[i] > bays[i - 1], "Two levels share a bay")
+			Library.animate(model, 5.0, {"working": true, "project": ""})
+			var still := _pose(model)
+			Library.animate(model, 9.0, {"working": true, "project": ""})
+			_check(_seen(model, "Rig_*").is_empty() and _pose(model) == still and Library.rests(model, {"project": ""}), "An idle Lab is not at rest")
+			model.free()
 
 
 # One model of a kind, freed with the suite.
