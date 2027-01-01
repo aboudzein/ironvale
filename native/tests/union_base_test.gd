@@ -28,6 +28,8 @@ func _initialize() -> void:
 
 func _map(map: Dictionary) -> void:
 	Terrain.use_map(map)
+	if map.id in ["twin-lakes", "foundry-plains"]:
+		_flanks()
 	var homes: Array = [Rules.IDLE] + map.starts
 	if map.id == Terrain.DEFAULT_ID:
 		homes.append_array([Terrain.WORLD * Vector2(0.5, 0.4),
@@ -65,3 +67,19 @@ func _map(map: Dictionary) -> void:
 			g.fleet.plan(g)
 			for t in s.trucks:
 				_check(t.ore in Terrain.ORE, label + "stranded truck")
+
+
+func _flanks() -> void:
+	var seen := {}
+	for seed in [1, 2, 1]:
+		var g := Game.new({"seed": seed, "commander": false})
+		var hq: Vector2 = g.find(g.rival.hq).pos
+		if seen.has(seed):
+			_check(hq == seen[seed], "Same seed preserves starting site")
+		seen[seed] = hq
+		var p: Dictionary = g.player.trucks.front()
+		var r: Dictionary = g.rival.trucks.front()
+		var distance := Routes.length_from(p.dock, p.rig.path)
+		_check(absf(Routes.length_from(r.dock, r.rig.path) - distance) <= distance * 0.35,
+				"Comparable ore routes on " + Terrain.current.id)
+	_check(seen[1] != seen[2], "Both mining flanks in use on " + Terrain.current.id)

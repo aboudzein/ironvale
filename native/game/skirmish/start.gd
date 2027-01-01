@@ -6,6 +6,7 @@ const Rules = preload("res://game/rules.gd")
 const Buildings = preload("res://game/catalogs/structures.gd")
 const Deployment = preload("res://game/deployment.gd")
 const Routes = preload("res://game/navigation.gd")
+const Haul = preload("res://game/haul_routes.gd")
 const Commander = preload("commander/commander.gd")
 const Base = preload("commander/base.gd")
 
@@ -47,6 +48,19 @@ static func setup(g, site: Vector2) -> String:
 		for p in fallback:
 			if mining == (not Base.local_ore(p).is_empty()):
 				candidates.append(p)
+	# A tied pair of authored sites must not always favour the first flank.
+	var choices := []
+	for p in Terrain.current.starts:
+		if Terrain.distance(home, p) >= 1100 and Base.clear(p, 117, g.structures):
+			choices.append(p)
+	if choices:
+		choices.sort_custom(farther)
+		var farthest := Terrain.distance(home, choices.front())
+		choices = choices.filter(func(p): return is_equal_approx(Terrain.distance(home, p), farthest))
+	elif site == Rules.IDLE:
+		choices = _mining_starts(g, fallback, home)
+	if choices.size() > 1:
+		candidates.push_front(choices[g.rng.randi_range(0, choices.size() - 1)])
 	var best := {}
 	var launch := escort
 	for origin in candidates:
@@ -77,3 +91,29 @@ static func setup(g, site: Vector2) -> String:
 		g.rival.commander = Commander.new()
 		g.rival.commander.prepare(g, g.rival)
 	return ""
+
+# On a map without a second authored site compare actual one-way haul
+# lengths. The nearest ore can be across water, or right behind the dock.
+static func _mining_starts(g, ranked: Array, home: Vector2) -> Array:
+	var route := Haul.new(g.structures).plan(Terrain.START[4], Terrain.ORE)
+	if not route:
+		return []
+	var distance := Routes.length_from(route.dock, route.path)
+	var choices := []
+	var checked := 0
+	for p in ranked:
+		var ore := Base.local_ore(p)
+		if Terrain.distance(home, p) < 1100 or not ore or not Base.clear(p, 117, g.structures):
+			continue
+		if choices.any(func(q): return Terrain.distance(p, q) < 500):
+			continue
+		var layout := Base.opening(p, g.structures)
+		if not layout or layout.sites.size() != Base.OPENING.size():
+			continue
+		route = Haul.new(g.structures + layout.sites).plan(layout.sites[2].pos, Terrain.ORE)
+		if route and absf(Routes.length_from(route.dock, route.path) - distance) <= distance * 0.35:
+			choices.append(p)
+		checked += 1
+		if choices.size() >= 2 or checked >= 10:
+			break
+	return choices

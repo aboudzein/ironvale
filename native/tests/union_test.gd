@@ -4,6 +4,7 @@ const Legacy = preload("res://game/skirmish/legacy.gd")
 const Routes = preload("res://game/navigation.gd")
 const Save = preload("res://game/skirmish/save.gd")
 const Commander = preload("res://game/skirmish/commander/commander.gd")
+const Industry = preload("res://game/skirmish/commander/industry.gd")
 const Weapon = preload("res://game/skirmish/jobs/weapon.gd")
 const Terrain = preload("res://game/terrain.gd")
 var failed := 0
@@ -21,6 +22,8 @@ func _check(ok: bool, message: String) -> void:
 func _initialize() -> void:
 	_check(Game.new({"commander": false}).rival.commander == null, "Manual control")
 	_rebuild()
+	_exposed()
+	_raids()
 	_fog()
 	_replay()
 	_recall()
@@ -197,3 +200,29 @@ func _services() -> void:
 	g.player.declare_war()
 	g.update(4)
 	_check(factory.owner == "rival" and not g.find(engineer.id), "Capture a visible weakened works")
+
+
+func _exposed() -> void:
+	var g := Game.new({"commander": false})
+	var gun: Dictionary = g.player.buildings[1]
+	var site := {"pos": gun.pos + Vector2(250, 0)}
+	g.rival.scouted.clear()
+	_check(not Industry._exposed(g.rival, site), "Unknown gun cannot influence construction")
+	g.rival.scouted[gun.id] = gun.duplicate(true)
+	_check(Industry._exposed(g.rival, site), "Avoid rebuilding inside observed gun range")
+	g.rival.scouted[gun.id].working = false
+	_check(not Industry._exposed(g.rival, site), "A known power cut opens the site again")
+
+
+func _raids() -> void:
+	var g := Game.new({"style": "shadow"})
+	var s := g.rival
+	var ai: Commander = s.commander
+	var hq := g.find(g.player.hq)
+	var refinery: Dictionary = g.player.buildings[4].duplicate()
+	s.scouted = {hq.id: hq, refinery.id: refinery}
+	ai.state.plan.apron = hq.pos + Vector2.RIGHT * 1000
+	refinery.pos = ai.state.plan.apron
+	_check(ai._target(s, ai.state.need) == refinery.id, "An exposed refinery attracts an opening raid")
+	ai.state.sortie = 2
+	_check(ai._target(s, ai.state.need) == hq.id, "Replacement refineries cannot distract a full column forever")

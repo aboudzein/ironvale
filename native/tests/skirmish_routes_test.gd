@@ -3,11 +3,14 @@ const Game = preload("res://game/skirmish/skirmish.gd")
 const Routes = preload("res://game/skirmish/routes.gd")
 const Regions = preload("res://game/skirmish/regions.gd")
 const Terrain = preload("res://game/terrain.gd")
+var passed := 0
 var failed := 0
 
 
 func _check(ok: bool, label: String) -> void:
-	if not ok:
+	if ok:
+		passed += 1
+	else:
 		failed += 1
 		push_error(label)
 
@@ -15,7 +18,7 @@ func _check(ok: bool, label: String) -> void:
 func _initialize() -> void:
 	_connections()
 	_masks()
-	print("Skirmish route cache: %d failed" % failed)
+	print("Skirmish route cache: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
 
 

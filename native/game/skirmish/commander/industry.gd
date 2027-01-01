@@ -30,6 +30,16 @@ static func _power(s, plants: Array) -> void:
 			return
 
 
+static func _exposed(s, site: Dictionary) -> bool:
+	for b in s.scouted.values():
+		if not b.working or not b.jobs.has("weapon"):
+			continue
+		var d := Terrain.distance(b.pos, site.pos)
+		if d >= b.stats.get("minimum", 0) and d <= b.stats.range:
+			return true
+	return false
+
+
 static func _build(s, state: Dictionary, by_kind: Dictionary, occupied: Dictionary) -> void:
 	if s.builders_used >= s.builders_total:
 		return
@@ -42,7 +52,8 @@ static func _build(s, state: Dictionary, by_kind: Dictionary, occupied: Dictiona
 			spare -= b.stats.power if not b.ready else 5
 	for kind in RESTORE:
 		for site in plans:
-			if site.kind != kind or occupied.has(site.pos) or site.pos not in state.started or s.missing(kind):
+			if site.kind != kind or occupied.has(site.pos) or site.pos not in state.started or s.missing(kind) \
+					or _exposed(s, site):
 				continue
 			if Buildings.spec(kind).power > maxi(0, spare):
 				_power(s, plants)
@@ -68,7 +79,8 @@ static func _build(s, state: Dictionary, by_kind: Dictionary, occupied: Dictiona
 			s.upgrade(b.id)
 		return
 	for site in plans:
-		if s.size >= state.limit or occupied.has(site.pos) or site.pos in state.started or s.missing(site.kind):
+		if s.size >= state.limit or occupied.has(site.pos) or site.pos in state.started or s.missing(site.kind) \
+				or _exposed(s, site):
 			continue
 		if Buildings.spec(site.kind).power > spare:
 			_power(s, plants)

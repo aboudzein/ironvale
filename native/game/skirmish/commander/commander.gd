@@ -117,7 +117,9 @@ func prepare(g, s) -> void:
 func _strength(g) -> int:
 	if state.limit == 8:
 		return 2
-	var variation := posmod(g.config.seed + STYLES.find(state.style) * 2, 3)
+	# Seed and style may rotate together. Mix them before reducing to
+	# three sizes so a whole tournament does not get one fixed threshold.
+	var variation := posmod(hash([g.config.seed, state.style]), 3)
 	return (7 if state.limit == 14 else 10) + variation
 
 
@@ -284,7 +286,10 @@ func _target(s, strength: int) -> int:
 		if b.kind == "hq":
 			score -= 1600 if strength >= state.need else 100
 		elif b.kind == "refinery":
-			score -= 900 if state.style == "shadow" else 300
+			# Leave repeated raids to scouts. A rebuilt refinery should
+			# not divert every full column from a known headquarters.
+			var raid: bool = state.style == "shadow" and (state.sortie < 2 or strength < state.need)
+			score -= 900 if raid else 300
 		elif b.working and (b.jobs.has("weapon") or b.kind == "bunker"):
 			score -= 550 if state.counter else 200
 		if score < best:
@@ -313,7 +318,8 @@ func _field(g, s) -> void:
 		_track_losses(s, available)
 	# A full heavy column that has already lost three assaults gets
 	# Vanguard's cover. Keep it home when losses have cut the army down.
-	var commit_guard: bool = state.limit == 8 or (state.limit == 22 and state.sortie >= 3 and siege.size() >= 10)
+	var full_column := 10 if state.limit == 22 else 7
+	var commit_guard: bool = state.limit == 8 or (state.sortie >= 3 and siege.size() >= full_column)
 	state.escort = defenders.size() - (1 if not commit_guard and s.vanguard in defenders else 0)
 	if g.phase == "combat" and hq.hp * 2 < hq.max_hp:
 		state.reason = "Recall every column to protect headquarters"

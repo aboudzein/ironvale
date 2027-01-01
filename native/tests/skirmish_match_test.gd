@@ -4,6 +4,7 @@ extends SceneTree
 const Game = preload("res://game/skirmish/skirmish.gd")
 const Terrain = preload("res://game/terrain.gd")
 const Routes = preload("res://game/skirmish/routes.gd")
+const Units = preload("res://game/catalogs/units.gd")
 const Buildings = preload("res://game/catalogs/structures.gd")
 var failed := 0
 var passed := 0
@@ -34,7 +35,13 @@ class Scripted:
 		if ticks == 1:
 			apron = g.find(s.vanguard).pos
 			s.move([s.vanguard], objective)
-			rally = home + ((objective - home) * Terrain.GROUND).normalized() * (800 if armor else 200) / Terrain.GROUND
+			# Keep the assembly point clear of the enemy gun line even
+			# when the two headquarters are on neighbouring shores.
+			var forward := ((objective - home) * Terrain.GROUND).normalized()
+			var distance := minf(800, Terrain.distance(home, objective) - 850) if armor else 200.0
+			rally = home + forward * distance / Terrain.GROUND
+			if armor and Routes.new(s.buildings, 40).route(apron, rally).is_empty():
+				rally = apron
 		if not goal:
 			for b in s.scouted.values():
 				if b.kind == "hq":
@@ -69,7 +76,8 @@ class Scripted:
 		for u in s.units:
 			if u.kind != "vanguard" and not sent.has(u.id):
 				squad.append(u.id)
-		if not armor or squad.size() < 16:
+		# Keep the cost of a replacement in reserve before mobilising.
+		if not armor or squad.size() < 16 or s.credits < Units.spec("siege").price:
 			return
 		var result: String = s.attack(squad, goal) if goal else s.move(squad, objective)
 		if result == "":

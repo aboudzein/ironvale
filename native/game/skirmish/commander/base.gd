@@ -70,6 +70,15 @@ static func begin(existing: Array, kinds: Array, apron: Vector2, ore: Array) -> 
 		"front": heading(sites[0].pos), "index": 0, "best": 1e9, "point": Vector2.ZERO}
 
 
+# A tight ore field next to the authored outpost deserves an equally
+# short first trip. Keep the standard spacing for ordinary expansion.
+static func _ore_distance() -> float:
+	var target := 245.0
+	for field in Terrain.ORE:
+		target = minf(target, Terrain.distance(Terrain.START[4], field))
+	return target
+
+
 static func _score(plan: Dictionary, kind: String, p: Vector2) -> float:
 	var delta: Vector2 = (p - plan.sites[0].pos) * Terrain.GROUND
 	var d := delta.length()
@@ -77,8 +86,9 @@ static func _score(plan: Dictionary, kind: String, p: Vector2) -> float:
 	var spec := Buildings.spec(kind)
 	if spec.jobs.has("truck"):
 		var best := 2000.0
+		var target := _ore_distance() if plan.sites.size() < OPENING.size() else 245.0
 		for deposit in plan.ore:
-			best = minf(best, absf(Terrain.distance(p, deposit) - 245))
+			best = minf(best, absf(Terrain.distance(p, deposit) - target))
 		return best + d * 0.12
 	if spec.jobs.has("weapon") or spec.jobs.has("garrison"):
 		return absf(d - 380) - forward * 0.55
@@ -119,8 +129,10 @@ static func advance(plan: Dictionary, budget := 16, rejected := []) -> void:
 				continue
 		if plan.ore.any(func(o): return Terrain.distance(p, o) < radius + 38):
 			continue
+		# Expansion beyond Medium can cross a second lane on crowded shores.
+		var reach := 500 if plan.sites.size() >= LIMIT.medium else 425
 		if Terrain.distance(p, origin) > 695 and not plan.sites.any(
-				func(b): return Terrain.distance(p, b.pos) < 425):
+				func(b): return Terrain.distance(p, b.pos) < reach):
 			continue
 		if p in rejected:
 			continue
@@ -161,6 +173,8 @@ static func opening(origin: Vector2, obstacles: Array) -> Dictionary:
 		for attempt in 5:
 			advance(plan, POINTS, rejected)
 			var site: Dictionary = plan.sites.back()
+			if site.kind == "refinery" and kind == site.kind:
+				_align_dock(plan, site)
 			if site.kind != kind or kind not in ["factory", "barracks"]:
 				break
 			var radius: float = Units.spec("siege" if kind == "factory" else "rifle").radius
@@ -174,3 +188,17 @@ static func opening(origin: Vector2, obstacles: Array) -> Dictionary:
 		if not clear(b.pos, b.radius, obstacles):
 			return {}
 	return plan
+
+
+static func _align_dock(plan: Dictionary, site: Dictionary) -> void:
+	var target := _ore_distance()
+	if target >= 245.0:
+		return
+	for field in plan.ore:
+		var delta: Vector2 = (site.pos - field) * Terrain.GROUND
+		if absf(delta.length() - target) > 32:
+			continue
+		var p: Vector2 = (field + delta.normalized() * target / Terrain.GROUND).round()
+		if clear(p, site.radius, plan.sites.slice(0, -1), 97) and Terrain.distance(p, plan.apron) >= site.radius + 91:
+			site.pos = p
+			return
