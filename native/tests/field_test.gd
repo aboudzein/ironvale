@@ -32,7 +32,7 @@ func _initialize() -> void:
 
 
 func _run() -> void:
-	for test: Callable in [_smooth, _rollout, _pause, _fog, _capture, _walls, _losses, _cancel, _load, _people, _ghosts, _bunker, _quiet, _awake, _next_frame, _view, _wires, _secrets, _breaches, _operators, _finder, _outlines, _marks, _veils, _freight, _docks, _labs, _signals, _battle, _match]:
+	for test: Callable in [_smooth, _rollout, _pause, _fog, _capture, _walls, _losses, _cancel, _load, _people, _ghosts, _bunker, _quiet, _awake, _next_frame, _view, _wires, _secrets, _breaches, _operators, _finder, _outlines, _marks, _signs, _veils, _freight, _docks, _labs, _signals, _battle, _match]:
 		await test.call()
 		await process_frame
 	print("Field: %d passed, %d failed" % [_passed, _failed])
@@ -779,6 +779,25 @@ func _finder() -> void:
 	_play(stage, field, TICK, TICK, view)
 	_check(field.marks._answers.is_empty(), "The finder stays after the order")
 	field.free()
+
+
+## The sign over a building follows its state, whatever sentence explains it.
+func _signs() -> void:
+	var g := Skirmish.new({"seed": 5})
+	var s: Object = g.player
+	s.credits = 20000
+	var plant: Dictionary = s.buildings.filter(func(b): return b.kind == "power")[0]
+	var second: Dictionary = s.buildings.filter(func(b): return b.kind == "refinery")[0]
+	_check(Marks._trouble(plant, s.active) == "", "A working plant carries a sign")
+	s.upgrade(plant.id)
+	_check(s.builders_total == 1 and Marks._trouble(plant, s.active) == "", "An upgrade with a crew carries a sign")
+	second.raising = 2
+	second.why = "Words nobody compares"
+	_check(Marks._trouble(second, s.active) == "crew", "An upgrade without a crew carries no sign")
+	second.raising = 0
+	second.why = ""
+	second.on = false
+	_check(Marks._trouble(second, s.active) == "off", "A building that was switched off carries no sign")
 
 
 ## However much there is to say about a battle, it is said in a few draw calls.

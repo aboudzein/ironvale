@@ -479,7 +479,7 @@ func _building(record: Dictionary) -> void:
 		_progress(Vector2(top.x, y), wide, record.work, GOLD)
 		y -= 9.0
 	elif not record.queue.is_empty() and not record.progress.is_empty():
-		_progress(Vector2(top.x, y), wide, record.progress[0], RED if record.why == "Exit blocked" else CYAN)
+		_progress(Vector2(top.x, y), wide, record.progress[0], RED if record.wait != "" else CYAN)
 		y -= 9.0
 	if record.kind == "shield" and record.working and (focus or record.charge < record.stats.shield):
 		_cells(Vector2(top.x, y - 1), record.stats.shield, record.charge, CYAN)
@@ -487,7 +487,7 @@ func _building(record: Dictionary) -> void:
 	elif record.kind == "bunker" and (focus or not record.garrison.is_empty()):
 		_cells(Vector2(top.x, y - 1), record.stats.get("slots", 2), record.garrison.size(), GREEN)
 		y -= 11.0
-	var sign := _trouble(record)
+	var sign := _trouble(record, _game.player.active)
 	if sign != "mend" and _field.signals.holds.has(record.id):
 		# The hacker's own sign says it better.
 		sign = ""
@@ -511,13 +511,13 @@ func _building(record: Dictionary) -> void:
 
 
 ## One sign for the thing that matters most over a building of the player.
-static func _trouble(record: Dictionary) -> String:
+static func _trouble(record: Dictionary, crewed: Array) -> String:
 	if record.mending:
 		return "mend"
 	if record.kind in FORTS:
 		return ""
 	if record.raising > 0:
-		return "crew" if "crew" in record.why else ""
+		return "" if crewed.any(func(b): return b.id == record.id) else "crew"
 	if not record.on:
 		return "off"
 	if not record.powered:
