@@ -3,7 +3,7 @@ extends "res://client/models/machinery.gd"
 ## truck docks at the front, and forklifts that take pallets from a covered store
 ## across the yard and in through the side door. A lit board on the roof shows the
 ## trade: a green arrow up for goods going out, a blue one down for goods coming
-## in, two amber bars while nothing moves. It has a face to either side.
+## in, and while nothing moves a crate between both, dimmed. It has a face to either side.
 ##
 ## Level two adds a dock, a forklift and another row of boxes. Level three piles
 ## the yard high and puts a second floor on the warehouse.
@@ -351,8 +351,21 @@ func _symbol(trade: String) -> void:
 			"Sell": _arrow(at, face, 1.0, GREEN)
 			"Buy": _arrow(at, face, -1.0, BLUE_LIGHT)
 			"Hold":
-				for s: float in [-1.0, 1.0]:
-					box(at + face * Vector3(s * 0.062, 0, 0), Vector3(0.062, 0.215, 0.008), lens(AMBER), 0, face)
+				_offer(at, face)
+
+
+## Open for trade: a crate, with one small arrow up and one down beside it.
+func _offer(at: Vector3, face: Basis) -> void:
+	var wood := lens(AMBER.darkened(0.52))
+	var gap := Color("0f1417", 0.93)
+	box(at, Vector3(0.150, 0.150, 0.007), wood, 0, face)
+	for s: float in [-1.0, 1.0]:
+		box(at + face * Vector3(0, s * 0.028, 0.0015), Vector3(0.122, 0.007, 0.006), gap, 0, face)
+		box(at + face * Vector3(s * 0.043, 0, 0.0015), Vector3(0.007, 0.150, 0.006), gap, 0, face)
+		var colour := lens((GREEN if s < 0 else BLUE_LIGHT).darkened(0.58))
+		var way := -s
+		box(at + face * Vector3(s * 0.165, -0.036 * way, 0), Vector3(0.044, 0.076, 0.007), colour, 0, face)
+		_face([at + face * Vector3(s * 0.165 - 0.060 * way, 0.0, 0.0035), at + face * Vector3(s * 0.165, 0.080 * way, 0.0035), at + face * Vector3(s * 0.165 + 0.060 * way, 0.0, 0.0035)], colour)
 
 
 ## A broad arrow, up for goods going out and down for goods coming in. Small marks
