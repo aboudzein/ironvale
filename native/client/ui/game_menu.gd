@@ -50,7 +50,7 @@ static func title(h) -> void:
 
 
 static func mission_label(h) -> String:
-	if h.game.factions:
+	if h.console or h.game.factions:
 		return "%s     /     SKIRMISH     /     %s" % [h.map_title(220,18), "CEASEFIRE" if h.game.phase == "prep" else "AT WAR"]
 	var mode := "NO RUSH" if h.game.no_rush else "CLASSIC"
 	return "%s     /     %s     /     WAVE %02d" % [h.map_title(255,18), mode, h.game.wave]
@@ -67,7 +67,7 @@ static func pause(h) -> void:
 	_buttons(h, p+Vector2(32,194), 54, 23, [["save", "SAVE GAME"], ["load", "LOAD GAME"]])
 	h.line(p+Vector2(32,269), p+Vector2(558,269), h.EDGE)
 	var reference := [["help", "FIELD MANUAL"], ["extensions", "EXTENSIONS"]]
-	if h.game.no_rush:
+	if h.console or h.game.no_rush:
 		reference.insert(1, ["economy", "CITY LEDGER"])
 	_buttons(h, p+Vector2(32,290), 46, 19, reference)
 	_buttons(h, p+Vector2(32,346), 46, 19, [["survey", "NEW GAME"], ["restart", "RESTART MISSION"]])

@@ -9,6 +9,7 @@ const Portraits = preload("res://client/ui/portraits.gd")
 const Screens = preload("res://client/ui/screens.gd")
 const Survey = preload("res://client/ui/survey.gd")
 const Radar = preload("res://client/ui/radar.gd")
+const Console = preload("res://client/skirmish/console/console.gd")
 const WIDTH := preload("res://client/input/camera.gd").SIDEBAR
 const HINTS := {
 	"economy": "City ledger with income, ore deliveries, crew and power    C",
@@ -38,6 +39,8 @@ var extensions
 var view: Dictionary
 var menu := ""
 var survey := Survey.new()
+## Draws everything for a Skirmish. Null in the wave modes.
+var console: Console
 var speed := 1
 var muted := false
 var sound_available := false
@@ -74,6 +77,17 @@ func setup(mission, controller, viewport, registry) -> void:
 	camera = viewport
 	view = orders.view
 	extensions = registry
+	page = 0
+	menu = ""
+	speed = 1
+	alert_time = 0
+	order_time = 0
+	extension_snapshot = registry.structures()
+	field_tips = registry.tips()
+	console = Console.new(self) if game.get("mode") == "skirmish" else null
+	if console:
+		queue_redraw()
+		return
 	_radar_px = fitted(Terrain.current.name.to_upper(), 112, 18, 14)
 	_radar_title = map_title(112, _radar_px)
 	_brief = {}
@@ -83,13 +97,6 @@ func setup(mission, controller, viewport, registry) -> void:
 		for key in CityDeck.CITY:
 			kinds.erase(key)
 		kinds = CityDeck.CITY + kinds
-	page = 0
-	menu = ""
-	speed = 1
-	alert_time = 0
-	order_time = 0
-	extension_snapshot = registry.structures()
-	field_tips = registry.tips()
 	prepare_page()
 	queue_redraw()
 
@@ -141,6 +148,9 @@ func remaining() -> int:
 
 
 func switch_page(index: int) -> void:
+	if console:
+		console.turn(signi(index - page))
+		return
 	if game.no_rush:
 		if view.planning:
 			view.placing = ""
@@ -151,6 +161,8 @@ func switch_page(index: int) -> void:
 
 
 func shortcut(slot: int) -> String:
+	if console:
+		return console.card(slot)
 	if game.no_rush and CityDeck.vehicle(self):
 		return ""
 	if game.no_rush and CityDeck.factory(self):
@@ -194,7 +206,14 @@ func _draw() -> void:
 	if at_title and menu != "survey":
 		Screens.draw(self)
 		return
-	var places := Sidebar.layout(size, game.no_rush)
+	if console and menu != "survey":
+		console.draw()
+		if menu == "":
+			_receipt()
+			console.hint()
+			_toast()
+		return
+	var places := Sidebar.layout(size, console != null or game.no_rush)
 	# Controls behind an open menu stay dark under the pointer.
 	var aim := pointer
 	if menu != "":
@@ -231,6 +250,12 @@ func _draw() -> void:
 		regions.clear()
 		Screens.draw(self)
 		return
+	_receipt()
+	_tooltip(places)
+	_toast()
+
+
+func _receipt() -> void:
 	if order_time > 0 and alert_time <= 0 and not camera.inspecting and not view.marquee.has_area():
 		var w := minf(530, BODY.get_string_size(_order, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + 116)
 		var receipt := Rect2(18,18,w,35)
@@ -240,7 +265,9 @@ func _draw() -> void:
 			label("ORDERS", 34,35,17,GREEN)
 			line(Vector2(93,27),Vector2(93,45),EDGE)
 			label(_order, 107,35,16,WHITE,w-99,HORIZONTAL_ALIGNMENT_LEFT,BODY)
-	_tooltip(places)
+
+
+func _toast() -> void:
 	if alert_time > 0:
 		var w := minf(790.0, BODY.get_string_size(alert, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x + 54)
 		var left: float = camera.field_rect().get_center().x - w * 0.5
