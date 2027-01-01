@@ -1,5 +1,8 @@
 extends RefCounted
 ## Local manual saves. Slot zero keeps the original city.iv location.
+const Skirmish = preload("res://game/skirmish/skirmish.gd")
+const Save = preload("res://game/skirmish/save.gd")
+const Legacy = preload("res://game/skirmish/legacy.gd")
 const City = preload("res://game/city.gd")
 const Mission = preload("res://game/mission.gd")
 const Terrain = preload("res://game/terrain.gd")
@@ -35,7 +38,7 @@ func list_slots() -> Array[Dictionary]:
 		var entry := {
 			"slot": slot, "occupied": exists(slot), "valid": false, "map": "",
 			"mode": "", "phase": "prep", "wave": 0, "credits": 0, "buildings": 0,
-			"saved_at": 0, "saved_usec": 0,
+			"time": 0.0, "saved_at": 0, "saved_usec": 0,
 		}
 		entries.append(entry)
 		if not entry.occupied:
@@ -54,14 +57,38 @@ func list_slots() -> Array[Dictionary]:
 		else:
 			entry.mode = "No Rush" if data.get("no_rush", true) else "Classic"
 		entry.phase = data.get("phase", "prep")
-		entry.wave = data.wave
-		entry.credits = data.credits
-		entry.buildings = data.layout.size()
+		if data.version == Save.VERSION:
+			entry.time = data.tick * Skirmish.TICK
+			entry.credits = data.player.credits
+			for b in data.structures:
+				if b.owner == "player":
+					entry.buildings += 1
+		else:
+			# Version 1 never wrote elapsed match time.
+			entry.wave = data.wave
+			entry.credits = data.credits
+			entry.buildings = data.layout.size()
 		entry.valid = true
 	return entries
 
 
 func _valid_header(data: Dictionary) -> bool:
+	if data.has("saved_usec") and (not data.saved_usec is int or data.saved_usec < 1):
+		return false
+	if data.has("map_id") or data.has("map_digest"):
+		if not data.get("map_id") is String or not data.get("map_digest") is String:
+			return false
+		if data.map_id.is_empty() or data.map_id.length() > 40 or data.map_digest.length() != 64:
+			return false
+	if data.has("map_name") and (not data.map_name is String or data.map_name.is_empty() or data.map_name.length() > 40):
+		return false
+	if data.get("version") == Save.VERSION:
+		if not Save.header(data):
+			return false
+		for b in data.structures:
+			if not b is Dictionary or b.get("owner") not in ["player", "rival"]:
+				return false
+		return true
 	if not data.get("version") is int or data.version != City.VERSION:
 		return false
 	if not data.get("layout") is Array or data.layout.is_empty() or data.layout.size() > 1024:
@@ -74,15 +101,6 @@ func _valid_header(data: Dictionary) -> bool:
 		return false
 	if not City.valid_mode(data):
 		return false
-	if data.has("saved_usec") and (not data.saved_usec is int or data.saved_usec < 1):
-		return false
-	if data.has("map_id") or data.has("map_digest"):
-		if not data.get("map_id") is String or not data.get("map_digest") is String:
-			return false
-		if data.map_id.is_empty() or data.map_id.length() > 40 or data.map_digest.length() != 64:
-			return false
-	if data.has("map_name") and (not data.map_name is String or data.map_name.is_empty() or data.map_name.length() > 40):
-		return false
 	return true
 
 
@@ -91,7 +109,7 @@ func save(game, slot: int = 0) -> bool:
 	if file.is_empty():
 		message = "Choose a valid save slot."
 		return false
-	var data := City.capture(game)
+	var data := Save.capture(game) if game is Skirmish else City.capture(game)
 	if data.is_empty():
 		message = "You cannot save this game right now."
 		return false
@@ -100,6 +118,10 @@ func save(game, slot: int = 0) -> bool:
 	# also needs the order of two saves made in the same second.
 	data.saved_usec = int(Time.get_unix_time_from_system() * 1000000)
 	message = "Could not save the game. Check available disk space."
+	var bytes := var_to_bytes(data)
+	if bytes.size() + 4 + CHECKSUM_BYTES > MAX_BYTES:
+		message = "This game is too large for a save slot."
+		return false
 	var temp := file + ".new"
 	var directory := DirAccess.open(file.get_base_dir() if not file.get_base_dir().is_empty() else ".")
 	if not directory or directory.is_link(temp.get_file()) or directory.is_link(file.get_file()):
@@ -109,7 +131,6 @@ func save(game, slot: int = 0) -> bool:
 		return false
 	# Retain the old length-prefixed Variant and append a checksum so we can
 	# reject damaged payloads before decoding. Never encode objects.
-	var bytes := var_to_bytes(data)
 	out.store_32(bytes.size())
 	out.store_buffer(bytes)
 	out.store_buffer(_checksum(bytes))
@@ -156,10 +177,22 @@ func _read(file: String) -> Dictionary:
 	if trailer == CHECKSUM_BYTES and _checksum(bytes) != input.get_buffer(CHECKSUM_BYTES):
 		return {}
 	var value: Variant = bytes_to_var(bytes)
-	return value if value is Dictionary else {}
+	if not value is Dictionary or (value.get("version") == Save.VERSION and trailer != CHECKSUM_BYTES):
+		return {}
+	return value
 
 
-func resume(extras: Dictionary, catalog := Maps.new(), slot: int = 0) -> Mission:
+# The original client still requests 0.10 missions. The new app calls
+# resume_match with a Callable(game, side) returning a fresh commander.
+func resume(extras: Dictionary, catalog := Maps.new(), slot: int = 0) -> RefCounted:
+	return _resume(extras, catalog, slot, false, Callable())
+
+
+func resume_match(extras: Dictionary, catalog := Maps.new(), slot := 0, make_commander := Callable()) -> RefCounted:
+	return _resume(extras, catalog, slot, true, make_commander)
+
+
+func _resume(extras: Dictionary, catalog: Maps, slot: int, modern: bool, make_commander: Callable) -> RefCounted:
 	if _file(slot).is_empty():
 		message = "Choose a valid save slot."
 		return null
@@ -177,7 +210,13 @@ func resume(extras: Dictionary, catalog := Maps.new(), slot: int = 0) -> Mission
 		return null
 	var before := Terrain.current
 	Terrain.use_map(item)
-	var restored := City.restore(data, extras)
+	var restored: RefCounted
+	if data.version == Save.VERSION:
+		restored = Save.restore(data, make_commander)
+	elif modern and data.get("mode") == "skirmish":
+		restored = Legacy.convert(data, extras, make_commander)
+	else:
+		restored = City.restore(data, extras)
 	if not restored:
 		Terrain.use_map(before)
 		message = "Could not restore this game. Check enabled extensions and save data."

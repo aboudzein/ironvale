@@ -1,0 +1,93 @@
+extends SceneTree
+const Store = preload("res://app/city_store.gd")
+const Save = preload("res://game/skirmish/save.gd")
+const Game = preload("res://game/skirmish/skirmish.gd")
+const Mission = preload("res://game/mission.gd")
+const Terrain = preload("res://game/terrain.gd")
+const Maps = preload("res://kernel/maps.gd")
+var passed := 0
+var failed := 0
+
+
+class Commander:
+	var start := 0
+
+	func prepare(g, s) -> void:
+		start = g.find(s.hq).level
+
+	func tick(_g, _s) -> void:
+		pass
+
+	func snapshot() -> Dictionary:
+		return {"start": start}
+
+	func restore(data: Dictionary) -> bool:
+		start = data.start
+		return true
+
+
+func check(ok: bool, label: String) -> void:
+	if ok:
+		passed += 1
+	else:
+		failed += 1
+		push_error(label)
+
+
+func _commander(_g, _side) -> Commander:
+	return Commander.new()
+
+
+func _initialize() -> void:
+	var scratch := DirAccess.create_temp("ironvale_mixed")
+	var folder := scratch.get_current_dir()
+	var maps := Maps.new("res://maps", folder.path_join("maps"))
+	var store := Store.new(folder.path_join("city.iv"))
+	maps.discover()
+	check(store.save(Mission.new(), 0) and store.save(Mission.new({}, Mission.IDLE, true), 1), "Wave slots")
+	var fixture := "res://tests/fixtures/skirmish-010/war.iv"
+	check(DirAccess.copy_absolute(fixture, store._file(2)) == OK, "Import released save")
+	var old_hash := FileAccess.get_sha256(store._file(2))
+	var converted := store.resume_match({}, maps, 2, _commander)
+	check(converted is Game and converted.phase == "combat" and converted.rival.commander.start == 3, "Prepare existing Union base")
+	check(FileAccess.get_sha256(store._file(2)) == old_hash, "Conversion leaves the original alone")
+	check(store.save(converted, 3), "Save converted match separately")
+	check(store.resume_match({}, maps, 3) == null, "Cannot silently discard a commander")
+	var copy := store.resume_match({}, maps, 3, _commander)
+	check(copy != null and Save.capture(copy) == Save.capture(converted), "Commander restored")
+	Terrain.use_map(maps.find("highland-reach"))
+	var g := Game.new()
+	g.update(2.125)
+	check(store.save(g, 4), "New Skirmish")
+	var slots := store.list_slots()
+	check(slots.size() == 5 and slots.all(func(row): return row.valid), "Five valid saves")
+	check(slots[0].mode == "Classic" and slots[1].mode == "No Rush", "Wave summaries")
+	check(slots[2].mode == "Skirmish" and slots[2].phase == "combat" and slots[3].buildings == 6, "Both Skirmish formats")
+	check(slots[4].time == g.time and slots[4].map == "Highland Reach" and slots[4].credits == g.player.credits
+			and slots[4].buildings == g.player.size and slots[4].phase == "prep", "Time, map and player totals")
+	check(store.resume_match({}, maps, 0) is Mission and store.resume_match({}, maps, 1) is Mission, "Wave loader intact")
+	check(store.resume({}, maps, 4) is Game and Terrain.current.id == "highland-reach", "Version two selects saved map")
+	var live := Save.capture(g)
+	var raw := store._read(store._file(3))
+	raw.player.credits = -1
+	_write(store, raw, true)
+	check(not store.list_slots()[3].valid and store.resume_match({}, maps, 3, _commander) == null, "Edited header")
+	raw.player.credits = 10
+	raw.units[0].hp = 0
+	_write(store, raw, true)
+	check(store.resume_match({}, maps, 3, _commander) == null and Terrain.current.id == "highland-reach", "Rejected body restores terrain")
+	check(Save.capture(g) == live, "Live match unchanged")
+	_write(store, live, false)
+	check(not store.list_slots()[3].valid and store.resume_match({}, maps, 3) == null, "Version two requires checksum")
+	print("Mixed save slots: %d passed, %d failed" % [passed, failed])
+	quit(1 if failed else 0)
+
+
+func _write(store, data: Dictionary, checksum: bool) -> void:
+	var out := FileAccess.open(store._file(3), FileAccess.WRITE)
+	var bytes := var_to_bytes(data)
+	out.store_32(bytes.size())
+	out.store_buffer(bytes)
+	if checksum:
+		out.store_buffer(Store._checksum(bytes))
+	out.close()
