@@ -56,9 +56,11 @@ var _records := {}
 var _alerts := []
 
 
-func _init(options := {}, site := Rules.IDLE) -> void:
+func _init(options := {}, site := Rules.IDLE, restoring := false) -> void:
 	config.merge(options, true)
 	rng.seed = config.seed
+	if restoring:
+		return
 	site = options.get("site", site)
 	if site == Rules.IDLE and not config.outpost:
 		site = Terrain.current.starts[0] if Terrain.current.starts else Terrain.START[0]

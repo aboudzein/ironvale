@@ -6,7 +6,7 @@ var _seen_layout := -1
 var _visible_sites := []
 
 
-func reset(side) -> void:
+func reset(side, samples := PackedVector2Array()) -> void:
 	_clear_live()
 	for b in side.buildings:
 		if not b.ready or b.stats.sight <= 0:
@@ -21,7 +21,7 @@ func reset(side) -> void:
 		_change(Terrain.CAMPS[i], POST_RADIUS)
 	mobiles = side.units.filter(func(u): return not u.inside)
 	for i in mobiles.size():
-		_sync(i, mobiles[i].pos, mobiles[i].sight)
+		_sync(i, mobiles[i].pos if samples.is_empty() else samples[i], mobiles[i].sight)
 	revision += 1
 
 

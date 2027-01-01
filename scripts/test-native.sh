@@ -28,6 +28,7 @@ suites=(
   skirmish_combat
   skirmish_orders
   skirmish_service
+  skirmish_save
   spacing
   vision
   targeting

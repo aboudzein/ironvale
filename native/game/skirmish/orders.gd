@@ -314,3 +314,37 @@ func report() -> Dictionary:
 		site.why = _issue(site)
 	result.plans = plans.size()
 	return result
+
+
+func restore(data: Variant) -> bool:
+	if not data is Dictionary or data.size() != FIELDS.size():
+		return false
+	for key in FIELDS:
+		if typeof(get(key)) != typeof(data.get(key)):
+			return false
+	for key in ["reserve", "alloy", "retreat", "ticks"]:
+		if data[key] < 0 or data[key] > {"reserve": 10000, "alloy": 500, "retreat": 80, "ticks": 59}[key]:
+			return false
+	if data.priority not in ["army", "city"] or data.cuts.size() != Rules.CUTS.size():
+		return false
+	for group in Rules.CUTS:
+		if group not in data.cuts:
+			return false
+	for field in ["levels", "targets"]:
+		for id in data[field]:
+			var n: Variant = data[field][id]
+			if not get(field).has(id) or not n is int or n < 0 or n > 99 or (field == "levels" and n not in [1, 2, 3]):
+				return false
+	if data.rally != Rules.IDLE and not Terrain.inside(data.rally):
+		return false
+	for p in data.plans:
+		if not p is Dictionary or not levels.has(p.get("kind")) or not p.get("pos") is Vector2 \
+				or not Terrain.inside(p.pos) or not p.get("angle") is float or not is_finite(p.angle) \
+				or (p.has("ruin") and not p.ruin is int):
+			return false
+	for key in FIELDS:
+		if key in ["levels", "targets"]:
+			get(key).merge(data[key], true)
+		else:
+			set(key, data[key])
+	return true

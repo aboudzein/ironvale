@@ -1,0 +1,163 @@
+extends RefCounted
+## Validate a detached candidate before it can become the active match.
+const Terrain = preload("res://game/terrain.gd")
+const Buildings = preload("res://game/catalogs/structures.gd")
+const Units = preload("res://game/catalogs/units.gd")
+const Rules = preload("res://game/rules.gd")
+const Routes = preload("routes.gd")
+const Haul = preload("res://game/haul_routes.gd")
+const Damage = preload("damage.gd")
+const OWNERS := ["player", "rival"]
+const ORDERS := ["hold", "move", "attack", "guard", "enter", "mend", "capture", "repair"]
+
+
+static func integer(n: Variant, low := 0, high := 2147483647) -> bool:
+	return n is int and n >= low and n <= high
+
+
+static func number(n: Variant, low := 0.0, high := INF) -> bool:
+	return n is float and is_finite(n) and n >= low and n <= high
+
+
+static func point(p: Variant) -> bool:
+	return p is Vector2 and Terrain.inside(p)
+
+
+static func ids(list: Variant, size: int) -> bool:
+	if not list is Array or list.size() > size:
+		return false
+	var seen := {}
+	for id in list:
+		if not integer(id, 0, size - 1) or seen.has(id):
+			return false
+		seen[id] = true
+	return true
+
+
+static func record(row: Variant, previous: int, limit: int) -> bool:
+	return row is Dictionary and integer(row.get("id"), previous + 1, limit - 1) \
+			and row.get("kind") is String and row.get("owner") in OWNERS and point(row.get("pos")) \
+			and integer(row.get("level"), 1, 3) and number(row.get("angle"), -INF)
+
+
+static func fields(row: Dictionary, template: Dictionary, keys: Array) -> bool:
+	for key in keys:
+		if typeof(row.get(key)) != typeof(template[key]):
+			return false
+	return true
+
+
+static func building(row: Dictionary, b: Dictionary) -> bool:
+	if not integer(row.hp, 1, b.max_hp) or not number(row.work, 0, 1) or not integer(row.charge, 0, b.stats.shield):
+		return false
+	if not number(row.cooldown, 0, b.stats.interval) or not number(row.open, 0, 1) or not integer(row.retry, 0, 15):
+		return false
+	if row.ready != (row.raising != 1) or (not row.ready and row.level != 1) \
+			or (row.raising != 0 and row.raising != (row.level + 1 if row.ready else 1)) \
+			or row.raising > 3 or (row.raising == 0) != (row.work == 1.0):
+		return false
+	if b.kind == "hq" and (not row.ready or not row.on):
+		return false
+	if row.queue.size() > 5 or row.progress.size() != (b.stats.get("lines", 0) if row.ready else 0) or row.garrison.size() > b.stats.get("slots", 0):
+		return false
+	if not row.ready and (row.queue or row.garrison):
+		return false
+	for id in row.garrison:
+		if not integer(id, 1):
+			return false
+	for kind in row.queue:
+		if kind not in b.stats.get("units", []) or Units.spec(kind).level > b.level:
+			return false
+	for i in row.progress.size():
+		if not number(row.progress[i], 0, 1) or (i >= row.queue.size() and row.progress[i] != 0):
+			return false
+	return (row.rally == Rules.IDLE or point(row.rally)) and integer(row.truck) \
+			and (not row.truck or b.jobs.has("truck"))
+
+
+static func unit(row: Dictionary, u: Dictionary, g, planners: Dictionary, next_id: int) -> bool:
+	if not integer(row.hp, 1, u.max_hp) or not number(row.cooldown, 0, u.interval) or not number(row.slow, 0, 0.85):
+		return false
+	if not number(row.aim, -INF) or not number(row.refit_progress, 0, 1) or not point(row.post):
+		return false
+	if row.refitting and (row.moving or row.inside or row.level == 3 or u.armor == "soldier" or u.kind == "vanguard"):
+		return false
+	if not row.refitting and row.refit_progress != 0 or not integer(row.route_revision, 0, g.layout_revision):
+		return false
+	if row.order.get("type") not in ORDERS or not point(row.order.get("pos")) \
+			or not integer(row.order.get("target"), 0, next_id - 1) \
+			or not integer(row.breach, 0, next_id - 1) or row.retreating != (row.order.type == "repair"):
+		return false
+	if row.moving != (not row.path.is_empty()) or row.path.size() > 4096:
+		return false
+	if row.destination != (row.path.back() if row.moving else Rules.IDLE):
+		return false
+	if row.inside:
+		var b: Dictionary = g.find(row.inside)
+		return b.get("owner") == row.owner and b.has("garrison") and row.id in b.garrison \
+				and "garrison" in u.can and not row.moving and row.pos == b.pos
+	var key := str(row.owner, u.radius)
+	if not planners.has(key):
+		planners[key] = Routes.new(Routes.obstacles(g, row.owner), u.radius)
+	# A command may have placed a building just before saving. Its new
+	# layout invalidates older paths before any unit takes another step.
+	if row.route_revision != g.layout_revision:
+		return row.path.all(point)
+	return planners[key].valid_path(row.pos, row.path)
+
+
+static func truck(t: Variant, g, last: int, next_id: int) -> bool:
+	if not t is Dictionary or not integer(t.get("id"), last + 1, next_id - 1) or not integer(t.get("home"), 1):
+		return false
+	var b: Dictionary = g.find(t.home)
+	if not b.has("truck") or b.truck != t.id or b.owner != t.get("owner") or not integer(t.get("hp"), 1, 150):
+		return false
+	if not number(t.get("slow"), 0, 0.85) or not t.get("rig") is Dictionary or not integer(t.get("level"), 1, 3):
+		return false
+	var r: Dictionary = t.rig
+	if not fields(r, g.fleet._new_truck(b.pos), g.fleet._new_truck(b.pos).keys()) or r.home != b.pos:
+		return false
+	if not integer(r.deliveries) or not integer(r.work, 0, 281) or not number(r.length) or not number(r.progress, 0, 1) \
+			or not number(r.angle, -INF) or not number(r.cargo, 0, 1) or r.path.size() > 4096 or r.leg.size() > 4096:
+		return false
+	if r.state in ["idle", "blocked"]:
+		return r.leg.is_empty() and r.path.is_empty() and (point(r.pos) or r.pos == Rules.IDLE)
+	if r.state not in ["outbound", "loading", "returning", "unloading"] or r.ore not in Terrain.ORE:
+		return false
+	if not point(r.pos) or r.path.size() < 2 or r.path.front() != r.dock or r.path.back() != r.mine \
+			or not r.path.all(point) or not r.leg.all(point):
+		return false
+	if (r.state in ["outbound", "returning"]) != (not r.leg.is_empty()) or (r.work >= 174) != (r.state in ["returning", "unloading"]):
+		return false
+	if not r.leg.is_empty() and r.leg.back() != (r.mine if r.state == "outbound" else r.dock):
+		return false
+	if g.fleet.dirty:
+		return true
+	var planner := Haul.new(Routes.obstacles(g, b.owner))
+	return planner.valid_path(r.dock, r.path) and planner.valid_path(r.pos, r.leg)
+
+
+static func transients(g, data: Dictionary) -> bool:
+	for shot in data.shots:
+		if not shot is Dictionary or not point(shot.get("from")) or not point(shot.get("to")) \
+				or not integer(shot.get("id"), 1, data.next_id - 1) or not integer(shot.get("target"), 1, data.next_id - 1) \
+				or shot.get("side") not in OWNERS or not number(shot.get("flight"), 0, 2) \
+				or not shot.get("structure_kind") is String or shot.get("weapon") not in Damage.TABLE:
+			return false
+		var valid := false
+		for level in [1, 2, 3]:
+			var stats := Buildings.stats(shot.structure_kind, level)
+			if stats.has("flight") and stats.weapon == shot.weapon and stats.look == shot.get("kind") \
+					and stats.damage == shot.get("damage") and stats.splash == shot.get("splash"):
+				valid = true
+		if not valid:
+			return false
+	for a in data.alerts:
+		if not a is Dictionary or not point(a.get("pos")) or not integer(a.get("until"), data.tick, data.tick + 480) \
+				or a.get("kind") not in ["attack", "power", "ready", "lost", "blocked"] or a.get("owner") not in OWNERS:
+			return false
+	for ruin in data.ruins:
+		if not record(ruin, 0, data.next_id) or g.find(ruin.id) or not number(ruin.get("at"), g.time - 60, g.time) \
+				or Buildings.spec(ruin.kind).get("radius", -1) != ruin.get("radius"):
+			return false
+	return true

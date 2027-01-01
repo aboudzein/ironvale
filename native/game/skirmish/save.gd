@@ -1,0 +1,288 @@
+extends RefCounted
+## Version 2 keeps decisions, not generated weapons, navigation or field
+## indexes. A commander supplies snapshot() -> Dictionary and restore(data)
+## -> bool. Pass restore a factory Callable(game, side) returning a NEW
+## commander. Never reuse a live commander for a candidate save.
+const Game = preload("skirmish.gd")
+const Check = preload("save_checks.gd")
+const Rules = preload("res://game/rules.gd")
+const Terrain = preload("res://game/terrain.gd")
+const Buildings = preload("res://game/catalogs/structures.gd")
+const Units = preload("res://game/catalogs/units.gd")
+const Wall = preload("jobs/wall.gd")
+const VERSION := 2
+const BASE := ["id", "kind", "owner", "pos", "angle", "level", "hp", "mending", "cooldown"]
+const BUILDING := BASE + ["ready", "work", "raising", "on", "wait", "charge", "queue",
+	"progress", "garrison", "open", "repair_requested", "auto_repair", "rally", "retry", "truck", "lost"]
+const UNIT := BASE + ["aim", "moving", "path", "destination", "post", "inside", "order",
+	"refitting", "refit_progress", "retreating", "slow", "breach", "chasing", "route_revision"]
+const SIDE := ["credits", "alloy", "earned", "per_minute", "tax_remainder", "history", "deposits",
+	"outposts", "scouted", "projects", "strike_ticks", "recovery"]
+const TRUCK := ["id", "owner", "home", "level", "hp", "slow", "rig"]
+
+
+static func _pick(record, keys: Array) -> Dictionary:
+	var result := {}
+	for key in keys:
+		result[key] = record.get(key)
+	return result
+
+
+static func capture(g: Game) -> Dictionary:
+	if g.finished():
+		return {}
+	var data := {
+		"version": VERSION, "mode": g.mode, "phase": g.phase, "config": g.config,
+		"map_id": Terrain.current.id, "map_digest": Terrain.current.digest,
+		"tick": g.tick, "war_ticks": g.war_ticks, "bank": g._bank, "random": g.rng.state,
+		"next_id": g._next_id, "revision": g.layout_revision,
+		"claimed": g.claimed, "ruins": g.ruins, "shots": g.shots, "alerts": g._alerts,
+		"dirty": g.fleet.dirty, "known": g.fleet.known,
+		"structures": [], "units": [], "trucks": [],
+	}
+	for s in g.sides:
+		var row := _pick(s, SIDE)
+		row.orders = s.orders.snapshot()
+		row.explored = s.intel.explored()
+		row.samples = s.intel.samples()
+		row.revision = s.intel.revision
+		if s.commander != null:
+			if not s.commander.has_method("snapshot") or not s.commander.has_method("restore"):
+				return {}
+			row.commander = s.commander.snapshot()
+			if not row.commander is Dictionary:
+				return {}
+		data[s.id] = row
+	for b in g.structures:
+		data.structures.append(_pick(b, BUILDING))
+	for u in g.units:
+		data.units.append(_pick(u, UNIT))
+	for t in g.trucks:
+		data.trucks.append(_pick(t, TRUCK))
+	return data.duplicate(true)
+
+
+static func header(d: Dictionary) -> bool:
+	if d.get("version") != VERSION or d.get("mode") != "skirmish" or d.get("phase") not in ["prep", "combat"]:
+		return false
+	if not d.get("map_id") is String or not d.get("map_digest") is String or d.map_digest.length() != 64:
+		return false
+	for key in ["config", "player", "rival", "known"]:
+		if not d.get(key) is Dictionary:
+			return false
+	for key in ["structures", "units", "trucks", "ruins", "shots", "alerts", "claimed"]:
+		if not d.get(key) is Array or d[key].size() > 16384:
+			return false
+	if d.structures.size() < 2 or not Check.integer(d.get("tick")) or not Check.integer(d.get("war_ticks"), 0, d.tick):
+		return false
+	if d.phase == "prep" and (d.war_ticks or d.shots):
+		return false
+	if not Check.integer(d.get("next_id"), 1) or not Check.integer(d.get("revision")) or not d.get("random") is int:
+		return false
+	if not Check.number(d.get("bank"), -1e-9, Rules.TICK) or not d.get("dirty") is bool:
+		return false
+	for owner in Check.OWNERS:
+		if not Check.integer(d[owner].get("credits")) or not Check.integer(d.known.get(owner)):
+			return false
+	return d.config.get("seed") is int and d.config.get("outpost") is bool and d.config.get("style") is String \
+			and d.config.get("rival_size") in Rules.LIMITS
+
+
+static func restore(data: Dictionary, make_commander := Callable()) -> Game:
+	if not header(data) or data.map_id != Terrain.current.id or data.map_digest != Terrain.current.digest:
+		return null
+	var d := data.duplicate(true)
+	var g := Game.new(d.config, Rules.IDLE, true)
+	g.phase = d.phase
+	g.tick = d.tick
+	g.time = g.tick * Game.TICK
+	g.war_ticks = d.war_ticks
+	g._bank = d.bank
+	g.layout_revision = d.revision
+	g.rng.state = d.random
+	g.fleet.dirty = d.dirty
+	g.fleet.known = d.known
+	if not Check.ids(d.claimed, Terrain.SUPPLIES.size()):
+		return null
+	g.claimed = d.claimed
+	if not _structures(g, d) or not _units(g, d) or not _trucks(g, d):
+		return null
+	g._next_id = d.next_id
+	g.shooters.sort_custom(func(a, b): return a.id < b.id)
+	if not Check.transients(g, d):
+		return null
+	g.shots = d.shots
+	g.ruins = d.ruins
+	for s in g.sides:
+		if not _side(g, s, d[s.id]):
+			return null
+	for i in g.player.outposts:
+		if i in g.rival.outposts:
+			return null
+	g.scouted = g.player.scouted
+	g.outposts = g.player.outposts
+	g.events.clear()
+	g._alerts = d.alerts
+	for s in g.sides:
+		if not d[s.id].has("commander"):
+			continue
+		if not d[s.id].commander is Dictionary or not make_commander.is_valid():
+			return null
+		s.commander = make_commander.call(g, s)
+		if not s.commander or not s.commander.has_method("restore") or not s.commander.restore(d[s.id].commander):
+			return null
+	return g
+
+
+static func _structures(g: Game, d: Dictionary) -> bool:
+	var last := 0
+	for row in d.structures:
+		if not Check.record(row, last, d.next_id) or Buildings.spec(row.kind).is_empty():
+			return false
+		var side := g.side(row.owner)
+		if row.kind == "hq" and side.hq:
+			return false
+		last = row.id
+		g._next_id = last
+		var b := g.structure(side, row.kind, row.pos, row.angle, false)
+		if row.size() != BUILDING.size() or not Check.fields(row, b, BUILDING):
+			return false
+		if row.ready:
+			for level in range(1, row.level + 1):
+				b.raising = level
+				g.finish_site(b)
+		if not Check.building(row, b):
+			return false
+		for p in b.slots:
+			if Terrain.blocked(p, b.radius):
+				return false
+			for other in g.structures:
+				if other.id == b.id:
+					break
+				var gap: float = 39.98 if b.fort and other.fort else b.radius + other.radius
+				for q in other.slots:
+					if Terrain.distance(p, q) < gap:
+						return false
+		b.merge(row, true)
+	return g.player.hq > 0 and g.rival.hq > 0
+
+
+static func _units(g: Game, d: Dictionary) -> bool:
+	var last := 0
+	var planners := {}
+	for row in d.units:
+		if not Check.record(row, last, d.next_id) or Units.spec(row.kind).is_empty() or g.find(row.id):
+			return false
+		var s := g.side(row.owner)
+		if row.kind == "vanguard" and (s.vanguard or row.level != g.find(s.hq).level):
+			return false
+		last = row.id
+		g._next_id = last
+		var u := g.spawn(s, row.kind, row.pos, row.angle)
+		if row.size() != UNIT.size() or not Check.fields(row, u, UNIT) or not Check.unit(row, u, g, planners, d.next_id):
+			return false
+		u.merge(row, true)
+		var stats := Units.stats(u.kind, u.level)
+		u.damage = stats.damage
+		u.range = stats.range
+	for b in g.structures:
+		var previous := 0
+		for id in b.garrison:
+			if id <= previous or g.find(id).get("inside") != b.id:
+				return false
+			previous = id
+	return true
+
+
+static func _trucks(g: Game, d: Dictionary) -> bool:
+	var last := 0
+	var counts := {}
+	for row in d.trucks:
+		if not Check.truck(row, g, last, d.next_id) or g.find(row.id) or row.size() != TRUCK.size():
+			return false
+		last = row.id
+		g._next_id = last
+		var s := g.side(row.owner)
+		var t := {"kind": "truck", "max_hp": 150, "radius": 30.0, "armor": "light"}
+		t.merge(row)
+		g.fleet._sync(t)
+		if t.ore != Rules.IDLE:
+			counts[t.ore] = counts.get(t.ore, 0) + 1
+			if counts[t.ore] > 2:
+				return false
+		g.register(s, t, g.trucks, s.trucks)
+	for b in g.structures:
+		if b.truck and g.find(b.truck).get("home") != b.id:
+			return false
+		if b.ready and b.jobs.has("truck") and not b.truck and not b.lost and not d.dirty:
+			return false
+	return true
+
+
+static func _side(g: Game, s, data: Dictionary) -> bool:
+	for key in SIDE:
+		if typeof(data.get(key)) != typeof(s.get(key)):
+			return false
+	for key in ["credits", "alloy", "per_minute", "earned", "revision"]:
+		if not Check.integer(data.get(key)):
+			return false
+	if not Check.integer(data.strike_ticks, 0, 3600) or not Check.integer(data.recovery, 0, 3600) \
+			or not Check.integer(data.tax_remainder, 0, 59) or not Check.ids(data.outposts, Terrain.CAMPS.size()):
+		return false
+	if (s.vanguard == 0) != (data.recovery > 0) or data.history.is_empty() or data.history.size() > 61:
+		return false
+	var previous := 0
+	for n in data.history:
+		if not Check.integer(n, previous, data.earned):
+			return false
+		previous = n
+	for p in data.deposits:
+		if p not in Terrain.ORE:
+			return false
+	for id in data.scouted:
+		var b: Variant = data.scouted[id]
+		if not Check.integer(id, 1) or not Check.record(b, 0, g._next_id) or b.id != id or b.owner == s.id \
+				or Buildings.spec(b.kind).is_empty() or b.get("stats") != Buildings.stats(b.kind, b.level) \
+				or not Check.integer(b.get("hp"), 1, b.stats.health):
+			return false
+	if not s.orders.restore(data.get("orders")) or not _projects(g, s, data.projects):
+		return false
+	for key in SIDE:
+		s.set(key, data[key])
+	g.refresh(s)
+	Wall.links(s)
+	if not data.get("explored") is PackedByteArray or not s.intel.restore(data.explored) \
+			or not data.get("samples") is PackedVector2Array:
+		return false
+	var i := 0
+	for u in s.units:
+		if u.inside:
+			continue
+		if i >= data.samples.size() or not Check.point(data.samples[i]) \
+				or Vector2i(data.samples[i] / 20) != Vector2i(u.pos / 20):
+			return false
+		i += 1
+	if i != data.samples.size():
+		return false
+	s.intel.reset(s, data.samples)
+	s.intel.revision = data.revision
+	g.index_field(s)
+	return s.intel.explored() == data.explored
+
+
+static func _projects(g: Game, s, projects: Array) -> bool:
+	var seen := {}
+	for line in projects:
+		if not line is Array or line.is_empty():
+			return false
+		for id in line:
+			if not Check.integer(id, 1) or seen.has(id):
+				return false
+			var b := g.find(id)
+			if b.get("owner") != s.id or not b.get("raising") or (line.size() > 1 and b.kind != "wall"):
+				return false
+			seen[id] = true
+	for b in s.buildings:
+		if (b.raising > 0) != seen.has(b.id):
+			return false
+	return true

@@ -1,0 +1,127 @@
+extends SceneTree
+const Save = preload("res://game/skirmish/save.gd")
+const Game = preload("res://game/skirmish/skirmish.gd")
+const Terrain = preload("res://game/terrain.gd")
+const Weapon = preload("res://game/skirmish/jobs/weapon.gd")
+var passed := 0
+var failed := 0
+
+
+class Commander:
+	var decision := 0
+
+	func tick(g, _side) -> void:
+		if g.tick % 10 == 0:
+			decision = g.rng.randi()
+
+	func snapshot() -> Dictionary:
+		return {"decision": decision}
+
+	func restore(data: Dictionary) -> bool:
+		if not data.get("decision") is int:
+			return false
+		decision = data.decision
+		return true
+
+
+func check(ok: bool, label: String) -> void:
+	if ok:
+		passed += 1
+	else:
+		failed += 1
+		push_error(label)
+
+
+func make_commander(_g, _s) -> Commander:
+	return Commander.new()
+
+
+func _initialize() -> void:
+	var g := Game.new({"seed": 765})
+	g.rival.commander = Commander.new()
+	check(g.rival.train(g.rival.buildings[3].id, "rifle") == "", "Train")
+	g.player.orders.change("auto/toggle")
+	g.player.orders.change("auto/reserve/100")
+	g.player.orders.plan("barracks", Terrain.START[0] - Vector2(0, 245))
+	g.update(4.173)
+	_replay(g)
+	_combat()
+	print("Skirmish saves: %d passed, %d failed" % [passed, failed])
+	quit(1 if failed else 0)
+
+
+func _replay(g) -> void:
+	var raw := Save.capture(g)
+	var d: Dictionary = bytes_to_var(var_to_bytes(raw))
+	var copy := Save.restore(d, make_commander)
+	check(copy != null, "Restore " + g.phase)
+	if not copy:
+		return
+	check(Save.capture(copy) == raw, "Identical checkpoint")
+	g.events.clear()
+	for i in 600:
+		g.update(Game.TICK)
+		copy.update(Game.TICK)
+		if g.events != copy.events:
+			check(false, "Different events on tick %d" % i)
+			return
+		g.events.clear()
+		copy.events.clear()
+		if (i + 1) % 60 == 0:
+			check(Save.capture(g) == Save.capture(copy), "Equal after %d ticks" % (i + 1))
+	check(g.intel.coverage == copy.intel.coverage and g.rival.intel.coverage == copy.rival.intel.coverage,
+			"Exact fog for each side")
+	var before := Save.capture(g)
+	for patch in [{"phase": "won"}, {"next_id": 1}, {"revision": -1}, {"random": 2.0},
+			{"bank": NAN}, {"config": {}}, {"known": {}}, {"structures": []}, {"claimed": [-1]}]:
+		var bad := d.duplicate(true)
+		bad.merge(patch, true)
+		check(Save.restore(bad, make_commander) == null, "Rejected " + str(patch))
+	for patch in [{"hp": 10001}, {"pos": Vector2.INF}, {"kind": "uninstalled"}, {"work": 1.5},
+			{"id": 0}, {"garrison": [1]}, {"queue": ["rifle"]}, {"raising": 2}]:
+		var bad := d.duplicate(true)
+		bad.structures[0].merge(patch, true)
+		check(Save.restore(bad, make_commander) == null, "Rejected site " + str(patch))
+	for patch in [{"hp": -1}, {"id": 1}, {"order": {}}, {"path": [Vector2.INF]}, {"speed": 1234}, {"inside": 777}]:
+		var bad := d.duplicate(true)
+		bad.units[0].merge(patch, true)
+		check(Save.restore(bad, make_commander) == null, "Rejected unit " + str(patch))
+	var broken := d.duplicate(true)
+	broken.rival.commander.decision = "bad"
+	check(Save.restore(broken, make_commander) == null, "Commander refusal")
+	broken = d.duplicate(true)
+	broken.trucks[0].rig.work = 999
+	check(Save.restore(broken, make_commander) == null, "Bad cargo clock")
+	broken = d.duplicate(true)
+	broken.player.orders.cuts.clear()
+	check(Save.restore(broken, make_commander) == null, "Invalid cut order")
+	broken = d.duplicate(true)
+	broken.rival.samples[0] = Vector2.ZERO
+	check(Save.restore(broken, make_commander) == null, "Forged observer")
+	check(before == Save.capture(g), "Live game unaffected")
+
+
+func _combat() -> void:
+	Terrain.use_map(Terrain.decode(preload("res://maps/highland-reach.json").data))
+	var g := Game.new({"seed": 888})
+	g.rival.commander = Commander.new()
+	var s := g.player
+	var pos := Terrain.START[0]
+	var bunker := g.structure(s, "bunker", pos + Vector2(-60,-250))
+	var rifle := g.spawn(s, "rifle", bunker.pos + Vector2(-115,0))
+	var farm := g.structure(s, "district", pos + Vector2(-310, 200))
+	var missile := g.structure(s, "missile", pos + Vector2(450, -100))
+	var tank := g.spawn(g.rival, "tank", missile.pos + Vector2(355, 0))
+	for user in g.sides:
+		g.refresh(user, true)
+	check(s.enter([rifle.id], bunker.id) == "", "Enter")
+	check(s.upgrade(farm.id) == "", "Upgrade")
+	Weapon.hit(g, bunker, 800, tank.id)
+	s.repair(bunker.id)
+	s.switch(s.buildings[3].id)
+	g.update(1.15)
+	s.declare_war()
+	g.update(Game.TICK)
+	check(s.dark.size() > 0 and farm.raising and bunker.mending and bunker.garrison.size() == 1, "Concurrent work and blackout")
+	check(g.shots.size() > 0 and not g.rival.scouted.is_empty(), "Projectile and scouting")
+	_replay(g)
