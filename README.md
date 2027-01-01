@@ -128,7 +128,7 @@ Build an **Airfield** and train aircraft there. They fly straight over walls, hi
 | Patrol Boat | 450 | 5 | 1 | Fast and cheap. Finds submarines within 350 units |
 | Landing Craft | 500 | 5 | 1 | Carries four squads or vehicles to any beach |
 | Submarine | 900 | 10 | 2 | Sinks ships and rigs with torpedoes. Needs level 2 |
-| Missile Frigate | 1,400 | 16 | 3 | Shells buildings and guns from 700 units away. Needs level 3 |
+| Missile Frigate | 1,400 | 16 | 3 | Shells buildings, guns and ships from 700 units away, if something of yours sees them or has them on radar. Needs level 3 |
 
 - **Land where they don't expect you.** Select soldiers or vehicles and right-click a Landing Craft, or press `J` and click it. They meet it at the nearest beach. Then right-click a beach on the other side. If the craft is sunk on the way, everyone on board goes down with it.
 - **Nobody sees a submarine until it fires.** Then it shows for 6 seconds. Patrol Boats find it, and so do Coastal Batteries from level 2.
