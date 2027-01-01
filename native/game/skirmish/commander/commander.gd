@@ -420,6 +420,10 @@ func _field(g, s) -> void:
 		state.reason = "Reserve crew and upgrade siege vehicles for a two-sided assault"
 	if g.phase != "combat" or g.tick < state.rest or siege.size() < state.need:
 		return
+	if state.limit == 8 and not state.sortie and g.time < 1200 and s.crew_total == s.crew_used:
+		if not Industry.can_replace(s):
+			state.reason = "Cover the cost of replacing the garrison and its Vehicle Works"
+			return
 	if Siege.committed(s, state):
 		s.orders.change("auto/retreat/0")
 	state.wave = siege

@@ -157,3 +157,17 @@ static func step(s, state: Dictionary) -> void:
 			if s.credits >= spec.price + 250:
 				s.train(b.id, kind)
 			return
+
+
+# A small outpost has only one production line and no spare crew.
+# Fund the next column and the works to train it before emptying the base.
+static func can_replace(s) -> bool:
+	var fund := Buildings.price("refinery")
+	for level in [1, 2, 3]:
+		fund += Buildings.price("factory", level)
+	for u in s.units:
+		if u.kind == "siege" and u.level < 3:
+			return false
+		if u.kind in ["siege", "tank"]:
+			fund += Units.spec(u.kind).price
+	return s.credits >= fund

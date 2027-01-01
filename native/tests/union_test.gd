@@ -131,6 +131,15 @@ func _column() -> void:
 	_check(first.order.type != "attack" and s.commander.state.wave.is_empty(), "Wait for the column")
 	var second := g.spawn(s, "siege", apron)
 	g.refresh(s, true)
+	s.crew_total = s.crew_used
+	s.credits = 0
+	s.commander._field(g, s)
+	_check(not s.commander.state.wave, "Keep the only garrison home without a replacement fund")
+	s.credits = 10000
+	s.commander._field(g, s)
+	_check(not s.commander.state.wave, "Refit a small outpost's only guns before the first assault")
+	first.level = 3
+	second.level = 3
 	g.update(1)
 	var attack: Dictionary = s.commander.next_attack()
 	_check(attack.target == g.player.hq and attack.target in s.scouted and attack.size >= 2,
