@@ -2,6 +2,8 @@ extends Node
 ## Optional synthesized interface and battlefield effects. No audio assets or music.
 const RATE := 22050
 const VOICES := 10
+## Milliseconds before the same effect may start again.
+const GAPS := {"flyby": 1100, "flak": 130, "bomb": 90, "siren": 3000, "rotors": 400}
 var _clips := {}
 var _voices: Array[AudioStreamPlayer] = []
 var _next := 0
@@ -39,6 +41,17 @@ func _ready() -> void:
 		"intruder": _tune([[988, 0.09], [0, 0.03], [740, 0.09], [0, 0.03], [988, 0.09], [0, 0.03], [740, 0.14]], 0.46),
 		"project": _tune([[392, 0.10], [494, 0.10], [587, 0.10], [784, 0.34]], 0.38),
 		"paid": _tune([[1319, 0.05], [1760, 0.22]], 0.30),
+		# In the air. Engines are a hiss over a low tone, and each rises or falls its way.
+		"siren": _wail(1.9, 420, 760, 2.0),
+		"fuel": _tune([[880, 0.08], [0, 0.05], [880, 0.08], [0, 0.05], [587, 0.22]], 0.40),
+		"takeoff": _engine(1.25, 70, 210, 0.62, 0.55),
+		"rotors": _engine(1.0, 46, 92, 0.45, 0.50, 17.0),
+		"touchdown": _engine(0.5, 130, 52, 0.55, 0.12),
+		"flyby": _engine(1.15, 260, 74, 0.72, 0.38),
+		"bomb": _effect(0.62, 88, 22, 0.86),
+		"flak": _effect(0.13, 230, 62, 0.62),
+		"skyguard": _engine(0.75, 190, 520, 0.85, 0.10),
+		"crash": _engine(1.15, 620, 48, 0.58, 0.72),
 	}
 
 
@@ -57,6 +70,41 @@ func _effect(duration: float, start: float, end: float, noise: float) -> AudioSt
 		var wave := lerpf(sin(phase), 2.5 * rumble, noise)
 		var envelope := minf(1, i / 64.0) * pow(1.0 - t, 2.4)
 		pcm.encode_s16(i * 2, clampi(int(wave * envelope * 10500), -32768, 32767))
+	var sample := AudioStreamWAV.new()
+	sample.mix_rate = RATE
+	sample.format = AudioStreamWAV.FORMAT_16_BITS
+	sample.data = pcm
+	return sample
+
+
+## Something with an engine: loudest at `peak`, a share of its time. `chop` is how often
+## a second its rotor beats the air.
+func _engine(duration: float, start: float, end: float, noise: float, peak: float, chop := 0.0) -> AudioStreamWAV:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = int(start * 31)
+	return _sample(duration, func(i: int, t: float, hold: Dictionary) -> float:
+		hold.phase += TAU * lerpf(start, end, smoothstep(0.0, 1.0, t)) / RATE
+		hold.air = lerpf(hold.air, rng.randf_range(-1, 1), lerpf(0.10, 0.45, minf(1.0, t / peak) if t < peak else 1.0 - t))
+		var tone: float = sin(hold.phase) + 0.4 * sin(hold.phase * 2.02)
+		var beat := 1.0 if chop == 0.0 else 0.45 + 0.55 * pow(absf(sin(PI * chop * i / RATE)), 0.6)
+		var swell := smoothstep(0.0, peak, t) * (1.0 - smoothstep(peak, 1.0, t))
+		return lerpf(tone * 0.7, hold.air * 2.4, noise) * beat * swell)
+
+
+## Up and down between two pitches, like the siren on a roof.
+func _wail(duration: float, low: float, high: float, turns: float) -> AudioStreamWAV:
+	return _sample(duration, func(_i: int, t: float, hold: Dictionary) -> float:
+		hold.phase += TAU * lerpf(low, high, 0.5 - 0.5 * cos(TAU * turns * t)) / RATE
+		return (sin(hold.phase) + 0.35 * sin(hold.phase * 2.0) + 0.18 * sin(hold.phase * 3.0)) * 0.42 * smoothstep(0.0, 0.05, t) * (1.0 - smoothstep(0.8, 1.0, t)))
+
+
+func _sample(duration: float, wave: Callable) -> AudioStreamWAV:
+	var size := int(duration * RATE)
+	var pcm := PackedByteArray()
+	pcm.resize(size * 2)
+	var hold := {"phase": 0.0, "air": 0.0}
+	for i in size:
+		pcm.encode_s16(i * 2, clampi(int(wave.call(i, float(i) / size, hold) * 10500), -32768, 32767))
 	var sample := AudioStreamWAV.new()
 	sample.mix_rate = RATE
 	sample.format = AudioStreamWAV.FORMAT_16_BITS
@@ -91,7 +139,8 @@ func _play(key: String, gain := -6.0) -> void:
 	if _muted or AudioServer.get_driver_name() == "Dummy":
 		return
 	var now := Time.get_ticks_msec()
-	if now - _last.get(key, -1000) < 60:
+	# Six bombs are one jet, and a battery of Flak is not a drum roll.
+	if now - _last.get(key, -9999) < GAPS.get(key, 60):
 		return
 	_last[key] = now
 	var voice := _voices[_next]
@@ -118,6 +167,9 @@ func on_event(event: String, payload: Dictionary) -> void:
 				var cue := _cue(change)
 				if cue == "found" and caught:
 					continue
+				if cue == "bomb":
+					# The jet is overhead at that moment.
+					_play("flyby", -7.0)
 				if cue != "":
 					_play(cue, -10.0 if change.type == "shot" else (-2.0 if cue == "strike" else -6.0))
 
@@ -132,7 +184,7 @@ func _cue(change: Dictionary) -> String:
 		"trained": return "squad" if change.kind in ["rifle", "rocket", "engineer", "operator"] else "build"
 		"entered", "left": return "squad"
 		"built": return "ready"
-		"alert": return {"attack": "attack", "breach": "intruder", "traced": "found"}.get(change.kind, "")
+		"alert": return {"attack": "attack", "breach": "intruder", "traced": "found", "air": "siren", "fuel": "fuel"}.get(change.kind, "")
 		"hack": return {"breaking": "dial", "connected": "link", "cut": "cut"}.get(change.state, "")
 		"project": return "project"
 		"trade": return "paid"
@@ -140,7 +192,16 @@ func _cue(change: Dictionary) -> String:
 		"collapse": return "collapse"
 		"wave", "war": return "wave"
 		"sell": return "select"
-		"shot": return change.kind if change.kind in ["tesla", "rifle", "launcher"] else "shot"
+		"airborne": return "takeoff" if change.kind == "jet" else "rotors"
+		"landed": return "touchdown"
+		"armed": return "ready"
+		"shot":
+			if change.kind in ["tesla", "rifle", "launcher", "bomb", "flak", "skyguard"]:
+				return change.kind
+			return "launcher" if change.kind == "rocket" else "shot"
+		"destroy" when change.get("layer", "") == "air": return "crash"
 		"destroy", "truck_lost", "breach", "rival_destroyed": return "destroy"
-		"strike", "defeat": return "strike"
+		"strike", "defeat":
+			# In a Skirmish two real jets take off, and their bombs are heard later.
+			return "wave" if change.has("ids") else "strike"
 	return ""

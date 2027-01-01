@@ -30,6 +30,9 @@ func _run() -> void:
 			{"type": "collapse"}, {"type": "shot", "kind": "rifle"}, {"type": "shot", "kind": "launcher"},
 			{"type": "trained", "kind": "engineer"}, {"type": "hack", "state": "breaking"}, {"type": "hack", "state": "connected"}, {"type": "hack", "state": "cut"},
 			{"type": "alert", "kind": "breach"}, {"type": "alert", "kind": "traced"}, {"type": "project"}, {"type": "trade"},
+			{"type": "alert", "kind": "air"}, {"type": "alert", "kind": "fuel"}, {"type": "airborne", "kind": "jet"}, {"type": "airborne", "kind": "gunship"},
+			{"type": "landed", "kind": "jet"}, {"type": "shot", "kind": "bomb"}, {"type": "shot", "kind": "flak"}, {"type": "shot", "kind": "skyguard"},
+			{"type": "destroy", "kind": "jet", "layer": "air"},
 		]:
 			change.side = "player"
 			var cue: String = audio._cue(change)
@@ -37,9 +40,16 @@ func _run() -> void:
 			sounds.append(audio._clips[cue].data)
 		_check(audio._cue({"type": "power", "low": false}) == "", "Restored power cannot sound like a power cut")
 		_check(audio._cue({"type": "built", "side": "rival"}) == "", "No announcement of hidden construction")
-		for change in [{"type": "hack", "state": "connected"}, {"type": "project"}, {"type": "trade"}, {"type": "siphon"}]:
+		for change in [{"type": "hack", "state": "connected"}, {"type": "project"}, {"type": "trade"}, {"type": "siphon"}, {"type": "airborne", "kind": "jet"},
+				{"type": "landed", "kind": "jet"}, {"type": "armed", "kind": "jet"}, {"type": "alert", "kind": "air"}, {"type": "alert", "kind": "fuel"}]:
 			change.side = "rival"
-			_check(audio._cue(change) == "", "The Union's hackers and trucks make no sound")
+			_check(audio._cue(change) == "", "The Union's hackers, trucks and Airfields make no sound")
+		_check(audio._clips.has("flyby") and audio._cue({"type": "strike", "side": "player", "ids": [1, 2]}) != "strike", "Jets that only take off don't explode yet")
+		for key: String in audio._clips:
+			var loud := 0
+			for at in range(0, audio._clips[key].data.size() - 1, 2):
+				loud = maxi(loud, absi(audio._clips[key].data.decode_s16(at)))
+			_check(loud > 2500 and loud < 32767, "%s is %d loud" % [key, loud])
 		_check(audio._cue({"type": "shot", "kind": "tesla"}) == "tesla", "Wave gun cues remain available")
 	var threats = root.get_node_or_null("Module_threats")
 	if threats:
