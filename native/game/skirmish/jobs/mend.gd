@@ -26,7 +26,7 @@ static func repair(g, side, id: int, automatic := false) -> String:
 
 static func mend(g, side, ids: Array, id: int) -> String:
 	var t: Dictionary = g.find(id)
-	if t.get("owner") != side.id or t.has("home") or t.get("inside", 0) or not t.get("ready", true):
+	if t.get("owner") != side.id or t.has("home") or t.get("layer") == "sea" or t.get("inside", 0) or not t.get("ready", true):
 		return "Choose a friendly building or unit in the field"
 	if t.hp >= t.max_hp:
 		return "Already at full health"
@@ -123,7 +123,7 @@ static func _service(g, side, b: Dictionary) -> void:
 	var reach: float = b.stats.reach if infantry else BAY_REACH
 	var bays: int = b.stats.get("bays", 0)
 	for t in side.field.candidates(b.pos, reach):
-		if not t.has("order") or t.layer == "air" or t.hp >= t.max_hp or t.mending or t.refitting or t.moving:
+		if not t.has("order") or t.layer != "ground" or t.hp >= t.max_hp or t.mending or t.refitting or t.moving:
 			continue
 		if (t.armor == "soldier") != infantry or Terrain.distance(b.pos, t.pos) > reach:
 			continue
@@ -178,7 +178,7 @@ static func _crew(g, side) -> void:
 
 static func _retreat(g, side) -> void:
 	for u in side.units:
-		if u.layer == "air" or u.inside or u.refitting:
+		if u.layer != "ground" or u.inside or u.refitting:
 			continue
 		if u.retreating:
 			var site: Dictionary = g.find(u.order.target)

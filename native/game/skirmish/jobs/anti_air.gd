@@ -5,16 +5,18 @@ const SIREN := 2600.0
 const REPEAT := 600
 
 
-# There are only two sides. Each aircraft has exactly one enemy listener.
+# There are only two sides. Each vessel or aircraft has exactly one enemy listener.
 # Keep listening during the cooldown so a formation makes just one sound.
-static func listen(g, side, enemy) -> void:
-	if not enemy.aircraft or not g.find(side.hq):
+static func listen(g, side, enemy, sea := false) -> void:
+	var group: Array = enemy.ships if sea else enemy.aircraft
+	if not group or not g.find(side.hq):
 		return
-	var ready: bool = g.tick >= side.siren_until
+	var ready: bool = g.tick >= (side.sea_until if sea else side.siren_until)
+	var reach := 1300.0 if sea else SIREN
 	var closest := {}
-	var best := SIREN
-	for u in enemy.aircraft:
-		if u.kind == "drone" or u.armor != "air" or u.hp <= 0:
+	var best := reach
+	for u in group:
+		if u.hp <= 0 or (u.get("hidden", false) if sea else (u.kind == "drone" or u.armor != "air")):
 			continue
 		# Until the aircraft leaves this circle or the layout changes,
 		# it remains either out of earshot or within reach of one site.
@@ -31,7 +33,7 @@ static func listen(g, side, enemy) -> void:
 			if b.hp <= 0:
 				continue
 			var d := Terrain.distance(b.pos, u.pos)
-			if d > SIREN:
+			if d > reach:
 				nearest = minf(nearest, d)
 				continue
 			site = b
@@ -45,13 +47,16 @@ static func listen(g, side, enemy) -> void:
 		if site:
 			u.heard_at = g.tick
 			u.clear_pos = site.pos
-			u.clear_radius = SIREN
+			u.clear_radius = reach
 		else:
 			u.clear_pos = u.pos
-			u.clear_radius = nearest - SIREN - 1.0
+			u.clear_radius = nearest - reach - 1.0
 	if closest:
-		side.siren_until = g.tick + REPEAT
-		g.event(side, "alert", {"kind": "air", "id": closest.id, "pos": closest.pos})
+		if sea:
+			side.sea_until = g.tick + REPEAT
+		else:
+			side.siren_until = g.tick + REPEAT
+		g.event(side, "alert", {"kind": "sea" if sea else "air", "id": closest.id, "pos": closest.pos})
 
 
 static func choose(side, foe, u: Dictionary, stats: Dictionary, committed: Dictionary) -> Dictionary:

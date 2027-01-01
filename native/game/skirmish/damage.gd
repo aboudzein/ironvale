@@ -20,3 +20,11 @@ static func valid_aims(spec: Dictionary) -> bool:
 
 static func amount(weapon: String, armor: String, base: float) -> int:
 	return roundi(base * TABLE[weapon][ARMOR.find(armor)] / 100.0)
+
+
+static func aims_at(aims: Array, target: Dictionary) -> bool:
+	if target.get("hidden", false):
+		return false
+	if target.get("armor") == "air":
+		return "air" in aims
+	return "ground" in aims or ("hull" in aims and target.get("armor") == "ship")

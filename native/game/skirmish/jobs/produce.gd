@@ -1,4 +1,5 @@
 extends RefCounted
+const Harbor = preload("harbor.gd")
 const Pads = preload("pads.gd")
 const Units = preload("res://game/catalogs/units.gd")
 const Terrain = preload("res://game/terrain.gd")
@@ -57,6 +58,8 @@ static func rally(b: Dictionary, pos: Vector2) -> String:
 		return "Select a producer"
 	if pos != Rules.IDLE and not Terrain.inside(pos):
 		return "Outside the map"
+	if b.has("dock") and pos != Rules.IDLE and not Terrain.water(pos):
+		return "Choose open water"
 	b.rally = pos
 	return ""
 
@@ -65,15 +68,16 @@ static func rollout(g, side, b: Dictionary, kind: String) -> bool:
 	if b.jobs.has("pads"):
 		return Pads.roll(g, side, b, kind)
 	var radius: float = Units.spec(kind).radius
-	var planner: Routes = g.planner(side.id, radius)
+	var sea: bool = b.has("dock")
+	var planner: Routes = g.planner(side.id, radius, 0, sea)
 	var doors := []
-	for i in 30:
+	for i in (9 if sea else 30):
 		var turn := ceili(i / 2.0) * (-1 if i % 2 else 1)
-		var angle := PI * 0.5 + 0.47 + turn * TAU / 30
-		var p: Vector2 = b.pos + Vector2.from_angle(angle) * (b.radius + radius + 27) / Terrain.GROUND
-		if not planner._open(p):
+		var angle: float = (b.angle if sea else PI * 0.5 + 0.47) + turn * TAU / 30
+		var p: Vector2 = b.pos + Vector2.from_angle(angle) * (Harbor.SLIP if sea else b.radius + radius + 27) / Terrain.GROUND
+		if not planner._open(p) or (sea and not planner.open_sea(p)):
 			continue
-		if _occupied(g, p, radius):
+		if _occupied(g, p, radius, sea):
 			doors.append(p)
 			continue
 		var u: Dictionary = g.spawn(side, kind, p, angle)
@@ -82,7 +86,9 @@ static func rollout(g, side, b: Dictionary, kind: String) -> bool:
 		var data: Dictionary = g.describe(u)
 		data.site = b.id
 		g.event(side, "trained", data)
-		var point: Vector2 = b.rally if b.rally != Rules.IDLE else side.orders.rally
+		if sea:
+			g.event(side, "launched", data.duplicate())
+		var point: Vector2 = b.rally if sea or b.rally != Rules.IDLE else side.orders.rally
 		if point != Rules.IDLE and not _rally(side, u, point):
 			g.event(side, "blocked", g.describe(b))
 			g.alert("blocked", b)
@@ -105,7 +111,7 @@ static func _rally(side, u: Dictionary, point: Vector2) -> bool:
 # Leave guards, refits and any units with pending orders alone.
 static func _clear_door(g, side, b: Dictionary, doors: Array, radius: float) -> void:
 	for u in side.units:
-		if u.layer != "ground" or u.inside or u.moving or u.refitting or u.retreating or u.order.type != "hold":
+		if u.layer != ("sea" if b.has("dock") else "ground") or u.inside or u.moving or u.refitting or u.retreating or u.order.type != "hold":
 			continue
 		if not doors.any(func(p): return Terrain.distance(u.pos, p) < radius + u.radius + 8):
 			continue
@@ -113,13 +119,13 @@ static func _clear_door(g, side, b: Dictionary, doors: Array, radius: float) -> 
 		var distance: float = b.radius + 2 * radius + u.radius + 80
 		for turn in [0, 1, -1, 2, -2]:
 			var goal: Vector2 = b.pos + delta.normalized().rotated(turn * PI / 6) * distance / Terrain.GROUND
-			if not _occupied(g, goal, u.radius) and side.move([u.id], goal) == "":
+			if not _occupied(g, goal, u.radius, b.has("dock")) and side.move([u.id], goal) == "":
 				return
 
 
-static func _occupied(g, p: Vector2, radius: float) -> bool:
+static func _occupied(g, p: Vector2, radius: float, sea := false) -> bool:
 	for u in g.units:
-		if u.layer == "ground" and not u.inside and (Terrain.distance(u.pos, p) < radius + u.radius + 8 \
+		if u.layer == ("sea" if sea else "ground") and not u.inside and (Terrain.distance(u.pos, p) < radius + u.radius + 8 \
 				or (u.moving and Terrain.distance(u.destination, p) < radius + u.radius + 8)):
 			return true
 	for i in Terrain.SUPPLIES.size():

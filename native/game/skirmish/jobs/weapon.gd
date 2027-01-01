@@ -13,7 +13,7 @@ static func hit(g, target: Dictionary, damage: int, source: int, fired_by := "")
 	if target.hp <= 0 or damage <= 0:
 		return
 	g.alert("attack", target)
-	if target.armor == "building" and Shield.absorb(g, target):
+	if target.has("ready") and Shield.absorb(g, target):
 		return
 	var dealt := mini(damage, target.hp)
 	target.hp -= dealt
@@ -53,7 +53,7 @@ static func _choose(g, u: Dictionary, stats: Dictionary, mobile: bool, committed
 	var foe = g.enemy(owner)
 	if mobile and u.order.type == "attack":
 		var focus: Dictionary = g.find(u.breach if u.breach else u.order.target)
-		if focus and ("air" if focus.armor == "air" else "ground") in stats.aims and focus.owner != u.owner and focus.hp > 0 and not focus.get("inside", 0) \
+		if focus and Damage.aims_at(stats.aims, focus) and focus.owner != u.owner and focus.hp > 0 and not focus.get("inside", 0) \
 				and (focus.id == u.order.target or g.weapon_owner(focus) != owner) \
 				and Terrain.distance(u.pos, focus.pos) <= stats.range:
 			return focus
@@ -77,11 +77,13 @@ static func _ground(g, side, foe, u: Dictionary, stats: Dictionary, mobile: bool
 	var priority: String = stats.get("priority", "")
 	var minimum: float = stats.get("minimum", 0)
 	var indirect: bool = stats.get("spot", false)
-	if owner == u.owner and not priority and not minimum and not indirect and (not mobile or not u.breach):
+	if stats.aims[0] != "hull" and owner == u.owner and not priority and not minimum and not indirect and (not mobile or not u.breach):
 		var first: Dictionary = foe.field.preferred(u.pos, stats.range)
 		if not first or not g.intrusions or g.weapon_owner(first) != owner:
 			return first
 	for t in foe.field.candidates(u.pos, stats.range):
+		if stats.aims[0] == "hull" and t.armor != "ship":
+			continue
 		if t.hp <= 0 or t.id == u.id or (g.intrusions and g.weapon_owner(t) == owner):
 			continue
 		var d := Terrain.distance(u.pos, t.pos)
@@ -108,7 +110,7 @@ static func _pursue(g, u: Dictionary, planners: Dictionary) -> void:
 	for layer in u.aims:
 		var index = g.enemy(u.owner).sky if layer == "air" else g.enemy(u.owner).field
 		for t in index.candidates(u.post, range_limit):
-			if t.hp > 0 and t.armor != "building" and Terrain.distance(u.post, t.pos) <= range_limit and side.sees(t.pos):
+			if t.hp > 0 and not t.has("ready") and Damage.aims_at(u.aims, t) and Terrain.distance(u.post, t.pos) <= range_limit and side.sees(t.pos):
 				Movement.chase(g, u, t, planners)
 				return
 	Movement.chase(g, u, {}, planners)
@@ -130,6 +132,8 @@ static func _fire(g, u: Dictionary, t: Dictionary, stats: Dictionary, mobile: bo
 			look = "rifle"
 		elif u.kind == "rocket":
 			look = "launcher"
+	if stats.weapon == "torpedo":
+		g.Sea.reveal(g, u)
 	if stats.weapon == "flak":
 		Air.fire(g, u, t, stats, committed)
 		return
@@ -150,7 +154,7 @@ static func _fire(g, u: Dictionary, t: Dictionary, stats: Dictionary, mobile: bo
 				hit(g, other, Damage.amount(stats.weapon, other.armor, stats.damage * 0.5), u.id)
 	if stats.weapon == "tesla":
 		var struck := [u.id, t.id]
-		if t.armor != "building":
+		if not t.has("ready"):
 			t.slow = 0.85
 		for factor in [0.7, 0.5]:
 			var previous: int = t.id
@@ -161,7 +165,7 @@ static func _fire(g, u: Dictionary, t: Dictionary, stats: Dictionary, mobile: bo
 				struck.append(other.id)
 				_shot(g, u, look, t.pos, other)
 				hit(g, other, Damage.amount("tesla", other.armor, stats.damage * factor), u.id)
-				if other.armor != "building":
+				if not other.has("ready"):
 					other.slow = 0.85
 				t = other
 				break
@@ -189,7 +193,7 @@ static func step(g) -> void:
 	for u in g.shooters:
 		if u.hp <= 0:
 			continue
-		var mobile: bool = u.armor != "building"
+		var mobile: bool = u.has("order")
 		if (mobile and u.refitting) or (not mobile and not u.working):
 			continue
 		var previous: float = u.cooldown
@@ -201,7 +205,7 @@ static func step(g) -> void:
 			u.rounds = stats.rounds
 		if mobile and u.inside:
 			var bunker: Dictionary = g.find(u.inside)
-			if not bunker.working or bunker.hp <= 0:
+			if not bunker.get("working", false) or bunker.hp <= 0:
 				continue
 			stats = u.duplicate()
 			stats.range += bunker.stats.bonus
@@ -227,11 +231,12 @@ static func resolve(g) -> void:
 			continue
 		var side = g.side(record.owner)
 		var data: Dictionary = g.describe(record)
-		g.alert("lost", record)
+		if not record.has("aboard"):
+			g.alert("lost", record)
 		if record.has("ready"):
 			var ruin := data.duplicate()
 			ruin.merge({"owner": side.id, "radius": record.radius, "angle": record.angle,
-				"style": record.style, "work": record.work, "at": g.time})
+				"style": record.style, "work": record.work, "at": g.time, "burn": record.stats.get("burn", 0) * 60})
 			g.ruins.append(ruin)
 			g.event(side, "collapse", data)
 			changed[side.id] = true
@@ -246,6 +251,13 @@ static func resolve(g) -> void:
 			data.kind = _loss_kind(record)
 			g.event(side, "truck_lost", data)
 		else:
+			if record.layer == "sea":
+				data.layer = "sea"
+				data.why = "sunk"
+				data.angle = record.angle
+				if record.has("aboard"):
+					data.aboard = record.aboard.map(func(id): return g.find(id).kind)
+					g.event(side, "alert", {"kind": "lost", "id": record.id, "pos": record.pos, "aboard": data.aboard})
 			if record.layer == "air":
 				data.layer = "air"
 				data.angle = record.angle
@@ -264,6 +276,9 @@ static func resolve(g) -> void:
 			if not changed[s.id]:
 				s.intel.reset(s)
 				g.index_field(s)
+	if Terrain.coastal:
+		for s in g.sides:
+			g.Sea.scan(g, s, false)
 	if not g.find(g.player.hq) or not g.find(g.rival.hq):
 		g.phase = "won" if not g.find(g.rival.hq) else "lost"
 		g.event(g.player, "victory" if g.phase == "won" else "defeat")

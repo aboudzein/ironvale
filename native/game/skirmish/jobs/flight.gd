@@ -22,14 +22,14 @@ static func order(g, s, ids: Array, action: String, pos: Vector2, target := 0, t
 		var u: Dictionary = g.find(id)
 		if u.get("owner") != s.id or not u.has("order"):
 			return "Choose available units of your own"
-		if u.layer == "ground":
+		if u.layer != "air":
+			if action == "home" or (action == "patrol" and u.layer == "ground"):
+				return "Only aircraft can return home" if action == "home" else "Only aircraft and ships can patrol"
 			ground.append(id)
 		elif id not in air:
 			air.append(id)
 	if not ids:
 		return "Select units first"
-	if action in ["patrol", "home"] and ground:
-		return "Only aircraft can do that"
 	if action == "patrol" and (not Terrain.inside(to) or to == pos):
 		return "Choose two different points on the map"
 	if action in ["move", "guard", "patrol"] and not Terrain.inside(pos):
@@ -46,7 +46,7 @@ static func order(g, s, ids: Array, action: String, pos: Vector2, target := 0, t
 	# Ground formation search can fail. Leave the whole selection untouched
 	# until it has succeeded.
 	if ground:
-		var why := Movement.order(g, s, ground, action, pos, target)
+		var why := Movement.order(g, s, ground, action, pos, target, to)
 		if why:
 			return why
 	air.sort()

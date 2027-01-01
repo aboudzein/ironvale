@@ -1,4 +1,5 @@
 extends RefCounted
+const Sea = preload("jobs/sea.gd")
 const Flight = preload("jobs/flight.gd")
 const Pads = preload("jobs/pads.gd")
 ## A match owns all authoritative state. Arrays and the id index reference
@@ -286,12 +287,14 @@ func spawn(s: Faction, kind: String, pos: Vector2, angle := 0.0, restoring := fa
 	if u.layer == "air":
 		Pads.initialize(u)
 		s.aircraft.append(u)
+	elif u.layer == "sea":
+		Sea.initialize(s, u)
 	elif u.weapon == "flak":
 		u.bursts = 0
 	register(s, u, units, s.units)
 	if not restoring and "hack" in u.can:
 		Hack.create(self, s, 0, u.id)
-	if u.damage and u.layer == "ground":
+	if u.damage and u.layer != "air":
 		shooters.append(u)
 	if kind == "vanguard":
 		s.vanguard = u.id
@@ -340,6 +343,8 @@ func remove(record: Dictionary) -> void:
 				shots = shots.filter(func(shot): return shot.get("homing") != record.id)
 			Pads.release(self, record)
 			s.aircraft.erase(record)
+		elif record.layer == "sea":
+			s.ships.erase(record)
 		units.erase(record)
 		s.units.erase(record)
 		if record.id == s.vanguard:
@@ -365,8 +370,8 @@ func refresh(s: Faction, layout := false) -> void:
 
 func index_field(s: Faction) -> void:
 	var ground := s.intel.mobiles
-	if s.aircraft:
-		ground = ground.filter(func(u): return u.armor != "air")
+	if s.aircraft or s.ships:
+		ground = ground.filter(func(u): return u.armor != "air" and not u.get("hidden", false))
 	s.sky = Targets.new(s.aircraft.filter(func(u): return u.armor == "air"))
 	var records := s.buildings + ground + s.trucks
 	records.sort_custom(func(a, b): return a.id < b.id)
@@ -433,9 +438,17 @@ func _step() -> void:
 	for u in arrivals:
 		Capture.arrive(self, u)
 	fleet.advance(self)
+	if Terrain.coastal:
+		for s in sides:
+			Sea.scan(self, s)
+		for ruin in ruins:
+			if ruin.burn:
+				ruin.burn -= 1
 	for s in sides:
 		s.intel.advance()
 		Weapon.Air.listen(self, s, enemy(s.id))
+		if Terrain.coastal:
+			Weapon.Air.listen(self, s, enemy(s.id), true)
 		if tick % Mend.PULSE == 0:
 			Mend.step(self, s)
 		for b in s.forts:
