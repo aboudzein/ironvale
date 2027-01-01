@@ -1,31 +1,42 @@
 extends "res://client/models/defense.gd"
-## Long guided missiles on open rails, for groups of ground targets far away.
-## The rounds lie almost level and in plain sight, so nobody takes this for a
-## battery against aircraft or for the Rocket Rack's box of small tubes. A spent
-## rail stays empty until the next round slides up from behind.
+## Heavy ground-hugging missiles for groups of ground targets far away. They lie dead
+## level on low rails, near the height of a tank, over a flat track. Nothing about them
+## looks up: no mast, no dish, no pale paint. In front stands the sign of a tank. A
+## spent rail stays empty until the next round slides up from behind.
 
-const HEIGHT := [0.64, 0.66, 0.80]
+const Emblem = preload("res://client/models/emblem.gd")
+## The sign it carries, so that a test can hold it against what it shoots at.
+const SIGN := &"tank"
+const HEIGHT := [0.52, 0.52, 0.64]
 ## Radius of the soiled ground around it, in metres.
 const CONTACT := 0.59
 const LOOSE := ["Round*"]
 ## The bore is +X, as for every turret.
-const PITCH := 0.17
+const PITCH := 0.0
+const MOUNT := 0.118
+## Sand and rust, the colors of things that fight on the ground.
+const SKIN := Color("a08a58", 0.93)
+const WARHEAD := Color("8c3f26", 0.93)
+const CASING := Color("2b2f30", 0.93)
+const STRIPE := Color("d9a02c", 0.93)
 const RELOAD := 1.5
+## Where the sign stands: the side that faces the player, whatever the gun does.
+const FRONT := 0.47
 ## Height and side of every rail by level, from the turntable.
 const RAILS := [
-	[Vector2(0.235, -0.115), Vector2(0.235, 0.115)],
-	[Vector2(0.235, -0.215), Vector2(0.235, 0.0), Vector2(0.235, 0.215)],
-	[Vector2(0.225, -0.125), Vector2(0.225, 0.125), Vector2(0.385, -0.125), Vector2(0.385, 0.125)],
+	[Vector2(0.165, -0.115), Vector2(0.165, 0.115)],
+	[Vector2(0.165, -0.200), Vector2(0.165, 0.0), Vector2(0.165, 0.200)],
+	[Vector2(0.155, -0.120), Vector2(0.155, 0.120), Vector2(0.315, -0.120), Vector2(0.315, 0.120)],
 ]
 
 
 static func parts(level: int, team: Color) -> Array:
 	var base := new(team, level)
-	base.platform()
+	base._bed()
 	var mount := new(team, level)
 	mount._launcher(RAILS[level - 1])
 	var list := [{"name": "Body", "mesh": base.finish(), "pos": Vector3.ZERO, "yaw": 0.0},
-		{"name": "Turret", "mesh": mount.finish(), "pos": Vector3(0, 0.378, 0), "yaw": 0.0}]
+		{"name": "Turret", "mesh": mount.finish(), "pos": Vector3(0, MOUNT, 0), "yaw": 0.0}]
 	var shell := new(team, level)
 	shell._round()
 	var mesh := shell.finish()
@@ -56,76 +67,74 @@ static func vents(_level: int) -> Array:
 
 
 static func fires(level: int) -> Array[Vector3]:
-	return [Vector3(0.30, 0.30, 0.24), Vector3(-0.28, 0.34, -0.10), Vector3(0.04, 0.50 + 0.04 * level, 0.02)]
+	return [Vector3(0.34, 0.12, 0.20), Vector3(-0.30, 0.22, -0.10), Vector3(0.04, 0.28 + 0.05 * level, 0.02)]
 
 
+## A flat round bed with a rail track, sunk between blocks of concrete.
+func _bed() -> void:
+	drum(Y * 0.026, 0.585, 0.086, FOOTING, 12, 0.566)
+	drum(Y * 0.076, 0.540, 0.022, BUNKER, 12, 0.532)
+	drum(Y * 0.092, 0.455, 0.014, kit_coat(Color("5d5b53"), FINISH_CONCRETE), 24)
+	drum(Y * 0.100, 0.400, 0.014, paint, 28)
+	drum(Y * 0.106, 0.372, 0.012, DARK, 28)
+	for i in 8:
+		# Teeth of concrete that stop a tank, in front of everything but the sign.
+		var turn := Basis(Y, FRONT + (i + 1.0) * TAU / 9.0)
+		box(turn.z * 0.508 + Y * 0.118, Vector3(0.200, 0.072, 0.074), BUNKER, 0.016, turn, 0.012)
+		if i % 2 == 0:
+			box(turn.z * 0.508 + Y * 0.157, Vector3(0.130, 0.008, 0.044), paint, 0, turn)
+	var turn := Basis(Y, FRONT)
+	Emblem.tank(self, Emblem.board(self, turn.z * 0.625 + Y * 0.020, 0.430, 0.245, paint, turn, 0.62), 0.178)
+
+
+## Low rails on two long girders. Their ends are the foremost points of the turret,
+## which is where the battlefield looks for the muzzles.
 func _launcher(rails: Array) -> void:
-	var tilt := Basis(Z, PITCH)
 	var wide := 0.0
-	var tall := 0.0
 	for rail: Vector2 in rails:
 		wide = maxf(wide, absf(rail.y))
-		tall = maxf(tall, rail.x)
-	drum(Y * 0.026, 0.305, 0.052, DARK, 24)
-	drum(Y * 0.064, 0.265, 0.030, DECK, 24, 0.250)
-	for i in 12:
-		drum(Basis(Y, i * TAU / 12).x * 0.283 + Y * 0.055, 0.008, 0.010, STEEL, 6)
-	# Two deep girders carry every rail. Rams under the nose set the elevation.
+	drum(Y * 0.012, 0.330, 0.024, DECK, 24)
 	for s: int in [-1, 1]:
 		var side := s * (wide * 0.62 + 0.012)
-		box(tilt * Vector3(-0.01, 0.145, side), Vector3(0.66, 0.064, 0.030), trim, 0.006, tilt)
+		box(Vector3(-0.010, 0.058, side), Vector3(0.700, 0.056, 0.034), paint, 0.006)
 		for i in 5:
-			box(tilt * Vector3(-0.27 + i * 0.13, 0.145, side + s * 0.017), Vector3(0.060, 0.034, 0.004), DARK, 0, tilt)
-		box(Vector3(-0.17, 0.10, side), Vector3(0.10, 0.13, 0.050), DECK, 0.010)
-		tube(Vector3(0.10, 0.07, side), Vector3(0.18, 0.125, side), 0.019, DARK, 10)
-		tube(Vector3(0.18, 0.125, side), Vector3(0.235, 0.168, side), 0.011, ALLOY, 10)
+			box(Vector3(-0.270 + i * 0.130, 0.058, side + s * 0.018), Vector3(0.060, 0.030, 0.004), DARK)
 	for x in [-0.25, 0.0, 0.25]:
-		box(tilt * Vector3(x, 0.170, 0), Vector3(0.040, 0.020, wide * 2.0 + 0.10), DECK, 0.004, tilt)
+		box(Vector3(x, 0.086, 0), Vector3(0.050, 0.014, wide * 2.0 + 0.10), DECK, 0.004)
 	for rail: Vector2 in rails:
 		var low := rail.x - 0.062
-		box(tilt * Vector3(-0.02, low, rail.y), Vector3(0.80, 0.016, 0.040), STEEL, 0.003, tilt)
+		box(Vector3(-0.020, low, rail.y), Vector3(0.800, 0.016, 0.044), STEEL, 0.003)
 		for lip: int in [-1, 1]:
-			box(tilt * Vector3(-0.02, low + 0.013, rail.y + lip * 0.021), Vector3(0.80, 0.014, 0.006), ALLOY, 0, tilt)
-		for x in [-0.27, 0.16]:
-			for lip: int in [-1, 1]:
-				box(tilt * Vector3(x, low + 0.030, rail.y + lip * 0.040), Vector3(0.034, 0.052, 0.014), paint, 0.003, tilt)
-		if low > 0.25:
+			box(Vector3(-0.020, low + 0.013, rail.y + lip * 0.023), Vector3(0.800, 0.014, 0.006), ALLOY)
+		# A stop at the end closes the gap, so each rail is measured as one muzzle.
+		box(Vector3(0.375, low, rail.y), Vector3(0.010, 0.022, 0.026), DARK)
+		if low > 0.20:
 			# The upper pair stands on posts between the lower rounds.
 			for x in [-0.30, 0.0, 0.26]:
-				box(tilt * Vector3(x, 0.255, rail.y + signf(rail.y) * 0.066), Vector3(0.026, 0.170, 0.018), DECK, 0, tilt)
-				box(tilt * Vector3(x, low - 0.010, rail.y * 0.5), Vector3(0.026, 0.016, absf(rail.y) + 0.05), DECK, 0, tilt)
-	# A curved blast plate turns the exhaust up and away from the crew.
-	for i in 3:
-		box(Vector3(-0.400 - i * 0.030, 0.088 + i * 0.052, 0), Vector3(0.016, 0.062, wide * 2.0 + 0.17), DECK if i else DARK, 0.004, Basis(Z, 0.18 + i * 0.30))
-	for s: int in [-1, 1]:
-		box(Vector3(-0.415, 0.132, s * (wide + 0.05)), Vector3(0.050, 0.120, 0.012), BRASS if s > 0 else paint, 0.003, Basis(Z, 0.42))
-	# The operator's cab rides beside the rails with a window toward the target.
-	var post := -(wide + 0.140)
-	box(Vector3(0.015, 0.060, post * 0.94), Vector3(0.23, 0.030, 0.150), DARK, 0.006)
-	box(Vector3(0.010, 0.145, post), Vector3(0.205, 0.145, 0.125), paint, 0.016, Basis.IDENTITY, 0.012)
-	box(Vector3(0.100, 0.168, post), Vector3(0.016, 0.052, 0.092), lens(TEAL), 0.004, Basis(Z, 0.10))
-	box(Vector3(0.005, 0.168, post - 0.061), Vector3(0.090, 0.044, 0.008), lens(TEAL), 0.003)
-	box(Vector3(-0.005, 0.226, post), Vector3(0.150, 0.014, 0.095), trim, 0.005)
-	box(Vector3(0.030, 0.241, post), Vector3(0.046, 0.026, 0.046), DARK, 0.006)
-	tube(Vector3(0.050, 0.243, post), Vector3(0.060, 0.243, post), 0.011, lens(CYAN), 10)
-	aerial(Vector3(-0.070, 0.245, post), 0.170)
-	if rank > 1:
-		box(Vector3(-0.150, 0.118, post), Vector3(0.090, 0.090, 0.105), DECK, 0.008)
-		grate(Vector3(-0.150, 0.166, post), 0.070, 0.080, 4)
+				box(Vector3(x, 0.168, rail.y + signf(rail.y) * 0.074), Vector3(0.030, 0.180, 0.018), paint)
+				box(Vector3(x, low - 0.010, rail.y), Vector3(0.030, 0.016, 0.160), DECK)
+	# A blast plate behind the rails keeps the exhaust off the crew.
+	for i in 2:
+		box(Vector3(-0.440 - i * 0.022, 0.066 + i * 0.066, 0), Vector3(0.016, 0.076, wide * 2.0 + 0.170), paint if i else DARK, 0.004, Basis(Z, 0.14 + i * 0.30))
+	# The operator lies low beside the rails, behind a slit toward the target.
+	var post := -(wide + 0.118)
+	box(Vector3(0.000, 0.070, post), Vector3(0.220, 0.100, 0.110), paint, 0.016, Basis.IDENTITY, 0.014)
+	box(Vector3(0.106, 0.086, post), Vector3(0.010, 0.022, 0.070), lens(TEAL))
+	box(Vector3(-0.010, 0.123, post), Vector3(0.100, 0.010, 0.070), trim, 0.004)
 
 
-## One round, 0.86 m long and centred on its rail shoes.
+## One round, 0.86 m long and centred on its rail shoes: a blunt heavy body with short
+## wings, more like a torpedo than like a rocket.
 func _round() -> void:
-	var skin := kit_coat(WHITE, FINISH_PAINT)
-	tube(X * -0.425, X * -0.385, 0.034, BLACK, 14, 0.043)
-	tube(X * -0.385, X * 0.235, 0.047, skin, 16)
-	tube(X * 0.235, X * 0.335, 0.047, OCHRE, 16, 0.033)
-	tube(X * 0.335, X * 0.430, 0.033, kit_coat(Color("d8722c"), FINISH_PAINT), 16, 0.004)
-	tube(X * -0.120, X * -0.070, 0.0482, paint, 16)
-	tube(X * 0.150, X * 0.200, 0.0482, paint, 16)
-	tube(X * -0.290, X * -0.278, 0.0480, DARK, 16)
-	for i in 4:
-		var axis := Basis(X, PI * 0.25 + i * PI * 0.5)
-		box(X * -0.335 + axis * Vector3(0, 0.078, 0), Vector3(0.100, 0.074, 0.007), paint, 0, axis)
-		box(X * -0.372 + axis * Vector3(0, 0.082, 0), Vector3(0.040, 0.082, 0.007), trim, 0, axis)
-		box(X * 0.030 + axis * Vector3(0, 0.066, 0), Vector3(0.080, 0.044, 0.006), paint, 0, axis)
+	tube(X * -0.425, X * -0.385, 0.036, BLACK, 14, 0.046)
+	tube(X * -0.385, X * 0.235, 0.054, SKIN, 16)
+	tube(X * 0.235, X * 0.345, 0.054, WARHEAD, 16)
+	tube(X * 0.345, X * 0.405, 0.054, WARHEAD, 16, 0.034)
+	tube(X * 0.405, X * 0.430, 0.034, CASING, 16, 0.016)
+	tube(X * 0.205, X * 0.240, 0.0552, STRIPE, 16)
+	tube(X * -0.300, X * -0.265, 0.0552, CASING, 16)
+	tube(X * -0.110, X * -0.050, 0.0552, paint, 16)
+	for s: float in [-1.0, 1.0]:
+		box(Vector3(0.020, 0.0, s * 0.072), Vector3(0.150, 0.010, 0.048), CASING, 0, Basis(Y, s * 0.25))
+		box(Vector3(-0.350, 0.0, s * 0.072), Vector3(0.080, 0.010, 0.050), CASING)
+	box(Vector3(-0.350, 0.076, 0), Vector3(0.080, 0.056, 0.010), CASING)
