@@ -255,7 +255,7 @@ func _play(key: String, gain := -6.0) -> void:
 		return
 	_last[key] = now
 	# A whole base falling makes many small sounds. None of them cuts off the big one.
-	while _voices[_next].playing and _voices[_next].stream in [_clips.impact, _clips.meltdown] and _voices.any(_lesser):
+	while _voices[_next].playing and _grand(_voices[_next].stream) and _voices.any(_lesser):
 		_next = (_next + 1) % VOICES
 	var voice := _voices[_next]
 	_next = (_next + 1) % VOICES
@@ -265,7 +265,11 @@ func _play(key: String, gain := -6.0) -> void:
 
 
 func _lesser(voice: AudioStreamPlayer) -> bool:
-	return not voice.playing or voice.stream not in [_clips.impact, _clips.meltdown]
+	return not voice.playing or not _grand(voice.stream)
+
+
+func _grand(clip: AudioStream) -> bool:
+	return clip in [_clips.impact, _clips.meltdown]
 
 
 func on_event(event: String, payload: Dictionary) -> void:

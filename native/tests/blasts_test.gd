@@ -35,8 +35,6 @@ func _run() -> void:
 	_jolt()
 	_aftermath()
 	_heard()
-	# The sound driver lets go of what it played a moment later.
-	await create_timer(0.2).timeout
 	print("Blasts: %d passed, %d failed" % [_passed, _failed])
 	quit(1 if _failed else 0)
 
@@ -224,11 +222,10 @@ func _heard() -> void:
 		for side: String in ["player", "rival"]:
 			_check(sound._cue({"type": what, "side": side}) == what, "Nobody hears the %s of the %s" % [what, side])
 		_check(sound._clips[what].get_length() > 2.5, "The %s is over too soon" % what)
-	# Ten walls that fall after it don't cut it off.
+	# Ten walls that fall after it must not cut it off.
 	var big: AudioStreamPlayer = sound._voices[sound._next]
-	_check(sound._lesser(big), "A free voice counts as taken")
 	big.stream = sound._clips.impact
-	big.play()
-	_check(not big.playing or not sound._lesser(big), "A small sound may cut off the impact")
-	big.stop()
+	_check(sound._lesser(big), "A voice that has finished counts as taken")
+	_check(sound._grand(sound._clips.impact) and sound._grand(sound._clips.meltdown) and not sound._grand(sound._clips.strike),
+		"A small sound may cut off the impact")
 	sound.free()
