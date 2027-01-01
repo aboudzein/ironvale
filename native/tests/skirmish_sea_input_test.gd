@@ -8,6 +8,7 @@ func _initialize() -> void:
 	Terrain.use_map(Terrain.decode(preload("res://tests/fixtures/bay.json").data))
 	_placement()
 	_submarines()
+	_landing()
 	_dispatch()
 	_fleet()
 	print("Skirmish sea input: %d passed, %d failed" % [passed, failed])
@@ -129,20 +130,67 @@ func _submarines() -> void:
 		_check(camera.inspecting and v.army == [peer.id], "Follow our own submerged ship")
 
 
+func _landing() -> void:
+	_field()
+	var s := game.player
+	var west := Vector2(1740, 2870)
+	camera.center = west
+	var craft := game.spawn(s, "lander", west + Vector2(160, 0))
+	var boat := game.spawn(s, "boat", west + Vector2(250, 180))
+	var crew := []
+	for kind in ["tank", "rifle", "rocket", "engineer", "scout"]:
+		crew.append(game.spawn(s, kind, west + Vector2(-270, 100 * crew.size() - 200)))
+	game.refresh(s, true)
+	var v := orders.view
+	_click(camera.to_screen(crew[0].pos))
+	_press(KEY_J)
+	orders.track(craft.pos)
+	_check(v.aim == "enter" and v.hint == "Board Landing Craft", "J can board a vehicle too")
+	_click(camera.to_screen(craft.pos))
+	_check(crew[0].order.type == "board" and not orders.aiming(), "J and click to board")
+	game.update(9)
+	orders.track(west)
+	_check(craft.aboard == [crew[0].id] and not v.army, "Boarded units leave the selection")
+	_click(camera.to_screen(craft.pos))
+	_press(KEY_J)
+	_check(last == "unload" and not craft.aboard and not crew[0].inside, "J unloads here")
+	_press(KEY_J)
+	_check(refusal == "Nobody is on board", "Explain an empty craft")
+	orders.track(crew[1].pos)
+	_check(v.intent == "board", "Offer boarding in the other direction")
+	_click(camera.to_screen(crew[1].pos), MOUSE_BUTTON_RIGHT)
+	game.update(9)
+	_check(craft.aboard == [crew[1].id], "Craft first, squad second")
+	action("unload")
+	_check(not craft.aboard and not crew[1].inside, "Console unloads here")
+	for i in range(1, 5):
+		_click(camera.to_screen(crew[i].pos), MOUSE_BUTTON_LEFT, i > 1)
+	_click(camera.to_screen(boat.pos), MOUSE_BUTTON_LEFT, true)
+	_click(camera.to_screen(craft.pos), MOUSE_BUTTON_RIGHT)
+	_check(boat.order.type == "hold" and crew.slice(1).all(func(u): return u.order.type == "board"),
+		"Only the selected ground units board")
+	game.update(9)
+	_check(craft.aboard.size() == 4, "Fill all four places")
+	_click(camera.to_screen(craft.pos))
+	var beach := Vector2(3450, 2870)
+	camera.center = beach
+	orders.track(beach)
+	_check(v.intent == "unload", "Offer a landing on the beach")
+	_click(camera.to_screen(beach), MOUSE_BUTTON_RIGHT)
+	game.update(5)
+	_press(KEY_J)
+	_check(refusal == "No beach here" and craft.order.type == "unload", "A refused landing leaves the crossing intact")
+	game.update(15)
+	_check(not craft.aboard and crew.slice(1).all(func(u): return not u.inside and u.pos.x > 3410),
+		"Land all four at the chosen beach")
+
+
 # Observe orders at the command boundary. Reject one layer deliberately
 # so the test can tell whether the other two kept their formations.
 class Orders:
 	var id := "player"
 	var calls := []
 	var blocked := 0
-
-	func load(craft: int, ids: Array) -> String:
-		calls.append(["board", craft, ids])
-		return ""
-
-	func unload(craft: int, pos: Vector2) -> String:
-		calls.append(["unload", craft, pos])
-		return ""
 
 	func move(ids: Array, _pos: Vector2) -> String:
 		calls.append(["move", ids])
@@ -165,7 +213,6 @@ func _dispatch() -> void:
 	_field()
 	var s := game.player
 	var craft := game.spawn(s, "lander", WEST + Vector2(130, 0))
-	var rifle := game.spawn(s, "rifle", WEST - Vector2(90, 0))
 	var tank := game.spawn(s, "tank", WEST - Vector2(100, 150))
 	var sub := game.spawn(s, "submarine", WEST + Vector2(300, 0))
 	var dock := game.structure(s, "shipyard", WEST + Vector2(0, 260))
@@ -176,31 +223,7 @@ func _dispatch() -> void:
 	var spy := Orders.new()
 	orders.side = spy
 	var calls := spy.calls
-	_click(camera.to_screen(tank.pos))
-	_press(KEY_J)
-	orders.track(craft.pos)
-	_check(v.aim == "enter" and v.hint == "Board Landing Craft", "J can board a vehicle too")
 	_click(camera.to_screen(craft.pos))
-	_check(calls.pop_back() == ["board", craft.id, [tank.id]] and not orders.aiming(), "J and click to board")
-	_click(camera.to_screen(rifle.pos), MOUSE_BUTTON_LEFT, true)
-	_click(camera.to_screen(sub.pos), MOUSE_BUTTON_LEFT, true)
-	_click(camera.to_screen(craft.pos), MOUSE_BUTTON_RIGHT)
-	_check(calls.pop_back() == ["board", craft.id, [rifle.id, tank.id]], "Only the selected ground units can board")
-	_click(camera.to_screen(craft.pos))
-	orders.track(rifle.pos)
-	_check(v.intent == "board", "Offer boarding in the other direction")
-	_click(camera.to_screen(rifle.pos), MOUSE_BUTTON_RIGHT)
-	_check(calls.pop_back() == ["board", craft.id, [rifle.id]], "Craft first, squad second")
-	var beach := WEST + Vector2(-40, 100)
-	orders.track(beach)
-	_check(v.intent == "unload", "Offer a landing on the beach")
-	_click(camera.to_screen(beach), MOUSE_BUTTON_RIGHT)
-	var landing: Array = calls.pop_back()
-	_check(landing[0] == "unload" and landing[1] == craft.id and landing[2].is_equal_approx(beach), "Land at the pointer")
-	_press(KEY_J)
-	_check(last == "unload" and calls.pop_back() == ["unload", craft.id, craft.pos], "J unloads here")
-	action("unload")
-	_check(calls.pop_back() == ["unload", craft.id, craft.pos], "Console unloads here")
 	_click(camera.to_screen(WEST + Vector2(260, 80)), MOUSE_BUTTON_RIGHT)
 	_check(calls.pop_back() == ["move", [craft.id]], "A click in open water is a move")
 	craft.hp -= 1
