@@ -31,7 +31,7 @@ func _initialize() -> void:
 
 
 func _run() -> void:
-	for test: Callable in [_kinds, _sail, _sink, _unseen_loss, _secret, _secret_launch, _dive, _hold, _still, _shore, _slip, _battery, _plots, _wakes, _torpedo, _trails, _ramp, _fleet]:
+	for test: Callable in [_kinds, _sail, _sink, _unseen_loss, _secret, _secret_launch, _dive, _hold, _still, _shore, _slip, _battery, _plots, _wakes, _torpedo, _trails, _ramp, _column, _rush, _queue, _fleet]:
 		test.call()
 		await process_frame
 	print("Armada: %d passed, %d failed" % [_passed, _failed])
@@ -239,9 +239,7 @@ func _hold() -> void:
 		var unit := stage.unit("player", kind, 0, 0, {"inside": craft.id})
 		craft.aboard.append(unit.id)
 	stage.game.event(stage.game.player, "boarded", {"craft": craft.id, "id": craft.aboard[1], "ids": craft.aboard, "pos": craft.pos})
-	_play(stage, field, 0.5)
-	_check(ship.cargo == Ships.hold(["rifle"]), "With the second one on the ramp, the hold shows %d" % ship.cargo)
-	_play(stage, field, 0.7)
+	_play(stage, field, 1.2)
 	_check(ship.cargo == Ships.hold(["rifle", "tank"]) and ship.tool == 1.0, "Two on board show as %d, with the ramp at %.1f" % [ship.cargo, ship.tool])
 	_play(stage, field, 4.0)
 	_check(ship.tool == 0.0, "The ramp stays down")
@@ -431,9 +429,9 @@ func _ramp() -> void:
 		stage.game.event(stage.game.player, "boarded", {"craft": craft.id, "id": unit.id, "ids": [unit.id], "pos": craft.pos})
 	_play(stage, field, TICK * 2)
 	_check(field.ranks._fallen.size() == 2, "%d of 2 are on the ramp" % field.ranks._fallen.size())
-	_play(stage, field, 2.0)
+	_play(stage, field, 2.4)
 	_check(field.ranks._fallen.is_empty() and field.ranks.find(walkers[1].id) == null and field.ranks.herd.rows() == 0, "Somebody is still standing on the beach")
-	var foot: Vector3 = field.armada.deck(craft.id, field.clock, true)
+	var foot: Vector3 = field.armada.deck(craft.id, field.clock)
 	for i in 2:
 		walkers[i].inside = 0
 		walkers[i].pos = shore.pos - out * (60 + i * 90)
@@ -446,6 +444,156 @@ func _ramp() -> void:
 	_play(stage, field, 2.0)
 	for unit: Dictionary in walkers:
 		_check(field.ranks.find(unit.id).at.distance_to(Camera.ground(unit.pos)) < 0.02, "A %s never arrives on the beach" % unit.kind)
+	field.free()
+
+
+## A craft at the beach with these on board, in a real match.
+func _ferry(stage: Stage, kinds: Array) -> Dictionary:
+	var shore := Terrain.shore(Terrain.START[0])
+	stage.middle = shore.pos
+	stage.put("player", "hq", 0, -2200)
+	stage.put("rival", "hq", -2500, -2200)
+	var craft := stage.unit("player", "lander", 0, 0, {"pos": shore.pos + shore.normal * 54.0 / Terrain.GROUND, "angle": (-shore.normal / Terrain.GROUND as Vector2).angle()})
+	for kind: String in kinds:
+		craft.aboard.append(stage.unit("player", kind, 0, 0, {"inside": craft.id, "pos": craft.pos}).id)
+	return craft
+
+
+## The outline of a vehicle as it is drawn, on the ground.
+static func _outline(actor) -> PackedVector2Array:
+	var box: AABB = actor.pose.pens[actor.pose.hull].rows.mesh.get_aabb()
+	var place: Transform3D = actor.stall.poses[actor.pose.hull]
+	var outline := PackedVector2Array()
+	for corner: Vector2 in [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]:
+		var at := place * (box.position + box.size * Vector3(corner.x, 0, corner.y))
+		outline.append(Vector2(at.x, at.z))
+	return outline
+
+
+## Square metres that two drawn vehicles share, at most, of everyone in view.
+static func _shared(field: Field) -> float:
+	var outlines := []
+	for actor in field.ranks._actors.values():
+		if actor.stall and actor.stall.inside:
+			outlines.append(_outline(actor))
+	for row: Dictionary in field.ranks._fallen:
+		if row.actor.stall and row.actor.stall.inside:
+			outlines.append(_outline(row.actor))
+	var most := 0.0
+	for i in outlines.size():
+		for k in i:
+			for piece: PackedVector2Array in Geometry2D.intersect_polygons(outlines[i], outlines[k]):
+				var area := 0.0
+				for j in piece.size():
+					area += piece[j - 1].cross(piece[j]) * 0.5
+				most = maxf(most, absf(area))
+	return most
+
+
+## Four vehicles come ashore in one tick and over the ramp one after the other, and no
+## two of them ever stand in the same place.
+func _column() -> void:
+	for kinds: Array in [["siege", "siege", "siege", "siege"], ["tank", "siege"], ["vanguard", "scout", "flaktrack", "tank"]]:
+		var stage := Stage.new("kestrel-sound", SEA)
+		var craft := _ferry(stage, kinds)
+		stage.open()
+		var field := _raise(stage)
+		field._camera.center = craft.pos
+		_play(stage, field, 0.3)
+		var ids: Array = craft.aboard.duplicate()
+		var ship = field.armada.find(craft.id)
+		_check(ship.cargo == Ships.hold(kinds), "%s don't stand in the hold" % [kinds])
+		_check(stage.game.player.unload(craft.id, craft.pos) == "", "They can't go ashore")
+		var most := 0.0
+		var came := {}
+		var stowed := []
+		for i in roundi(2.6 / TICK):
+			_play(stage, field, TICK)
+			most = maxf(most, _shared(field))
+			stowed.append(ship.cargo)
+			for id: int in ids:
+				var actor = field.ranks.find(id)
+				if actor.stall.inside and not came.has(id):
+					came[id] = i * TICK
+		_check(most < 0.01, "%s drive through each other, by %.3f square metres" % [kinds, most])
+		var times := came.values()
+		_check(times.size() == kinds.size() and times[0] < 0.05, "The first of %s comes after %s" % [kinds, times])
+		for i in range(1, times.size()):
+			_check(absf(times[i] - times[i - 1] - 0.4) < 0.05, "%s leave at %s" % [kinds, times])
+		_check(stowed[0] != 0 and stowed[-1] == 0, "The hold is empty while they are still in it, or never")
+		for id: int in ids:
+			var actor = field.ranks.find(id)
+			_check(actor.way == null and actor.at.distance_to(Camera.ground(stage.game.find(id).pos)) < 0.02, "One never arrives")
+			_check(absf(actor.stall.poses[0].basis.get_scale().x - 1.0) < 0.01, "One stays small")
+		field.free()
+
+
+## An order, a hit or a craft that leaves doesn't wait for the picture, and nobody jumps.
+func _rush() -> void:
+	for cause: String in ["order", "hit", "sail"]:
+		var stage := Stage.new("kestrel-sound", SEA)
+		var craft := _ferry(stage, ["tank", "siege", "tank", "siege"])
+		stage.open()
+		var field := _raise(stage)
+		field._camera.center = craft.pos
+		_play(stage, field, 0.3)
+		var ids: Array = craft.aboard.duplicate()
+		stage.game.player.unload(craft.id, craft.pos)
+		_play(stage, field, 0.55)
+		match cause:
+			"order":
+				_check(stage.game.player.move(ids, craft.pos - Terrain.shore(craft.pos).normal * 500.0) == "", "They can't drive inland")
+			"hit":
+				for id: int in ids:
+					stage.game.event(stage.game.player, "hit", {"id": id, "pos": stage.game.find(id).pos})
+			"sail":
+				stage.game.player.move([craft.id], craft.pos + Terrain.shore(craft.pos).normal * 300.0)
+		var was := {}
+		var step := 0.0
+		for i in roundi(0.8 / TICK):
+			_play(stage, field, TICK)
+			for id: int in ids:
+				var actor = field.ranks.find(id)
+				if actor.stall.inside:
+					if was.has(id):
+						step = maxf(step, was[id].distance_to(actor.at))
+					was[id] = actor.at
+		_check(step < 0.20, "After %s one jumps by %.2f metres in a frame" % [cause, step])
+		for id: int in ids:
+			var actor = field.ranks.find(id)
+			_check(actor.way == null and actor.at.distance_to(Camera.ground(stage.game.find(id).pos)) < 0.06, "0.8 seconds after %s one isn't where the game has it" % cause)
+		field.free()
+
+
+## Two who arrive together go aboard one behind the other.
+func _queue() -> void:
+	var stage := Stage.new("kestrel-sound", SEA)
+	var craft := _ferry(stage, [])
+	var shore := Terrain.shore(Terrain.START[0])
+	var guests := []
+	for side: float in [-50.0, 50.0]:
+		var at: Vector2 = (shore.normal.orthogonal() * side - shore.normal * 60.0) / Terrain.GROUND
+		guests.append(stage.unit("player", "siege", at.x, at.y, {"angle": (shore.normal / Terrain.GROUND as Vector2).angle()}))
+	stage.open()
+	var field := _raise(stage)
+	field._camera.center = craft.pos
+	_play(stage, field, 0.3)
+	var before := _shared(field)
+	for unit: Dictionary in guests:
+		unit.inside = craft.id
+		unit.pos = craft.pos
+		craft.aboard.append(unit.id)
+		stage.game.event(stage.game.player, "boarded", {"craft": craft.id, "id": unit.id, "ids": [unit.id], "pos": craft.pos})
+	var most := 0.0
+	var holds := []
+	for i in roundi(2.0 / TICK):
+		_play(stage, field, TICK)
+		most = maxf(most, _shared(field))
+		var cargo: int = field.armada.find(craft.id).cargo
+		if holds.is_empty() or holds[-1] != cargo:
+			holds.append(cargo)
+	_check(before < 0.01 and most < 0.01, "Two drive aboard through each other, by %.3f square metres, and %.3f before" % [most, before])
+	_check(holds == [0, Ships.hold(["siege"]), Ships.hold(["siege", "siege"])], "The hold fills up as %s" % [holds])
 	field.free()
 
 

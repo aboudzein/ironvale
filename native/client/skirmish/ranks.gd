@@ -22,6 +22,7 @@ const Detail = preload("res://client/terrain/detail.gd")
 const Details = preload("res://client/world/details.gd")
 const Eyes = preload("eyes.gd")
 const Freighter = preload("res://client/models/freighter.gd")
+const Gangway = preload("gangway.gd")
 const Harvester = preload("res://client/models/harvester.gd")
 const Forge = preload("res://client/models/forge.gd")
 const Herd = preload("herd.gd")
@@ -42,11 +43,10 @@ const SHADE := {"scout": 0.40, "tank": 0.40, "vanguard": 0.40, "siege": 0.48}
 const MARCH_OUT := 1.15
 const FALL := 3.4
 const DUCK := 0.55
-## Seconds over the ramp of a Landing Craft, either way.
+## Seconds over the ramp into a Landing Craft.
 const WADES := 1.1
-## Four units fit on a craft because its hold shows them small. On the ramp they shrink
-## and grow on the way.
-const STOWED := 0.42
+## As small as the vehicles that a craft shows in its hold.
+const STOWED := 0.23
 ## Below this zoom a soldier is a few pixels tall, and poses on every other frame.
 const SMALL := 0.55
 ## Seconds for soldiers to lower their rifles and turn about, and for the fallen
@@ -89,9 +89,8 @@ class Actor:
 	var volley := 0
 	var gate := Vector3.INF
 	var released := -INF
-	# The ramp it came down, and when.
-	var ramp := Vector3.INF
-	var landed := -INF
+	# Its way down the ramp of a Landing Craft.
+	var way: Gangway
 	var door := Vector3.INF
 	var rig: Installation
 	var next: Node3D
@@ -141,6 +140,10 @@ var tracks := Tracks.new()
 ## Set by the field: wear owns smoke, sparks and wrecks.
 var wear
 var armada
+## When each of those who board now will stand in the hold, by id.
+var arrivals := {}
+# When the ramp of each craft is free for the next one.
+var _ramps := {}
 ## Field Operators at work, with the map point their dish looks at. Set by the field.
 var dishes := {}
 ## Given a building id, the place its new units come from, or INF.
@@ -247,11 +250,15 @@ func present(events: Array, now: float, show_at: float, dt: float) -> void:
 			"trained": released[event.id] = event.get("site", 0)
 			"left": released[event.id] = event.bunker
 			"ashore":
-				for id: int in event.ids:
-					ashore[id] = event.craft
+				var turn := 0
+				for unit: Dictionary in Gangway.order(event.ids.map(_game.find).filter(func(unit: Dictionary) -> bool: return not unit.is_empty()), event.pos):
+					ashore[unit.id] = [event.craft, clock + turn * Gangway.TICKET]
+					turn += 1
 			"shot":
 				var shooter: Actor = _actors.get(event.id)
 				if shooter:
+					if shooter.way:
+						shooter.way.rush(clock)
 					shooter.shot = clock
 					shooter.volley += 1
 					shooter.asleep = false
@@ -260,6 +267,8 @@ func present(events: Array, now: float, show_at: float, dt: float) -> void:
 				# Nothing else would tell a sleeper that it was sent for, or a squad
 				# that it lost somebody. A vehicle only burns once it is gone.
 				var sleeper: Actor = _actors.get(event.id)
+				if sleeper and sleeper.way:
+					sleeper.way.rush(clock)
 				if sleeper and (sleeper.squad or event.type != "hit"):
 					sleeper.asleep = false
 	# The first goes up on the frame it dies. Any others follow while less happens.
@@ -295,9 +304,7 @@ func present(events: Array, now: float, show_at: float, dt: float) -> void:
 			if released.has(unit.id):
 				_release(actor, released[unit.id], clock)
 			elif ashore.has(unit.id):
-				actor.ramp = armada.deck(ashore[unit.id], clock, true)
-				actor.landed = clock
-				actor.yaw = -Vector2(actor.at.x - actor.ramp.x, actor.at.z - actor.ramp.z).angle() if actor.ramp.is_finite() else actor.yaw
+				_disembark(actor, ashore[unit.id][0], ashore[unit.id][1])
 			_visit(actor, unit, clock, dt)
 	_fresh = false
 	if _moved_on:
@@ -414,6 +421,7 @@ func _posed(kind: String, level: int, style: String) -> Posed:
 func _enlist(unit: Dictionary) -> Actor:
 	var actor := Actor.new()
 	actor.id = unit.id
+	arrivals.erase(unit.id)
 	actor.kind = unit.kind
 	actor.level = unit.level
 	actor.own = unit.owner == "player"
@@ -496,14 +504,18 @@ func _follow(actor: Actor, unit: Dictionary, dt: float) -> void:
 		actor.after = unit.pos
 	actor.spot = actor.before.lerp(actor.after, blend)
 	var at := Camera.ground(actor.spot)
-	if actor.ramp.is_finite():
+	if actor.way:
 		# It comes off the ramp while the game already has it on the beach.
-		var u := (clock - actor.landed) / WADES
-		if u >= 1.0 or unit.moving:
-			actor.ramp = Vector3.INF
-		else:
-			at = actor.ramp.lerp(at, smoothstep(0.0, 1.0, u))
-			actor.spot = Vector2(at.x, at.z * Terrain.ASPECT) * Camera.UNITS
+		var way := actor.way
+		if unit.moving or _game.find(way.craft).get("moving", true):
+			way.rush(clock)
+		way.advance(at, clock)
+		at = way.at
+		actor.spot = Vector2(at.x, at.z * Terrain.ASPECT) * Camera.UNITS
+		if not way.rushed:
+			actor.yaw = way.yaw
+		if way.over:
+			actor.way = null
 	var step := Vector2(at.x - actor.at.x, at.z - actor.at.z).length()
 	actor.at = at
 	if dt > 0.0:
@@ -513,7 +525,7 @@ func _follow(actor: Actor, unit: Dictionary, dt: float) -> void:
 
 
 func _march(actor: Actor, unit: Dictionary, clock: float, dt: float) -> void:
-	var shown := _window.has_point(_sight * actor.spot)
+	var shown := _window.has_point(_sight * actor.spot) and not (actor.way and actor.way.waits(clock))
 	# Nobody watched it turn while it was out of view. Show where that has led.
 	var span := maxf(0.0, clock - actor.posed) if actor.veiled else dt
 	if unit.moving:
@@ -529,13 +541,13 @@ func _march(actor: Actor, unit: Dictionary, clock: float, dt: float) -> void:
 	if unit.mending or not actor.weld.is_empty():
 		_mended(actor, unit, clock)
 	# It stands where the game has it, with nothing left to finish.
-	var placed: bool = not actor.ramp.is_finite() and not unit.moving and not unit.mending and actor.before == actor.after and actor.pace < 0.01
+	var placed: bool = actor.way == null and not unit.moving and not unit.mending and actor.before == actor.after and actor.pace < 0.01
 	if actor.squad:
 		_squad(actor, unit, clock, dt, age, shown, placed)
 		return
 	var place := Transform3D(Basis(Vector3.UP, actor.yaw), actor.at)
-	if actor.ramp.is_finite():
-		place.basis = place.basis.scaled(Vector3.ONE * lerpf(STOWED, 1.0, clampf((clock - actor.landed) / WADES, 0.0, 1.0)))
+	if actor.way:
+		place.basis = place.basis.scaled(Vector3.ONE * actor.way.size)
 	if actor.gate.is_finite():
 		placed = false
 		var u := (clock - actor.released) / Workshop.ROLLOUT_SECONDS
@@ -598,6 +610,8 @@ func _squad(actor: Actor, unit: Dictionary, clock: float, dt: float, age: float,
 			actor.at = at
 			actor.spot = Vector2(at.x, at.z * Terrain.ASPECT) * Camera.UNITS
 	node.transform = Transform3D(Basis(Vector3.UP, actor.yaw), at)
+	if actor.way:
+		node.transform.basis = node.transform.basis.scaled(Vector3.ONE * lerpf(0.6, 1.0, actor.way.size))
 	var busy: bool = unit.order.type in TRADES
 	if unit.moving or unit.order.type != actor.trade or age < 0.9 or actor.door.is_finite():
 		actor.stirred = maxf(actor.stirred, clock)
@@ -614,14 +628,14 @@ func _squad(actor: Actor, unit: Dictionary, clock: float, dt: float, age: float,
 		actor.stirred = maxf(actor.stirred, clock)
 	actor.asleep = placed and clock - actor.stirred > SETTLE
 	# Whoever falls out of view has fallen by the time the camera comes back.
-	node.visible = shown or changed
+	node.visible = (shown or changed) and not (actor.way and actor.way.waits(clock))
 	if not node.visible:
 		actor.veiled = true
 		return
 	if _camera.zoom < SMALL and not changed and not actor.veiled and not actor.asleep and (_frame + actor.id) % 2:
 		return
 	var doing := "stand"
-	if unit.moving or actor.door.is_finite() or actor.ramp.is_finite():
+	if unit.moving or actor.door.is_finite() or actor.way:
 		doing = "walk"
 	elif age < 0.9:
 		doing = "fire"
@@ -663,7 +677,7 @@ func _duck(actor: Actor, unit: Dictionary, clock: float) -> void:
 	var shelter: Dictionary = _game.find(unit.inside)
 	if shelter.is_empty():
 		return
-	var deck: Vector3 = armada.deck(shelter.id, clock) if Armada.sails(shelter) else Vector3.INF
+	var deck: Vector3 = armada.deck(shelter.id, clock, actor.id) if Armada.sails(shelter) else Vector3.INF
 	if not actor.squad and not deck.is_finite():
 		_dismiss(actor)
 		_actors.erase(actor.id)
@@ -675,7 +689,13 @@ func _duck(actor: Actor, unit: Dictionary, clock: float) -> void:
 		actor.node.visible = true
 	else:
 		_unrig(actor)
-	_fallen.append({"actor": actor, "start": clock, "life": WADES if deck.is_finite() else DUCK, "into": deck if deck.is_finite() else Camera.ground(shelter.pos)})
+	var start := clock
+	if deck.is_finite():
+		# Two who arrive together go aboard one behind the other.
+		start = maxf(clock, _ramps.get(shelter.id, clock))
+		_ramps[shelter.id] = start + Gangway.TICKET
+		arrivals[actor.id] = start + WADES * 0.9
+	_fallen.append({"actor": actor, "start": start, "life": WADES if deck.is_finite() else DUCK, "into": deck if deck.is_finite() else Camera.ground(shelter.pos)})
 
 
 func _mended(actor: Actor, unit: Dictionary, clock: float) -> void:
@@ -731,8 +751,12 @@ func _lose(event: Dictionary, clock: float) -> void:
 	if actor == null:
 		return
 	group.erase(event.id)
+	if actor.way:
+		# It falls where the game had it.
+		actor.at = Camera.ground(event.pos)
 	if actor.squad:
 		actor.alive = 0
+		actor.node.transform = Transform3D(Basis(Vector3.UP, actor.yaw), actor.at)
 		actor.node.visible = true
 		actor.posed = clock
 		wear.puff(actor.at, clock)
@@ -759,7 +783,7 @@ func _bury(clock: float, dt: float) -> void:
 	for i in range(_fallen.size() - 1, -1, -1):
 		var row := _fallen[i]
 		var actor: Actor = row.actor
-		var u: float = (clock - row.start) / row.life
+		var u: float = maxf(0.0, (clock - row.start) / row.life)
 		if u >= 1.0:
 			_dismiss(actor)
 			_fallen.remove_at(i)
@@ -782,11 +806,26 @@ func _bury(clock: float, dt: float) -> void:
 			_drill(actor, "stand", clock, 100.0)
 
 
+func _disembark(actor: Actor, craft: int, when: float) -> void:
+	var foot: Vector3 = armada.deck(craft, clock)
+	if not foot.is_finite():
+		return
+	var ship = armada.find(craft)
+	actor.way = Gangway.new(craft, foot, ship.yaw, when)
+	actor.at = foot
+
+
+## Is it still in the hold, although the game has it on the beach already?
+func waits(id: int) -> bool:
+	var actor: Actor = _actors.get(id)
+	return actor != null and actor.way != null and actor.way.waits(clock)
+
+
 ## A vehicle drives over the ramp onto the deck.
 func _board(actor: Actor, deck: Vector3, u: float, clock: float, dt: float) -> void:
 	var way := Vector2(deck.x - actor.at.x, deck.z - actor.at.z)
 	actor.yaw = lerp_angle(actor.yaw, -way.angle(), 1.0 - exp(-9.0 * dt))
-	actor.walked += way.length() / WADES * dt
+	actor.walked += way.length() / WADES * dt if u > 0.0 else 0.0
 	_arrange(actor, Transform3D(Basis(Vector3.UP, actor.yaw).scaled(Vector3.ONE * lerpf(1.0, STOWED, u)), actor.at.lerp(deck, smoothstep(0.0, 1.0, u))), 0.5, 0.0, clock)
 	herd.enter(actor.stall)
 

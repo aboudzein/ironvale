@@ -26,7 +26,7 @@ const STEP := 1.0 / 30.0
 ## Level ground with room for a whole base and ore beside it.
 const OPEN := {"highland-reach": Vector2(2140, 1450), "kestrel-sound": Vector2(9300, 3800)}
 var _options := {"scene": "base", "zoom": "0.97", "run": "1.0", "frames": "1", "gap": "6", "yaw": "0", "at": "0,0",
-	"map": "highland-reach", "stats": "0", "level": "2", "owner": "player", "hackers": "99", "air": "60", "army": "1", "water": "0", "launch": "0.6", "mark": "shipyard", "ships": "40", "out": "user://field.png"}
+	"map": "highland-reach", "stats": "0", "level": "2", "owner": "player", "hackers": "99", "air": "60", "army": "1", "water": "0", "launch": "0.6", "mark": "shipyard", "ships": "40", "aboard": "tank,rifle,engineer", "out": "user://field.png"}
 var _stage: Stage
 var _view := {}
 # Things that happen during the run, as [seconds, what].
@@ -862,7 +862,7 @@ func harbor() -> void:
 
 
 ## Troops go over the ramp: one craft that fills up at the beach, and one whose soldiers
-## walk ashore. Use map=kestrel-sound.
+## walk ashore. Use map=kestrel-sound. `aboard` lists who is on the second one.
 func landing() -> void:
 	_capitals()
 	var coast := Terrain.shore(Terrain.START[0])
@@ -878,7 +878,7 @@ func landing() -> void:
 	for i in 3:
 		var at: Vector2 = (-out * (160 + i * 40) + along * (-230 + i * 60)) / Terrain.GROUND
 		walkers.append(_stage.unit("player", ["rifle", "tank", "rocket"][i], at.x, at.y).id)
-	for kind: String in ["tank", "rifle", "engineer"]:
+	for kind: String in _options.aboard.split(","):
 		craft[1].aboard.append(_stage.unit("player", kind, 0, 0, {"inside": craft[1].id, "pos": craft[1].pos}).id)
 	_stage.explore("player")
 	_stage.open()

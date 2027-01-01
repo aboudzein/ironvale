@@ -96,8 +96,9 @@ class Vessel:
 	var smoked := Vector3.INF
 	var shot := -INF
 	var used := -INF
-	# When those who are still on the ramp arrive, by id.
-	var boarding := {}
+	# Who went ashore, in their places, until the last one is off the ramp.
+	var landing: Array = []
+	var boarding := false
 	var volley := 0
 	var veiled := true
 	# Only for one that the game or the player has lost.
@@ -158,9 +159,9 @@ func present(events: Array, clock: float, dt: float) -> void:
 				var craft: Vessel = _vessels.get(event.craft)
 				if craft:
 					craft.used = clock
-					# Whoever boards is on the ramp for a moment, and not in the hold yet.
-					if event.type == "boarded":
-						craft.boarding[event.id] = clock + ranks.WADES * 0.9
+					craft.boarding = true
+					if event.type == "ashore":
+						craft.landing = event.ids.duplicate()
 			"launched":
 				# It has slid down the slip, and the water makes room.
 				var unit: Dictionary = _game.find(event.id)
@@ -280,7 +281,7 @@ func _follow(unit: Dictionary, clock: float, dt: float) -> void:
 		var ease := 1.0 - exp(-2.5 * ship.waited)
 		ship.turn = lerpf(ship.turn, turning, ease)
 		ship.speed = lerpf(ship.speed, unit.speed * ACROSS if unit.moving else 0.0, ease)
-	if (_frame + ship.id) % (SELDOM * TRIMS) < TRIMS or ship.veiled:
+	if (_frame + ship.id) % (SELDOM * TRIMS) < TRIMS or ship.veiled or ship.boarding:
 		_tend(ship, unit)
 	if ship.veiled:
 		_calm(ship, clock)
@@ -303,12 +304,31 @@ func _tend(ship: Vessel, unit: Dictionary) -> void:
 	if not ship.veiled and unit.moving:
 		ship.swell = _swell(ship.spot)
 	if unit.has("aboard"):
-		var kinds: Array[String] = []
-		for id: int in unit.aboard:
-			if ranks.clock >= ship.boarding.get(id, -INF):
-				ship.boarding.erase(id)
-				kinds.append(_game.find(id).get("kind", "tank"))
-		ship.cargo = Ships.hold(kinds)
+		_stow(ship, unit)
+
+
+## What stands in the hold. Whoever boards is on the ramp for a moment and not there yet,
+## and whoever goes ashore is there until their turn comes.
+func _stow(ship: Vessel, unit: Dictionary) -> void:
+	ship.cargo = 0
+	ship.boarding = false
+	var there := func(id: int) -> bool: return ranks.clock >= ranks.arrivals.get(id, -INF)
+	var guests: Array = unit.aboard
+	if not ship.landing.is_empty():
+		if ship.landing.any(ranks.waits):
+			ship.used = ranks.clock
+			guests = ship.landing
+			there = ranks.waits
+		else:
+			ship.landing.clear()
+	var kinds := []
+	for id: int in guests:
+		var before := Ships.hold(kinds)
+		kinds.append(_game.find(id).get("kind", "tank"))
+		if there.call(id):
+			ship.cargo += Ships.hold(kinds) - before
+		else:
+			ship.boarding = true
 
 
 static func _swell(pos: Vector2) -> float:
@@ -423,15 +443,15 @@ func muzzle(ship: Vessel, _to: Vector3) -> Vector3:
 	return place(ship, ranks.clock) * Ships.muzzle(ship.kind, ship.aim, ship.tool, ship.volley)
 
 
-## Where whoever boards last will stand, or steps off the ramp, in metres.
-func deck(id: int, clock: float, ramp := false) -> Vector3:
+## Where this unit on board stands, or the foot of the ramp, in metres.
+func deck(id: int, clock: float, guest := 0) -> Vector3:
 	var ship: Vessel = _vessels.get(id)
 	if ship == null:
 		return Vector3.INF
-	var places := Ships.points(ship.kind, "ramp" if ramp else "hold")
+	var places := Ships.points(ship.kind, "hold" if guest else "ramp")
 	if places.is_empty():
 		return ship.at
-	return place(ship, clock) * (places[0 if ramp else clampi(ship.unit.get("aboard", []).size() - 1, 0, places.size() - 1)] as Vector3)
+	return place(ship, clock) * (places[clampi(ship.unit.get("aboard", []).find(guest), 0, places.size() - 1)] as Vector3)
 
 
 # Gone -------------------------------------------------------------------------
