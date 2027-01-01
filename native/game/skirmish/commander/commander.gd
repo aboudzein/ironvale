@@ -588,11 +588,11 @@ func _field(g, s) -> void:
 		state.replied = target.id
 	state.commit = 0
 	state.erase("wings")
-	# Lighter columns turn aside after repeated losses on the same
-	# road. Even armor should go around a recalled guard late in the
-	# match when scouts report a headquarters below half health.
+	# Repeated direct attacks can pin both armies at a coastal pass.
+	# Even a small armor column should regroup beyond it and turn
+	# in from the weaker side after two failed attacks.
 	var recalled: bool = g.time >= Siege.MOBILIZE and target.hp * 2 < target.max_hp
-	var flank: bool = state.limit == 8 and state.sortie >= 3 and g.time >= 1080 and (state.style != "armor" or recalled)
+	var flank: bool = state.limit == 8 and state.sortie >= 3 and g.time >= 1080 and (Terrain.coastal or state.style != "armor" or recalled)
 	state.forming = (state.limit > 8 or flank) and target.kind == "hq"
 	if late and target.kind == "hq":
 		Siege.assemble(g, s, state, _send)
