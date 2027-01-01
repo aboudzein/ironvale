@@ -90,6 +90,7 @@ suites=(
   wing
   armada
   rehearsal
+  menu_rehearsal
   client
   skirmish_client
   skirmish_sea_client

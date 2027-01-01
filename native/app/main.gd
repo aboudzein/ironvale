@@ -9,6 +9,7 @@ const Commander = preload("res://game/skirmish/commander/commander.gd")
 const Buildings = preload("res://game/catalogs/structures.gd")
 const Commands = preload("res://client/skirmish/commands.gd")
 const Field = preload("res://client/skirmish/field.gd")
+const Rehearsal = preload("res://client/skirmish/rehearsal.gd")
 const Mission = preload("res://game/mission.gd")
 const Terrain = preload("res://game/terrain.gd")
 const Battlefield = preload("res://client/world/battlefield.gd")
@@ -31,6 +32,8 @@ var orders
 var game
 var world
 var _warming := false
+var _preparation: Rehearsal
+var _menu_pause := 0.0
 var _pages: Array[String] = []
 
 
@@ -51,6 +54,7 @@ func _main_menu() -> void:
 	_start()
 	hud.at_title = true
 	hud.menu = "title"
+	_menu_pause = 0.1  # Draw the title before creating the preview viewport.
 	_refresh_slots()
 	# This outpost is an animated backdrop. New Game always starts fresh.
 	game.update(3.35)
@@ -73,6 +77,7 @@ func _start(site := Mission.IDLE, no_rush := true, skirmish := false) -> void:
 
 
 func _activate(next) -> void:
+	_end_preparation()
 	if world:
 		world.free()
 	_live_map = Terrain.current
@@ -116,6 +121,8 @@ func _notify(text: String, bad := false) -> void:
 func _input(event: InputEvent) -> void:
 	if _warming or (_picker and _picker.visible):
 		return
+	if hud.at_title and (event is InputEventMouseButton or event is InputEventKey or event is InputEventGesture):
+		_menu_pause = Rehearsal.RESTS
 	controls.handle(event, self)
 
 
@@ -132,9 +139,35 @@ func _notification(what: int) -> void:
 			_open("pause")
 
 
+# The title owns a single preview viewport across all its menus. The field
+# inherits the completed steps when it takes over at deployment.
+func _prepare(dt: float) -> void:
+	if not Rehearsal.needed():
+		_end_preparation()
+		return
+	if controls._button or Input.get_mouse_button_mask() or (_picker and _picker.visible):
+		_menu_pause = Rehearsal.RESTS
+		return
+	if _menu_pause > 0.0:
+		_menu_pause -= minf(dt, 0.1)
+		return
+	if not _preparation:
+		_preparation = Rehearsal.new()
+		add_child(_preparation)
+	_preparation.idle(dt, hud.pointer)
+
+
+func _end_preparation() -> void:
+	if _preparation:
+		_preparation.free()
+		_preparation = null
+
+
 func _process(dt: float) -> void:
 	var size := get_viewport().get_visible_rect().size
 	hud.size = size
+	if hud.at_title:
+		_prepare(dt)
 	# Preview owns the terrain binding while the current mission is suspended.
 	# Never tick the live camera, intelligence, orders or event queue on another map.
 	if hud.menu == "survey":
