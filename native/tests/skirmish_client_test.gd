@@ -237,6 +237,7 @@ func _run() -> void:
 	_check(app.hud.menu == "lost", "An interrupted drag cannot open Pause over the results")
 	await _press("leave_ok")
 	_check(app.hud.at_title, "Leave results for title")
+	_hidden_gun()
 	app.free()
 	print("Skirmish client: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
@@ -412,3 +413,51 @@ func _pause_drag() -> void:
 	await _press("continue")
 	_check(app.game.tick == tick and not app.orders.busy() and app.game.player.forts.is_empty(),
 			"Continue must leave the discarded wall drag behind")
+
+
+class Listener extends Node:
+	var audio
+	var cues := []
+
+	func on_event(event: String, payload: Dictionary) -> void:
+		if event == "combat":
+			for change in payload.events:
+				var sound: String = audio._cue(change)
+				if sound:
+					cues.append(sound)
+
+
+func _hidden_gun() -> void:
+	const Stage = preload("res://tests/support/stage.gd")
+	var listener := Listener.new()
+	listener.audio = app.get_node_or_null("Module_sound")
+	if not listener.audio:
+		listener.free()
+		return
+	app.modules._instances.append(listener)
+	var stage := Stage.new("highland-reach", Vector2(2140, 1450))
+	stage.put("player", "hq", -1400, 0)
+	stage.put("player", "power", -1300, 250)
+	var bureau := stage.put("player", "bureau", -700, 0, 3)
+	stage.put("rival", "hq", 1350, 0)
+	stage.put("rival", "power", 1200, 250)
+	var gun := stage.put("rival", "cannon", 550, 0)
+	var target := stage.put("rival", "lab", 730, 0, 1, {"hp": 1})
+	stage.hacker(bureau, "takeover", gun, "connected")
+	stage.open(true)
+	var g := stage.game
+	g.Hack.Fog.remember(g.player, gun)
+	app._activate(g)
+	g.update(0.1)
+	_check(not g.sees(gun.pos) and not g.sees(target.pos) and not g.scouted.has(target.id), "Only the gun has been scouted")
+	_check(g.events.any(func(e): return e.type == "shot" and e.target == target.id), "The captured gun fires into the fog")
+	_check(g.events.any(func(e): return e.type == "collapse" and e.id == target.id), "The hidden Lab falls")
+	app._process(0.0)
+	_check("shot" not in listener.cues and "collapse" not in listener.cues, "A hidden battle should make no sound")
+	var plant: Dictionary = g.player.buildings[1]
+	g.Weapon.hit(g, plant, plant.hp, gun.id)
+	g.Weapon.resolve(g)
+	app._process(0.0)
+	_check("collapse" in listener.cues, "The fall of our own plant should still be heard")
+	app.modules._instances.erase(listener)
+	listener.free()

@@ -169,10 +169,19 @@ func _process(dt: float) -> void:
 		hud.console.hear(events)
 	if not events.is_empty():
 		_report(events)
-		modules.dispatch("combat", {"events": events})
+		modules.dispatch("combat", {"events": events.filter(_in_sight) if game is Skirmish else events})
 	world.present(orders.view, events, sim_dt)
 	hud.fog_texture = world.shroud.texture
 	hud.queue_redraw()
+
+
+# A gun turned on its own side can fight well outside our sight. Even a shot
+# credited to the player must not announce a hidden battle through sound.
+func _in_sight(event: Dictionary) -> bool:
+	match event.type:
+		"shot": return game.sees(event.from) or game.sees(event.to)
+		"collapse", "destroy", "strike": return event.side == game.player.id or game.sees(event.pos)
+	return true
 
 
 func _report(events: Array) -> void:
