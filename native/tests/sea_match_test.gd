@@ -1,6 +1,7 @@
 extends "res://tests/skirmish_match_test.gd"
 ## Both sides spend through the public commands. The same defender
-## faces ground armor in one match, a fleet in the next.
+## faces ground armor in one match, a fleet in the next. Both headquarters lie just out
+## of a Frigate's reach, so the fleet has to develop Long Barrels first.
 const Sound = preload("res://maps/kestrel-sound.json")
 
 
@@ -27,9 +28,12 @@ class Fleet extends Scripted:
 		if goal and not returned and s.vanguard:
 			returned = not s.move([s.vanguard], home)
 		var yard := {}
+		var lab := {}
 		for b in s.buildings:
 			if b.kind == "shipyard":
 				yard = b
+			elif b.kind == "lab":
+				lab = b
 		if not s.builders_used:
 			if plan:
 				_build(s, home)
@@ -40,12 +44,19 @@ class Fleet extends Scripted:
 						break
 			elif yard.level < 3:
 				issue = s.upgrade(yard.id)
+			elif not lab:
+				if s.credits >= Buildings.price("power") + Buildings.price("lab"):
+					plan = ["power", "lab"]
+			elif lab.level < 3:
+				issue = s.upgrade(lab.id)
+		if lab and lab.working and lab.level == 3 and s.boost("barrels") == 1.0:
+			s.research(lab.id, "barrels")
 		if not yard or not yard.working or yard.level < 3:
 			return
 		if s.ships.size() < 6 and not yard.queue:
 			s.rally(yard.id, Vector2(6150, 5050))
 			issue = s.train(yard.id, "frigate")
-		if s.ships.size() < 6 or not goal or armed:
+		if s.ships.size() < 6 or not goal or armed or s.boost("barrels") == 1.0:
 			return
 		s.declare_war()
 		issue = s.attack(s.ships.map(func(u): return u.id), goal)
