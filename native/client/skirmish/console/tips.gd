@@ -218,7 +218,7 @@ static func _building(c, kind: String) -> void:
 		blocks.append(["row", facts.map(func(fact): return [fact.name, fact.value, h.WHITE])])
 	_aims(h, kind, blocks)
 	if stats.has("blast_reach"):
-		blocks.append(["note", "When it falls it deals %s damage to everything within %d, yours and theirs, and half of that at the edge. Selling it is safe." % [Sidebar.grouped(stats.blast), stats.blast_reach], h.RED])
+		blocks.append(["note", "Whatever stands within %d is hit, yours too, half as hard at the edge. Selling it is safe." % stats.blast_reach, h.RED])
 	blocks.append(["rule"])
 	for level in Rulebook.LEVELS:
 		var price := "" if level == 0 else Sidebar.grouped(Rulebook.structures.price(kind, level+1))

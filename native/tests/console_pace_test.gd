@@ -118,6 +118,8 @@ func _run() -> void:
 	await _lab_clock()
 	await _dark_hire()
 	await _more_readings()
+	await _countdowns()
+	await _strategic_truth()
 	await _battle()
 	hud.free()
 	Rulebook.structures = Rulebook.Buildings
@@ -234,7 +236,7 @@ func _pictures() -> void:
 	var painted := _painted(before)
 	for part in painted:
 		_check(painted[part] == {"forces": 10, "bases": 5}.get(part, 0), "A quiet second paints %s %d times" % [part, painted[part]])
-	_check(painted.size() == 16, "%d parts are kept as pictures" % painted.size())
+	_check(painted.size() == 18, "%d parts are kept as pictures" % painted.size())
 	# In a battle a picture is painted with every drawing of its part, in the same
 	# frame, and never for any other reason.
 	var stage := Stage.new("highland-reach", Vector2(2140, 1450))
@@ -1130,6 +1132,107 @@ func _changes(g) -> Array:
 		["war and peace", func(): g.phase = "prep"],
 		["new orders", func(): g.player.orders.state.enabled = false],
 	]
+
+
+# --- Strategic weapons -------------------------------------------------------------
+
+## Clocks run in every frame, and only their numbers may be drawn for that.
+func _countdowns() -> void:
+	for kind in ["", "silo", "bastion", "interceptor"]:
+		for last in [false, true]:
+			var g := StandIn.new("arsenal")
+			if last:
+				g.of("silo").clock = 28 * 60
+			await _open(g)
+			if kind != "":
+				hud.view.sites = [g.of(kind).id]
+			await _frames(40)
+			var before := _counts()
+			for i in 60:
+				g.of("silo").clock -= 1
+				g.of("silo", "rival").clock -= 1
+				g.of("bastion").ready_in -= 1
+				g.of("interceptor").cooldown -= 1.0 / 60.0
+				await _frame()
+			var drawn := _since(before)
+			for part in drawn:
+				# The hint looks around now and then, and the radar sweeps.
+				_check(drawn[part] <= {"markers": 10, "forces": 10, "bases": 5, "hint": 5, "above": 15}.get(part, 0), "With clocks%s and %s, a second draws %s %d times" % [" in their last seconds" if last else "", kind if kind else "nothing", part, drawn[part]])
+			_check(drawn.above == 15, "The numbers move %d times a second" % drawn.above)
+	# A missile in the air moves on the radar as well.
+	var g := StandIn.new("arsenal")
+	await _open(g)
+	var shot := g.missile(g.rival, g.of("hq").pos, 700)
+	hud.console.hear(g.events)
+	await _frames(60)
+	var before := _counts()
+	for i in 60:
+		shot.left -= 1
+		await _frame()
+	var drawn := _since(before)
+	_check(drawn.flights == 0 and drawn.silos == 0 and drawn.alerts == 0, "A missile on its way drags its banner along: %s" % drawn)
+	_check(drawn.rings <= 30 and drawn.above == 15, "Its mark on the radar is drawn %d times" % drawn.rings)
+	# Until it is gone. Then nothing of it runs on.
+	g.missiles.clear()
+	await _frames(20)
+	before = _counts()
+	await _frames(60)
+	_check(_since(before).rings <= 30, "The radar should come to rest")
+	_check(hud.console.stack.get_node("flights").texts.is_empty(), "A missile that has landed still has its banner")
+
+
+## Everything about the five that can change while one looks at them.
+func _strategic_truth() -> void:
+	for kind in ["", "reactor", "satellite", "silo", "bastion", "interceptor", "army"]:
+		var g := StandIn.new("arsenal")
+		await _open(g)
+		var c = hud.console
+		if kind == "army":
+			hud.view.army = g.player_units()
+		elif kind != "":
+			hud.view.sites = [g.of(kind).id]
+		for change in [
+			["less than a minute", func(): g.of("silo").clock = 55 * 60],
+			["the last half minute", func(): g.of("silo").clock = 30 * 60],
+			["the last half minute of theirs", func(): g.of("silo", "rival").clock = 29 * 60],
+			["a missile that is ready", func(): g.of("silo").clock = 0],
+			["an enemy Silo that was found", func(): g.scouted[g.of("silo", "rival").id] = g.of("silo", "rival").duplicate(true)],
+			["a clock that stops", func(): g.of("silo", "rival").working = false],
+			["a bill", func(): g.of("silo").merge({"clock": 240 * 60, "paid": false}, true)],
+			["too little alloy", func(): g.player.alloy = 2],
+			["too little money", func(): g.player.credits = 90],
+			["a paid bill", func(): g.of("silo").paid = true],
+			["a scan", func():
+				g.of("satellite").ready_in = 60 * 60
+				g.scans.append({"id": g.of("satellite").id, "pos": Vector2(9000, 1900), "radius": 450.0, "left": 600})],
+			["the end of a scan", func(): g.scans.clear()],
+			["a projector that is ready", func(): g.of("bastion").ready_in = 0],
+			["a shield", func():
+				g.of("bastion").ready_in = 240 * 60
+				g.domes.append({"id": g.of("bastion").id, "side": "player", "pos": g.of("hq").pos, "radius": 350.0, "left": 400})],
+			["the end of a shield", func(): g.domes.clear()],
+			["a round", func(): g.of("interceptor").rounds = 3],
+			["a full battery", func(): g.of("interceptor").merge({"rounds": 4, "cooldown": 0.0}, true)],
+			["rations", func(): g.of("interceptor").ration = not g.of("interceptor").ration],
+			["a hacked battery", func(): g.of("interceptor").spell = {"takeover": 4}],
+			["a Housing beside the Reactor", func(): g.build(g.player, "district", 1, g.of("reactor").pos + Vector2(200, 0))],
+			["a lock", func(): g.of("silo").merge({"spell": {"lock": 2}, "why": "Locked by hackers"}, true)],
+			["a missile", func(): g.missile(g.rival, g.of("hq").pos, 600)],
+			["a second missile", func(): g.missile(g.player, Vector2(9000, 1900), 700)],
+			["an impact", func(): g.missiles.pop_front()],
+			["peace", func(): g.phase = "prep"],
+			["a lost Silo", func(): g.structures.erase(g.of("silo", "rival"))],
+		]:
+			change[1].call()
+			await _agree("%s after %s" % [kind if kind else "nothing", change[0]])
+	# The place of a pinned missile and what it would hit.
+	var g := StandIn.new("arsenal")
+	await _open(g)
+	g.of("silo").clock = 0
+	hud.view.sites = [g.of("silo").id]
+	for step in [{"aim": "fire_silo"}, {"zero": Vector2(9030, 1700)}, {"zero": g.of("hq").pos}, {"zero": Vector2(-1, -1)}, {"aim": ""}, {"placing": "reactor", "pointer": g.of("hq").pos + Vector2(200, 0)}, {"pointer": Vector2(5200, 6900)}]:
+		hud.view.merge(step, true)
+		await _agree("aiming %s" % step)
 
 
 ## A real battle, looked at in the middle. Nothing may lag behind it.

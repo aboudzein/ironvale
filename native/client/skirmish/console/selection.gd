@@ -234,7 +234,10 @@ static func _health(c, r: Rect2, b: Dictionary, state: Array) -> float:
 ## The reason a building stands idle matters more than anything it does.
 static func _status(c, b: Dictionary) -> Array:
 	var h = c.h
-	if not b.get("paid", true) and b.working:
+	var free: bool = b.working and not b.get("spell", {}).has("lock")
+	if free and b.get("clock", 0) > 0 and c.game.phase == "prep":
+		return ["Starts with the war", h.GOLD]
+	if free and not b.get("paid", true):
 		# The gauge below has the whole price. Here stands what there is too little of.
 		return ["Waits for %s" % ("%s credits" % Sidebar.grouped(b.stats.price) if c.side.credits < b.stats.price else "%d alloy" % b.stats.alloy), h.GOLD]
 	if b.why != "":
@@ -274,6 +277,8 @@ static func _third(c, b: Dictionary) -> Array:
 	if b.stats.has("blast_reach") and c.side.hq in c.side.caught(b.pos, b.stats.blast_reach):
 		return ["The HQ stands inside its blast", h.GOLD]
 	if b.jobs.has("intercept"):
+		if b.get("spell", {}).has("takeover"):
+			return ["Hackers let everything through", h.RED]
 		return ["Can stop a missile", h.GREEN] if b.rounds >= Arsenal.COST else ["A missile takes %d rounds" % Arsenal.COST, h.GOLD]
 	var what := Arsenal.deed(b)
 	if what.is_empty():

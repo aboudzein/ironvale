@@ -35,6 +35,7 @@ func _run() -> void:
 	await _packed()
 	await _book()
 	await _dry_land()
+	await _real_rules()
 	_table(30)
 	hud.free()
 	Rulebook.structures = Rulebook.Buildings
@@ -76,22 +77,23 @@ func _arsenal_states() -> Dictionary:
 		"a Silo at work": [func(g): pick.call(g, "silo"), ["NEXT MISSILE", "1:36", "Building a missile"]],
 		"a Silo with a missile": [func(g): pick.call(g, "silo").clock = 0, ["READY", "The missile is ready"]],
 		"a Silo in peace": [func(g):
-			pick.call(g, "silo").why = "Waits for war"
-			g.phase = "prep", ["Waits for war", "1:36"]],
+			pick.call(g, "silo").why = "Waiting for the ceasefire to end"
+			g.phase = "prep", ["Starts with the war", "1:36"]],
 		"a Silo in the dark": [func(g): pick.call(g, "silo").merge({"working": false, "powered": false, "why": "Low power"}, true), ["Low power", "1:36"]],
 		"a Silo without money": [func(g):
-			pick.call(g, "silo").merge({"paid": false, "clock": 240 * 60, "why": "Needs 1,500 credits and 12 alloy"}, true)
+			pick.call(g, "silo").merge({"paid": false, "clock": 240 * 60, "why": "Needs 1500 credits and 12 alloy"}, true)
 			g.player.credits = 900, ["PRICE", "1,500", "12", "Waits for 1,500 credits"]],
 		"a Silo without alloy": [func(g):
-			pick.call(g, "silo").merge({"paid": false, "clock": 240 * 60, "why": "Needs 1,500 credits and 12 alloy"}, true)
+			pick.call(g, "silo").merge({"paid": false, "clock": 240 * 60, "why": "Needs 1500 credits and 12 alloy"}, true)
 			g.player.alloy = 3, ["PRICE", "Waits for 12 alloy"]],
-		"a Silo somebody has locked": [func(g): pick.call(g, "silo").merge({"why": "Locked by hackers", "locked": true}, true), ["Locked by hackers"]],
+		"a Silo somebody has locked": [func(g): pick.call(g, "silo").merge({"why": "Locked by hackers", "spell": {"lock": 3}}, true), ["Locked by hackers"]],
 		"a Projector that recharges": [func(g): pick.call(g, "bastion"), ["NEXT SHIELD", "2:20", "Recharging"]],
 		"a Projector that is ready": [func(g): pick.call(g, "bastion").ready_in = 0, ["READY", "Ready to protect"]],
 		"a Projector at work": [func(g):
 			pick.call(g, "bastion")
 			g.domes.append({"id": g.of("bastion").id, "side": "player", "pos": g.of("hq").pos, "radius": 350.0, "left": 9 * 60}), ["HOLDING", "9 s", "Its shield holds"]],
 		"a battery that reloads": [func(g): pick.call(g, "interceptor"), ["SAVE 3", "13 s", "A missile takes 3 rounds"]],
+		"a battery in the hands of hackers": [func(g): pick.call(g, "interceptor").spell = {"takeover": 3}, ["SAVE 3", "Hackers let everything through"]],
 		"a full battery": [func(g): pick.call(g, "interceptor").merge({"rounds": 4, "cooldown": 0.0}, true), ["SAVE 3", "Can stop a missile"]],
 		"a battery that saves nothing": [func(g): pick.call(g, "interceptor").merge({"ration": false, "rounds": 0}, true), ["SAVE 3"]],
 	}
@@ -271,7 +273,7 @@ func _in_the_air() -> void:
 	var g := _start()
 	g.missile(g.player, g.of("silo", "rival").pos, 300)
 	await _settle()
-	_check(_says("Near their Command Center"), "Everybody knows where the HQ is, and it may name that")
+	_check(_says("Near their Vehicle Works"), "It names the nearest thing the player knows")
 	_check(not _says("Missile Silo"), "The banner gives the enemy Silo away")
 
 
@@ -343,7 +345,7 @@ func _blast() -> void:
 	var g := _start()
 	var b := g.of("reactor")
 	hud.view.sites = [b.id]
-	b.pos = g.of("refinery").pos + Vector2(250, 120)
+	b.pos = g.of("refinery").pos + Vector2(180, 60)
 	await _drawn()
 	var near: Array = g.player.caught(b.pos, 300).filter(func(id): return id != b.id)
 	_check(near.size() > 0 and Arsenal.risk(hud.console, b).value == str(near.size()), "The Reactor counts its neighbors")
@@ -358,7 +360,7 @@ func _blast() -> void:
 		await _drawn()
 		hud.pointer = _region("build/" + pair[0]).get_center()
 		await _settle()
-		_check(_says("When it falls it deals 1,500 damage to everything within 300") == pair[1], "The card of %s is wrong about a blast" % pair[0])
+		_check(_says("Whatever stands within 300 is hit, yours too") == pair[1], "The card of %s is wrong about a blast" % pair[0])
 		hud.pointer = Vector2(-1, -1)
 		await _settle()
 
@@ -628,3 +630,121 @@ func _dry_land() -> void:
 			await _drawn()
 			_dry("Chapter %d at %d" % [i + 1, height])
 		hud.menu = ""
+
+
+# --- The real rules ----------------------------------------------------------------
+
+func _tick(g, c: Console, seconds: float) -> void:
+	for i in ceili(seconds * 60):
+		g.update(1.0 / 60.0)
+	c.hear(g.events)
+	g.events.clear()
+
+
+## The same with the game's own rules: an enemy Silo that nobody has found, its
+## missile, and the four commands from the buttons of the panels.
+func _real_rules() -> void:
+	var land: Dictionary = Terrain.current
+	Terrain.use_map(Terrain.decode(load("res://tests/fixtures/bay.json").data))
+	var g := _arena()
+	var side = g.player
+	var foe: Dictionary = g.structure(g.rival, "silo", g.find(g.rival.hq).pos + Vector2(200, 420))
+	for i in 3:
+		g.structure(g.rival, "power", g.find(g.rival.hq).pos + Vector2(-600, -200 + i * 170))
+	var mine := {}
+	for row in [["silo", -900, 900], ["satellite", -500, 1000], ["bastion", -620, 760], ["interceptor", -300, 760], ["reactor", -1500, 500]]:
+		mine[row[0]] = g.structure(side, row[0], WEST + Vector2(row[1], row[2]))
+	for i in 3:
+		g.structure(side, "power", WEST + Vector2(-1250, -950 + i * 160))
+	g.refresh(side, true)
+	g.refresh(g.rival, true)
+	var c := _open(g)
+	c.look()
+	_tick(g, c, 1.0)
+	_check(not side.sees(foe.pos) and not side.scouted.has(foe.id), "This Silo should be hidden, or it proves nothing")
+	await _frames(20)
+	_tick(g, c, 0.5)
+	await _settle()
+	c.alerts.advance(1.0)
+	await _drawn()
+	var notes: Array = c.alerts.notes.filter(func(note): return note.kind == "silo")
+	_check(notes.size() == 1 and _says("They build a missile") and _says("THEIR MISSILE"), "The alert about a hidden Silo has to stay")
+	_check(notes.size() == 1 and notes[0].pos == Console.NOWHERE and c.place_of("silo/%d" % foe.id) == Console.NOWHERE, "And nobody learns where it stands")
+	_clean("A real Silo that nobody has found")
+	# Its missile flies, and the alert stays until it lands.
+	foe.clock = 1
+	_tick(g, c, 0.1)
+	await _settle()
+	_check(_says("Their missile is ready"), "The alert says when it is ready")
+	side.buildings.filter(func(b): return b.kind == "interceptor")[0].rounds = 0
+	var goal: Vector2 = WEST + Vector2(-1500, 300)
+	_check(g.rival.fire_silo(foe.id, goal) == "", "The rival can't launch: " + g.rival.fireable(foe.id, goal))
+	_tick(g, c, 0.1)
+	await _frames(20)
+	_tick(g, c, 2.0)
+	await _settle()
+	_check(c.alerts.notes.any(func(note): return note.kind == "fired" and note.pos == goal) and _says("Missile on its way") and _says("MISSILE LANDS"), "The alert about a missile has to stay while it flies")
+	_check(c.place_of("alert") == goal, "And it leads to where it will land")
+	_clean("A real missile on its way")
+	# Every second on the screen is one of the rules.
+	var left: int = side.missiles()[0].left
+	hud.texts.clear()
+	await _frames(6)
+	_check(hud.texts.any(func(item): return item[2] == "above" and item[0] == str(ceili(left / 60.0))), "The seconds are not those of the rules")
+	_tick(g, c, 11.0)
+	await _settle()
+	_check(side.missiles().is_empty() and not c.alerts.notes.any(func(note): return note.kind == "fired") and not _says("MISSILE LANDS"), "After the impact it is gone")
+	g.refresh(side, true)
+	# The own buildings, from their buttons through the real commands.
+	var orders: Commands = hud.orders
+	for row in [["satellite", "scan", "scans"], ["bastion", "protect", "domes"]]:
+		var b: Dictionary = mine[row[0]]
+		orders.cancel()
+		hud.view.army = []
+		hud.view.sites = [b.id]
+		await _settle()
+		_check(hud.hit(_region(row[1]).get_center()) == row[1] and _says("READY"), "%s should be ready: %s" % [row[0], b.why])
+		orders.action(row[1], c)
+		_check(hud.view.aim == row[1], "The button should ask for a place for " + row[1])
+		await _settle()
+		_clean("Aiming a real " + row[1])
+		orders.click(b.pos, false)
+		_check(side.call(row[2]).size() == 1, "The click should start a " + row[1])
+		_tick(g, c, 1.0)
+		await _settle()
+		_check(not Arsenal.running(c, b).is_empty() and (_says("LOOKING") or _says("HOLDING")), "%s should say that it is at work" % row[0])
+		_clean("A real %s at work" % row[1])
+	var battery: Dictionary = mine.interceptor
+	hud.view.sites = [battery.id]
+	await _settle()
+	var before: bool = battery.ration
+	orders.action("ration", c)
+	_check(battery.ration != before, "The switch should turn rationing over")
+	var silo: Dictionary = mine.silo
+	hud.view.sites = [silo.id]
+	silo.clock = 30
+	_tick(g, c, 1.0)
+	await _settle()
+	_check(silo.clock == 0 and _says("The missile is ready") and c.alerts.notes.any(func(note): return note.kind == "armed"), "The own missile is ready and says so")
+	orders.action("fire_silo", c)
+	orders.click(goal, false)
+	await _settle()
+	_check(hud.view.zero == goal and _says("Click it again to launch") and side.missiles().is_empty(), "The first click only aims")
+	_clean("A real pinned missile")
+	orders._confirm_after = 0
+	orders.click(goal, false)
+	_tick(g, c, 0.1)
+	await _settle()
+	_check(side.missiles().size() == 1 and _says("YOUR MISSILE LANDS"), "The second one launches")
+	_check(_says("NEXT MISSILE") and silo.paid, "And the next one is paid for and begins")
+	# Without the money it says what is missing, in a line that fits.
+	side.credits = 200
+	side.missiles()
+	silo.merge({"paid": false, "started": false}, true)
+	_tick(g, c, 0.1)
+	hud.view.sites = [silo.id]
+	await _settle()
+	_check(_says("Waits for 1,500 credits") and _says("PRICE"), "A Silo without money names the price: " + silo.why)
+	_clean("A real Silo without money")
+	_whole("A real Silo without money")
+	Terrain.use_map(land)

@@ -1757,13 +1757,17 @@ func _answer(g, it: Dictionary, key: String) -> String:
 		"recruit": return side.recruit(it.id)
 		"abandon": return side.abandon(it.id)
 		"trade": return side.trade(it.id, key.get_slice("/", 1))
+		"scan": return side.scan(it.id, goal)
+		"fire_silo": return side.fire_silo(it.id, goal)
+		"protect": return side.protect(it.id, it.pos) if it.has("jobs") else "Only with a Projector"
+		"ration": return side.ration(it.id, not it.ration)
 	return "?"
 
 
 ## Keys that only move the view or pick something, or that keep working while they are
 ## dark, so that they can say what is missing.
 const HARMLESS := ["inspect", "cancel", "site", "pad", "hacker", "train", "op", "research", "block", "city", "military", "defense", "build", "dismiss"]
-const OFFERS := ["refit", "upgrade", "sell", "switch", "repair", "leave", "unload", "land", "recruit", "cancel_job", "halt", "rally"]
+const OFFERS := ["refit", "upgrade", "sell", "switch", "repair", "leave", "unload", "land", "recruit", "cancel_job", "halt", "rally", "scan", "fire_silo", "protect", "ration"]
 
 
 func _promise(kind: String, state: String) -> void:

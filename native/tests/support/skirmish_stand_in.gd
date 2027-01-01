@@ -268,24 +268,25 @@ class Party extends RefCounted:
 
 	# --- Strategic weapons. Checks and questions as the contract for 0.15 has them.
 
+	# The reasons are in the words of the rules, so that their length is true too.
 	func _still(b: Dictionary) -> String:
 		return b.why if b.why != "" else ("" if b.working else "Low power")
 
 	func scannable(station: int, _pos: Vector2) -> String:
 		var b: Dictionary = game.find(station)
 		var why := _still(b)
-		return why if why != "" else ("Ready in %d s" % ceili(b.ready_in / 60.0) if b.ready_in else "")
+		return why if why != "" else ("Recharging for %d seconds" % ceili(b.ready_in / 60.0) if b.ready_in else "")
 
 	func fireable(silo: int, _pos: Vector2) -> String:
 		if game.phase != "combat":
-			return "Only after war is declared"
+			return "Wait for the ceasefire to end"
 		var b: Dictionary = game.find(silo)
 		var why := _still(b)
-		return why if why != "" else ("Ready in %d s" % ceili(b.clock / 60.0) if b.clock else "")
+		return why if why != "" else ("Missile under construction" if b.clock else "")
 
 	func protectable(projector: int, pos: Vector2, _ids := []) -> String:
 		var why := scannable(projector, pos)
-		return why if why != "" or game.sees(pos) else "Choose a place you can see"
+		return why if why != "" or game.sees(pos) else "Scout the shield location first"
 
 	func scan(station: int, pos: Vector2) -> String: return _do(["scan", station, pos])
 	func fire_silo(silo: int, pos: Vector2) -> String: return _do(["fire_silo", silo, pos])
@@ -307,7 +308,7 @@ class Party extends RefCounted:
 	func domes() -> Array: return game.domes
 
 	func caught(pos: Vector2, reach: float) -> Array:
-		return game.structures.filter(func(b): return b.owner == id and Terrain.distance(b.pos, pos) <= reach + b.radius).map(func(b): return b.id)
+		return game.structures.filter(func(b): return b.owner == id and Terrain.distance(b.pos, pos) <= reach).map(func(b): return b.id)
 
 	func strike_ready() -> String:
 		if game.phase == "prep":

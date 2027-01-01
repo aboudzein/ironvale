@@ -70,7 +70,9 @@ static func clock(ticks: float) -> String:
 
 
 static func face(c, b: Dictionary) -> Array:
-	var list := [wait(b) > 0, clock(wait(b)).length(), b.get("paid", true) or [c.side.credits >= b.stats.price, c.side.alloy >= b.stats.alloy], c.game.phase == "prep"]
+	var list := [wait(b) > 0, clock(wait(b)).length(), b.get("paid", true), c.game.phase == "prep"]
+	if b.has("paid"):
+		list.append_array([c.side.credits >= b.stats.price, c.side.alloy >= b.stats.alloy])
 	if not deed(b).is_empty():
 		list.append_array([refusal(c, b).get_slice(" in ", 0), not running(c, b).is_empty()])
 	if b.jobs.has("intercept"):
