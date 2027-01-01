@@ -10,7 +10,7 @@ const TOP := 3.2
 const SPIN := 8.0
 ## Radians it leans into a turn of TURN radians a second, dips its nose at top speed,
 ## and lifts it while it climbs.
-const BANK := 0.34
+const BANK := 0.26
 const TURN := 3.0
 const DIP := 0.1
 const CLIMB := 0.0
