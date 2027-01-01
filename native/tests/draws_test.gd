@@ -10,11 +10,12 @@ const Twin = preload("res://client/models/twin.gd")
 const Whole = preload("res://client/models/whole.gd")
 const KINDS := ["hq", "power", "refinery", "district", "factory", "radar", "cannon", "gatling", "missile", "tesla", "barrage",
 	"mortar", "shield", "yard", "barracks", "depot", "bunker", "bureau", "lab", "veil", "freight",
-	"airfield", "flak", "skyguard", "shipyard", "coastal", "offshore"]
+	"airfield", "flak", "skyguard", "shipyard", "coastal", "offshore", "silo"]
 const STATES := [{"working": true}, {"working": false}, {"working": true, "busy": "tank", "progress": 0.55, "garrison": 3, "shot_age": 0.1, "aim": 1.0},
 	{"working": true, "hackers": 2, "project": "mining", "progress": 0.3},
 	{"working": true, "pads": ["ready", "arming", "away", "", "arming", "ready"], "armed": [1.0, 0.4, 0.0, 0.0, 0.8, 1.0], "door": 0.5, "rounds": 0, "reload": 0.6},
-	{"working": true, "busy": "frigate", "progress": 0.6, "open": 0.8}]
+	{"working": true, "busy": "frigate", "progress": 0.6, "open": 0.8},
+	{"working": true, "progress": 0.98, "doors": 0.8, "rise": 0.6}]
 var _passed := 0
 var _failed := 0
 

@@ -120,6 +120,9 @@ func _pose(subject: Array) -> Node3D:
 		turret.rotation.y = PI
 	elif model.has_meta("file"):
 		Library.animate(model, 1.0, POSE)
+		var file: GDScript = model.get_meta("file")
+		if file.has_method("portrait"):
+			file.portrait(model)
 	return model
 
 

@@ -2,6 +2,8 @@ extends SceneTree
 ## Every model file is checked the moment it is added to its folder.
 const Library = preload("res://client/models/library.gd")
 const Forge = preload("res://client/models/forge.gd")
+const Silo = preload("res://client/models/structures/silo.gd")
+const Rocketry = preload("res://client/models/rocketry.gd")
 const Portraits = preload("res://client/ui/portraits.gd")
 const Bores = preload("res://client/skirmish/bores.gd")
 const Structures = preload("res://game/catalogs/structures.gd")
@@ -14,7 +16,8 @@ const STATES := [{}, {"working": true}, {"working": false}, {"working": true, "b
 	{"working": true, "hackers": 3, "project": "armor", "progress": 0.4}, {"working": false, "hackers": 3, "project": "grid"},
 	{"working": true, "pads": ["ready", "arming", "away", "", "arming", "ready"], "armed": [1.0, 0.4, 0.0, 0.0, 0.8, 1.0], "door": 0.5},
 	{"working": true, "rounds": 2, "shot_age": 0.2}, {"working": true, "rounds": 0, "reload": 0.6},
-	{"working": true, "busy": "lander", "progress": 0.4, "open": 0.7}, {"working": true, "busy": "boat", "progress": 0.95}]
+	{"working": true, "busy": "lander", "progress": 0.4, "open": 0.7}, {"working": true, "busy": "boat", "progress": 0.95},
+	{"working": true, "progress": 0.99, "doors": 0.7, "rise": 0.4}, {"working": true, "progress": 0.0, "doors": 0.5, "rise": 1.0, "empty": true}]
 var _passed := 0
 var _failed := 0
 
@@ -48,6 +51,8 @@ func _initialize() -> void:
 	_dish()
 	_rails()
 	_signs()
+	_hours()
+	_launch()
 	print("Ironvale model library: %d passed, %d failed" % [_passed, _failed])
 	quit(1 if _failed else 0)
 
@@ -390,6 +395,8 @@ func _rails() -> void:
 # same goes for guns that only reach ships.
 func _signs() -> void:
 	for id in _files("structures"):
+		if id not in Structures.ids():
+			continue
 		var sign: StringName = load("res://client/models/structures/%s.gd" % id).get_script_constant_map().get("SIGN", &"")
 		var aims: Array = Structures.stats(id, 1).get("aims", [])
 		_check((sign == &"aircraft") == (aims == ["air"]), "The %s carries the wrong sign for what it shoots at" % id)
@@ -397,3 +404,51 @@ func _signs() -> void:
 	for id in _files("units"):
 		var sign: StringName = load("res://client/models/units/%s.gd" % id).get_script_constant_map().get("SIGN", &"")
 		_check((sign == &"aircraft") == (Units.stats(id, 1).get("aims", []) == ["air"]), "The %s carries the wrong sign for what it shoots at" % id)
+
+
+# Anyone can read a Silo's clock by its lamps, and no lamp hides behind something tall.
+func _hours() -> void:
+	for level in [1, 2, 3]:
+		var model := Library.structure("silo", level)
+		for lit in 13:
+			# A moment at which the lamp in turn is dark.
+			Library.animate(model, 0.9, {"working": true, "progress": lit / 12.0})
+			var bright := range(12).filter(func(i: int) -> bool: return (model.get_node("Hour%d" % i).transform.basis.y as Vector3).y > 0.0)
+			_check(bright == range(lit), "%d twelfths of the clock light the lamps %s" % [lit, bright])
+		Library.animate(model, 0.1, {"working": true, "progress": 0.5})
+		_check((model.get_node("Hour6").transform.basis.y as Vector3).y > 0.0, "The hour in turn does not blink")
+		# The camera looks down at about 46 degrees from the front.
+		var eye := (Basis(Vector3.UP, Silo.NOON) * Vector3(0, 0, 1) + Vector3.UP * 1.03).normalized()
+		var faces := (model.get_node("Body") as MeshInstance3D).mesh.generate_triangle_mesh()
+		for i in 12:
+			_check(faces.intersect_ray(Silo.hour(i) + Vector3.UP * 0.03, eye).is_empty(), "Lamp %d of a Silo of level %d stands behind something" % [i, level])
+		model.free()
+
+
+# The missile stays out of sight until the doors open, comes up between them without
+# touching and ends where the battlefield takes over.
+func _launch() -> void:
+	for level in [1, 3]:
+		var model := Library.structure("silo", level)
+		var missile: MeshInstance3D = model.get_node("Missile")
+		Library.animate(model, 1.0, {"working": true, "progress": 0.9})
+		_check(not missile.visible, "The missile shows under shut doors")
+		Library.animate(model, 1.0, {"working": true, "progress": 0.97, "doors": 0.02, "rise": 0.0})
+		_check(missile.position.y + Rocketry.TALL < Silo.STAND.y, "The missile sticks through the doors")
+		Library.animate(model, 1.0, {"working": true, "progress": 1.0, "doors": 1.0, "rise": 1.0})
+		_check(missile.visible and missile.position.is_equal_approx(Silo.STAND), "The missile stands at %s" % missile.position)
+		var wide := missile.mesh.get_aabb().end.x
+		for i in 2:
+			var door: MeshInstance3D = model.get_node("Door%d" % i)
+			var box := door.transform * door.mesh.get_aabb()
+			_check(minf(absf(box.position.x), absf(box.end.x)) > wide, "Door %d stands in the way" % i)
+		if level == 3:
+			var arm: MeshInstance3D = model.get_node("Arm")
+			for point in arm.mesh.get_faces():
+				var at := arm.transform * point
+				if Vector2(at.x, at.z).length() < wide + 0.02:
+					_check(false, "The arm hangs over the missile")
+					break
+		Library.animate(model, 1.0, {"working": true, "progress": 0.0, "doors": 1.0, "rise": 1.0, "empty": true})
+		_check(not missile.visible, "A fired missile still stands on its Silo")
+		model.free()

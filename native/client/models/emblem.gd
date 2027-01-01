@@ -31,6 +31,12 @@ const TANK: Array[Array] = [
 ]
 
 
+## Half a missile, upright: body, fin and flame.
+const ROCKET: Array[Array] = [
+	[Vector2(0.0, 1.0), Vector2(0.10, 0.80), Vector2(0.19, 0.50), Vector2(0.19, -0.44), Vector2(0.0, -0.44)],
+	[Vector2(0.24, 0.02), Vector2(0.52, -0.36), Vector2(0.52, -0.62), Vector2(0.24, -0.44)],
+	[Vector2(0.0, -0.52), Vector2(0.15, -0.52), Vector2(0.20, -0.70), Vector2(0.0, -1.02)],
+]
 ## A warship in profile, its bow to the right: hull, bridge, funnel, mast and gun.
 const SHIP: Array[Array] = [
 	[Vector2(-0.88, -0.02), Vector2(-0.74, -0.34), Vector2(0.66, -0.34), Vector2(0.98, 0.06)],
@@ -91,6 +97,13 @@ static func anchor(kit, on: Transform3D, r: float) -> void:
 		_shape(kit, on, r, [a * 0.78, b * 0.78, b * 0.60, a * 0.60], CHALK, 3)
 	for s: float in [-1.0, 1.0]:
 		_shape(kit, on, r, [Vector2(s * 0.44, -0.06), Vector2(s * 0.94, -0.24), Vector2(s * 0.74, 0.26)], CHALK, 4)
+
+
+## A missile standing on its flame, for the one weapon that everybody fears.
+static func rocket(kit, on: Transform3D, r: float) -> void:
+	for piece in ROCKET:
+		for s: float in [-1.0, 1.0]:
+			_shape(kit, on, r, piece.map(func(p: Vector2) -> Vector2: return Vector2(p.x * s, p.y)), CHALK, 2)
 
 
 ## A plate that leans toward whoever looks at the base, on a low plinth. `foot` is the
