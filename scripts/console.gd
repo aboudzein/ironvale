@@ -7,9 +7,9 @@ extends SceneTree
 ##     --detail=high scene=match select=barracks out=/tmp/barracks.png
 ##
 ##   scene    match, a real base under attack in the real battlefield, wires, the
-##            same with hackers, a Lab and a Terminal on both sides, or a scene
-##            of the stand-in: opening, base, blackout, poor, signals with hackers
-##            at work
+##            same with hackers, a Lab and a Terminal on both sides, wings, the same
+##            with an Airfield and anti-air, or a scene of the stand-in: opening,
+##            base, blackout, poor, signals with hackers at work, air
 ##   later    1 adds the buildings and units planned after 0.12, stand-in only
 ##   tab      city, military or defense      page    page of that tab
 ##   select   kind of the building or unit to select, `army` for every unit
@@ -49,12 +49,14 @@ func _shoot() -> void:
 	var field: Field
 	var camera := Camera.new()
 	camera.size = root.get_visible_rect().size
-	if _options.scene in ["match", "wires"]:
+	if _options.scene in ["match", "wires", "wings"]:
 		var stage := Stage.new(MAP, Vector2(2140, 1450))
 		_base(stage)
 		game = stage.game
 		if _options.scene == "wires":
 			_wires(stage)
+		elif _options.scene == "wings":
+			_wings(stage)
 		camera.center = stage.middle
 		field = Field.new()
 		root.add_child(field)
@@ -158,6 +160,31 @@ func _wires(stage: Stage) -> void:
 	find.call("player", "lab").finished = ["armor"]
 	game.player.research(find.call("player", "lab").id, "ghost")
 	game.player.trade(find.call("player", "freight").id, "sell")
+
+
+## Jets on their pads and at work, a Gunship, a drone, and one jet too many.
+func _wings(stage: Stage) -> void:
+	var game = stage.game
+	for row in [["power", 640, -60, 3], ["power", 650, 130, 3], ["skyguard", 120, 130, 2], ["flak", -600, 60, 2], ["district", 400, -330, 3]]:
+		stage.put("player", row[0], row[1], row[2], row[3])
+	var home := stage.put("player", "airfield", -60, -430, 3)
+	for row in [["factory", 1500, -250, 2], ["power", 1700, -100, 1], ["cannon", 1200, 0, 1]]:
+		stage.put("rival", row[0], row[1], row[2], row[3])
+	stage.based(home, "jet", 0)
+	stage.based(home, "jet", 1, Vector2.INF, {"arms": 0.0, "cooldown": 11.0})
+	var ship := stage.based(home, "gunship", 2, Vector2(500, -100), {"arms": 0.7})
+	var drone := stage.based(home, "drone", 3, Vector2(200, 250))
+	var lost := stage.craft("player", "jet", -300, -250)
+	stage.open(true)
+	for b in game.rival.buildings:
+		game.player.scouted[b.id] = b.duplicate(true)
+	game.player.attack([ship.id], game.rival.buildings.back().id)
+	game.player.patrol([drone.id], stage.middle + Vector2(-300, 250), stage.middle + Vector2(500, 250))
+	game.player.train(home.id, "jet")
+	game.player.train(home.id, "drone")
+	game.Pads.orphan(game, game.player, lost, home.pos)
+	game.player.mark(game.rival.buildings[1].id)
+	game.player.mark(game.rival.buildings[2].id)
 
 
 ## A base in the middle of a war, with something of everything going on.
