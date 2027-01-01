@@ -30,6 +30,20 @@ class Paired extends Commander:
 		Signals.guard(s, state, using_hackers)
 
 
+# Each trial changes only the choice to buy aircraft or anti-air.
+class AirTrial extends Commander:
+	var fly: bool
+	var cover: bool
+
+	func _init(style: String, size: String, owner: String, args: Array) -> void:
+		super(style, size)
+		fly = owner + "-flies" in args
+		cover = owner + "-covers" in args
+
+	func _air_plan(s, contacts: Array) -> void:
+		Air.plan(s, state, contacts, fly, cover)
+
+
 class Timed:
 	var ai
 	var cost := 0
@@ -37,6 +51,9 @@ class Timed:
 	var expensive := 0
 	var samples := PackedInt64Array()
 	var clock: Callable
+	var readings := {}
+	var noticed := false
+	var audit_ok := true
 
 	func _init(brain) -> void:
 		ai = brain
@@ -55,6 +72,48 @@ class Timed:
 		peak = maxi(peak, elapsed)
 		if elapsed > 1000:
 			expensive += 1
+		if g.tick % 60 == 31:
+			_audit(g, s)
+
+	func _audit(g, s) -> void:
+		var st: Dictionary = ai.state
+		var air: Dictionary = st.get("air", {})
+		if not noticed and air.has("seen"):
+			noticed = true
+			print("CONTACT ", s.id, " ", air.seen, " cover=", air.get("flak", false))
+		var by := ""
+		var target := 0
+		var size := 0
+		if st.launched == g.tick:
+			by = "ground"
+			target = st.target
+			size = st.wave.size()
+		elif air.get("launched") == g.tick:
+			by = "air"
+			for u in s.aircraft:
+				if u.order.type == "strike":
+					# The simulation records the centre of the two passes.
+					for e in g.events:
+						if e.type == "strike" and e.side == s.id and u.id in e.ids:
+							for b in s.scouted.values():
+								if b.pos == e.pos:
+									target = b.id
+				elif u.order.type == "attack":
+					if target and target != u.order.target:
+						audit_ok = false
+					target = u.order.target
+				else:
+					continue
+				size += 1
+		if by:
+			var report: Dictionary = readings.get(g.tick - 1200, {})
+			var ok: bool = report.get("by") == by and report.get("in") == 20 and report.get("target") == target
+			audit_ok = audit_ok and ok
+			print("AUDIT ", JSON.stringify({"tick": g.tick, "side": s.id, "by": by, "size": size,
+				"target": target, "target20": report.get("target", 0), "size20": report.get("size", 0),
+				"eta": report.get("in", -1), "by20": report.get("by", ""), "ok": ok}))
+		readings[g.tick] = next_attack()
+		readings.erase(g.tick - 1200)
 
 
 func _initialize() -> void:
@@ -76,12 +135,18 @@ func _initialize() -> void:
 			quit(2)
 			return
 	_geometry(g)
+	var trial := "rival-flies" in args or "player-flies" in args
 	var paired := "rival-hacks" in args or "player-hacks" in args
-	if paired:
+	if trial:
+		g.rival.commander = AirTrial.new(style, size, "rival", Array(args))
+		g.rival.commander.prepare(g, g.rival)
+	elif paired:
 		g.rival.commander = Paired.new(style, size, "rival-hacks" in args)
 		g.rival.commander.prepare(g, g.rival)
 	g.rival.commander = Timed.new(g.rival.commander)
-	if paired:
+	if trial:
+		g.player.commander = Timed.new(AirTrial.new(player, size, "player", Array(args)))
+	elif paired:
 		g.player.commander = Timed.new(Paired.new(player, size, "player-hacks" in args))
 	elif player in Commander.STYLES:
 		g.player.commander = Timed.new(Commander.new(player, size))
@@ -137,6 +202,10 @@ func _initialize() -> void:
 		map.id, size, seed, style, player, g.phase, g.time, float(timer.cost) / g.tick,
 		timer.peak, timer.expensive, g.tick])
 	var ok := g.phase in ["won", "lost"] and (not g.find(g.player.hq) or not g.find(g.rival.hq))
+	for side in g.sides:
+		if side.commander and not side.commander.audit_ok:
+			push_error("Unannounced departure for " + side.id)
+			ok = false
 	ok = ok and g.time >= 720 and g.time <= 2400
 	if player == "builder" and size == "small":
 		ok = ok and g.phase == "won"
@@ -184,7 +253,7 @@ func _log(g, second: int) -> void:
 			print(stamp, e.side, " trade ", e.way, " ", e.amount)
 		elif e.type == "project":
 			print(stamp, e.side, " researched ", e.project)
-		elif e.type in ["sell", "built", "trained", "entered", "refitted", "taken", "collapse", "destroy", "blocked", "truck_lost", "war"]:
+		elif e.type in ["airborne", "landed", "build", "sell", "built", "trained", "entered", "refitted", "taken", "collapse", "destroy", "blocked", "truck_lost", "war"]:
 			print(stamp, e.side, " ", e.type, " ", e.get("kind", ""), " #", e.get("id", 0), " L", e.get("level", 1))
 	for s in g.sides:
 		if not s.commander:

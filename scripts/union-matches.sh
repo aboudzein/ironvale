@@ -5,6 +5,8 @@
 # FIRST_SEED=41 ROUNDS=20 RANKED_ONLY=1 TIMING=1 scripts/union-matches.sh
 # SWAP=1 RANKED_ONLY=1 scripts/union-matches.sh
 # HACK_PAIRS=1 FIRST_SEED=91 scripts/union-matches.sh
+# AIR_PAIRS=1 FIRST_SEED=151 scripts/union-matches.sh
+# SMALL_ONLY=1 FIRST_SEED=121 scripts/union-matches.sh
 # SHADOW_OPENINGS=1 scripts/union-matches.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -24,7 +26,14 @@ styles=(armor air shadow)
 opponents=(air shadow air shadow armor armor shadow armor armor air)
 matches=()
 maps=(highland-reach twin-lakes foundry-plains)
-if [[ ${HACK_PAIRS:-0} == 1 ]]; then
+if [[ ${AIR_PAIRS:-0} == 1 ]]; then
+  for ((round=0; round<10; round++)); do
+    seed=$((${FIRST_SEED:-151} + round))
+    size=medium
+    if ((round / 2 % 2)); then size=large; fi
+    matches+=("${maps[$((round%3))]} $size $seed air air")
+  done
+elif [[ ${HACK_PAIRS:-0} == 1 ]]; then
   for ((round=0; round<10; round++)); do
     seed=$((${FIRST_SEED:-91} + round))
     size=medium
@@ -48,9 +57,10 @@ else
       opponent=${opponents[$pairing]}
       size=medium
       if ((pairing % 2 == 1)); then size=large; fi
+      if [[ ${SMALL_ONLY:-0} == 1 ]]; then size=small; fi
       matches+=("$map $size $seed $union $opponent")
     done
-    if [[ ${RANKED_ONLY:-0} != 1 ]]; then
+    if [[ ${RANKED_ONLY:-0} != 1 && ${SMALL_ONLY:-0} != 1 ]]; then
       for size in small medium large; do
         for opening in idle rush builder; do
           matches+=("$map $size 42 armor $opening")
@@ -62,6 +72,22 @@ fi
 export logs
 printf '%s\n' "${matches[@]}" | xargs -P "${JOBS:-4}" -n 5 bash -c '
   file="$logs/$1-$2-$3-$4-$5.log"
+  if [[ ${AIR_PAIRS:-0} == 1 ]]; then
+    status=0
+    flyer=rival
+    defender=player
+    if (($3 % 2 == 0)); then flyer=player; defender=rival; fi
+    for config in open covered both; do
+      flags=("$flyer-flies")
+      if [[ $config != open ]]; then flags+=("$defender-covers"); fi
+      if [[ $config == both ]]; then flags+=("$defender-flies"); fi
+      pair="${file%.log}-$config.log"
+      scripts/union-matches.sh "$@" "${flags[@]}" > "$pair" 2>&1 || status=1
+      grep "^RESULT" "$pair" || status=1
+      if grep -q "ERROR:" "$pair"; then status=1; fi
+    done
+    exit "$status"
+  fi
   if [[ ${HACK_PAIRS:-0} == 1 ]]; then
     status=0
     for hacker in rival-hacks player-hacks; do
