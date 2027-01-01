@@ -263,8 +263,8 @@ static func _card(c, r: Rect2, kind: String, slot: int, lines: int) -> void:
 		_need(h, r, now.missing)
 	else:
 		_price(h, r, rules, now)
-	if Rulebook.reaches_up(kind):
-		skyward(h, r.position + Vector2(r.size.x - (21 if now.locked else 10), 10.5), Color(SKY, 0.6) if now.locked else SKY)
+	if Rulebook.reaches_up(kind) or Rulebook.aims(kind) == ["hull"]:
+		(skyward if Rulebook.reaches_up(kind) else afloat).call(h, r.position + Vector2(r.size.x - (21 if now.locked else 10), 10.5), Color(SKY, 0.6) if now.locked else SKY)
 	if now.sites.is_empty():
 		_corner(h, r, slot, now.placing, true)
 	h.area(r, "build/" + kind)
@@ -378,6 +378,15 @@ static func badge(h, corner: Vector2, text: String, tint: Color) -> void:
 static func padlock(h, at: Vector2, tint: Color, k := 1.0) -> void:
 	h.draw_rect(Rect2(at + Vector2(-3.5,-0.5) * k, Vector2(7, 5) * k), tint)
 	h.draw_arc(at + Vector2(0,-0.8) * k, 2.3 * k, PI, TAU, 10, tint, 1.4 * k, true)
+
+
+## A hull on a line: this one only shoots at ships.
+static func afloat(h, at: Vector2, tint: Color) -> void:
+	var line := PackedVector2Array([at + Vector2(-5.5, -0.5), at + Vector2(5.5, -0.5), at + Vector2(3.5, 3.5), at + Vector2(-3.8, 3.5), at + Vector2(-5.5, -0.5)])
+	h.draw_polyline(line, Color(0, 0, 0, 0.75), 3.4, true)
+	h.draw_line(at + Vector2(-0.5, -1), at + Vector2(-0.5, -5), Color(0, 0, 0, 0.75), 3.2, true)
+	h.draw_polyline(line, tint, 1.5, true)
+	h.draw_line(at + Vector2(-0.5, -1), at + Vector2(-0.5, -5), tint, 1.5, true)
 
 
 ## An arrow over a pair of wings: this one can aim up.

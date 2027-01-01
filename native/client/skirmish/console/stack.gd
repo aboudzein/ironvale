@@ -326,10 +326,10 @@ func _draw_arrows() -> void:
 	_hud.marker_positions.clear()
 	if _choose:
 		_choose = false
-		var given := Radar.markers(_arrows, _console.hostiles, _taken())
+		var given := Radar.markers(_arrows, _console.hostiles.filter(_console.shows), _taken())
 		_console.outlying = _console.hostiles.filter(func(u): return u.pos in given)
 	else:
-		Radar.markers(_arrows, _console.outlying, _taken())
+		Radar.markers(_arrows, _console.outlying.filter(_console.shows), _taken())
 	_jumps = _hud.marker_positions.duplicate()
 	_gather()
 
@@ -342,7 +342,8 @@ func _taken() -> Array:
 func _arrows_face() -> Array:
 	var list := [_hud.menu, _lens(), _round, _taken()]
 	for u: Dictionary in _console.outlying:
-		list.append([u.pos, u.hp > 0])
+		# A submarine may go under between two counts, and its arrow goes with it.
+		list.append([u.pos, u.hp > 0 and _console.shows(u)])
 	return list
 
 

@@ -8,10 +8,11 @@ const Cards = preload("res://client/skirmish/console/cards.gd")
 const Keys = preload("res://client/skirmish/console/keys.gd")
 const Hacks = preload("res://client/skirmish/console/hacks.gd")
 const Wing = preload("res://client/skirmish/console/wing.gd")
+const Fleet = preload("res://client/skirmish/console/fleet.gd")
 ## What a unit can do, as its rules file names it, and the order that asks for it.
 const SPECIAL := {"garrison": "enter", "mend": "mend", "capture": "capture"}
 const WORDS := {"hold": "HOLD", "guard": "GUARD", "enter": "ENTER", "mend": "MEND", "capture": "CAPTURE",
-	"patrol": "PATROL", "land": "LAND", "mark": "MARK"}
+	"patrol": "PATROL", "land": "LAND", "mark": "MARK", "unload": "UNLOAD"}
 ## A single row of orders gets too narrow to read with more than these.
 const ROW := 5
 
@@ -25,7 +26,7 @@ static func draw(c, r: Rect2) -> void:
 
 
 ## The orders that somebody in the group can carry out. Landing is how an aircraft
-## holds, so aircraft by themselves have one button for both.
+## holds, so aircraft by themselves have one button for both. Ships patrol as well.
 static func orders(units: Array) -> Array:
 	var kinds := []
 	for u: Dictionary in units:
@@ -33,13 +34,17 @@ static func orders(units: Array) -> Array:
 			kinds.append(u.kind)
 	var wing := kinds.filter(func(kind): return Rulebook.units.spec(kind).get("layer") == "air")
 	var keys := ["guard"] if wing.size() == kinds.size() else ["hold", "guard"]
+	if kinds.any(func(kind): return Rulebook.units.spec(kind).get("layer", "ground") != "ground"):
+		keys.append("patrol")
 	if not wing.is_empty():
-		keys.append_array(["patrol", "land"])
+		keys.append("land")
 	for able in SPECIAL:
 		if kinds.any(func(kind): return able in Rulebook.units.spec(kind).get("can", [])):
 			keys.append(SPECIAL[able])
 	if wing.any(func(kind): return Rulebook.units.spec(kind).weapon == "bomb"):
 		keys.append("mark")
+	if kinds.any(func(kind): return Rulebook.units.spec(kind).has("hold")):
+		keys.append("unload")
 	return keys
 
 
@@ -64,14 +69,17 @@ static func _orders(c, r: Rect2, keys: Array) -> void:
 		var cell := Rect2(at, r.position.y, Sidebar.span(WORDS[keys[i]], px) + 16 + spare / keys.size(), r.size.y)
 		at = cell.end.x + 4
 		var lit: bool = h.view.get("aim", "") == keys[i]
-		h.button(keys[i], cell, "")
+		# A craft with nobody on board has nobody to put ashore.
+		var empty: bool = keys[i] == "unload" and not c.squad().any(func(u): return u.get("aboard"))
+		h.button(keys[i], cell, "", false, 20, empty)
 		if lit:
 			h.draw_rect(cell.grow(-1), h.CYAN, false, 1.5)
-		var letter: String = Keys.LETTERS.get(keys[i], "")
+		# One key boards and unloads. With both on show it boards.
+		var letter: String = Keys.LETTERS.get(keys[i], "") if keys[i] != "unload" or c.squad().all(Fleet.sails) else ""
 		var text: String = WORDS[keys[i]]
 		var all := Sidebar.span(text, px) + (15 if letter != "" else 0)
 		var x := cell.get_center().x - all * 0.5
-		h.label(text, x, cell.get_center().y-0.5, px, h.CYAN if lit else h.WHITE)
+		h.label(text, x, cell.get_center().y-0.5, px, Color("7c8485") if empty else (h.CYAN if lit else h.WHITE))
 		if letter != "":
 			Bezel.key(h, Rect2(x + all - 12, cell.get_center().y-7, 12, 13), letter, lit)
 
@@ -85,7 +93,11 @@ static func doing(c, u: Dictionary) -> Array:
 	if u.refitting:
 		return ["Refitting", h.CYAN]
 	if u.inside:
-		return ["Inside a Bunker", h.GREEN]
+		return ["On board" if c.game.find(u.inside).has("aboard") else "Inside a Bunker", h.GREEN]
+	if Fleet.sails(u):
+		var now := Fleet.doing(c, u)
+		if not now.is_empty():
+			return now
 	if u.retreating:
 		return ["Pulling back for repairs", h.GOLD]
 	if u.mending:
@@ -100,6 +112,7 @@ static func doing(c, u: Dictionary) -> Array:
 		"attack": return ["Attacking" + goal, h.RED]
 		"guard": return ["On guard", h.GREEN]
 		"enter": return ["Entering" + goal, h.CYAN]
+		"board": return ["Going on board", h.CYAN]
 		"mend": return ["Repairing" + goal, h.GREEN]
 		"capture": return ["Capturing" + goal, h.GOLD]
 		"repair": return ["Going for repairs", h.GOLD]
@@ -138,11 +151,12 @@ static func _one(c, r: Rect2, u: Dictionary) -> void:
 		step = 22
 		y = bay.end.y + 15
 	Sidebar.lamp(h, Vector2(left+5, y+0.5), state[1])
-	if stacked and wing and Sidebar.span(state[0], 14, h.BODY) > right-left-16:
+	var reason := wing or Fleet.sails(u)
+	if stacked and reason and Sidebar.span(state[0], 14, h.BODY) > right-left-16:
 		# Beside a tall picture a reason needs two lines, and there is height for them.
 		h.paragraph(state[0], left+15, y-14, right-left-15, 2, state[1], 12)
 	else:
-		var px := 12 if wing and Sidebar.span(state[0], 14, h.BODY) > right-left-16 else 14
+		var px := 12 if reason and Sidebar.span(state[0], 14, h.BODY) > right-left-16 else 14
 		h.label(Sidebar.cut(state[0], right-left-16, px, h.BODY), left+15, y, px, state[1], -1, Sidebar.LEFT, h.BODY)
 	y += step
 	var ratio: float = float(u.hp) / u.max_hp
@@ -153,6 +167,9 @@ static func _one(c, r: Rect2, u: Dictionary) -> void:
 	y += step + 1
 	if wing:
 		Wing.line(c, Rect2(left, y - step * 0.5, right-left, step), u)
+		if stacked:
+			_gains(c, Rect2(left, y + step * 0.5, right-left, step), u, ["damage", "speed"] if u.damage > 0 else ["speed"])
+	elif Fleet.line(c, Rect2(left, y - step * 0.5, right-left, step), u):
 		if stacked:
 			_gains(c, Rect2(left, y + step * 0.5, right-left, step), u, ["damage", "speed"] if u.damage > 0 else ["speed"])
 	elif stacked:
@@ -241,16 +258,42 @@ static func _refit(c, r: Rect2, u: Dictionary) -> void:
 	h.bullion(Vector2(at-9, y+0.5), 0.34)
 
 
+## How many of a group don't follow their order, in the word that fits all of them.
+static func stuck(units: Array) -> String:
+	var held := units.filter(func(u): return Wing.stuck(u) or Fleet.stuck(u))
+	if held.is_empty():
+		return ""
+	var word := "FLY" if held.all(Wing.flies) else ("SAIL" if held.all(Fleet.sails) else "GO")
+	return "%d CAN’T %s" % [held.size(), word]
+
+
 static func _many(c, r: Rect2, units: Array) -> void:
 	var h = c.h
 	var m: Dictionary = Bezel.measure(r)
 	var wing := units.filter(Wing.flies)
+	var lines := rows(units)
+	var row := Rect2(r.position.x + 8, r.end.y - 5 - m.row * lines.size() - m.gap * (lines.size() - 1), r.size.x - 16, m.row)
+	var top := r.position.y + 28
+	var bottom := row.position.y - 5
+	# The first one to fall is the clock that counts. A short panel with two rows of
+	# orders has no room for a line of its own, so there it takes the badge.
+	var lost := wing.filter(func(u): return u.left > 0)
+	lost.sort_custom(func(a, b): return a.left < b.left)
+	var tight := not lost.is_empty() and bottom - top < 48
 	var armed := Wing.armed(wing)
-	var bombers: int = armed[1]
-	var stuck := wing.filter(Wing.stuck).size()
-	Bezel.heading(c, r, "%d %s" % [units.size(), "AIRCRAFT" if wing.size() == units.size() else "UNITS"], h.CYAN,
-		"%d OF %d ARMED" % armed if bombers > 0 else "", h.GREEN if armed[0] == bombers else h.GOLD,
-		false, true, "", "%d CAN’T FLY" % stuck if stuck > 0 else "")
+	var badge := "%d OF %d ARMED" % armed if armed[1] > 0 else ""
+	var tint: Color = h.GREEN if armed[0] == armed[1] else h.GOLD
+	if tight:
+		badge = "%d LOST IN" % lost.size()
+		tint = h.RED
+	var all := "AIRCRAFT" if wing.size() == units.size() else ("SHIPS" if units.all(Fleet.sails) else "UNITS")
+	var plate := Bezel.heading(c, r, "%d %s" % [units.size(), all], h.CYAN, badge, tint, false, true, "", stuck(units), 30.0 if tight else 0.0)
+	if tight:
+		var first: Dictionary = lost[0]
+		h.above.append(func(): if first.left > 0: Sidebar.figure(c.h, Rulebook.seconds(first.left / 60.0), plate.end.x - 5, plate.get_center().y - 0.5, 13, c.h.RED))
+	elif not lost.is_empty():
+		bottom -= 19
+		Wing.stranded(c, Rect2(row.position.x, bottom + 2, row.size.x, 17), lost)
 	var tally := {}
 	var health := {}
 	# The roster's order keeps a kind in one place while the group changes.
@@ -266,17 +309,6 @@ static func _many(c, r: Rect2, units: Array) -> void:
 			health.erase(kind)
 		else:
 			health[kind] /= tally[kind]
-	var lines := rows(units)
-	var row := Rect2(r.position.x + 8, r.end.y - 5 - m.row * lines.size() - m.gap * (lines.size() - 1), r.size.x - 16, m.row)
-	var top := r.position.y + 28
-	var bottom := row.position.y - 5
-	# The first one to fall is the clock that counts. A short panel with two rows of
-	# orders has no room for it, and the alert at the left edge says the same.
-	var lost := wing.filter(func(u): return u.left > 0)
-	if not lost.is_empty() and bottom - top >= 48:
-		lost.sort_custom(func(a, b): return a.left < b.left)
-		bottom -= 19
-		Wing.stranded(c, Rect2(row.position.x, bottom + 2, row.size.x, 17), lost)
 	Bezel.kinds(c, Rect2(row.position.x, top, row.size.x, bottom - top), tally, health, Cards.portrait)
 	for line in lines:
 		_orders(c, row, line)

@@ -12,6 +12,7 @@ const Hacks = preload("res://client/skirmish/console/hacks.gd")
 const Lab = preload("res://client/skirmish/console/lab.gd")
 const Freight = preload("res://client/skirmish/console/freight.gd")
 const Wing = preload("res://client/skirmish/console/wing.gd")
+const Fleet = preload("res://client/skirmish/console/fleet.gd")
 const Keys = preload("res://client/skirmish/console/keys.gd")
 const HEAD := Bezel.HEAD
 const SIDE := 8.0
@@ -25,6 +26,14 @@ const AIMS := {
 	"mark": ["MARK FOR JETS", "Click a scouted enemy building", "Use automation (O) to send jet pairs. Hold Shift for more marks."],
 }
 
+## Where a building belongs that doesn't stand on just any ground, and what else
+## there is to know. The rules refuse in the same words.
+const SITES := {
+	"shore": ["Build it on the shore", "It turns toward the water by itself"],
+	"coast": ["Build it near the shore", "Its gun has to look over the water"],
+	"deposit": ["Build it on an offshore deposit", ""],
+}
+
 
 ## Everything the panel can show. A record carries its own state, and the numbers
 ## of the bank decide what its buttons look like.
@@ -32,7 +41,7 @@ static func face(c) -> Array:
 	var view: Dictionary = c.h.view
 	var list := [_purse(c), view.placing, view.planning, view.rallying, c.watching, view.targeting, view.get("aim", ""),
 		view.get("site_issue", ""), view.valid, c.h.camera.inspecting, c.side.get("rate"),
-		c.brief().get("plans", 0) if view.planning else 0, c.missing(view.placing) if view.placing != "" else [], view.get("hack", {}).hash(), view.get("patrol"), Hacks.safe(c, view.hack.op) if view.get("aim", "") == "hack" else 0.0]
+		c.brief().get("plans", 0) if view.planning else 0, [c.missing(view.placing), _berths(c, view.placing)] if view.placing != "" else [], view.get("hack", {}).hash(), view.get("patrol"), Hacks.safe(c, view.hack.op) if view.get("aim", "") == "hack" else 0.0]
 	for b: Dictionary in c.picked:
 		list.append([_state(b), c.game.sees(b.pos)] if c.picked.size() == 1 else [b.id, b.hp, b.level, b.raising, b.ready, b.on, b.mending])
 	var units: Array = c.squad()
@@ -41,13 +50,15 @@ static func face(c) -> Array:
 	if units.size() == 1:
 		if Wing.flies(units[0]):
 			list.append([Wing.aircraft_face(c, units[0]), c.game.find(units[0].home).get("kind", "")])
+		elif Fleet.sails(units[0]):
+			list.append([Squad.doing(c, units[0]), Fleet.ship_face(c, units[0]), units[0].refitting, units[0].refit_progress])
 		else:
 			list.append([units[0].hash(), c.target(units[0].order.get("target", 0)).get("kind", "")])
 		for each: Dictionary in c.seated():
 			list.append([each.state, each.op, each.target])
 	elif not units.is_empty():
 		var wing := units.filter(Wing.flies)
-		list.append([Wing.armed(wing), wing.filter(Wing.stuck).size(), wing.filter(func(u): return u.left > 0).map(func(u): return u.id)])
+		list.append([Wing.armed(wing), Squad.stuck(units), units.any(func(u): return u.get("aboard")), wing.filter(func(u): return u.left > 0).map(func(u): return u.id)])
 	elif c.picked.size() < 2:
 		# A site counts in the rest of its line, and no site at all shows every job.
 		if c.picked.is_empty() or not c.picked[0].ready:
@@ -90,9 +101,12 @@ static func _purse(c) -> Array:
 ## A record as a whole, except for the bars that run by themselves.
 static func _state(b: Dictionary) -> Variant:
 	var still := b
-	if b.get("rounds") is int:
+	# These clocks run by themselves. See what the panel hands to `above`.
+	if b.get("rounds") is int or not b.queue.is_empty():
 		still = b.duplicate()
-		still.erase("cooldown")
+		still.progress = b.progress.size()
+		if b.get("rounds") is int:
+			still.erase("cooldown")
 	if b.get("breaches", []).is_empty():
 		return still.hash()
 	still = still.duplicate()
@@ -206,7 +220,7 @@ static func _status(c, b: Dictionary) -> Array:
 	if b.raising > 0:
 		return ["Raising to level %d" % b.raising, h.CYAN]
 	if not b.queue.is_empty():
-		return ["%s %s" % ["Building" if b.has("pads") else "Training", Rulebook.name(b.queue[0])], h.CYAN]
+		return ["%s %s" % ["Building" if b.has("pads") or b.has("dock") else "Training", Rulebook.name(b.queue[0])], h.CYAN]
 	if b.mending:
 		return ["Repairs under way", h.GREEN]
 	if b.stats.has("seats"):
@@ -216,6 +230,10 @@ static func _status(c, b: Dictionary) -> Array:
 		return ["Working on %s" % Rulebook.Projects.spec(b.project).name if b.project != "" else "No project under way", h.CYAN if b.project != "" else h.GOLD]
 	if b.get("rounds") is int:
 		return ["Watching the sky", h.GREEN] if b.rounds > 0 else ["Empty until it has reloaded", h.GOLD]
+	if b.has("dock") and not b.dock.is_empty():
+		return ["%d ship%s at the quay" % [b.dock.size(), "" if b.dock.size() == 1 else "s"], h.CYAN]
+	if Rulebook.marine(b.kind) and b.stats.get("income", 0) > 0:
+		return ["Earning %s a minute" % Sidebar.grouped(b.stats.income), h.GREEN]
 	return ["Ready for orders" if not Rulebook.trained(b.kind).is_empty() else "Working", h.GREEN]
 
 
@@ -273,7 +291,7 @@ static func _queue(c, r: Rect2, b: Dictionary) -> void:
 		if filled:
 			Cards.portrait(h, box.grow(-2), queue[i])
 			if busy:
-				Cards.sweep(h, box.grow(-1), b.progress[i])
+				h.above.append(func(): if i < b.progress.size() and i < b.queue.size(): Cards.sweep(c.h, box.grow(-1), b.progress[i]))
 	var x := r.position.x + 8 + slots * (cell.x+2)
 	var room := r.end.x - x - 5
 	if queue.is_empty():
@@ -285,8 +303,14 @@ static func _queue(c, r: Rect2, b: Dictionary) -> void:
 	var middle := r.get_center().y
 	h.label("UNDO LAST" + extra, x, middle - (6 if r.size.y > 28 else 0), 13, h.WHITE, room, Sidebar.CENTER)
 	if r.size.y > 28:
-		var left: float = Rulebook.units.seconds(queue[0]) * (1.0 - (b.progress[0] if not b.progress.is_empty() else 0.0))
-		h.label("%s left" % Rulebook.seconds(left), x, middle+7, 12, h.CYAN, room, Sidebar.CENTER, h.BODY)
+		h.above.append(func(): left(c, b, Rect2(x, middle+7, room, 0), 12))
+
+
+## How long the first one in the line still takes, where it runs by itself.
+static func left(c, b: Dictionary, r: Rect2, px: int) -> void:
+	if not b.queue.is_empty():
+		var rest: float = Rulebook.units.seconds(b.queue[0]) * (1.0 - (b.progress[0] if not b.progress.is_empty() else 0.0))
+		c.h.label("%s left" % Rulebook.seconds(rest), r.position.x, r.position.y, px, c.h.CYAN, r.size.x, Sidebar.CENTER, c.h.BODY)
 
 
 static func _garrison(c, r: Rect2, b: Dictionary) -> void:
@@ -619,8 +643,12 @@ static func _blueprint(c, r: Rect2, kind: String) -> void:
 			issue = "All construction crews are busy"
 		elif c.side.credits < rules.price:
 			issue = "Insufficient credits"
+	# Before anything is refused, the panel says where it belongs.
+	var site: Array = SITES.get(rules.get("site", ""), [])
 	if issue != "":
 		h.label(Sidebar.cut(issue, w, 15, h.BODY), x, y+5, 15, h.RED, w, Sidebar.CENTER, h.BODY)
+	elif site and not h.view.valid:
+		h.label(site[0], x, y+5, 15, h.WHITE, w, Sidebar.CENTER, h.BODY)
 	elif strained:
 		h.label("Short of power. Something will go dark.", x, y+5, 14, h.GOLD, w, Sidebar.CENTER, h.BODY)
 	elif m.stage == 0:
@@ -630,8 +658,19 @@ static func _blueprint(c, r: Rect2, kind: String) -> void:
 	if m.short:
 		return
 	var hint := "Drag along the line you want closed" if rules.jobs.has("wall") else "Click to place. Hold Shift for more."
+	if site and not h.view.valid:
+		var more: String = site[1]
+		if rules.site == "deposit":
+			var known := _berths(c, kind)
+			more = "Scout the sea to find one" if known == 0 else "%d free deposit%s in sight so far" % [known, "" if known == 1 else "s"]
+		hint = more if issue in ["", site[0]] else site[0]
 	h.label(hint, x, y+27, 13, h.MUTED, w, Sidebar.CENTER, h.BODY)
 	h.label("ESC CANCELS", x, r.end.y-12, 12, Sidebar.QUIET, w, Sidebar.CENTER)
+
+
+## Free deposits that the player knows of, for whatever stands on one.
+static func _berths(c, kind: String) -> int:
+	return c.side.offshore_deposits().size() if Rulebook.spec(kind).get("site") == "deposit" else -1
 
 
 static func _plan(c, r: Rect2) -> void:
@@ -647,7 +686,7 @@ static func _plan(c, r: Rect2) -> void:
 static func _enemy(c, r: Rect2, b: Dictionary) -> void:
 	var h = c.h
 	var m := Bezel.measure(r)
-	var live: bool = c.game.sees(b.pos)
+	var live: bool = c.shows(b)
 	Bezel.heading(c, r, Rulebook.name(b.kind).to_upper(), h.RED, "LV %d" % b.level, h.RED, true)
 	var x := r.position.x + SIDE
 	var w := r.size.x - SIDE * 2

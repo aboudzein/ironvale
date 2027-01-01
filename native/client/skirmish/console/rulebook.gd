@@ -118,7 +118,7 @@ static func reaches_up(kind: String) -> bool:
 
 ## The same in words, or "" without a weapon.
 static func sights(kind: String) -> String:
-	return " + ".join(aims(kind)).to_upper()
+	return " + ".join(aims(kind)).to_upper().replace("HULL", "SHIPS")
 
 
 ## The group a building belongs to when power runs short.
@@ -154,6 +154,8 @@ static func desk(kind: String) -> String:
 	for job in ["hack", "research", "trade", "pads"]:
 		if jobs.has(job):
 			return job
+	if trained(kind).any(marine):
+		return "harbor"
 	return "produce" if not trained(kind).is_empty() else ""
 
 

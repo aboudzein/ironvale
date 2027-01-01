@@ -58,11 +58,15 @@ extends RefCounted
 ## leave                          player.leave(selected Bunker)
 ## hold                X          player.hold(selected units)
 ## guard               V          Set view.aim, then player.guard(units, clicked point)
-## enter               J          Set view.aim, then player.enter(squads, clicked Bunker)
+## enter               J          Set view.aim, then player.enter(squads, clicked Bunker), or
+##                                player.load(clicked Landing Craft, ground units)
+## unload              J          player.unload(craft, where it is) for each selected
+##                                Landing Craft. In a mixed selection J boards, and only
+##                                the button unloads
 ## mend                K          Set view.aim, then player.mend(engineers, clicked target)
 ## capture             Y          Set view.aim, then player.capture(engineers, clicked target)
-## patrol              Z          Set view.aim, then player.patrol(aircraft, first point,
-##                                second point). view.patrol keeps the first one
+## patrol              Z          Set view.aim, then player.patrol(aircraft or ships, first
+##                                point, second point). view.patrol keeps the first one
 ## land                ,          player.home(selected aircraft)
 ## mark                .          Set view.aim, then player.mark or unmark(clicked enemy
 ##                                building). With Shift it stays armed
@@ -86,7 +90,8 @@ extends RefCounted
 ##                                say why, as console.defenseless() has it
 ## incoming                       Move the camera to console.place_of("incoming"), where
 ##                                the announced attack is going
-## site/<id>                      Select that site and move the camera there
+## site/<id>                      Select that site, or a ship at the quay, and move the
+##                                camera there. In a Shipyard also 5 to 9
 ## alert/<n>                      Move the camera to hud.marker_positions[key]
 ## alert               Backspace  The same for the newest alert. No region carries this key
 ## rebuild/<ruin>                 player.rebuild(ruin)
@@ -126,6 +131,7 @@ const Hacks = preload("res://client/skirmish/console/hacks.gd")
 const Lab = preload("res://client/skirmish/console/lab.gd")
 const Freight = preload("res://client/skirmish/console/freight.gd")
 const Wing = preload("res://client/skirmish/console/wing.gd")
+const Fleet = preload("res://client/skirmish/console/fleet.gd")
 const Tray = preload("res://client/skirmish/console/tray.gd")
 const Tips = preload("res://client/skirmish/console/tips.gd")
 const Pages = preload("res://client/skirmish/console/pages.gd")
@@ -138,7 +144,7 @@ const QUIET := {
 	"enabled": false, "reserve": 0, "alloy": 0, "priority": "city", "reason": "", "last": "", "plans": 0, "rally": NOWHERE,
 	"targets": {}, "active": {}, "queued": {}, "levels": {}, "rebuild": false, "repair": false, "replace": false,
 	"fill": false, "retreat": 0, "cuts": [], "notes": {}, "hackers": 0, "watch": false, "guard": false, "strike": false, "siphon": 0, "stock": [0, 0], "projects": [],
-	"watch_at": NOWHERE, "marks": [], "cover": 0,
+	"watch_at": NOWHERE, "marks": [], "cover": 0, "rigs": 0,
 }
 
 var h
@@ -275,17 +281,17 @@ func next_round() -> void:
 ## Which of the enemy's units can be made out, and which are only an echo.
 func scan() -> void:
 	var us: String = side.id
-	var intel = game.intel
 	var traced: Variant = side.get("traced")
 	sighted = {}
 	hostiles = []
 	for u: Dictionary in game.units:
 		if u.owner == us or u.inside:
 			continue
-		if intel.visible(u.pos):
+		# A traced operator may be known without being in sight, and stays an echo.
+		if game.sees(u.pos) and shows(u):
 			sighted[u.id] = true
 			hostiles.append(u)
-		elif game.detected(u.pos) or (traced and traced.has(u.id)):
+		elif not u.get("hidden", false) and (game.detected(u.pos) or traced and traced.has(u.id)):
 			sighted[u.id] = false
 
 
@@ -317,8 +323,15 @@ func line() -> Dictionary:
 	return b if Rulebook.desk(b.kind) != "" else {}
 
 
-## What fills the deck: "hack", "research", "trade", "pads", "produce", or "" for
-## the cards.
+## Whether the player may know of a record as it is now: their own, or in sight and
+## not a submarine that nobody has found. Nothing else on the screen asks about a
+## place instead.
+func shows(record: Dictionary) -> bool:
+	return game.shows(record)
+
+
+## What fills the deck: "hack", "research", "trade", "pads", "harbor", "produce",
+## or "" for the cards.
 ## Field Operators have the same controls as a Bureau.
 func desk() -> String:
 	var b := line()
@@ -518,6 +531,7 @@ func card(slot: int) -> String:
 		"research": keys = Lab.keys(line())
 		"trade": keys = Freight.keys()
 		"pads": keys = Wing.keys(line())
+		"harbor": keys = Fleet.keys(line())
 		"produce": keys = Rulebook.trained(line().kind).map(func(unit): return "train/" + unit)
 	if desk() != "":
 		return keys[slot] if slot < keys.size() else ""
@@ -606,7 +620,7 @@ func hear(events: Array) -> void:
 			Freight.hear(self, event)
 		elif event.type in ["sell", "collapse", "taken"]:
 			trips.erase(event.get("id", 0))
-		if event.type in ["destroy", "collapse", "truck_lost"] and event.has("side"):
+		if event.type in ["destroy", "sunk", "collapse", "truck_lost"] and event.has("side"):
 			if not _tolls.has(event.side):
 				_tolls[event.side] = {}
 			var kind: String = event.get("kind", "truck")
@@ -661,7 +675,9 @@ func still(key: String) -> String:
 		"incoming": there = hackers().any(func(each):
 			return _reports.has(each.id) and each.op == "investigate" and each.state == "connected")
 		"refit", "hold", "guard", "enter", "mend", "capture": there = h.view.army.any(_ours)
-		"patrol", "land": there = h.view.army.any(func(unit): return _ours(unit) and Wing.flies(game.find(unit)))
+		"land": there = h.view.army.any(func(unit): return _ours(unit) and Wing.flies(game.find(unit)))
+		"patrol": there = h.view.army.any(func(unit): return _ours(unit) and game.find(unit).layer != "ground")
+		"unload": there = h.view.army.any(func(unit): return _ours(unit) and game.find(unit).get("aboard"))
 		"pad": there = _ours(id) and game.find(id).home in h.view.sites
 		"mark":
 			there = h.view.sites.any(func(site): return _ours(site) and game.find(site).kind == "airfield") \
@@ -672,7 +688,7 @@ func still(key: String) -> String:
 ## An order can outlive sight of its target. Keep only what the player knows.
 func target(id: int) -> Dictionary:
 	var record: Dictionary = game.find(id)
-	if record and (record.owner == side.id or not record.get("inside", 0) and game.sees(record.pos)):
+	if record and (record.owner == side.id or not record.get("inside", 0) and shows(record)):
 		return record
 	return game.scouted.get(id, {})
 
@@ -734,6 +750,9 @@ func bench(at: Dictionary) -> void:
 		"pads":
 			Wing.draw(self, at.deck, line())
 			return
+		"harbor":
+			Fleet.draw(self, at.deck, line())
+			return
 		"produce":
 			Lines.draw(self, at.deck, line())
 			return
@@ -749,6 +768,7 @@ func bench_face(at: Dictionary) -> Array:
 		"research": return Lab.face(self, line())
 		"trade": return Freight.face(self, line())
 		"pads": return Wing.face(self, line())
+		"harbor": return Fleet.face(self, line())
 		"produce": return [line().id, Lines.face(self, line())]
 	return [_given(at), tab, Board.face(self, tab)]
 

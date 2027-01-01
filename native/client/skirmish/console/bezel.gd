@@ -10,8 +10,9 @@ const HEAD := 24.0
 
 ## Every selection opens the same way: what it is, its level, and the way out. With
 ## a `weapon`, the kind that carries it, also what that can aim at. An `alarm` is
-## red and takes that place.
-static func heading(c, r: Rect2, title: String, accent: Color, badge := "", tint := Color.TRANSPARENT, look := false, leave := true, weapon := "", alarm := "") -> void:
+## red and takes that place. `clock` keeps room for seconds at the end of the badge,
+## and the badge is returned, so that whoever asked can let them run there.
+static func heading(c, r: Rect2, title: String, accent: Color, badge := "", tint := Color.TRANSPARENT, look := false, leave := true, weapon := "", alarm := "", clock := 0.0) -> Rect2:
 	var h = c.h
 	h.plate(r, Color("414b4f"), Color("20262a"))
 	var lid := Rect2(r.position + Vector2(1.5, 1.5), Vector2(r.size.x-3, HEAD-1.5))
@@ -30,22 +31,24 @@ static func heading(c, r: Rect2, title: String, accent: Color, badge := "", tint
 		h.draw_arc(eye.get_center() - Vector2(0,5), 9, PI * 0.16, PI * 0.84, 14, h.CYAN if h.camera.inspecting else h.WHITE, 1.4, true)
 		h.draw_circle(eye.get_center() - Vector2(0,0.5), 2.2, h.CYAN if h.camera.inspecting else h.WHITE, true, -1, true)
 		right = eye.position.x - 4
-	var tag := Sidebar.span(badge, 13) + 10 if badge != "" else 0.0
+	var tag := Sidebar.span(badge, 13) + 10 + clock if badge != "" else 0.0
 	var sights := alarm if alarm != "" else (Rulebook.sights(weapon) if weapon != "" else "")
 	var eyes := Sidebar.span(sights, 12) + 14 if sights != "" else 0.0
 	var w := Sidebar.title(h, title, x, y, right - x - tag - eyes - (6 if tag > 0 else 0), h.WHITE, 18, 13)
+	var held := Rect2(x + w + 7, y-7.5, tag, 15)
 	if badge != "":
-		var plate := Rect2(x + w + 7, y-7.5, tag, 15)
+		var plate := held
 		var tone: Color = tint if tint.a > 0 else accent
 		h.box(plate, Color("0b0e10d8"), Color(tone, 0.75), 2)
-		h.label(badge, plate.position.x, y-0.5, 13, tone, tag, Sidebar.CENTER)
+		h.label(badge, plate.position.x, y-0.5, 13, tone, tag - clock, Sidebar.CENTER)
 	if sights != "":
-		var tone: Color = h.RED if alarm != "" else (Cards.SKY if Rulebook.reaches_up(weapon) else h.MUTED)
+		var tone: Color = h.RED if alarm != "" else (Cards.SKY if Rulebook.reaches_up(weapon) or Rulebook.aims(weapon) == ["hull"] else h.MUTED)
 		var plate := Rect2(x + w + tag + (11 if tag > 0 else 7), y-7.5, eyes - 4, 15)
 		h.box(plate, Color("0b0e10d8"), Color(tone, 0.6), 2)
 		h.label(sights, plate.position.x, y-0.5, 12, tone, plate.size.x, Sidebar.CENTER)
 		if alarm == "":
 			c.zone(plate, "aims/" + weapon)
+	return held
 
 
 ## A key on a button. A comma and a period are drawn larger than the font has them,
@@ -121,7 +124,7 @@ static func kinds(c, r: Rect2, tally: Dictionary, health: Dictionary, picture: C
 			var rest := 0
 			for kind in held.slice(i):
 				rest += tally[kind]
-			h.label("+%d MORE" % rest, box.position.x, box.get_center().y-0.5, 14, h.WHITE, cell.x, Sidebar.CENTER)
+			h.label("+%d MORE" % rest, box.position.x, box.get_center().y-0.5, h.fitted("+%d MORE" % rest, cell.x - 6, 14, 10), h.WHITE, cell.x, Sidebar.CENTER)
 			break
 		var kind: String = held[i]
 		var number := "×%d" % tally[kind]
