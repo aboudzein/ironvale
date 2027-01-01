@@ -8,7 +8,9 @@ const MAX_PARTS := 24
 const ORIGINAL := ["hq", "power", "refinery", "district", "factory", "radar", "cannon", "gatling", "missile", "tesla", "barrage", "mortar", "shield"]
 const STATES := [{}, {"working": true}, {"working": false}, {"working": true, "busy": "tank", "progress": 0.5},
 	{"working": true, "shot_age": 0.05, "garrison": 2, "open": 1.0, "links": [Vector2(0.52, 0), Vector2(-0.52, 0)]},
-	{"working": true, "hackers": 3, "project": "armor", "progress": 0.4}, {"working": false, "hackers": 3, "project": "grid"}]
+	{"working": true, "hackers": 3, "project": "armor", "progress": 0.4}, {"working": false, "hackers": 3, "project": "grid"},
+	{"working": true, "pads": ["ready", "arming", "away", "", "arming", "ready"], "armed": [1.0, 0.4, 0.0, 0.0, 0.8, 1.0], "door": 0.5},
+	{"working": true, "rounds": 2, "shot_age": 0.2}, {"working": true, "rounds": 0, "reload": 0.6}]
 var _passed := 0
 var _failed := 0
 
@@ -36,6 +38,9 @@ func _initialize() -> void:
 	_projects()
 	_finished()
 	_borrowed()
+	_pads()
+	_barrels()
+	_tubes()
 	print("Ironvale model library: %d passed, %d failed" % [_passed, _failed])
 	quit(1 if _failed else 0)
 
@@ -272,3 +277,79 @@ func _borrowed() -> void:
 	Library.sprites.clear()
 	Library.tints.clear()
 	cards.free()
+
+
+# The lamps of a pad say whether its aircraft can fly, and a tug drives while it cannot.
+func _pads() -> void:
+	for style in ["vale", "cinder"]:
+		for level in [1, 2, 3]:
+			var model := Library.structure("airfield", level, style)
+			var pads: int = level * 2
+			_check(_meshes(model).filter(func(part): return String(part.name).match("Lamps*")).size() == pads, "An Airfield of level %d has %d pads" % [level, pads])
+			for i in pads:
+				var stands := []
+				var armed := []
+				for k in pads:
+					stands.append("ready")
+					armed.append(1.0)
+				Library.animate(model, 2.0, {"working": true, "pads": stands, "armed": armed})
+				var before := _pose(model)
+				stands[i] = "arming"
+				armed[i] = 0.5
+				Library.animate(model, 2.0, {"working": true, "pads": stands, "armed": armed})
+				var moved := _moved(before, _pose(model))
+				_check("Lamps%d" % i in moved and "Tug%d" % i in moved, "Nobody can see pad %d being armed" % i)
+				_check(moved.size() == 2, "Arming pad %d changed more than that pad: %s" % [i, moved])
+			Library.animate(model, 2.0, {"working": true})
+			var shut := _pose(model)
+			Library.animate(model, 2.0, {"working": true, "door": 1.0})
+			_check(_moved(shut, _pose(model)).size() == 2, "The hangar door does not open")
+			model.free()
+
+
+## How high a part points, in radians.
+func _rise(model: Node3D, part: String) -> float:
+	return asin(clampf((model.get_node(part).transform.basis.x as Vector3).normalized().y, -1.0, 1.0))
+
+
+# Flak watches the sky, aims where it is told and follows its mount around.
+func _barrels() -> void:
+	for level in [1, 2, 3]:
+		var model := Library.structure("flak", level)
+		Library.animate(model, 2.0, {"working": true})
+		_check(_rise(model, "Barrel0") > 0.6 and is_equal_approx(_rise(model, "Barrel0"), _rise(model, "Barrel1")), "Idle Flak does not watch the sky")
+		Library.animate(model, 2.0, {"working": true, "pitch": 0.3, "shot_age": 0.1})
+		_check(absf(_rise(model, "Barrel0") - 0.3) < 0.01, "Flak does not aim at the height it is given")
+		var before := _pose(model)
+		Library.animate(model, 2.0, {"working": true, "pitch": 0.3, "shot_age": 0.15})
+		var moved := _moved(before, _pose(model))
+		_check("Belt0" in moved and "Belt1" in moved, "The belts stand still while Flak fires")
+		(model.get_node("Turret") as Node3D).rotation.y = 1.0
+		Library.animate(model, 2.0, {"working": true, "pitch": 0.0})
+		_check(absf(model.get_node("Barrel1").transform.basis.x.signed_angle_to(Vector3.RIGHT, Vector3.DOWN) - 1.0) < 0.06, "The barrels did not turn with the mount")
+		model.free()
+
+
+# A player counts the shots a Skyguard has left by its closed tubes.
+func _tubes() -> void:
+	for level in [1, 2, 3]:
+		var model := Library.structure("skyguard", level)
+		var all: int = 2 + level * 2
+		_check(not model.has_node("Tube%d" % all) and model.has_node("Tube%d" % (all - 1)), "A Skyguard of level %d has %d tubes" % [level, all])
+		Library.animate(model, 2.0, {"working": true})
+		var full := _pose(model)
+		for left in range(all, -1, -1):
+			Library.animate(model, 2.0, {"working": true, "rounds": left})
+			var spent := _moved(full, _pose(model)).filter(func(part): return String(part).match("Tube*")).size()
+			_check(spent == all - left, "%d of %d shots left, but %d tubes look spent" % [left, all, spent])
+		_check("Pod" not in _seen(model, "Pod"), "The fresh pod shows before the old tubes are gone")
+		Library.animate(model, 2.0, {"working": true, "rounds": 0, "reload": 0.6})
+		_check(_seen(model, "Tube*").is_empty() and _seen(model, "Pod").size() == 1, "No fresh pod comes up")
+		# At the very end the pod has to lie exactly where the loaded tubes will stand.
+		Library.animate(model, 2.0, {"working": true, "rounds": 0, "reload": 1.0})
+		var pod: Transform3D = model.get_node("Pod").transform
+		var frame: Transform3D = model.get_node("Frame").transform
+		_check(pod.is_equal_approx(frame), "The fresh pod does not reach the frame")
+		Library.animate(model, 2.0, {"working": true, "rounds": all})
+		_check(_pose(model) == full, "A reloaded Skyguard differs from a fresh one")
+		model.free()
