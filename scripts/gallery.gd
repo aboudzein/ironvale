@@ -18,6 +18,9 @@ extends SceneTree
 ##   losses  soldiers hit after the first frame
 ##   turn    heading of units in radians
 ##   loads   what the freight trucks carry, one column each, as amount:goods
+##   sea     shore lays a beach under every building, its water toward the model's +X,
+##           and open puts it in deep water. turn then turns buildings as well. Use a
+##           gap of 3.4 or more, or the beaches overlap
 ##   ground  turf colour. 30351e renders as dark as the game's own grass
 ##
 ## A fort is a walled yard with a gate, corners, a joint and a slanted spur. It
@@ -48,7 +51,7 @@ var _options := {
 	"show": "hq,power,refinery", "type": "structure", "levels": "1,2,3", "styles": "vale",
 	"zoom": "1.0", "yaw": "0", "time": "2.0", "frames": "1", "state": "working:1", "gap": "2.9",
 	"labels": "1", "losses": "0", "turn": "0", "ground": "6c7a48",
-	"loads": "1:alloy,0.5:alloy,1:credits,0:credits", "out": "user://gallery.png",
+	"sea": "", "loads": "1:alloy,0.5:alloy,1:credits,0:credits", "out": "user://gallery.png",
 }
 
 
@@ -87,8 +90,46 @@ func _stage() -> Node3D:
 	turf.roughness = 1.0
 	plane.material = turf
 	floor.mesh = plane
+	if _options.sea:
+		floor.position.y = -1.0
 	stage.add_child(floor)
 	return stage
+
+
+## A plain beach and a plain sea, at the heights the contract gives the real ones. The
+## coast runs through the middle of the building, which looks out along its +X. Water is
+## opaque, as the real one is, and darkens with the distance from the shore.
+func _shore(model: Node3D, wide: float, open: bool) -> void:
+	if open:
+		_strip(model, -wide, wide, Vector2(-0.085, -0.085), wide, Color("16303a"))
+		return
+	_strip(model, -wide, -0.34, Vector2(0.004, 0.004), wide, Color(_options.ground))
+	_strip(model, -0.34, 0.06, Vector2(0.004, -0.10), wide, Color("75623f"))
+	var tones := [Color("3f6a66"), Color("2c5560"), Color("204450"), Color("193842"), Color("16303a")]
+	for i in tones.size():
+		_strip(model, i * 0.22, (i + 1) * 0.22 if i < tones.size() - 1 else wide, Vector2(-0.085, -0.085), wide, tones[i])
+
+
+func _strip(model: Node3D, from: float, to: float, height: Vector2, wide: float, color: Color) -> void:
+	var strip := SurfaceTool.new()
+	strip.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var ring := [Vector3(from, height.x, -wide), Vector3(to, height.y, -wide), Vector3(to, height.y, wide), Vector3(from, height.x, wide)]
+	for k: int in [0, 1, 2, 0, 2, 3]:
+		strip.set_normal(Vector3.UP)
+		strip.add_vertex(ring[k])
+	_sheet(model, strip.commit(), color)
+
+
+func _sheet(model: Node3D, mesh: Mesh, color: Color) -> void:
+	var sheet := MeshInstance3D.new()
+	sheet.mesh = mesh
+	var paint := StandardMaterial3D.new()
+	paint.albedo_color = color
+	paint.cull_mode = BaseMaterial3D.CULL_DISABLED
+	paint.roughness = 1.0
+	sheet.material_override = paint
+	sheet.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	model.add_child(sheet)
 
 
 ## Lay a ring of sections around a gate, then a partition and a slanted spur.
@@ -219,11 +260,13 @@ func _shoot() -> void:
 			var offset := Vector2(column - (levels.size() - 1) * 0.5, row - (ids.size() * styles.size() - 1) * 0.5) * gap
 			var at := middle + offset * Vector2(1.0, 0.72) * Camera.UNITS
 			model.position = Camera.ground(at)
-			if squads:
+			if squads or _options.sea:
 				model.rotation.y = _options.turn.to_float()
 			stage.add_child(model)
 			var file: GDScript = model.get_meta("file") if model.has_meta("file") else null
 			var soil: float = file.get_script_constant_map().get("CONTACT", 0.85) if file else (0.40 if squads else 0.85)
+			if _options.sea:
+				_shore(model, gap * 0.5, _options.sea == "open")
 			if soil > 0.0:
 				Details.ground(model, soil, "vehicle" if squads else id)
 			models.append(model)
