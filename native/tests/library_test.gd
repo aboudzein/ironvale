@@ -7,7 +7,8 @@ const MAX_TRIANGLES := 12000
 const MAX_PARTS := 24
 const ORIGINAL := ["hq", "power", "refinery", "district", "factory", "radar", "cannon", "gatling", "missile", "tesla", "barrage", "mortar", "shield"]
 const STATES := [{}, {"working": true}, {"working": false}, {"working": true, "busy": "tank", "progress": 0.5},
-	{"working": true, "shot_age": 0.05, "garrison": 2, "open": 1.0, "links": [Vector2(0.52, 0), Vector2(-0.52, 0)]}]
+	{"working": true, "shot_age": 0.05, "garrison": 2, "open": 1.0, "links": [Vector2(0.52, 0), Vector2(-0.52, 0)]},
+	{"working": true, "hackers": 3, "project": "armor", "progress": 0.4}, {"working": false, "hackers": 3, "project": "grid"}]
 var _passed := 0
 var _failed := 0
 
@@ -31,6 +32,7 @@ func _initialize() -> void:
 	for id in _files("units"):
 		_squad(id)
 	_line()
+	_hackers()
 	_borrowed()
 	print("Ironvale model library: %d passed, %d failed" % [_passed, _failed])
 	quit(1 if _failed else 0)
@@ -112,6 +114,53 @@ func _line() -> void:
 		Library.animate(hall, 2.0, {"working": true, "busy": "", "progress": 0.0})
 		_check(not hall.has_node("Workpiece"), "A finished vehicle stayed on the line")
 		hall.free()
+
+
+## Is this part shown, and does it stand elsewhere than it did?
+func _seen(model: Node3D, pattern: String) -> Array:
+	return _meshes(model).filter(func(part): return part.visible and String(part.name).match(pattern)).map(func(part): return String(part.name))
+
+
+func _moved(before: Array, after: Array) -> Array:
+	return range(before.size()).filter(func(i): return before[i][2] and before[i] != after[i]).map(func(i): return before[i][0])
+
+
+# A player counts the hackers by their desks, and those at work by the rings.
+func _hackers() -> void:
+	for style in ["vale", "cinder"]:
+		for level in [1, 2, 3]:
+			var model := Library.structure("bureau", level, style)
+			var screens: MeshInstance3D = model.get_node("Screens")
+			var desks := {}
+			for color: Color in screens.mesh.surface_get_arrays(0)[Mesh.ARRAY_COLOR]:
+				desks[roundi(color.r * 8.0)] = true
+			desks.erase(0)
+			_check(desks.size() == level + 1, "A level %d Bureau shows %d desks" % [level, desks.size()])
+			_check(_seen(model, "Vane*").size() == level, "A level %d Bureau has the wrong number of masts" % level)
+			for hackers in 6:
+				Library.animate(model, 4.0, {"working": true, "hackers": hackers})
+				var lit := mini(hackers, level + 1)
+				var feed: Vector3 = screens.get_instance_shader_parameter("feed")
+				_check(_seen(model, "Ring*").size() == lit and roundi(feed.y) == lit and feed.z == 1.0,
+					"%d hackers show %d rings at level %d" % [hackers, _seen(model, "Ring*").size(), level])
+			var before := _pose(model)
+			Library.animate(model, 4.5, {"working": true, "hackers": 5})
+			var moving := _moved(before, _pose(model))
+			_check(moving.has("Ring0") and moving.has("Vane0"), "Nothing climbs the mast")
+			for part: MeshInstance3D in _meshes(model):
+				if String(part.name).begins_with("Ring"):
+					_check(part.position.y > Library.height("bureau", level) * 0.8 and part.position.y < 2.0, "A ring left the mast")
+			Library.animate(model, 4.5, {"working": false, "hackers": 2})
+			_check(_seen(model, "Ring*").is_empty() and screens.get_instance_shader_parameter("feed").z == 0.0, "A dark Bureau still shines")
+			model.free()
+	_check(not Library.rests(_kept("bureau"), {"working": true}), "The antennas would never turn")
+
+
+# One model of a kind, freed with the suite.
+func _kept(id: String) -> Node3D:
+	var model := Library.structure(id)
+	root.add_child(model)
+	return model
 
 
 # A pack's weapon takes a built-in look, on the field and on its card.
