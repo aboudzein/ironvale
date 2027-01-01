@@ -7,6 +7,7 @@ const Buildings = preload("res://game/catalogs/structures.gd")
 const Soldiers = preload("res://game/catalogs/units.gd")
 const Operations = preload("res://game/catalogs/operations.gd")
 const Projects = preload("res://game/catalogs/projects.gd")
+const Research = preload("res://game/skirmish/jobs/research.gd")
 const TABS := ["city", "military", "defense"]
 const LEVELS := 3
 const VOWELS := "AEIOU"
@@ -222,7 +223,15 @@ static func better(key: String, by: float) -> bool:
 static func facts(kind: String, level := 1, live := {}) -> Array:
 	var rules := spec(kind)
 	var now: Dictionary = live.stats if live.has("stats") else structures.stats(kind, level)
-	var next: Dictionary = structures.stats(kind, level + 1) if live.has("stats") and level < LEVELS else {}
+	var next := {}
+	if live.has("stats") and level < LEVELS:
+		if live.get("applied"):
+			var raised := live.duplicate()
+			raised.level = level + 1
+			Research.building(raised, live.applied)
+			next = raised.stats
+		else:
+			next = structures.stats(kind, level + 1)
 	var list := []
 	for fact in rules.get("facts", []):
 		var key: String = fact[1]

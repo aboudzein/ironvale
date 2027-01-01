@@ -92,6 +92,7 @@ func _run() -> void:
 	await _intruder_left()
 	await _lost_reading()
 	await _signals_on_radar()
+	await _refinery()
 	await _several_traces()
 	await _freight_history()
 	await _lab_clock()
@@ -944,3 +945,29 @@ func _several_traces() -> void:
 	for agent in [first, second]:
 		var name := Hacks.callsign(hud.console, agent.id)
 		_check(hud.console.alerts.notes.any(func(note): return note.id == agent.seat and name in note.text), "A trace should name the hacker in that Bureau: " + name)
+
+
+func _refinery() -> void:
+	var stage := Stage.new("highland-reach")
+	stage.put("player", "hq", -500, 0)
+	stage.put("player", "power", -500, 250)
+	var lab := stage.put("player", "lab", -200, 0)
+	var mine := stage.put("player", "refinery", 50, 240)
+	stage.put("rival", "hq", 900, 0)
+	stage.open()
+	var g := stage.game
+	await _open(g)
+	_check(_says("bench", "+%d" % mine.stats.load), "Show the original load on the truck board")
+	_check(g.player.research(lab.id, "mining") == "", "Start Deep Mining")
+	lab.research = 0.99999
+	g.Research.step(g, lab)
+	hud.console.hear(g.events)
+	await _frames(12)
+	_check(_says("bench", "+%d" % mine.stats.load), "Deep Mining should change the load even when the truck stands still")
+	var current: Dictionary = mine.stats
+	var facts := Rulebook.facts(mine.kind, mine.level, mine)
+	mine.raising = 2
+	g.finish_site(mine)
+	for key in ["load", "alloy"]:
+		var gain := Rulebook.gain(key, current[key], mine.stats[key])
+		_check(facts.any(func(f): return f.key == key and f.gain == gain), "The level preview should include Deep Mining for " + key)
