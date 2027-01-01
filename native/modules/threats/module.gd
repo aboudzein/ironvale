@@ -19,9 +19,9 @@ func on_event(event: String, payload: Dictionary) -> void:
 				_until = Time.get_ticks_msec() + WARNING_MS
 
 
-func map_markers(state: Dictionary) -> Array:
+func map_markers(state: Dictionary, now := Time.get_ticks_msec()) -> Array:
 	var markers := []
-	if _warning and Time.get_ticks_msec() < _until:
+	if _warning and now < _until:
 		markers.append(_warning.duplicate())
 	markers.append({"pos": state.hq, "label": "HQ", "color": Color("63dcf2")})
 	for pos in state.hostiles:

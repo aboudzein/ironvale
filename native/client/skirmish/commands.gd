@@ -116,7 +116,7 @@ func _selection(army: bool, ids: Array, append := false, toggle := false) -> voi
 		view.sites = result
 
 
-func group(number: int, save: bool) -> void:
+func group(number: int, save: bool, now := Time.get_ticks_msec()) -> void:
 	_prune()
 	if save:
 		_last_group = 0
@@ -129,7 +129,6 @@ func group(number: int, save: bool) -> void:
 		_last_group = 0
 		message.emit("Group %d is empty" % number, false)
 		return
-	var now := Time.get_ticks_msec()
 	var jump := _last_group == number and now - _last_recall <= 500
 	_selection(game.find(members[0]).has("order"), members)
 	_last_group = number

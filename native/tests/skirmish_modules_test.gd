@@ -43,14 +43,13 @@ func _run() -> void:
 		var attack := {"type": "alert", "side": "player", "kind": "attack", "pos": Vector2(50, 300)}
 		var hidden := {"type": "alert", "side": "rival", "kind": "lost", "pos": Vector2(700, 600)}
 		modules.dispatch("combat", {"events": [attack, hidden]})
-		var markers: Array = threats.map_markers(state)
+		var markers: Array = threats.map_markers(state, threats._until - 1)
 		_check(markers.size() == 3 and markers[0].pos == attack.pos, "Show the local warning first")
 		_check(markers[1].pos == state.hq and markers[2].pos == state.hostiles[0], "Keep known objectives")
-		threats._until = 0
-		_check(threats.map_markers(state).size() == 2, "Warning expires")
+		_check(threats.map_markers(state, threats._until).size() == 2, "Warning expires")
 		modules.dispatch("combat", {"events": [attack]})
 		modules.dispatch("start", {"mode": "classic", "wave": 1})
-		_check(threats.map_markers(state).size() == 2, "Clear warnings on a new game")
+		_check(threats.map_markers(state, 0).size() == 2, "Clear warnings on a new game")
 	modules.shutdown()
 	print("Skirmish modules: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
