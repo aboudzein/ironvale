@@ -838,6 +838,26 @@ func _sites(key: String) -> void:
 	_prune()
 
 
+func _strike(console) -> void:
+	var arm: bool = not view.targeting
+	disarm()
+	if _report(side.strike_ready()):
+		view.targeting = arm
+		return
+	# The player can go straight to a new field even while it is being built.
+	var field: int = console.producer("airfield")
+	if not field:
+		for b in side.buildings:
+			if b.kind == "airfield":
+				field = b.id
+				break
+	if field:
+		_focus(field)
+	else:
+		cancel()
+		console.show_card("airfield")
+
+
 func action(key: String, console) -> bool:
 	_prune()
 	_dismissal = null
@@ -943,11 +963,6 @@ func action(key: String, console) -> bool:
 			if game.phase == "prep":
 				_report(side.declare_war())
 			elif game.phase == "combat":
-				var arm: bool = not view.targeting
-				disarm()
-				if side.strike_ticks:
-					message.emit("Airstrike recharging", true)
-				else:
-					view.targeting = arm
+				_strike(console)
 		_: return false
 	return true

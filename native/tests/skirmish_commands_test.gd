@@ -43,6 +43,7 @@ func _initialize() -> void:
 		for yaw in [0.0, PI / 4, -PI / 2]:
 			_selection(size, yaw)
 	_orders()
+	_strike()
 	_base()
 	_groups()
 	_lost_orders()
@@ -162,11 +163,33 @@ func _orders() -> void:
 	cmd.click(tank.pos, true)
 	cmd.track(depot.pos)
 	_check(v.intent == "repair" and cmd._eligible("repair") == [tank.id], "Send only damaged vehicles to a Depot")
+
+
+func _strike() -> void:
+	var g := Game.new({"commander": false})
+	var s := g.player
+	var cmd := Commands.new(g, Camera.new())
+	cmd.action("primary", self)
+	cmd.action("primary", self)
+	_check(card == "airfield" and not cmd.aiming(), "Missing jets lead to the Airfield card")
+	g.structure(s, "power", CENTER + Vector2(240, 0))
+	g.structure(s, "district", CENTER + Vector2(240, 200))
+	var field := g.structure(s, "airfield", CENTER)
+	g.refresh(s, true)
+	cmd.action("primary", self)
+	_check(cmd.view.sites == [field.id] and not cmd.aiming(), "Go to a field without armed jets")
+	s.credits = 5000
+	s.alloy = 80
+	_check(s.train(field.id, "jet") == "" and s.train(field.id, "jet") == "", "Order two jets")
+	g.update(64)
 	cmd.action("primary", self)
 	cmd.click(g.find(g.rival.hq).pos, false)
-	_check(v.targeting and not s.strike_ticks, "Refused strike stays armed")
-	cmd.click(enemy.pos, false)
-	_check(not v.targeting and s.strike_ticks > 0 and not g.find(enemy.id), "Strike a visible enemy")
+	_check(cmd.view.targeting and s.strike_ready() == "", "Refused strike stays armed")
+	cmd.click(CENTER + Vector2(300, 0), false)
+	_check(not cmd.view.targeting and s.strike_ready() != "" and s.aircraft.size() == 2
+			and s.aircraft.all(func(u): return u.flight == "flying" and u.order.type == "strike"), "Both jets leave")
+	cmd.action("primary", self)
+	_check(cmd.view.sites == [field.id] and not cmd.aiming(), "Cannot send the same pair twice")
 
 
 func _base() -> void:
