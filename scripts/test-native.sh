@@ -61,6 +61,7 @@ suites=(
   selection
   skirmish_commands
   skirmish_input
+  skirmish_signal_input
   dispatch
   automation
   planning_input

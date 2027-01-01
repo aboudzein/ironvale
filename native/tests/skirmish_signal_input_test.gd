@@ -1,0 +1,279 @@
+extends "res://tests/skirmish_input_test.gd"
+## Exercise the controls with real seats, buildings, fog and refusals.
+const Ops = preload("res://game/catalogs/operations.gd")
+const CENTER := Vector2(8600, 1400)
+var desk: Desk
+var bureau: Dictionary
+var targets := {}
+var warning := ""
+
+
+class Desk extends Console:
+	var side
+	var view: Dictionary
+	var picked := 0
+	var pending := 0
+	var map_rect := Rect2(1300, 0, 270, 174)
+
+	func look() -> void:
+		pass
+
+	func seated() -> Array:
+		return side.hackers.filter(func(h): return h.seat in view.sites or h.unit in view.army)
+
+	func hacker() -> Dictionary:
+		for h in seated():
+			if h.id == picked:
+				return h
+		return seated().front() if seated() else {}
+
+	func spare() -> Dictionary:
+		for h in side.hackers:
+			if not h.op and not h.rest:
+				return h
+		return {}
+
+	func defenseless() -> String:
+		return "Every hacker is busy"
+
+	func refusal(op: String) -> String:
+		return side.hackable(hacker().id, op) if hacker() else "Hire a hacker first"
+
+	func parting() -> int:
+		return pending
+
+	func act(key: String) -> bool:
+		var id := key.get_slice("/", 1).to_int()
+		pending = id if key.begins_with("dismiss/") and pending != id else 0
+		if key.begins_with("hacker/"):
+			picked = id
+			return side.hacker(id) in seated()
+		return pending != 0
+
+	func shortcut(index: int) -> String:
+		if index == 8:
+			return "train/operator"
+		if index == 7:
+			return "unhack/%d" % hacker().id
+		return "op/" + Ops.ids()[index]
+
+
+func _initialize() -> void:
+	Terrain.use_map(Terrain.decode(preload("res://maps/highland-reach.json").data))
+	_operations()
+	_shift()
+	_losses()
+	_alerts()
+	_industry()
+	print("Skirmish signal input: %d passed, %d failed" % [passed, failed])
+	quit(1 if failed else 0)
+
+
+func _field() -> void:
+	game = Game.new({"commander": false})
+	camera = Camera.new()
+	camera.center = CENTER
+	orders = Commands.new(game, camera)
+	orders.message.connect(func(note, bad): warning = note if bad else "")
+	var s := game.player
+	var v := game.rival
+	desk = Desk.new()
+	hud = desk
+	desk.side = s
+	desk.view = orders.view
+	desk.edge = camera.field_rect().end.x
+	s.credits = 10000
+	v.credits = 10000
+	game.structure(s, "power", CENTER - Vector2(490, 400))
+	bureau = game.structure(s, "bureau", CENTER - Vector2(490, 0))
+	targets.clear()
+	var kinds := ["power", "refinery", "factory", "cannon", "gate", "power", "power"]
+	for i in kinds.size():
+		var pos := CENTER + Vector2(245 + 245 * (i / 3), 200 * (i % 3 - 1))
+		targets[i] = game.structure(v, kinds[i], pos)
+	var scout := game.spawn(s, "scout", CENTER + Vector2(245, 0))
+	game.refresh(s, true)
+	game.refresh(v, true)
+	game._observe()
+	game.remove(scout)
+	game.refresh(s, true)
+	game._observe()
+	_click(camera.to_screen(bureau.pos))
+	_check(orders.view.sites == [bureau.id], "Select the Bureau")
+
+
+func _hire() -> void:
+	hud.card = "recruit/%d" % bureau.id
+	_click(Vector2(1440, 320))
+
+
+func _operations() -> void:
+	_field()
+	var s := game.player
+	var v := orders.view
+	_press(KEY_1)
+	_check(warning == "Hire a hacker first" and not orders.aiming(), "Empty seat explains hire")
+	_hire()
+	_hire()
+	_check(s.hackers.size() == 2 and s.credits == 9400 and desk.hacker() == s.hackers[1], "Hire into the selected seat")
+	_hire()
+	_check(warning == "No free seats", "Full Bureau")
+	var h: Dictionary = s.hackers.front()
+	action("hacker/%d" % h.id)
+	_press(KEY_3)
+	_check(warning == "Only after war is declared" and not orders.aiming(), "Dark operation gives the reason")
+	_press(KEY_1)
+	_check(v.hack == {"hacker": h.id, "op": "investigate"}, "Use the picked seat")
+	_press(KEY_1)
+	_check(not orders.aiming() and not v.hack, "Repeat key disarms")
+	_press(KEY_1)
+	_press(KEY_ESCAPE)
+	_check(not orders.aiming() and v.sites == [bureau.id], "Escape keeps the desk")
+	_press(KEY_1)
+	_click(Vector2(1440, 320), MOUSE_BUTTON_RIGHT)
+	_check(not orders.aiming() and v.sites == [bureau.id], "Right click keeps the desk")
+	s.declare_war()
+	for index in 6:
+		var op: String = Ops.ids()[index]
+		var target: Dictionary = targets[[0, 1, 0, 2, 3, 4][index]]
+		_press(KEY_1 + index)
+		orders.track(CENTER - Vector2(50, 200))
+		_check(not v.valid and v.site_issue != "", "Explain empty ground for " + op)
+		if op == "blackout":
+			orders.track(targets[2].pos)
+			_check(not v.valid and v.site_issue == s.hackable(h.id, op, targets[2].id), "Show the simulation refusal")
+			orders.click(targets[2].pos, false)
+			_check(warning == v.site_issue and v.aim == "hack" and not h.op, "Bad click keeps the order")
+		orders.track(target.pos)
+		_check(v.valid and v.hover == target.id and v.hint == Ops.spec(op).name, "Target under fog for " + op)
+		orders.click(target.pos, false)
+		_check(h.op == op and h.target == target.id and not orders.aiming(), "Start " + op)
+		action("hacker/%d" % h.id)
+		_press(KEY_8)
+		_check(not h.op, "Leave " + op)
+	_press(KEY_7)
+	_check(h.op == "defend" and h.state == "connected" and not orders.aiming(), "Immediate defense")
+	_press(KEY_8)
+	var dismiss := "dismiss/%d" % h.id
+	action(dismiss)
+	_press(KEY_ESCAPE)
+	_check(not desk.parting() and s.hackers.size() == 2 and v.sites == [bureau.id], "Back out of dismissal")
+	action(dismiss)
+	_check(desk.parting() == h.id and s.hackers.size() == 2, "Ask before dismissing")
+	action(dismiss)
+	_check(not s.hacker(h.id) and s.crew_used == 1 and s.credits == 9400, "Confirmed dismissal without refund")
+	_press(KEY_9)
+	_check(bureau.queue == ["operator"], "Train a Field Operator")
+
+
+func _shift() -> void:
+	_field()
+	var s := game.player
+	_hire()
+	_hire()
+	var other := game.structure(s, "bureau", bureau.pos + Vector2(0, 200))
+	game.refresh(s, true)
+	s.recruit(other.id)
+	s.declare_war()
+	action("op/blackout")
+	var center := camera.center
+	for i in [0, 5, 6]:
+		var t: Dictionary = targets[i]
+		var h := s.hacker(orders.view.hack.hacker)
+		orders.click(t.pos, true)
+		_check(h.op == "blackout" and h.target == t.id, "Shift assigns one hacker per plant")
+		if i == 0:
+			orders.track(t.pos)
+			_check(orders.view.site_issue == "Already connected there", "No stacking")
+		if i == 5:
+			_check(orders.view.sites == [other.id] and center == camera.center, "Next Bureau without jumping")
+	_check(not orders.aiming() and not orders.view.hack, "Stop when nobody is free")
+
+
+func _losses() -> void:
+	_field()
+	_hire()
+	var s := game.player
+	s.declare_war()
+	action("op/lock")
+	game.remove(targets[2])
+	orders.track(targets[2].pos)
+	_check(orders.view.valid, "The loss of a hidden target stays hidden")
+	s.scouted.erase(targets[2].id)
+	orders.track(targets[2].pos)
+	_check(not orders.aiming(), "No known targets of this kind remain")
+	action("op/investigate")
+	s.switch(bureau.id)
+	orders.track(CENTER)
+	_check(not orders.aiming() and warning == "The Bureau has no power", "Power loss disarms")
+	s.switch(bureau.id)
+	action("op/investigate")
+	s.dismiss(s.hackers[0].id)
+	orders.track(CENTER)
+	_check(not orders.aiming(), "Dismissed hacker disarms")
+	_hire()
+	action("op/investigate")
+	game.remove(bureau)
+	orders.click(targets[0].pos, false)
+	_check(not orders.busy(), "Lost source cannot issue or reinterpret a click")
+	var unit := game.spawn(s, "operator", CENTER)
+	action("hacker/%d" % s.hackers.back().id)
+	_press(KEY_1)
+	_check(orders.view.army == [unit.id] and orders.aiming(), "Work list selects the operator")
+	unit.moving = true
+	orders.track(CENTER)
+	_check(not orders.aiming() and warning == "Stand still to connect", "Moving operator cannot keep aiming")
+
+
+func _alerts() -> void:
+	_field()
+	_hire()
+	var s := game.player
+	var v := game.rival
+	var enemy := game.structure(v, "bureau", CENTER + Vector2(490, 400))
+	game.refresh(v, true)
+	v.recruit(enemy.id)
+	preload("res://game/skirmish/fog.gd").remember(v, bureau)
+	v.hack(v.hackers[0].id, "investigate", bureau.id)
+	_check(not bureau.breaches.is_empty(), "An incoming connection")
+	orders.cancel()
+	action("defend")
+	_check(s.hackers[0].op == "defend", "Answer without selecting the Bureau")
+	action("defend")
+	_check(warning == "Every hacker is busy", "No free defender")
+	action("shut/%d" % bureau.id)
+	_check(not bureau.on and not bureau.breaches, "Shut the attacked building")
+	action("shut/%d" % bureau.id)
+	_check(not bureau.on and warning == "Building already switched off", "Stale alert cannot restore power")
+	s.switch(bureau.id)
+	action("shut/%d" % bureau.id)
+	_check(bureau.on and warning == "The intruder has left", "Resolved alert cannot switch off a building")
+	action("incoming")
+	_check(camera._aim == desk.place_of("incoming"), "Jump to the attack")
+
+
+func _industry() -> void:
+	_field()
+	var s := game.player
+	var lab := game.structure(s, "lab", CENTER - Vector2(245, 200))
+	var terminal := game.structure(s, "freight", CENTER - Vector2(245, -200))
+	game.refresh(s, true)
+	orders.click(lab.pos, false)
+	action("research/armor")
+	_check(lab.project == "armor", "Start research at the Lab")
+	action("research/mining")
+	_check(warning == s.researchable(lab.id, "mining"), "Explain an occupied Lab")
+	action("abandon")
+	_check(not lab.project, "Abandon the project")
+	orders.click(terminal.pos, false)
+	for mode in ["sell", "buy", "auto", "hold"]:
+		action("trade/" + mode)
+		_check(terminal.trade == mode, "Trade " + mode)
+	for key in ["hack/count/3", "hack/watch", "hack/guard", "hack/strike", "hack/siphon/450",
+			"stock/low/20", "stock/high/80", "project/ghost", "project/grid"]:
+		action("auto/" + key)
+	var report := s.orders.report()
+	_check(report.hackers == 3 and report.watch and report.guard and report.strike and report.siphon == 450
+			and report.stock == [20, 80] and report.projects == ["ghost", "grid"], "Standing orders reach the simulation")
+	action("auto/stock/high/29")
+	_check(warning != "" and s.orders.stock == [20, 80], "Bad trade thresholds explain why")

@@ -6,6 +6,8 @@ const Rules = preload("res://game/rules.gd")
 const Buildings = preload("res://game/catalogs/structures.gd")
 const Library = preload("res://client/models/library.gd")
 const Movement = preload("res://game/skirmish/movement.gd")
+const Operations = preload("res://game/catalogs/operations.gd")
+const Hack = preload("res://game/skirmish/jobs/hack.gd")
 const Wall = preload("res://game/skirmish/jobs/wall.gd")
 const LABEL := {
 	"move": "Move", "attack": "Attack", "guard": "Attack-move", "mend": "Repair",
@@ -20,13 +22,14 @@ var view := {
 	"selected": [], "army": [], "sites": [], "marquee": Rect2(), "hover": 0,
 	"pointer": Rules.IDLE, "placing": "", "valid": false, "site_issue": "",
 	"from": Rules.IDLE, "wall": [], "wall_cost": 0, "angle": 0.0, "hint": "", "intent": "", "issue": "",
-	"aim": "", "targeting": false, "planning": false, "rallying": false,
+	"aim": "", "hack": {}, "targeting": false, "planning": false, "rallying": false,
 }
 var _groups := {}
 var _last_group := 0
 var _last_recall := 0
 var _truck := 0
 var _preview_orders
+var _desk: WeakRef
 
 
 func _init(match_game, viewport) -> void:
@@ -47,6 +50,8 @@ func disarm() -> void:
 	_preview_orders = null
 	view.placing = ""
 	view.aim = ""
+	view.hack = {}
+	_desk = null
 	view.targeting = false
 	view.planning = false
 	view.rallying = false
@@ -83,7 +88,12 @@ func _prune() -> void:
 		var b: Dictionary = game.find(view.sites[i])
 		if not b or b.owner != side.id and (group or not game.sees(b.pos)):
 			view.sites.remove_at(i)
-	if view.aim != "" and _eligible(view.aim).is_empty():
+	if view.aim == "hack":
+		var reason := _lost_signal()
+		if reason:
+			disarm()
+			_report(reason)
+	elif view.aim != "" and _eligible(view.aim).is_empty():
 		disarm()
 	if view.rallying and not _preview_orders and not _own(_single()):
 		disarm()
@@ -423,7 +433,118 @@ func _gate(pos: Vector2) -> void:
 		return
 
 
-func track(pos: Vector2) -> void:
+func _seat(h: Dictionary, console) -> void:
+	if not h:
+		_report("Choose one of your hackers")
+		return
+	disarm()
+	if not console.act("hacker/%d" % h.id):
+		_selection(h.unit != 0, [h.unit if h.unit else h.seat])
+
+
+func _arm(h: Dictionary, op: String, console) -> void:
+	view.aim = "hack"
+	view.hack = {"hacker": h.id, "op": op}
+	_desk = weakref(console)
+
+
+func _operation(op: String, console) -> void:
+	var again: bool = view.hack.get("op") == op
+	disarm()
+	if again:
+		return
+	console.look()
+	if not _report(console.refusal(op)):
+		return
+	var h: Dictionary = console.hacker()
+	if op == "defend":
+		_report(side.hack(h.id, op))
+	else:
+		_arm(h, op, console)
+
+
+func _lost_signal() -> String:
+	var op: String = view.hack.op
+	var h: Dictionary = side.hacker(view.hack.hacker)
+	if not h or (h.seat if h.seat else h.unit) not in view.selected:
+		return "Hacker no longer available"
+	var reason: String = side.hackable(h.id, op)
+	if reason:
+		return reason
+	for b in side.scouted.values():
+		if Hack.accepts(b, op):
+			return ""
+	return "No known target for " + Operations.spec(op).name
+
+
+# A soldier standing on the roof must not intercept a building order.
+# Use the same remembered footprints even if a hidden building has gone.
+func _target(pos: Vector2, map_size: Vector2) -> int:
+	var rect := Rect2(camera.to_screen(pos), Vector2.ZERO)
+	var best := 1.0
+	var target := 0
+	for b in side.scouted.values():
+		var score := INF
+		if map_size == Vector2.ZERO:
+			score = _score(rect, b)
+		else:
+			# Six pixels around each minimap mark, closest mark wins.
+			for point in b.get("slots", [b.pos]):
+				var delta: Vector2 = (point - pos) * map_size / Terrain.WORLD
+				score = minf(score, delta.length_squared() / 36.0)
+		if score < best:
+			best = score
+			target = b.id
+	return target
+
+
+func _point_at(pos: Vector2, map_size: Vector2) -> void:
+	view.hover = _target(pos, map_size)
+	view.hint = Operations.spec(view.hack.op).name
+	view.site_issue = side.hackable(view.hack.hacker, view.hack.op, view.hover) if view.hover else "Choose a scouted enemy building"
+	view.issue = view.site_issue
+	view.valid = view.issue == ""
+
+
+func _connect(pos: Vector2, repeat: bool, map_size: Vector2) -> void:
+	_point_at(pos, map_size)
+	if not _report(view.site_issue):
+		return
+	var op: String = view.hack.op
+	if not _report(side.hack(view.hack.hacker, op, view.hover)):
+		return
+	var console = _desk.get_ref()
+	disarm()
+	if not repeat or not console:
+		return
+	# Prefer another seat at this desk, then try the rest in ID order.
+	# An idle operator across the map might have no targets in reach.
+	console.look()
+	var here: Array = console.seated()
+	for h in here + side.hackers.filter(func(each): return each not in here):
+		if side.hackable(h.id, op):
+			continue
+		for id in side.scouted:
+			if side.hackable(h.id, op, id) == "":
+				_seat(h, console)
+				_arm(h, op, console)
+				return
+	message.emit("No free hacker with another target in reach", false)
+
+
+func _shut(id: int) -> void:
+	var b: Dictionary = game.find(id)
+	if not b or b.owner != side.id:
+		_report("Building no longer available")
+	elif not b.on:
+		_report("Building already switched off")
+	elif not b.breaches:
+		_report("The intruder has left")
+	else:
+		_report(side.switch(id))
+
+
+func track(pos: Vector2, map_size := Vector2.ZERO) -> void:
 	_prune()
 	if camera.inspecting:
 		var inspected: Dictionary = game.find(_truck if _truck else _single())
@@ -441,7 +562,9 @@ func track(pos: Vector2) -> void:
 	view.site_issue = ""
 	if pos == Rules.IDLE or view.marquee.has_area():
 		return
-	if _preview_orders:
+	if view.aim == "hack":
+		_point_at(pos, map_size)
+	elif _preview_orders:
 		_preview_orders.plans = side.orders.plans.duplicate()
 		if view.placing == "gate":
 			_gate(pos)
@@ -472,9 +595,13 @@ func track(pos: Vector2) -> void:
 		view.valid = Terrain.inside(pos) and (not view.targeting or game.sees(pos))
 
 
-func click(pos: Vector2, repeat: bool, double := false) -> void:
+func click(pos: Vector2, repeat: bool, double := false, map_size := Vector2.ZERO) -> void:
+	var connecting: bool = view.aim == "hack"
 	_prune()
-	if _preview_orders:
+	if connecting:
+		if view.aim == "hack":
+			_connect(pos, repeat, map_size)
+	elif _preview_orders:
 		track(pos)
 		if _report(_mark(side.orders, view.pointer)) and view.rallying:
 			disarm()
@@ -524,10 +651,38 @@ func _sites(key: String) -> void:
 
 func action(key: String, console) -> bool:
 	_prune()
-	if console.act(key):
-		return true
+	var what := key.get_slice("/", 0)
 	var arg := key.get_slice("/", 1) if "/" in key else ""
-	match key.get_slice("/", 0):
+	if what == "hacker":
+		console.look()
+		_seat(side.hacker(arg.to_int()), console)
+		return true
+	if what == "dismiss":
+		disarm()
+	var confirming: bool = key == "cancel" and console.has_method("parting") and console.parting() != 0
+	if console.act(key) or confirming:
+		if view.aim == "hack":
+			disarm()
+		return true
+	match what:
+		"recruit":
+			if _report(side.recruit(arg.to_int())):
+				console.look()
+				_seat(side.hackers.back(), console)
+		"op": _operation(arg, console)
+		"unhack": _report(side.unhack(arg.to_int()))
+		"dismiss": _report(side.dismiss(arg.to_int()))
+		"shut": _shut(arg.to_int())
+		"defend":
+			console.look()
+			var spare: Dictionary = console.spare()
+			if not spare:
+				_report(console.defenseless())
+			elif _report(side.hack(spare.id, "defend")) and spare.id == view.hack.get("hacker"):
+				disarm()
+		"research": _report(side.research(_single(), arg))
+		"abandon": _report(side.abandon(_single()))
+		"trade": _report(side.trade(_single(), arg))
 		"auto": _automatic(key)
 		"build": choose(arg)
 		"train": _report(side.train(_single(), arg))
@@ -536,10 +691,12 @@ func action(key: String, console) -> bool:
 		"refit": _report(side.refit(_single()))
 		"rebuild": _report(side.rebuild(arg.to_int()))
 		"site": _focus(arg.to_int())
-		"alert", "rival":
+		"alert", "rival", "incoming":
 			var pos: Vector2 = console.place_of(key)
 			if pos != Rules.IDLE:
 				camera.focus(pos)
+			elif key == "incoming":
+				_report("No attack announced")
 		"works", "producer":
 			var id: int = console.producer(arg)
 			if id:
@@ -554,7 +711,11 @@ func action(key: String, console) -> bool:
 		"army":
 			_selection(true, side.units.filter(func(u): return not u.inside).map(func(u): return u.id))
 		"inspect": inspect()
-		"cancel": cancel()
+		"cancel":
+			if view.aim == "hack":
+				disarm()
+			else:
+				cancel()
 		"rally":
 			disarm()
 			view.rallying = true
