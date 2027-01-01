@@ -1,6 +1,7 @@
 extends RefCounted
 ## The player's selection and cursor belong to this match. The simulation
 ## owns every order, including refusals. Never retain an array index across ticks.
+const Aloft = preload("res://client/skirmish/sky.gd")
 const Terrain = preload("res://game/terrain.gd")
 const Rules = preload("res://game/rules.gd")
 const Buildings = preload("res://game/catalogs/structures.gd")
@@ -191,6 +192,10 @@ func inspect() -> void:
 # Project a vertical capsule through each footprint, including a gate's
 # outer slots. A roof click and a box edge use the same test at every yaw.
 func _score(rect: Rect2, b: Dictionary) -> float:
+	if Aloft.flies(b):
+		var at := Aloft.to_screen(camera, b)
+		var reach := maxf(5.0, b.radius * camera.zoom)
+		return at.distance_squared_to(at.clamp(rect.position, rect.end)) / (reach * reach)
 	var height := Library.height(b.kind, b.level) if b.has("ready") else 0.45
 	var best := INF
 	var radius: float = b.radius * camera.zoom
@@ -207,16 +212,21 @@ func _hit(pos: Vector2) -> Dictionary:
 	var rect := Rect2(camera.to_screen(pos), Vector2.ZERO)
 	var hit := {}
 	var score := 1.0
+	var aircraft := false
 	for records in [game.units, game.trucks, game.structures]:
 		for b in records:
 			if b.get("inside", 0) or not Terrain.inside(b.pos):
 				continue
 			if b.owner != side.id and not game.sees(b.pos):
 				continue
+			var above := Aloft.flies(b)
+			if aircraft and not above:
+				continue
 			var d := _score(rect, b)
-			if d < score:
+			if d < (score if above == aircraft else 1.0):
 				score = d
 				hit = b
+				aircraft = above
 		if hit:
 			return hit
 	# Use last-seen positions only. Unseen units and unscouted buildings
@@ -252,12 +262,12 @@ func _pick(pos: Vector2, append: bool, double: bool) -> void:
 	elif b.owner != side.id:
 		if not append:
 			_selection(false, [b.id], false, true)
-	elif b.has("home"):
+	elif b.has("rig"):
 		_selection(false, [b.home])
 		_truck = b.id
 	elif b.has("order") and double:
 		var units: Array = side.units.filter(func(u):
-			return not u.inside and u.kind == b.kind and camera.field_rect().has_point(camera.to_screen(u.pos)))
+			return not u.inside and u.kind == b.kind and camera.field_rect().has_point(Aloft.to_screen(camera, u)))
 		_selection(true, units.map(func(u): return u.id), append)
 	else:
 		_selection(b.has("order"), [b.id], append, true)
