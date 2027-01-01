@@ -8,7 +8,8 @@ extends RefCounted
 ## empty bank, "signals" the base with a Bureau, a Lab, a Terminal and hackers
 ## at work on both sides, "air" the base with two Airfields, a wing in every
 ## state of flight and guns that aim up, "sea" the base with a harbor, ships, a
-## landing and a hidden enemy. `complete` adds every building planned after 0.14.
+## landing and a hidden enemy, "arsenal" the base with a Reactor, a Silo and the rest
+## of the third tier on both sides. `complete` builds some of everything at a coast.
 ##
 ## Only "sea" and the complete roster lie at a coast. `coast()` puts a sea into the
 ## map or takes it away. Everything that belongs to it is in the books either way.
@@ -31,12 +32,15 @@ const BASE := [
 	["shield", 2, 700, 230], ["bunker", 2, 1060, -210], ["depot", 1, 280, 90], ["gate", 1, 1150, 0], ["cannon", 1, -880, 80],
 ]
 ## Kinds that arrive after 0.11, so a complete roster has some of each to show.
-const MORE := [["lab", 1, -760, 330], ["bureau", 1, -300, -620], ["satellite", 1, -980, -120]]
+const MORE := [["lab", 1, -760, 330], ["bureau", 1, -300, -620], ["satellite", 1, -980, -120], ["interceptor", 1, -560, 560]]
 ## What stands at the water, and a sea for it south of the first start.
 const HARBOR := [["shipyard", 3, -200, 1400], ["offshore", 2, 500, 2050], ["offshore", 1, -900, 2250], ["coastal", 2, 700, 1290],
 	["power", 3, -900, 420], ["power", 3, -1050, 300], ["power", 3, -900, -420], ["district", 3, -700, -600], ["district", 3, -860, -560]]
 const SEA := [[-300, 4870], [2400, 4790], [4700, 4830], [5600, 4770], [6600, 4760], [8800, 4880], [11800, 4800], [11800, 7980], [-300, 7980]]
 const DEPOSITS := [[6090, 5210], [5160, 5340], [3900, 5500], [8100, 5600], [7000, 6400]]
+## The third tier and what it needs, far enough apart that one blast isn't the end.
+const ARSENAL := [["lab", 3, -760, 330], ["reactor", 2, -1500, 200], ["satellite", 2, -1180, -380], ["silo", 2, -1060, 760], ["bastion", 1, 120, -700],
+	["interceptor", 2, -240, 640], ["interceptor", 1, 980, -620]]
 const SIGNALS := [["bureau", 3, -300, -620], ["lab", 2, -760, 330], ["freight", 2, -560, 620], ["veil", 1, -60, -520], ["power", 3, -900, 420], ["power", 3, -1050, 300]]
 
 const WING := [["airfield", 3, -620, 760], ["airfield", 1, -1020, 620], ["flak", 2, 1080, 340], ["skyguard", 2, 200, -520], ["skyguard", 1, 980, -560],
@@ -50,7 +54,7 @@ class Orders extends RefCounted:
 		"enabled": true, "reserve": 300, "alloy": 10, "priority": "city", "targets": {}, "levels": {},
 		"rebuild": true, "repair": true, "replace": false, "fill": true, "retreat": 40,
 		"hackers": 2, "watch": true, "guard": true, "strike": false, "siphon": 1500, "stock": [40, 200], "projects": ["mining", "ghost"],
-		"watch_at": Vector2(7600, 2400), "marks": [], "cover": 2, "rigs": 2,
+		"watch_at": Vector2(7600, 2400), "marks": [], "cover": 2, "rigs": 2, "scan": "hq", "dome": "both",
 		"marked": [], "cuts": GROUPS.duplicate(), "plans": 2, "rally": Vector2(6500, 3700), "last": "Queued Tank    −450 credits    −6 alloy",
 	}
 
@@ -80,6 +84,7 @@ class Orders extends RefCounted:
 			"strike": "", "siphon": "Bank is above the limit", "stock": "Selling above 200", "projects": "Saving for Ghost Protocols",
 			"air_watch": "A drone is on its way", "marks": "Two jets on their way", "cover": "2 armed jets stay home",
 			"rigs": "Waiting for a free crew",
+			"scan": "Next scan in 42 s", "dome": "Waiting for an attack",
 		}
 		data.reason = "Saving 240 more credits for Radar Station" if data.enabled else "Spending paused. Paid orders still finish."
 		return data
@@ -111,6 +116,10 @@ class Orders extends RefCounted:
 			"watch_at": state.watch_at = NOWHERE
 			"cover": state.cover = clampi(int(which), 0, 6)
 			"rigs": state.rigs = clampi(int(which), 0, Terrain.DEPOSITS.size())
+			"scan", "dome":
+				if which not in {"scan": ["off", "hq", "attack"], "dome": ["off", "hq", "army", "both"]}[what]:
+					return "Unknown standing order"
+				state[what] = which
 			"mark":
 				if int(which) in state.marks:
 					state.marks.erase(int(which))
@@ -256,6 +265,49 @@ class Party extends RefCounted:
 			return 0
 		var found: Array = game.structures.filter(func(b): return b.owner != id and Terrain.distance(b.pos, u.pos) < u.range + b.radius)
 		return found[0].id if found else 0
+
+	# --- Strategic weapons. Checks and questions as the contract for 0.15 has them.
+
+	func _still(b: Dictionary) -> String:
+		return b.why if b.why != "" else ("" if b.working else "Low power")
+
+	func scannable(station: int, _pos: Vector2) -> String:
+		var b: Dictionary = game.find(station)
+		var why := _still(b)
+		return why if why != "" else ("Ready in %d s" % ceili(b.ready_in / 60.0) if b.ready_in else "")
+
+	func fireable(silo: int, _pos: Vector2) -> String:
+		if game.phase != "combat":
+			return "Only after war is declared"
+		var b: Dictionary = game.find(silo)
+		var why := _still(b)
+		return why if why != "" else ("Ready in %d s" % ceili(b.clock / 60.0) if b.clock else "")
+
+	func protectable(projector: int, pos: Vector2, _ids := []) -> String:
+		var why := scannable(projector, pos)
+		return why if why != "" or game.sees(pos) else "Choose a place you can see"
+
+	func scan(station: int, pos: Vector2) -> String: return _do(["scan", station, pos])
+	func fire_silo(silo: int, pos: Vector2) -> String: return _do(["fire_silo", silo, pos])
+	func protect(projector: int, pos: Vector2, ids := []) -> String: return _do(["protect", projector, pos, ids])
+	func ration(battery: int, on: bool) -> String:
+		game.find(battery).ration = on
+		return _do(["ration", battery, on])
+
+	## Every Silo on the map. Where the enemy's stands only if it was scouted.
+	func countdowns() -> Array:
+		return game.structures.filter(func(b): return b.ready and b.jobs.has("silo")).map(func(b):
+			var row := {"id": b.id, "side": b.owner, "left": b.clock, "runs": b.clock > 0 and b.working and b.paid and game.phase == "combat"}
+			if b.owner == id or game.scouted.has(b.id):
+				row.pos = b.pos
+			return row)
+
+	func missiles() -> Array: return game.missiles
+	func scans() -> Array: return game.scans
+	func domes() -> Array: return game.domes
+
+	func caught(pos: Vector2, reach: float) -> Array:
+		return game.structures.filter(func(b): return b.owner == id and Terrain.distance(b.pos, pos) <= reach + b.radius).map(func(b): return b.id)
 
 	func strike_ready() -> String:
 		if game.phase == "prep":
@@ -412,6 +464,10 @@ var intel := Recon.new()
 var scouted := {}
 var claimed := []
 var outposts := [0]
+## What is in the air, what is looked at and what is protected right now.
+var missiles := []
+var scans := []
+var domes := []
 var _ids := 0
 
 
@@ -436,7 +492,7 @@ static var _inland := {}
 
 func _init(scene := "base", complete := false, sea := complete or scene == "sea") -> void:
 	coast(sea)
-	book = Roster.structures(complete)
+	book = Roster.structures()
 	roster = Roster.units()
 	player = Party.new(self, "player", "Vale Command")
 	rival = Party.new(self, "rival", "Cinder Union")
@@ -466,6 +522,8 @@ func _init(scene := "base", complete := false, sea := complete or scene == "sea"
 			_air()
 		"sea":
 			_harbor()
+		"arsenal":
+			_arsenal()
 	_scout()
 
 
@@ -520,6 +578,12 @@ func build(side: Party, kind: String, level: int, pos: Vector2) -> Dictionary:
 		b.rounds = stats.rounds
 	if b.jobs.has("dock"):
 		b.dock = []
+	if b.jobs.has("silo"):
+		b.merge({"clock": int(stats.build * 60), "paid": true})
+	if b.jobs.has("scan") or b.jobs.has("bastion"):
+		b.ready_in = 0
+	if b.jobs.has("intercept"):
+		b.ration = true
 	structures.append(b)
 	if kind == "hq":
 		side.hq = b.id
@@ -689,6 +753,34 @@ func _harbor() -> void:
 		scouted[build(rival, kind, 1, rival_home() + Vector2(0, 1300)).id] = structures.back().duplicate(true)
 	refresh()
 	alert("sea", of("offshore"))
+
+
+## Everything at once: a station that can scan, a Silo half way, a Projector that
+## recharges, rounds that come back, and an enemy clock that nobody has located.
+func _arsenal() -> void:
+	var home: Vector2 = Terrain.START[0]
+	_place(player, ARSENAL, home)
+	refresh()
+	of("silo").clock = 96 * 60
+	of("bastion").ready_in = 140 * 60
+	of("interceptor").merge({"rounds": 2, "cooldown": 12.4}, true)
+	var foe := build(rival, "silo", 3, rival_home() + Vector2(0, 500))
+	foe.clock = 161 * 60
+	build(rival, "lab", 3, rival_home() + Vector2(300, 500))
+	player.researched = ["armor"]
+	refresh()
+	events.append({"type": "alert", "side": "player", "kind": "silo", "id": foe.id, "left": 161})
+
+
+## A missile on its way to `to`, with `left` ticks of its 720 to go.
+func missile(by: Party, to: Vector2, left: int) -> Dictionary:
+	_ids += 1
+	var row := {"id": _ids, "side": by.id, "to": to, "left": left}
+	if by == player:
+		row.from = of("silo").pos
+	missiles.append(row)
+	events.append({"type": "alert", "side": "player", "kind": "fired", "id": row.id, "pos": to})
+	return row
 
 
 func rival_home() -> Vector2:
