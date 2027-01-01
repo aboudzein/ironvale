@@ -39,6 +39,7 @@ const AMBER := Color("ffb443")
 const RED := Color("ff6c59")
 const MUTED := Color("aebcc4")
 const DARK := Color("101b24dc")
+const VIOLET := Color("b39bff")
 const TINTS := {"move": CYAN, "attack": RED, "guard": GREEN, "mend": GREEN, "repair": GREEN, "capture": GOLD, "enter": GOLD, "rally": GOLD, "hold": CYAN}
 const FORTS := ["wall", "gate"]
 const SQUADS := ["rifle", "rocket", "engineer", "operator"]
@@ -269,6 +270,8 @@ func _reach(record: Dictionary) -> void:
 	var live: bool = record.working
 	if stats.get("reach", 0) > 0 and not record.jobs.has("hack"):
 		_ring(at, stats.reach, GREEN, 0.05, true)
+	if stats.get("cover", 0) > 0:
+		_ring(at, stats.cover, VIOLET if live else RED, 0.05, true)
 	if record.jobs.has("hack"):
 		_ring(at, stats.reach, CYAN if live else RED, 0.0, true)
 	if stats.get("range", 0) > 0:
@@ -759,6 +762,11 @@ func _placement() -> void:
 		_ring(pos, stats.range, tint, 0.0 if spec.jobs.has("radar") else 0.06)
 	if stats.get("minimum", 0) > 0:
 		_ring(pos, stats.minimum, RED, 0.04)
+	if stats.get("cover", 0) > 0:
+		# What is hidden already, and what this one would add.
+		for tower: Dictionary in _game.player.veils:
+			_ring(tower.pos, tower.stats.cover, Color(VIOLET, 0.45), 0.04, true)
+		_ring(pos, stats.cover, VIOLET if _view.valid else RED, 0.08)
 	if spec.jobs.has("hack"):
 		_ring(pos, stats.reach, CYAN if _view.valid else RED, 0.0, true)
 	var foot := _camera.to_screen(pos) + Vector2(0, (spec.radius * Terrain.ASPECT) * _camera.zoom + 22)
