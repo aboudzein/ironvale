@@ -43,6 +43,10 @@ func _run() -> void:
 	_check(app.game is Game and Terrain.current.digest == sea.digest, "Deploy on Kestrel Sound")
 	var seed_value: int = app.game.config.seed
 	var crossing := _crossing()
+	var escort: Dictionary = app.game.spawn(app.game.rival, "boat", crossing.pos + Vector2(90, 0))
+	Weapon.hit(app.game, escort, escort.hp, app.game.player.hq)
+	Weapon.resolve(app.game)
+	await _drawn()
 	await _press("pause")
 	await _press("save")
 	await _press("slot/0")
@@ -61,6 +65,7 @@ func _run() -> void:
 	_check(craft.pos == crossing.pos and craft.aboard == [app.game.player.vanguard] and craft.order.type == "unload",
 		"Restore the crossing, passenger and landing order")
 	_check(app.orders.view.army == [craft.id] and app.camera.inspecting, "Continue following the craft")
+	_check(app.hud.console.tolls("rival").get("boat") == 1, "Remember the witnessed sinking after loading")
 	app.game.update(80)
 	var tank: Dictionary = app.game.find(app.game.player.vanguard)
 	_check(not craft.aboard and not tank.inside and not Terrain.water(tank.pos) and tank.pos.y > Terrain.WORLD.y / 2,
@@ -71,6 +76,7 @@ func _run() -> void:
 	await _press("back")
 	_check(Terrain.current.digest == sea.digest, "Cancel returns to the live coast")
 	_contacts()
+	_losses()
 	app.free()
 	print("Skirmish sea client: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
@@ -124,3 +130,31 @@ func _contacts() -> void:
 	g.Sea.reveal(g, sub)
 	_check(app._in_sight({"type": "surfaced", "side": sub.owner, "id": sub.id, "pos": point}),
 		"A revealed contact reaches sound and warning modules")
+
+
+func _losses() -> void:
+	var g = app.game
+	var c = app.hud.console
+	var far: Vector2 = Terrain.DEPOSITS.back()
+	var near: Vector2 = Terrain.DEPOSITS.front()
+	_check(not g.sees(far) and g.sees(near), "Compare a distant wreck with one in sight")
+	var before: Dictionary = c.tolls(g.rival.id).duplicate()
+	var rig: Dictionary = g.structure(g.rival, "offshore", far)
+	var craft: Dictionary = g.spawn(g.rival, "lander", far + Vector2(100, 0))
+	var passenger: Dictionary = g.spawn(g.rival, "rifle", craft.pos)
+	passenger.inside = craft.id
+	craft.aboard.append(passenger.id)
+	g.events.clear()
+	for record in [rig, craft]:
+		Weapon.hit(g, record, record.hp, g.player.hq)
+	Weapon.resolve(g)
+	c.hear(g.events)
+	_check(g.rival.lost.has("offshore") and g.rival.lost.has("rifle") and c.tolls(g.rival.id) == before,
+		"An unseen rig and transport must not identify themselves or their passengers in the ledger")
+	g.events.clear()
+	var boat: Dictionary = g.spawn(g.rival, "boat", near)
+	Weapon.hit(g, boat, boat.hp, g.player.hq)
+	Weapon.resolve(g)
+	c.hear(g.events)
+	before.boat = before.get("boat", 0) + 1
+	_check(c.tolls(g.rival.id) == before, "Count just the visible sinking")

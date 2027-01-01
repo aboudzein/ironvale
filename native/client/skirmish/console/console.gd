@@ -193,7 +193,7 @@ var _progress := {}
 var _refusals := {}
 var _nearest := []
 var _reports := {}
-# Counted from events until the simulation keeps its own tally.
+# Only witnessed enemy losses belong in the ledger while the match is live.
 var _tolls := {}
 
 
@@ -621,6 +621,8 @@ func hear(events: Array) -> void:
 		elif event.type in ["sell", "collapse", "taken"]:
 			trips.erase(event.get("id", 0))
 		if event.type in ["destroy", "sunk", "collapse", "truck_lost"] and event.has("side"):
+			if event.side != side.id and (not event.has("pos") or not game.sees(event.pos)):
+				continue
 			if not _tolls.has(event.side):
 				_tolls[event.side] = {}
 			var kind: String = event.get("kind", "truck")
@@ -630,8 +632,21 @@ func hear(events: Array) -> void:
 
 ## What a side has lost, by kind.
 func tolls(whose: String) -> Dictionary:
+	if whose != side.id and game.phase not in ["won", "lost"]:
+		return _tolls.get(whose, {})
 	var kept: Variant = (side if whose == side.id else game.rival).get("lost")
 	return kept if kept is Dictionary else _tolls.get(whose, {})
+
+
+## Old saves have the totals but cannot say which losses the player saw.
+func restore_tolls(panel: Dictionary) -> void:
+	if panel.get("witnessed") is Dictionary:
+		var known := {}
+		for kind in panel.witnessed:
+			var count: Variant = panel.witnessed[kind]
+			if kind is String and count is int and count > 0 and count <= game.rival.lost.get(kind, 0):
+				known[kind] = count
+		_tolls[game.rival.id] = known
 
 
 # --- Hints -------------------------------------------------------------------------
