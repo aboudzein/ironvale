@@ -5,7 +5,8 @@ extends Node3D
 ##
 ## They come out while their building works, and run inside when its power goes or
 ## something is hit nearby. Each one is a row in a shared draw call that the clock
-## moves, so the scene only thinks about them when a building changes.
+## moves. A round of the base takes EVERY seconds and asks a few buildings on each
+## frame, so nobody has to think about all of them at once.
 const Arsenal = preload("res://client/models/arsenal.gd")
 const Camera = preload("res://client/input/camera.gd")
 const Detail = preload("res://client/terrain/detail.gd")
@@ -34,8 +35,16 @@ var _pools := {}
 var _paint: ShaderMaterial
 var _walkers := {}
 var _leaving: Array[Dictionary] = []
-var _due := -INF
+var _places := []
+# One round: who may have people out, who was hit, and how far it has come.
+var _open := {}
+var _struck: Array[Vector2] = []
+var _turn := 0
+# Errands to hand out and ways to check, a few on each frame.
+var _errands: Array[Array] = []
+var _ways: Array[Array] = []
 var _started := false
+var _last := -INF
 
 
 func _init() -> void:
@@ -44,52 +53,108 @@ func _init() -> void:
 
 
 func present(estate, clock: float) -> void:
-	_paint.set_shader_parameter("clock", clock)
-	if estate.changed or clock >= _due or clock < _due - EVERY * 2.0:
-		_due = clock + EVERY
-		_muster(estate, clock)
+	_paint.set_shader_parameter(&"clock", clock)
+	if estate.changed or not _started:
+		_places = estate.actors().filter(func(actor) -> bool: return not actor.fort)
+		_places.sort_custom(func(a, b) -> bool: return a.id < b.id)
+		# A new building may stand in somebody's way. Start the round again.
+		_ways.assign(_walkers.keys())
+		_turn = 0
+	if not _started:
+		# They are about their work already when a game is loaded.
+		_listen(clock)
+		_ask(_places.size())
+		_assign(clock)
+		_send_out(_errands.size(), clock)
+		_started = true
+	elif _last != clock:
+		if _turn == 0:
+			_listen(clock)
+		_ask(ceili(_places.size() / (EVERY * 60.0)))
+		if _turn >= _places.size():
+			_turn = 0
+			_assign(clock)
+		_send_out(2, clock)
+		for i in mini(6, _ways.size()):
+			_check(_ways.pop_back(), clock)
+	_last = clock
 	for i in range(_leaving.size() - 1, -1, -1):
 		if clock >= _leaving[i].gone:
 			_leaving[i].pool.give(_leaving[i].row, 1)
 			_leaving.remove_at(i)
 	for pool: Pool in _pools.values():
 		pool.flush()
-	_started = true
 
 
-func _muster(estate, clock: float) -> void:
-	var places: Array = estate.actors().filter(func(actor) -> bool: return not actor.fort)
-	places.sort_custom(func(a, b) -> bool: return a.id < b.id)
-	var struck: Array[Vector2] = []
-	for actor in estate.actors():
+## Where something was hit not long ago.
+func _listen(clock: float) -> void:
+	_struck.clear()
+	_open.clear()
+	for actor in _places:
 		if clock - actor.hurt < WARY:
-			struck.append(actor.record.pos)
-	var wanted := {}
-	var count := {true: 0, false: 0}
-	for actor in places:
+			_struck.append(actor.record.pos)
+
+
+## Which of the next buildings are calm and at work.
+func _ask(count: int) -> void:
+	for i in count:
+		if _turn >= _places.size():
+			return
+		var actor = _places[_turn]
+		_turn += 1
 		var record: Dictionary = actor.record
-		if not actor.live or not record.working or record.raising == 1 or record.hp < record.max_hp * 0.33:
+		if not actor.live or actor.node == null or not record.working or record.raising == 1 or record.hp < record.max_hp * 0.33:
 			continue
-		if struck.any(func(pos: Vector2) -> bool: return Terrain.distance(pos, record.pos) < NEAR):
+		if _struck.any(func(pos: Vector2) -> bool: return Terrain.distance(pos, record.pos) < NEAR):
 			continue
-		var crew: Array = CREWS.get(actor.kind, [] if record.jobs.has("weapon") or record.jobs.has("garrison") else [Folk.HAND])
+		_open[actor.id] = true
+
+
+## The first buildings of each side get people until there are enough about.
+func _assign(clock: float) -> void:
+	var wanted := {}
+	var mine := 0
+	var theirs := 0
+	var most := FEW if Detail.light else LIMIT
+	_errands.clear()
+	for actor in _places:
+		if not _open.has(actor.id):
+			continue
+		var jobs: Dictionary = actor.record.jobs
+		var crew: Array = CREWS.get(actor.kind, [] if jobs.has("weapon") or jobs.has("garrison") else [Folk.HAND])
 		for i in crew.size():
-			if count[actor.own] >= (FEW if Detail.light else LIMIT):
+			if (mine if actor.own else theirs) >= most:
 				break
-			count[actor.own] += 1
-			wanted[[actor.id, i]] = [actor, crew[i]]
+			if actor.own:
+				mine += 1
+			else:
+				theirs += 1
+			var key := [actor.id, i]
+			wanted[key] = true
+			if not _walkers.has(key):
+				_errands.append([key, actor, crew[i]])
 	for key: Array in _walkers.keys():
 		if not wanted.has(key):
 			_recall(key, clock)
-	if estate.changed:
-		# A new building may stand in somebody's way.
-		for key: Array in _walkers.keys():
-			var walker: Dictionary = _walkers[key]
-			if not _clear(walker.from, walker.to, places, wanted[key][0]):
-				_recall(key, clock)
-	for key: Array in wanted:
-		if not _walkers.has(key):
-			_send(key, wanted[key][0], wanted[key][1], places, clock)
+
+
+func _send_out(count: int, clock: float) -> void:
+	for i in mini(count, _errands.size()):
+		var errand: Array = _errands.pop_front()
+		if errand[1].node and not _walkers.has(errand[0]):
+			_send(errand[0], errand[1], errand[2], clock)
+
+
+func _check(key: Array, clock: float) -> void:
+	if _walkers.has(key):
+		var walker: Dictionary = _walkers[key]
+		if not _clear(walker.from, walker.to, _around(walker.from)):
+			_recall(key, clock)
+
+
+## Buildings that could stand between a place and anywhere people walk from there.
+func _around(pos: Vector2) -> Array:
+	return _places.filter(func(other) -> bool: return Terrain.distance(other.record.pos, pos) < FAR * 1.5 + other.record.radius)
 
 
 func _recall(key: Array, clock: float) -> void:
@@ -114,7 +179,8 @@ static func _apron(record: Dictionary, turn: float, out := 1.06) -> Vector2:
 	return record.pos + Vector2(sin(angle), cos(angle)) * reach / Terrain.GROUND
 
 
-func _send(key: Array, actor, role: int, places: Array, clock: float) -> void:
+func _send(key: Array, actor, role: int, clock: float) -> void:
+	var places := _around(actor.record.pos)
 	var seed: int = key[0] * 7 + key[1]
 	var from := _apron(actor.record, (_pick(seed, 1) - 0.5) * 1.1)
 	var to := Vector2.INF
@@ -127,7 +193,7 @@ func _send(key: Array, actor, role: int, places: Array, clock: float) -> void:
 			var other: Dictionary = near[(first + i) % near.size()].record
 			var facing: Vector2 = (from - other.pos) * Terrain.GROUND
 			var goal: Vector2 = other.pos + facing.normalized() * other.radius * 1.10 / Terrain.GROUND
-			if _clear(from, goal, places, actor) and Terrain.distance(from, goal) > 70.0:
+			if _clear(from, goal, places) and Terrain.distance(from, goal) > 70.0:
 				to = goal
 				break
 	if not to.is_finite():
@@ -136,7 +202,7 @@ func _send(key: Array, actor, role: int, places: Array, clock: float) -> void:
 		for i in 6:
 			var side := (0.9 + _pick(seed, 3 + i) * 1.5) * (1.0 if _pick(seed, 20 + i) > 0.5 else -1.0)
 			var goal := _apron(actor.record, side, 1.14)
-			if _clear(from, goal, places, actor):
+			if _clear(from, goal, places):
 				to = goal
 				break
 	if not to.is_finite():
@@ -175,7 +241,7 @@ func _write(walker: Dictionary) -> void:
 
 ## True when nothing stands between two places. Their own building may reach out
 ## a little at the start.
-static func _clear(from: Vector2, to: Vector2, places: Array, _home) -> bool:
+static func _clear(from: Vector2, to: Vector2, places: Array) -> bool:
 	if Terrain.blocked(to, 14.0) or Terrain.blocked(from, 6.0) or Terrain.blocked((from + to) * 0.5, 12.0):
 		return false
 	var a := from * Terrain.GROUND
