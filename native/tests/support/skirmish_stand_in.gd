@@ -406,7 +406,7 @@ func build(side: Party, kind: String, level: int, pos: Vector2) -> Dictionary:
 		"hp": stats.health, "max_hp": stats.health, "ready": true, "work": 1.0, "raising": 0, "on": true, "powered": true,
 		"working": true, "why": "", "stats": stats, "jobs": book.spec(kind).jobs, "cooldown": 0.0, "charge": stats.shield, "queue": [], "progress": range(stats.get("lines", 0)).map(func(_i): return 0.0), "spent": book.price(kind),
 		"garrison": [], "links": [], "open": 0.0, "rally": NOWHERE, "mending": false, "style": "vale" if side == player else "cinder",
-		"breaches": [], "spell": {}, "project": "", "research": 0.0, "finished": [], "trade": "hold", "freight": [],
+		"breaches": [], "spell": {}, "project": "", "research": 0.0, "finished": [], "trade": "hold", "freight": [], "wait": "",
 	}
 	structures.append(b)
 	if kind == "hq":

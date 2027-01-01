@@ -98,6 +98,7 @@ extends RefCounted
 ## extensions, mute, back         pages they open
 ## save, load, restart
 ## title, quit, new, leave_ok
+const Terrain = preload("res://game/terrain.gd")
 const Sidebar = preload("res://client/ui/sidebar.gd")
 const Layout = preload("res://client/skirmish/console/layout.gd")
 const Rulebook = preload("res://client/skirmish/console/rulebook.gd")
@@ -163,6 +164,7 @@ var _parting := 0
 var trips := {}
 var farewells := []
 var _refusals := {}
+var _nearest := []
 var _reports := {}
 # Counted from events until the simulation keeps its own tally.
 var _tolls := {}
@@ -227,6 +229,7 @@ func look() -> void:
 		_aside = 0
 	_missing.clear()
 	_refusals.clear()
+	_nearest.clear()
 
 
 ## Which of the enemy's units can be made out, and which are only an echo.
@@ -350,6 +353,8 @@ func defenseless() -> String:
 		return "Build a Signals Bureau and hire a hacker" if bureaus.is_empty() else "Hire a hacker at the Signals Bureau"
 	if not bureaus.is_empty() and bureaus.all(func(b): return not b.working):
 		return "The Signals Bureau has no power"
+	if bureaus.any(func(b): return b.working and hackers().filter(func(each): return each.seat == b.id).size() < b.stats.seats):
+		return "Every hacker is busy. The Signals Bureau has a free seat"
 	return "Every hacker is busy"
 
 
@@ -359,6 +364,18 @@ func refusal(op: String) -> String:
 	if not _refusals.has(op):
 		_refusals[op] = Hacks.refusal(self, hacker(), op)
 	return _refusals[op]
+
+
+## The enemy buildings the player knows, from the hacker in hand outwards, as
+## distance, id and kind.
+func nearest() -> Array:
+	if _nearest.is_empty():
+		var each := hacker()
+		var from: Vector2 = game.find(each.seat if each.seat else each.unit).pos
+		for b: Dictionary in game.scouted.values():
+			_nearest.append([Terrain.distance(from, b.pos), b.id, b.kind])
+		_nearest.sort()
+	return _nearest
 
 
 ## What investigators are reading, by hacker.
@@ -508,6 +525,8 @@ func act(key: String) -> bool:
 	if what in ["works", "producer", "site", "hacker"]:
 		_aside = 0
 	if what == "hacker":
+		_refusals.clear()
+		_nearest.clear()
 		for each: Dictionary in hackers():
 			if each.id == id:
 				_picked = [id, each.op, each.target]

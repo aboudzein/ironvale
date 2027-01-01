@@ -118,14 +118,19 @@ static func desk(kind: String) -> String:
 	return "produce" if not trained(kind).is_empty() else ""
 
 
+## The kinds an operation works on. An empty list means any.
+static func targets(op: String) -> Array:
+	var on: Array = Operations.spec(op).on
+	return _keep("targets/" + op, func():
+		return structures.ids().filter(func(kind): return kind != "hq" and on.any(func(job): return spec(kind).jobs.has(job))))
+
+
 ## What an operation works on, as "Refinery or Freight Terminal". More than two
 ## kinds go by what they have in common.
 static func prey(op: String) -> String:
-	var on: Array = Operations.spec(op).on
-	var found := _keep("prey/" + op, func():
-		return structures.ids().filter(func(kind): return kind != "hq" and on.any(func(job): return spec(kind).jobs.has(job))).map(func(kind): return name(kind)))
+	var found := targets(op).map(func(kind): return name(kind))
 	if found.size() > 2:
-		return ALIKE.get(on[0], "%s or %s" % [found[0], found[1]])
+		return ALIKE.get(Operations.spec(op).on[0], "%s or %s" % [found[0], found[1]])
 	return " or ".join(found)
 
 

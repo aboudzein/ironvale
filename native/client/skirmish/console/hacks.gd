@@ -26,9 +26,10 @@ const HARM := {
 }
 ## A refusal that fits on a button. The hint has all of it.
 const TAGS := {
-	"Only after war is declared": "WAR ONLY", "Out of reach": "TOO FAR", "Stand still to connect": "MOVING", "Already connected there": "IN USE", "Already defending the base": "IN USE",
+	"Only after war is declared": "WAR ONLY", FAR: "TOO FAR", "Stand still to connect": "MOVING", "Already connected there": "IN USE", "Already defending the base": "IN USE",
 	"Choose a working building": "DARK NOW",
 }
+const FAR := "Out of reach"
 const EVERY := ["Hire a hacker first", "The Bureau has no power", "Leave the current operation first"]
 
 
@@ -88,7 +89,8 @@ static func article(title: String) -> String:
 
 
 ## Why an operation can't start, before anybody points at a building. One that it
-## works on and that lets it in is enough.
+## works on and that lets it in is enough. The known ones come nearest first, so
+## the first that is too far away ends the search.
 static func refusal(c, each: Dictionary, op: String) -> String:
 	if each.is_empty():
 		return "Hire a hacker first"
@@ -99,14 +101,14 @@ static func refusal(c, each: Dictionary, op: String) -> String:
 	if reason != "" or rules.break_in <= 0:
 		return reason
 	var known := false
-	for id in c.game.scouted:
-		var b: Dictionary = c.game.scouted[id]
-		if not rules.on.is_empty() and (b.kind == "hq" or not rules.on.any(func(job): return Rulebook.spec(b.kind).get("jobs", {}).has(job))):
+	var kinds := Rulebook.targets(op)
+	for b: Array in c.nearest():
+		if not rules.on.is_empty() and b[2] not in kinds:
 			continue
 		known = true
-		reason = c.side.hackable(each.id, op, id)
-		if reason == "":
-			return ""
+		reason = c.side.hackable(each.id, op, b[1])
+		if reason in ["", FAR]:
+			return reason
 	if known:
 		return reason
 	return "Scout their base first" if rules.on.is_empty() else "Scout %s first" % article(Rulebook.prey(op))

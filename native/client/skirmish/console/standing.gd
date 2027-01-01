@@ -40,7 +40,7 @@ const RULES := [
 const HACKERS := [
 	["watch", "INVESTIGATE", "Keep one in their headquarters"],
 	["guard", "DEFEND", "Keep one against intruders"],
-	["strike", "BLACK OUT", "Cut power as my attack arrives"],
+	["strike", "SUPPORT ATTACKS", "Power, gates and guns as I arrive"],
 ]
 const STEPS := {"siphon": 250, "stock": 10}
 const GROUPS := {

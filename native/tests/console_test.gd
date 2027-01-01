@@ -416,8 +416,14 @@ func _scenes() -> Dictionary:
 			yard.call(g, view)
 			g.player.credits = 5
 			g.player.alloy = 3
+			g.of("freight").wait = "Road back to Terminal blocked"
 			for t in g.trucks:
 				t.state = "blocked",
+		"a Terminal that can't pay for a truck": func(g, view):
+			yard.call(g, view)
+			g.of("freight").merge({"trade": "buy", "wait": "Need 250 credits for a truck"}, true)
+			g.trucks.pop_back()
+			g.trucks.back().merge({"state": "idle", "progress": 0.0, "cargo": 0.0}, true),
 		"an armed operation": func(g, view):
 			desk.call(g, view)
 			view.aim = "hack"
@@ -653,7 +659,7 @@ func _break_ins() -> void:
 	_check("shut/%d" % g.player.hq not in _keys() and "defend" in _keys(), "The headquarters has no switch")
 	_check(c.defenseless() == "" and c.spare().unit == g.of("operator").id, "The operator is free")
 	g.of("operator").moving = true
-	_check(c.spare().is_empty() and c.defenseless() == "Every hacker is busy", "Nobody is free: " + c.defenseless())
+	_check(c.spare().is_empty() and c.defenseless() == "Every hacker is busy. The Signals Bureau has a free seat", "Nobody is free: " + c.defenseless())
 	g.player.hackers[0].merge({"op": "defend", "target": 0, "state": "connected"}, true)
 	await _frames(8)
 	await _drawn()
@@ -1171,13 +1177,26 @@ func _real_signals() -> void:
 	g.update(1.0)
 	_check(side.declare_war() == "", "No war")
 	var plant: Dictionary = g.rival.buildings.filter(func(b): return b.kind == "power").back()
+	var theirs: Dictionary = g.rival.buildings.filter(func(b): return b.kind == "bureau")[0]
 	hud.view.sites = [bureau.id]
+	hud.view.selected = hud.view.sites
 	await _drawn()
-	_check("recruit/%d" % bureau.id in _keys() and side.recruit(bureau.id) == "", "Hire the first hacker")
+	_check("recruit/%d" % bureau.id in _keys(), "An empty seat should be for hire")
+	hud.orders.action("recruit/%d" % bureau.id, c)
 	await _drawn()
 	var me: int = c.hacker().get("id", 0)
 	_check(me > 0 and c.refusal("blackout") == "" and c.refusal("open") == "Scout a Gate first", "The real rules should answer the same questions: %s, %s" % [c.refusal("blackout"), c.refusal("open")])
-	_check(side.hack(me, "blackout", plant.id) == "", "Break into their plant")
+	# Aim on the wrong thing, then on the right one, through the player's own clicks.
+	hud.orders.action("op/blackout", c)
+	hud.orders.track(theirs.pos)
+	await _drawn()
+	_check(_says("Click a Power Plant") and _says("12 s to break in") == false and hud.view.site_issue != "", "The panel should say what is wrong with a target")
+	hud.orders.track(plant.pos)
+	await _drawn()
+	_check(_says("Cut a plant’s power. 12 s to break in, then 20 s until you are traced.") and hud.view.site_issue == "", "The panel should say what a click will do")
+	_clean("A real target")
+	hud.orders.click(plant.pos, false)
+	_check(side.hackers[0].state == "breaking" and side.hackers[0].target == plant.id, "A click should break in")
 	for step in 4:
 		g.update(4.0)
 		c.hear(g.events)
@@ -1186,9 +1205,19 @@ func _real_signals() -> void:
 		_clean("Seconds %d of a real break-in" % (step * 4 + 4))
 		_whole("Seconds %d of a real break-in" % (step * 4 + 4))
 	_check(_says("BLACKOUT") and "unhack/%d" % me in _keys(), "A connection should be on the screen")
+	# A second one reads what the rules tell about the same building.
+	hud.orders.action("recruit/%d" % bureau.id, c)
+	var spy: int = side.hackers.back().id
+	_check(c.hacker().id == spy and side.hack(spy, "investigate", theirs.id) == "", "The new one should be in hand")
+	g.update(9.0)
+	await _drawn()
+	var told: Dictionary = side.reading(spy)
+	_check(not told.is_empty() and _says("READING THE ENEMY") and _says(Rulebook.Sidebar.grouped(told.credits)) and _says("%d/%d" % [told.demand, told.supply]), "The card should show what the rules tell")
+	_check(_says("NO ATTACK PLANNED") == told.attack.is_empty(), "Without a plan there is no attack to show")
+	_clean("A real reading")
+	hud.orders.action("unhack/%d" % spy, c)
 	# Now they do the same.
 	var mine: Dictionary = side.buildings.filter(func(b): return b.kind == "power").back()
-	var theirs: Dictionary = g.rival.buildings.filter(func(b): return b.kind == "bureau")[0]
 	g.rival.scouted[mine.id] = mine.duplicate(true)
 	_check(g.rival.recruit(theirs.id) == "" and g.rival.hack(g.rival.hackers[0].id, "blackout", mine.id) == "", "The Union breaks in")
 	c.hear(g.events)
@@ -1199,6 +1228,8 @@ func _real_signals() -> void:
 	g.update(13.0)
 	c.hear(g.events)
 	g.events.clear()
+	# The alert looks at its intruder every fourth frame.
+	await _frames(4)
 	await _drawn()
 	_check(_says("The plant gives no power.") and _says("Found in") and mine.why == "Blacked out by hackers", "The alarm should say what it does")
 	_clean("A real blackout")
@@ -1224,11 +1255,14 @@ func _real_signals() -> void:
 	await _drawn()
 	_check(_says("COMPOSITE ARMOR") and "abandon" in _keys(), "A project should be on the screen")
 	_clean("A real project")
-	hud.view.sites = [side.buildings.filter(func(b): return b.kind == "freight")[0].id]
-	side.trade(hud.view.sites[0], "sell")
+	var yard: Dictionary = side.buildings.filter(func(b): return b.kind == "freight")[0]
+	hud.view.sites = [yard.id]
+	hud.orders.action("trade/sell", c)
+	side.alloy = 0
 	g.update(1.0)
 	await _drawn()
 	_check(_says("SELLING") and "trade/hold" in _keys(), "A Terminal should be on the screen")
+	_check(yard.wait != "" and _says(yard.wait), "A truck should say what it waits for: " + yard.wait)
 	_clean("A real Terminal")
 	hud.menu = "economy"
 	await _drawn()

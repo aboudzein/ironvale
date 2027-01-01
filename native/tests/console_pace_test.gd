@@ -593,6 +593,9 @@ func _signals(g) -> Array:
 		["Ghost Protocols", func(): g.player.researched = ["armor", "loaders", "ghost"]],
 		["a turn of the trucks", func(): for t in g.trucks: if t.get("kind") == "freight": t.merge({"state": "trading", "progress": 0.5, "cargo": 0.0}, true)],
 		["a new trade", func(): yard.trade = "auto"],
+		["a reason to wait", func():
+			yard.wait = "Need more alloy"
+			g.trucks.back().state = "idle"],
 		["other limits", func(): g.player.orders.state.stock = [70, 90]],
 		["an empty store", func(): g.player.alloy = 2],
 		["a hire", func(): g.hacker(g.player, g.of("bureau").id)],

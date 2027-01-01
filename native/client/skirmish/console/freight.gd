@@ -34,7 +34,7 @@ static func hear(c, event: Dictionary) -> void:
 
 
 static func face(c, b: Dictionary) -> Array:
-	var list := [b.id, b.level, b.trade, b.working, c.brief().stock.hash(), c.trips.get(b.id, []).hash(), c.side.alloy >= b.stats.lot, c.side.credits >= b.stats.buy]
+	var list := [b.id, b.level, b.trade, b.working, b.get("wait", ""), c.brief().stock.hash(), c.trips.get(b.id, []).hash(), c.side.alloy >= b.stats.lot, c.side.credits >= b.stats.buy]
 	for t: Dictionary in trucks(c, b):
 		list.append([t.id, c.truck_state(t), t.progress, t.cargo > 0, t.hp])
 	for trip: Dictionary in c.trips.get(b.id, []):
@@ -56,10 +56,11 @@ static func draw(c, r: Rect2, b: Dictionary) -> void:
 	for i in b.stats.trucks:
 		var line := Rect2(r.position.x, y, r.size.x, row)
 		if i < fleet.size():
-			_truck(c, line, fleet[i])
+			_truck(c, line, fleet[i], b.get("wait", ""))
 		else:
 			h.box(line, Color("161b1d"), Color("2b3437"), 3)
-			h.label("A new truck is on its way", line.position.x+34, line.get_center().y-0.5, 12, h.MUTED, -1, Sidebar.LEFT, h.BODY)
+			var wait: String = b.get("wait", "")
+			h.label(wait if wait != "" else "A new truck is on its way", line.position.x+34, line.get_center().y-0.5, 12, h.MUTED if wait == "" else h.GOLD, -1, Sidebar.LEFT, h.BODY)
 		y += row + 3
 	_trips(c, Rect2(r.position.x, y + (0 if low else 2), r.size.x, r.end.y - y - (0 if low else 2)), b)
 
@@ -102,8 +103,9 @@ static func _goods(h, r: Rect2, y: float, metal: bool, text: String, tint: Color
 	h.label(text, x+20, y, 14, tint, -1, Sidebar.LEFT, Sidebar.figures())
 
 
-## Five lamps for the round, from the gate to the edge of the map and back.
-static func _truck(c, r: Rect2, t: Dictionary) -> void:
+## Five lamps for the round, from the gate to the edge of the map and back. One
+## that stands still says what it needs instead.
+static func _truck(c, r: Rect2, t: Dictionary, wait: String) -> void:
 	var h = c.h
 	var state: String = c.truck_state(t)
 	var stuck := state in ["blocked", "paused"]
@@ -111,6 +113,9 @@ static func _truck(c, r: Rect2, t: Dictionary) -> void:
 	var y := r.get_center().y - 0.5
 	Sidebar.truck(h, Vector2(r.position.x+17, y), h.RED if stuck else h.WHITE)
 	h.label(WORDS.get(state, state.to_upper()), r.position.x+35, y, 14, h.RED if stuck else (h.MUTED if state == "idle" else h.CYAN))
+	if state in ["idle", "blocked"] and wait != "":
+		h.label(Sidebar.cut(wait, r.size.x-108, 12, h.BODY), r.position.x, y, 12, h.GOLD, r.size.x-8, Sidebar.RIGHT, h.BODY)
+		return
 	var at := ROUND.find(state)
 	var from := r.position.x + 110
 	var step := 22.0
