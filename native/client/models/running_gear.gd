@@ -181,7 +181,11 @@ func _init(team := BLUE, level := 1) -> void:
 	if team.r > team.b:
 		coat = Color("665d49")
 		shade = Color("453f33")
-	accent = team.lerp(coat, 0.24)
+	# A hull carries enough of its side's color to tell friend from foe at a
+	# glance across the map. Panels in the full color still mark the edges.
+	accent = team.lerp(coat, 0.10)
+	coat = coat.lerp(team.darkened(0.14 if team.r > team.b else 0.0), 0.50)
+	shade = shade.lerp(team.darkened(0.35), 0.34)
 	deep = accent.darkened(0.3)
 
 
