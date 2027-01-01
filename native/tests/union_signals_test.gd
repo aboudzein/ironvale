@@ -24,6 +24,7 @@ func _initialize() -> void:
 	_projects()
 	_breach()
 	_support()
+	_freight()
 	print("Union signals: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
 
@@ -234,3 +235,18 @@ func _support() -> void:
 		_check(g.player.buildings[3].spell.has("blackout"), "The outage reaches the plant")
 		g.remove(b)
 		_check(not s.hackers and not g.player.buildings[3].spell, "Destroying the Bureau ends the attack")
+
+
+func _freight() -> void:
+	Terrain.use_map(Terrain.decode(preload("res://maps/highland-reach.json").data))
+	var g := Game.new({"commander": false, "seed": 42})
+	var s := g.rival
+	var terminal := g.structure(s, "freight", Vector2(5800, 840))
+	var scout := g.spawn(s, "scout", Vector2(5600, 980))
+	g.refresh(s, true)
+	s.alloy = 60
+	Industry._services(s, {"danger": {}})
+	g.update(2)
+	_check(terminal.wait == "Scout a map edge" and Industry.explore_trade_route(s, scout), "Send a scout when trucks lack a known market")
+	g.update(50)
+	_check(s.flows.sold >= 120, "Freight reached the edge and paid for the alloy")

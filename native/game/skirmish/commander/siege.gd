@@ -5,8 +5,8 @@ const Base = preload("base.gd")
 const Terrain = preload("res://game/terrain.gd")
 const Combat = preload("res://game/combat.gd")
 # Escalation only changes orders to units we have paid for.
-const MOBILIZE := 34 * 60
-const REINFORCE := 37 * 60
+const MOBILIZE := 30 * 60
+const REINFORCE := 34 * 60
 const LONG_APPROACH := 3000
 
 
@@ -33,7 +33,8 @@ static func active(s, state: Dictionary) -> bool:
 # In a short lane two overextended guard posts can keep drawing fresh
 # recruits into one another's guns. Form the next column behind the HQ.
 static func reserve(s, state: Dictionary) -> bool:
-	return state.plan.has("threat") and s.game.time >= 1440 and active(s, state)
+	return state.limit > 8 and state.plan.has("threat") and s.game.time >= 720 \
+			and s.game.phase == "combat" and s.scouted.has(state.goal)
 
 
 # Get the battery out of the home guard's orbit after a long standoff.
@@ -132,8 +133,13 @@ static func strength(s, state: Dictionary, ready: int) -> int:
 			wanted -= 2
 	elif s.game.time >= 1980:
 		wanted -= 2
+	# A long quiet interval with a full guard on both sides needs a
+	# decisive attack before the batteries start skirmishing piecemeal.
+	if s.game.time >= 1500 and not reserve(s, state) and s.game.tick - state.launched >= 14400:
+		wanted = mini(wanted, 8 if state.limit == 22 else 6)
 	if s.game.time >= REINFORCE and active(s, state):
 		var hq: Dictionary = s.scouted[state.goal]
+		wanted = mini(wanted, 5)
 		if hq.hp * 4 < hq.max_hp:
 			wanted = 2
 	if s.crew_total - s.crew_used < 3 and not s.buildings.any(func(b): return "siege" in b.queue) \

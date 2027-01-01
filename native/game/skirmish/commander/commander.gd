@@ -173,7 +173,7 @@ func tick(g, s) -> void:
 	# Send small groups on separate ticks, even for a general recall.
 	match g.tick % 60:
 		1: Industry.step(s, state)
-		6: Signals.guard(s, state)
+		6: _guard(s)
 		11: _observe(g, s)
 		21: _support(s)
 		31: _field(g, s)
@@ -181,6 +181,10 @@ func tick(g, s) -> void:
 		_:
 			if not state.messengers.is_empty():
 				_dispatch(s)
+
+
+func _guard(s) -> void:
+	Signals.guard(s, state)
 
 
 func _send(ids: Array, target: int, pos: Vector2) -> void:
@@ -225,7 +229,7 @@ func _observe(g, s) -> void:
 				Base.shelter(state.plan, b.pos)
 			state.goal = b.id
 	for c in s.contacts():
-		if c.kind == "truck":
+		if c.kind in ["truck", "freight"]:
 			state.truck = {"id": c.id, "pos": c.pos, "at": g.tick}
 			continue
 		if c.id:
@@ -325,6 +329,9 @@ func _scout(g, s) -> void:
 	if not scout or scout.moving:
 		return
 	if state.goal:
+		if scout.kind == "scout" and Industry.explore_trade_route(s, scout):
+			state.sweep = g.tick + 1800
+			return
 		if g.phase != "combat" or scout.kind == "vanguard" or state.limit == 8:
 			if Terrain.distance(scout.pos, state.plan.apron) > 650:
 				s.guard([scout.id], state.plan.apron)
@@ -344,7 +351,7 @@ func _target(s, strength: int) -> int:
 	var best := INF
 	var id := 0
 	for b in s.scouted.values():
-		if b.kind == "bureau" and state.get("breached") and state.get("replied", 0) != b.id:
+		if b.kind == "bureau" and state.get("breached") and not state.get("replied"):
 			return b.id
 		if b.jobs.has("weapon") and s.weapon_owner(b) == s.id:
 			continue
@@ -443,7 +450,7 @@ func _field(g, s) -> void:
 		state.initial = 0
 		state.rest = g.tick + 1800
 		state.raid.clear()
-	if state.limit > 8 and s.crew_total - s.crew_used < 3 and siege.size() >= 4 and not s.builders_used \
+	if state.limit > 8 and g.time >= 720 and s.crew_total - s.crew_used < 3 and siege.size() >= 4 and not s.builders_used \
 			and not s.buildings.any(func(b): return "siege" in b.queue):
 		state.need = mini(state.need, siege.size())
 	var late := Siege.active(s, state)
@@ -470,7 +477,7 @@ func _field(g, s) -> void:
 	if s.scouted[state.target].kind != "bureau" and Signals.awaiting_report(s, state):
 		state.reason = "Wait for a report on the enemy base"
 		return
-	if Siege.committed(s, state):
+	if Siege.committed(s, state) or (late and g.time >= 1500):
 		s.orders.change("auto/retreat/0")
 	state.expected = 0
 	state.wave = siege

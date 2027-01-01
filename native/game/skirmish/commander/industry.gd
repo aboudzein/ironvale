@@ -129,6 +129,21 @@ static func _convert(s, plan: Dictionary, site: Dictionary) -> bool:
 	return true
 
 
+# A freight truck needs an explored edge. Send a scout down the
+# shortest lane from the Terminal before sending it on another raid.
+static func explore_trade_route(s, scout: Dictionary) -> bool:
+	for b in s.buildings:
+		if b.kind != "freight" or not b.working or b.wait != "Scout a map edge":
+			continue
+		var edges := [Vector2(145, b.pos.y), Vector2(Terrain.WORLD.x - 145, b.pos.y),
+			Vector2(b.pos.x, 145), Vector2(b.pos.x, Terrain.WORLD.y - 145)]
+		edges.sort_custom(func(a, c): return Terrain.distance(a, b.pos) < Terrain.distance(c, b.pos))
+		for p in edges:
+			if not Terrain.blocked(p, scout.radius) and s.move([scout.id], p) == "":
+				return true
+	return false
+
+
 static func _services(s, state: Dictionary) -> void:
 	for b in s.buildings:
 		if not b.working:
@@ -141,7 +156,7 @@ static func _services(s, state: Dictionary) -> void:
 			var projects := ["armor" if state.style == "armor" else "mining",
 				"ghost" if state.style == "shadow" else "loaders", "barrels"]
 			for id in projects:
-				if id not in s.researched and s.credits >= Projects.spec(id).price + 1000 and s.research(b.id, id) == "":
+				if id not in s.researched and s.credits >= Projects.spec(id).price + 450 and s.research(b.id, id) == "":
 					break
 
 
@@ -193,7 +208,7 @@ static func step(s, state: Dictionary) -> void:
 		goals = {"siege": 17 if state.limit == 22 else 10, "engineer": 2, "scout": 1}
 	var reserve := 250
 	var seats := 0
-	if (state.offensive or state.get("breached")) and by_kind.has("radar"):
+	if by_kind.has("radar") and state.plan.sites.any(func(site): return site.kind == "bureau"):
 		if not by_kind.has("bureau"):
 			reserve += Buildings.price("bureau")
 		seats = maxi(0, (2 if state.get("breached") and state.offensive else 1) - s.hackers.size())

@@ -36,7 +36,7 @@ static func _defend(s) -> bool:
 	return false
 
 
-static func guard(s, state: Dictionary) -> void:
+static func guard(s, state: Dictionary, hire := true) -> void:
 	var now: int = s.game.tick
 	var restart: Dictionary = state.get("restart", {})
 	for id in restart.keys():
@@ -51,11 +51,11 @@ static func guard(s, state: Dictionary) -> void:
 			victim = b
 	if victim and not state.get("breached"):
 		state.breached = true
-		if not state.offensive:
+		if hire and not state.offensive:
 			Base.modernize(state, false)
 	if not state.get("breached"):
 		return
-	var defended := _defend(s)
+	var defended := hire and _defend(s)
 	if not victim or victim.id == s.hq or now < state.get("next_switch", 0):
 		return
 	# Do not drop the grid or stop a busy line to interrupt a mere probe
@@ -73,6 +73,9 @@ static func _staff(s, state: Dictionary, objective: Dictionary) -> void:
 		if b.kind != "bureau" or not b.working:
 			continue
 		if Terrain.distance(b.pos, objective.pos) > b.stats.reach:
+			# Do not keep paying for an operator to scout the same defended lane.
+			if state.has("report") and s.lost.get("operator", 0) >= 2 and not state.wave:
+				continue
 			if not b.queue and not s.hackers.any(func(h): return h.unit) and s.credits >= 650:
 				s.train(b.id, "operator")
 		else:
@@ -89,10 +92,20 @@ static func _approach(s, state: Dictionary, u: Dictionary, b: Dictionary) -> voi
 	if u.moving or u.inside or u.retreating or s.game.tick < state.get("next_move", 0):
 		return
 	state.next_move = s.game.tick + 600
-	var back: Vector2 = ((u.pos - b.pos) * Terrain.GROUND).normalized()
+	# Approach across the flank. Going straight in puts us within the
+	# defenders' pursuit radius even when the destination is safe.
+	var home: Vector2 = state.plan.sites[0].pos
+	var back: Vector2 = ((home - b.pos) * Terrain.GROUND).normalized()
 	var danger: Array = s.hostile_guns()
-	for turn in [0.0, 0.5, -0.5, 1.0, -1.0, 1.5, -1.5]:
-		var p: Vector2 = b.pos + back.rotated(turn) * (u.hack_reach - 35) / Terrain.GROUND
+	var losses: int = s.lost.get("operator", 0)
+	var flank := 1 if losses % 2 == 0 else -1
+	var staging := Terrain.distance(u.pos, b.pos) > 1600
+	var distance: float = 1250 if staging else u.hack_reach - 35
+	var angle := 1.0 if staging else 1.45
+	if losses % 4 >= 2:
+		angle += 0.45
+	for turn in [angle, angle + 0.45, angle - 0.45, -angle, -angle - 0.45, 0.0]:
+		var p: Vector2 = b.pos + back.rotated(turn * flank) * distance / Terrain.GROUND
 		if Terrain.blocked(p, u.radius) or danger.any(func(gun):
 				return Terrain.distance(gun.pos, p) < maxf(330, gun.stats.range) + 100):
 			continue
@@ -149,14 +162,18 @@ static func _support(s, state: Dictionary, h: Dictionary, target: Dictionary) ->
 static func step(s, state: Dictionary) -> void:
 	if not state.offensive or not s.scouted:
 		return
-	var objective: Dictionary = s.scouted.get(state.target, s.scouted.get(state.goal, {}))
+	# A refinery can disconnect every probe. A known HQ cannot be
+	# switched off, so take the first reading there before trying a theft.
+	var close := _near(s, state)
+	var objective: Dictionary = s.scouted.get(state.target, {})
+	if not close and s.scouted.has(state.goal):
+		objective = s.scouted[state.goal]
 	if not objective:
 		objective = s.scouted.values()[0]
 	_staff(s, state, objective)
 	if not s.hackers:
 		return
 	var now: int = s.game.tick
-	var close := _near(s, state)
 	var poor: bool = s.game.phase == "combat" and s.credits < (900 if state.style == "shadow" else 500)
 	for h in s.hackers:
 		if h.rest or h.op == "defend":
@@ -185,7 +202,7 @@ static func step(s, state: Dictionary) -> void:
 			continue
 		if now < state.get("retry_hack", 0):
 			continue
-		if poor and state.has("report"):
+		if poor and state.has("report") and now - state.report < 3600:
 			for b in s.scouted.values():
 				if b.working and s.hack(h.id, "siphon", b.id) == "":
 					break

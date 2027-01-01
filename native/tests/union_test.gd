@@ -358,8 +358,8 @@ func _standoff() -> void:
 	# Large can afford a depot, but it must not turn every sortie into
 	# another long return trip for repairs.
 	hq.hp = hq.max_hp
-	g.time = 2040.0
-	g.tick = 2040 * 60
+	g.time = Siege.MOBILIZE
+	g.tick = Siege.MOBILIZE * 60
 	st.launched = g.tick - 21600
 	st.rest = 0
 	st.defend = 0
