@@ -526,7 +526,7 @@ func _bury(clock: float, dt: float) -> void:
 
 func _haul(truck: Dictionary, clock: float, ticked: bool, dt: float) -> void:
 	var actor: Actor = _trucks.get(truck.id)
-	if actor and actor.level != truck.level:
+	if actor and (actor.level != truck.level or actor.own != (truck.owner == "player")):
 		_dismiss(actor)
 		actor = null
 	if actor == null:

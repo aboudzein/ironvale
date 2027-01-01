@@ -28,7 +28,7 @@ func _initialize() -> void:
 
 
 func _run() -> void:
-	for test: Callable in [_smooth, _pause, _fog, _walls, _losses, _load, _people, _ghosts, _bunker, _battle, _match]:
+	for test: Callable in [_smooth, _pause, _fog, _capture, _walls, _losses, _load, _people, _ghosts, _bunker, _battle, _match]:
 		await test.call()
 		await process_frame
 	print("Field: %d passed, %d failed" % [_passed, _failed])
@@ -137,6 +137,27 @@ func _fog() -> void:
 	stage.open()
 	_play(stage, field, 0.1)
 	_check(field.estate.find(seen.id) == null and field.estate.wear.census().ruins == 1, "A returning scout should find a ruin")
+	field.free()
+
+
+func _capture() -> void:
+	var stage := Stage.new("highland-reach", OPEN)
+	stage.put("player", "hq", -350, 0)
+	stage.put("rival", "hq", 650, 0)
+	var refinery := stage.hurt(stage.put("rival", "refinery", 0, 0), 0.2)
+	var engineer := stage.unit("player", "engineer", -140, 0)
+	stage.open(true)
+	var field := _raise(stage)
+	_play(stage, field, 0.1)
+	_check(field.estate.find(refinery.id).node.has_node("Flag") and field.ranks.find(refinery.truck) != null,
+		"The Union refinery and truck must be visible before capture")
+	_check(stage.game.player.capture([engineer.id], refinery.id) == "", "Send engineers to the refinery")
+	_play(stage, field, 1.0)
+	var building := field.estate.find(refinery.id)
+	var truck := field.ranks.find(refinery.truck)
+	_check(refinery.owner == "player" and building.style == refinery.style and not building.node.has_node("Flag"),
+		"A captured refinery still flies the Union flag")
+	_check(truck != null and truck.own, "A captured truck still wears Union colours")
 	field.free()
 
 

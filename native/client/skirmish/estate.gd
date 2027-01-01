@@ -206,7 +206,7 @@ func settle(clock: float) -> void:
 func _show(record: Dictionary, live: bool, clock: float, dt: float) -> void:
 	var level: int = record.level if record.ready else 1
 	var actor: Actor = _actors.get(record.id)
-	if actor and actor.level != level:
+	if actor and (actor.level != level or actor.style != record.style):
 		_raze(actor)
 		actor = null
 	if actor == null:
@@ -219,7 +219,6 @@ func _show(record: Dictionary, live: bool, clock: float, dt: float) -> void:
 		changed = true
 	actor.named = _frame
 	actor.record = record
-	# Engineers can take a building. It keeps the look of whoever built it.
 	actor.own = record.owner == "player"
 	if live != actor.live:
 		actor.live = live
