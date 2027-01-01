@@ -74,7 +74,7 @@ func _watch(c) -> void:
 		note.inside = Hacks.foremost(b.breaches).duplicate()
 		note.count = b.breaches.size()
 		note.text = _wording(c, note)
-		note.detail = Hacks.HARM.get(note.inside.op, Hacks.operation(note.inside.op))
+		note.detail = Hacks.harm(note.inside.op)
 	_guard = [c.hackers().any(func(each): return each.op == "defend"), c.defenseless()] if notes.any(func(note): return note.kind == "breach") else []
 
 

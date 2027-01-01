@@ -8,8 +8,8 @@ const Cards = preload("res://client/skirmish/console/cards.gd")
 const MOST := 92.0
 ## The effect in the few words a low plate has room for.
 const SHORT := {
-	"mining": "Trucks carry 25% more", "armor": "Vehicles +20% health", "loaders": "Guns reload 15% faster",
-	"ghost": "Traced 30% slower", "grid": "Guns never go dark", "barrels": "Siege range +15%",
+	"mining": "Trucks carry {n}% more", "armor": "Vehicles +{n}% health", "loaders": "Guns reload {n}% faster",
+	"ghost": "Traced {n}% slower", "grid": "Guns never go dark", "barrels": "Siege range +{n}%",
 }
 const TAGS := {
 	"Already researched": "DONE", "Another Lab is working on it": "IN ANOTHER LAB", "Takes a second Lab": "NEEDS A SECOND LAB", "This Lab is busy": "ONE AT A TIME",
@@ -29,7 +29,7 @@ static func left(b: Dictionary) -> float:
 
 
 static func face(c, b: Dictionary) -> Array:
-	var list := [b.id, b.level, b.project, b.research, b.working, c.side.researched.duplicate()]
+	var list := [b.id, b.level, b.project, b.research, b.working]
 	for key in keys(b):
 		list.append(c.side.researchable(b.id, key.get_slice("/", 1)))
 	return list
@@ -87,7 +87,8 @@ static func _plate(c, r: Rect2, b: Dictionary, id: String, slot: int) -> void:
 	if deep:
 		h.paragraph(rules.text, x, y+12, right-x-4, 3, h.WHITE if open or here or done else h.MUTED, 12)
 	else:
-		h.label(SHORT.get(id, Sidebar.cut(rules.text, right-x, 12, h.BODY)), x, y+step, 12, h.WHITE if open or here or done else h.MUTED, -1, Sidebar.LEFT, h.BODY)
+		var short := str(SHORT.get(id, rules.text)).format({"n": absi(roundi((rules.get("factor", 1.0) - 1.0) * 100))})
+		h.label(Sidebar.cut(short, right-x, 12, h.BODY), x, y+step, 12, h.WHITE if open or here or done else h.MUTED, -1, Sidebar.LEFT, h.BODY)
 	var foot := r.end.y - (step * 0.5 + 1 if not deep else 13.0)
 	if here:
 		h.button("abandon", Rect2(r.end.x-23, r.position.y+3, 20, minf(20, r.size.y-6)), "×", false, 16)

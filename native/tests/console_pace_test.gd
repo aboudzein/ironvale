@@ -568,6 +568,15 @@ func _wires() -> void:
 			await _agree("%s on the %s tab after %s" % [pair[0] if pair[0] else "nothing", pair[1], change[0]])
 
 
+	# What an investigator reads is asked for anew, and not only drawn anew.
+	var g := StandIn.new("signals")
+	await _open(g)
+	_check(_says("reading", "12 units to Radar Station"), "The next attack should be on the screen")
+	g.player.intercept = {"size": 31, "target": g.player.hq, "pos": Vector2.ZERO, "in": 9.0}
+	await _frames(12)
+	_check(_says("reading", "31 units to Command Center") and _says("reading", "9 s"), "A change of plan should show within twelve frames")
+
+
 func _signals(g) -> Array:
 	var team: Array = g.player.hackers
 	var lab: Dictionary = g.of("lab")
@@ -590,6 +599,9 @@ func _signals(g) -> Array:
 		["a finished project", func():
 			lab.merge({"project": "", "research": 0.0, "finished": ["armor", "loaders"]}, true)
 			g.player.researched = ["armor", "loaders"]],
+		["a bigger Lab", func(): lab.merge({"level": 3, "stats": g.book.stats("lab", 3)}, true)],
+		["a rival Lab of our own", func(): g.build(g.player, "lab", 3, Terrain.START[0]).merge({"project": "grid", "research": 0.5}, true)],
+		["a tight budget", func(): g.player.credits = 1400],
 		["Ghost Protocols", func(): g.player.researched = ["armor", "loaders", "ghost"]],
 		["a turn of the trucks", func(): for t in g.trucks: if t.get("kind") == "freight": t.merge({"state": "trading", "progress": 0.5, "cargo": 0.0}, true)],
 		["a new trade", func(): yard.trade = "auto"],

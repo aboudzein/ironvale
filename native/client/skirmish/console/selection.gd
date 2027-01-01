@@ -530,7 +530,7 @@ static func _break_in(c, r: Rect2, order: Dictionary) -> void:
 	var issue: String = h.view.get("site_issue", "")
 	var note := issue
 	if issue == "":
-		note = "%s. %s to break in, then %s until you are traced." % [Hacks.EFFECTS.get(order.op, rules.text.trim_suffix(".")), Rulebook.seconds(rules.break_in), Rulebook.seconds(Hacks.safe(c, order.op))]
+		note = "%s. %s to break in, then %s until you are traced." % [Hacks.effect(order.op), Rulebook.seconds(rules.break_in), Rulebook.seconds(Hacks.safe(c, order.op))]
 	_asking(h, r, ask, note, h.RED if issue != "" else h.MUTED, "ESC CANCELS")
 
 

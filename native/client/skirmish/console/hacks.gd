@@ -15,12 +15,12 @@ const SIGNS := [
 ]
 ## What a connection does, in a few words under the button.
 const EFFECTS := {
-	"investigate": "See their next attack", "siphon": "Steal 60 every 10 s", "blackout": "Cut a plant’s power", "lock": "Stop a factory",
+	"investigate": "See their next attack", "siphon": "Steal {amount} every {period} s", "blackout": "Cut a plant’s power", "lock": "Stop a factory",
 	"takeover": "Use a gun on its owner", "open": "Hold a gate open", "defend": "Slow and find intruders",
 }
 ## The same for the side it happens to. Empty while the break-in is still going on.
 const HARM := {
-	"": "Breaking in. Nothing is lost yet.", "investigate": "Reads your plans and your bank.", "siphon": "Steals 60 credits every 10 seconds.",
+	"": "Breaking in. Nothing is lost yet.", "investigate": "Reads your plans and your bank.", "siphon": "Steals {amount} credits every {period} seconds.",
 	"blackout": "The plant gives no power.", "lock": "Production stands still.", "takeover": "The gun fires on your own base.",
 	"open": "The gate stands open to everyone.",
 }
@@ -45,6 +45,17 @@ static func callsign(c, id: int) -> String:
 ## Green while there is time, red when it is time to go.
 static func tone(h, trace: float) -> Color:
 	return h.GREEN if trace < 0.5 else (h.GOLD if trace < 0.75 else h.RED)
+
+
+## What an operation does, for whoever sends it and for whoever it happens to.
+## The numbers come from the catalog.
+static func effect(op: String) -> String:
+	var rules: Dictionary = Rulebook.Operations.spec(op)
+	return str(EFFECTS.get(op, rules.text.trim_suffix("."))).format(rules)
+
+
+static func harm(op: String) -> String:
+	return str(HARM.get(op, operation(op))).format(Rulebook.Operations.spec(op))
 
 
 ## The enemy building as the player knows it.
@@ -308,7 +319,7 @@ static func _operation(c, r: Rect2, op: String, slot: int, each: Dictionary) -> 
 	else:
 		h.label(limit, r.position.x, y, 13 if limit != "NEVER" else 11, h.MUTED, r.size.x-6, Sidebar.RIGHT, Sidebar.figures())
 	if deep:
-		h.label(EFFECTS.get(op, Sidebar.cut(rules.text, r.size.x-12, 12, h.BODY)), r.position.x+6, r.end.y-10, 12, Sidebar.QUIET if reason != "" else h.MUTED, -1, Sidebar.LEFT, h.BODY)
+		h.label(Sidebar.cut(effect(op), r.size.x-10, 12, h.BODY), r.position.x+6, r.end.y-10, 12, Sidebar.QUIET if reason != "" else h.MUTED, -1, Sidebar.LEFT, h.BODY)
 
 
 ## The eighth button ends what the hacker is doing. Somebody with nothing to do can
@@ -375,7 +386,7 @@ static func intrusion(c, r: Rect2, b: Dictionary) -> void:
 	if low:
 		h.meter(Rect2(x, r.end.y-7, r.end.x-8-x, 3), worst.trace if worst.op != "" else worst.work, h.GREEN if worst.op != "" else h.RED)
 		return
-	h.label(HARM.get(worst.op, operation(worst.op)), x, r.get_center().y+6, 12, h.WHITE, -1, Sidebar.LEFT, h.BODY)
+	h.label(harm(worst.op), x, r.get_center().y+6, 12, h.WHITE, -1, Sidebar.LEFT, h.BODY)
 	h.draw_rect(Rect2(r.position.x+1, r.end.y-3, (r.size.x-2) * (worst.trace if worst.op != "" else worst.work), 2), h.GREEN if worst.op != "" else h.RED)
 
 
