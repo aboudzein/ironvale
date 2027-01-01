@@ -51,6 +51,10 @@ static func _build(s, state: Dictionary, by_kind: Dictionary, occupied: Dictiona
 		if b.raising and b.stats.power > 0:
 			spare -= b.stats.power if not b.ready else 5
 	for kind in RESTORE:
+		# A visible battery can outrange the guns on this footprint.
+		# After two losses fund a mobile battery to clear it first.
+		if Siege.reserve(s, state) and kind in ["gatling", "cannon", "tesla", "bunker"] and s.lost.get(kind, 0) >= 2:
+			continue
 		for site in plans:
 			if site.kind != kind or occupied.has(site.pos) or site.pos not in state.started or s.missing(kind) \
 					or _exposed(s, site):
@@ -103,6 +107,8 @@ static func _build(s, state: Dictionary, by_kind: Dictionary, occupied: Dictiona
 				continue
 		if _place(s, state, site):
 			return
+	if Siege.reserve(s, state) and s.game.time >= 1200 and s.credits < 1800:
+		return
 	for kind in ["district", "refinery", "factory", "yard", "bunker", "barracks", "cannon",
 			"depot", "tesla", "gatling", "shield", "radar", "power", "lab", "freight"]:
 		for b in by_kind.get(kind, []):
@@ -186,9 +192,11 @@ static func step(s, state: Dictionary) -> void:
 	# Spend surplus beyond the next replacement and training bill on
 	# range. Never interrupt a march, emergency defence or withdrawal.
 	var late := Siege.active(s, state)
-	if s.credits >= (1350 if late else 2350) and s.alloy >= 26 and not state.danger:
+	var contested := late and Siege.reserve(s, state)
+	var threshold := 700 if contested else (1350 if late else 2350)
+	if s.credits >= threshold and s.alloy >= 26 and (not state.danger or contested):
 		for u in s.units:
-			if u.kind == "siege" and u.level < 3 and not u.moving and not u.refitting \
+			if u.kind == "siege" and u.level < (2 if contested and s.credits < 1350 else 3) and not u.moving and not u.refitting \
 					and not u.retreating and u.id not in state.wave:
 				s.refit(u.id)
 				break
@@ -206,6 +214,11 @@ static func step(s, state: Dictionary) -> void:
 		# Leave crew and cash for heavy guns. Engineers follow the
 		# assault and can take abandoned structures under observation.
 		goals = {"siege": 17 if state.limit == 22 else 10, "engineer": 2, "scout": 1}
+	if Siege.reserve(s, state):
+		# Do not keep pouring scouts and engineers into the same fight.
+		for kind in ["engineer", "scout", "rocket", "rifle"]:
+			if s.lost.get(kind, 0) >= 2:
+				goals.erase(kind)
 	var reserve := 250
 	var seats := 0
 	if by_kind.has("radar") and state.plan.sites.any(func(site): return site.kind == "bureau"):

@@ -347,6 +347,10 @@ static func press(g, s, state: Dictionary, send: Callable) -> void:
 		if ready * 4 < state.wave.size() * 3 and g.tick - state.launched < 4200:
 			return
 		state.forming = false
+		if reserve(s, state) and g.time >= 1200 and not state.get("hook"):
+			state.reason = "Concentrate fire from both sides of headquarters"
+			_focus(state, hq, send)
+			return
 		if state.launched >= MOBILIZE * 60:
 			if not state.get("hook"):
 				if _pass_guard(g, state, hq, send):
