@@ -55,13 +55,17 @@ const FLEDGLING := [
 
 
 ## Two main starts across the water from each other, two inland before the passes.
-const STARTS := [[6500, 1340], [6300, 6400], [1800, 2560], [1800, 5090]]
+##
+## The first two are meant to be even. Both lie about 660 ground units from their shore,
+## so a Frigate shells them only once it has Long Barrels. Each has an ore field 570 away
+## that a truck reaches in 190, two more at about 850 and 890 that take it 900 and 1,350, and supplies within 560.
+const STARTS := [[6500, 1302], [6300, 6400], [1800, 2560], [1800, 5090]]
 ## HQ, Cannon, Tesla Coil, Power Plant, Refinery and Vanguard of the northern outpost.
-const OUTPOST := [[6500, 1340], [6190, 1240], [6360, 1520], [6700, 1210], [6780, 1450], [6250, 1400]]
+const OUTPOST := [[6500, 1302], [6190, 1202], [6360, 1482], [6700, 1172], [6780, 1412], [6250, 1362]]
 const FRONTS := [[780, 1560], [3350, 560], [7900, 560], [9790, 1420], [9880, 6130], [8050, 7130], [3350, 7120], [620, 6180]]
 const ORE := [
 	# Two within each base, a third at the edge of it.
-	[7040, 1470], [6080, 800], [5640, 1500], [6840, 6530], [5860, 6960], [5480, 6230],
+	[7040, 1432], [6300, 705], [5640, 1480], [6860, 6510], [5860, 6960], [5480, 6230],
 	[2330, 2640], [1330, 2080], [2340, 5010], [1330, 5570],
 	# The passes, and the fields behind them.
 	[2420, 3370], [2440, 4260], [900, 3200], [960, 4480],
@@ -71,7 +75,7 @@ const ORE := [
 	[4330, 1790], [3430, 2080], [4330, 720], [2860, 1210], [4840, 5480], [2990, 5270], [4560, 7000], [2860, 6520],
 ]
 const SUPPLIES := [
-	[6230, 1000], [6930, 1090], [5340, 1340], [8330, 1540], [9330, 1560], [6060, 6620], [6660, 6130], [5090, 5750], [7830, 5840], [9300, 6090],
+	[6180, 990], [6930, 1052], [5340, 1340], [8330, 1540], [9330, 1560], [6060, 6620], [6660, 6130], [5090, 5750], [7830, 5840], [9300, 6090],
 	[2150, 2240], [1380, 2770], [2150, 5440], [1400, 4870], [2530, 3800], [1060, 3850], [3870, 1610], [3330, 5770], [3560, 6560], [5180, 800],
 ]
 const CAMPS := [
@@ -277,7 +281,7 @@ func _grove(at: Vector2, list: Array) -> Array:
 
 func _rock(at: Vector2, list: Array) -> Array:
 	var radius := roundf(lerpf(38.0, 92.0, _rng.randf()))
-	if not _clear(at, radius + 90.0, 780.0, 190.0 + radius):
+	if not _clear(at, radius + 90.0, 775.0, 190.0 + radius):
 		return []
 	for other: Array in list:
 		if _far(at, _at(other)) < 420.0:
