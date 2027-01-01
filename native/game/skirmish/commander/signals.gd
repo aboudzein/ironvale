@@ -148,7 +148,7 @@ static func _approach(s, state: Dictionary, u: Dictionary, b: Dictionary) -> voi
 	# defenders' pursuit radius even when the destination is safe.
 	var home: Vector2 = state.plan.sites[0].pos
 	var back: Vector2 = ((home - b.pos) * Terrain.GROUND).normalized()
-	var danger: Array = s.hostile_guns()
+	var danger: Array = Base.ground_guns(s)
 	var losses: int = s.lost.get("operator", 0)
 	var flank := 1 if losses % 2 == 0 else -1
 	var staging := Terrain.distance(u.pos, b.pos) > 1600

@@ -1,5 +1,6 @@
 extends RefCounted
 ## Spend from the live ledger. An unstarted site is just a reservation.
+const Base = preload("base.gd")
 const Air = preload("air.gd")
 const Buildings = preload("res://game/catalogs/structures.gd")
 const Projects = preload("res://game/catalogs/projects.gd")
@@ -36,7 +37,7 @@ static func _power(s, plants: Array) -> void:
 
 
 static func _exposed(s, site: Dictionary) -> bool:
-	for b in s.hostile_guns():
+	for b in Base.ground_guns(s):
 		var d := Terrain.distance(b.pos, site.pos)
 		if d >= b.stats.get("minimum", 0) and d <= maxf(b.stats.range, 330 if b.kind == "bunker" else 0):
 			return true

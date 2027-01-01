@@ -267,7 +267,7 @@ static func _envelop(g, s, state: Dictionary, hq: Dictionary, send: Callable) ->
 	var rear: Vector2 = ((hq.pos - state.plan.apron) * Terrain.GROUND).normalized()
 	var best := INF
 	var aim := rear
-	var guns: Array = s.hostile_guns()
+	var guns: Array = Base.ground_guns(s)
 	for turn in [0.0, 0.65, -0.65, 1.3, -1.3, 1.95, -1.95]:
 		var p: Vector2 = hq.pos + rear.rotated(turn) * 430 / Terrain.GROUND
 		if Terrain.blocked(p, 55):

@@ -14,6 +14,10 @@ const WIDTH := 13
 const POINTS := WIDTH * WIDTH
 
 
+static func ground_guns(s) -> Array:
+	return s.hostile_guns().filter(func(b): return "ground" in b.stats.aims)
+
+
 static func heading(origin: Vector2) -> Vector2:
 	var aim := (Terrain.WORLD * 0.5 - origin) * Terrain.GROUND
 	return aim.normalized() if aim.length() > 10 else Vector2.RIGHT

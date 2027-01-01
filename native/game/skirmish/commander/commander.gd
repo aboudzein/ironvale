@@ -217,7 +217,14 @@ func _dispatch(s) -> void:
 	var ids := []
 	for u in s.units:
 		if u.id in order.ids and not u.inside and not u.retreating and not u.refitting:
-			ids.append(u.id)
+			if order.target and u.kind == "flaktrack":
+				# A Track cannot fire at a ground target. Sending one
+				# mixed attack order would turn away the entire group.
+				var rear: Vector2 = (state.plan.apron - order.pos) * Terrain.GROUND
+				var post: Vector2 = order.pos + rear.limit_length(360) / Terrain.GROUND
+				s.guard([u.id], post)
+			else:
+				ids.append(u.id)
 	if not ids:
 		return
 	if order.target and s.attack(ids, order.target) == "":
@@ -597,7 +604,7 @@ func _track_losses(s, available: Array) -> void:
 	for id in state.last_positions:
 		if positions.has(id):
 			continue
-		for b in s.hostile_guns():
+		for b in Base.ground_guns(s):
 			if Terrain.distance(b.pos, state.last_positions[id]) < maxf(b.stats.range, 330) + 180:
 				state.cause = b.kind
 	state.wave = positions.keys()
@@ -611,7 +618,7 @@ func _approach(g, s, target: Vector2) -> Vector2:
 	var best := INF
 	var result := target
 	var radius := clampf(Terrain.distance(target, state.plan.apron) * 0.45, 760, 1350)
-	var guns: Array = s.hostile_guns()
+	var guns: Array = Base.ground_guns(s)
 	var signum := 1 if (g.config.seed + state.sortie) % 2 else -1
 	for turn in [2.05, -2.05, 1.65, -1.65, 1.1, -1.1, 0.6, -0.6, 0.0]:
 		var p := target + back.rotated(turn * signum) * radius / Terrain.GROUND
@@ -730,6 +737,6 @@ func _raid(g, s, scouts: Array) -> void:
 
 func _cover(s, pos: Vector2) -> float:
 	var risk := 0.0
-	for gun in s.hostile_guns():
+	for gun in Base.ground_guns(s):
 		risk += maxf(0, maxf(gun.stats.range, 330) + 200 - Terrain.distance(gun.pos, pos))
 	return risk

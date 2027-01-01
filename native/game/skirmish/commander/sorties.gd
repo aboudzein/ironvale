@@ -190,7 +190,7 @@ static func step(s, state: Dictionary) -> void:
 	var a: Dictionary = state.get("air", {})
 	if not a.has("ready"):
 		return
-	var guns: Array = s.hostile_guns().filter(func(b): return b.kind in ["flak", "skyguard"])
+	var guns: Array = s.hostile_guns().filter(func(b): return "air" in b.stats.aims)
 	_revisit(s, state, guns)
 	var active := []
 	for u in s.aircraft:
