@@ -8,6 +8,7 @@ const CENTER := Vector2(5760, 3840)
 func _initialize() -> void:
 	Terrain.use_map(Terrain.decode(preload("res://maps/highland-reach.json").data))
 	_picking()
+	_follow()
 	print("Skirmish air input: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
 
@@ -66,3 +67,41 @@ func _picking() -> void:
 					orders.cancel()
 					craft.pos = CENTER
 					peer.pos = CENTER
+
+
+func _follow() -> void:
+	_field()
+	var jet := _aircraft("jet", CENTER)
+	var drone := _aircraft("drone", CENTER + Vector2(240, 0))
+	_click(Aloft.to_screen(camera, jet))
+	_click(Aloft.to_screen(camera, drone), MOUSE_BUTTON_LEFT, true)
+	_press(KEY_2, true)
+	_press(KEY_T)
+	_press(KEY_2, false, true)
+	_check(orders.view.army == [jet.id, drone.id], "Recall both aircraft")
+	_press(KEY_2, false, true)
+	camera.advance(1, camera.size, Vector2.ZERO)
+	var mid := (Aloft.to_screen(camera, jet) + Aloft.to_screen(camera, drone)) / 2
+	_check(mid.distance_to(camera.anchor()) < 1, "Center the group at flight height")
+	for craft in [jet, drone, jet]:
+		_press(KEY_TAB)
+		_check(orders.view.army == [craft.id], "Tab stays within the flight")
+	_press(KEY_I)
+	camera.advance(1, camera.size, Vector2.ZERO)
+	var scale := camera.zoom
+	for turn in 8:
+		camera.orbit(1)
+		camera.advance(1, camera.size, Vector2.ZERO)
+		var yaw := camera.yaw
+		for corner in [Vector2.ZERO, Vector2(Terrain.WORLD.x, 0), Terrain.WORLD, Vector2(0, Terrain.WORLD.y)]:
+			for step in 16:
+				jet.pos = corner.lerp(CENTER, step * 0.001)
+				jet.height = sin(PI * step / 16.0)
+				camera.advance(1.0 / 30.0, camera.size, Vector2.ZERO)
+				orders.track(Vector2(-1, -1))
+				var drawn := Aloft.to_screen(camera, jet)
+				_check(drawn.distance_to(camera.anchor()) < 2 and is_equal_approx(camera.yaw, yaw)
+					and is_equal_approx(camera.zoom, scale), "Follow the jet without rolling or changing zoom")
+	_press(KEY_I)
+	camera.advance(1, camera.size, Vector2.ZERO)
+	_check(not camera.inspecting and is_equal_approx(camera.zoom, Camera.home_zoom()), "Return from flight inspection")

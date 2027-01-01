@@ -26,6 +26,7 @@ var view := {
 	"aim": "", "hack": {}, "targeting": false, "planning": false, "rallying": false,
 }
 var _groups := {}
+var _cycle := []
 var _last_group := 0
 var _last_recall := 0
 var _truck := 0
@@ -88,6 +89,7 @@ func cancel() -> void:
 	view.sites.clear()
 	view.marquee = Rect2()
 	_truck = 0
+	_cycle = []
 	_last_group = 0
 
 
@@ -167,8 +169,24 @@ func group(number: int, save: bool, now := Time.get_ticks_msec()) -> void:
 	if jump:
 		var center := Vector2.ZERO
 		for id in members:
-			center += game.find(id).pos
+			center += _center(game.find(id))
 		camera.focus(center / members.size())
+
+
+func _center(record: Dictionary) -> Vector2:
+	return camera.to_world(Aloft.to_screen(camera, record)) if Aloft.flies(record) else record.pos
+
+
+# Keep cycling through the original group after showing one of its members.
+# Any other selection starts a new cycle. A lone unit steps through the army.
+func cycle() -> void:
+	_prune()
+	var ids := _cycle.filter(_own)
+	if not ids:
+		ids = view.army.duplicate() if view.army.size() > 1 else side.units.filter(func(u): return not u.inside).map(func(u): return u.id)
+	if ids:
+		_focus(ids[(ids.find(_single()) + 1) % ids.size()])
+		_cycle = ids
 
 
 func _focus(id: int) -> void:
@@ -176,7 +194,7 @@ func _focus(id: int) -> void:
 		return
 	var record: Dictionary = game.find(id)
 	_selection(record.has("order"), [id])
-	camera.focus(record.pos)
+	camera.focus(_center(record))
 
 
 func inspect() -> void:
@@ -185,6 +203,9 @@ func inspect() -> void:
 		message.emit("Select one of your buildings or units to inspect", false)
 	elif b.has("ready"):
 		camera.inspect(b.pos, 3.05, Library.height(b.kind, b.level) * 0.4)
+	elif Aloft.flies(b):
+		# Keep the horizon steady and enough ground in view to read a fast pass.
+		camera.inspect(b.pos, 1.8, Aloft.lift(b), true)
 	else:
 		camera.inspect(b.pos, clampf(245.0 / b.radius, 5.2, 7.8), 0.26)
 
@@ -625,7 +646,7 @@ func track(pos: Vector2, map_size := Vector2.ZERO) -> void:
 	if camera.inspecting:
 		var inspected: Dictionary = game.find(_truck if _truck else _single())
 		if inspected and inspected.owner == side.id:
-			camera.follow_inspection(inspected.pos)
+			camera.follow_inspection(inspected.pos, Aloft.lift(inspected))
 		else:
 			camera.release_inspection()
 	view.pointer = pos

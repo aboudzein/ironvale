@@ -216,6 +216,9 @@ func _key(event: InputEventKey, app) -> void:
 			app.action("back")
 		return
 	if app.orders is Commands:
+		if key == KEY_TAB:
+			app.orders.cycle()
+			return
 		if SKIRMISH_KEYS.has(key):
 			app.action(SKIRMISH_KEYS[key])
 			return

@@ -20,6 +20,7 @@ var _return_center := Vector2.ZERO
 var _return_zoom := DEFAULT_ZOOM
 var _return_yaw := 0.0
 var _inspect_lift := 0.0
+var _following_air := false
 
 
 func field_rect() -> Rect2:
@@ -68,6 +69,10 @@ func apply_to(lens: Camera3D) -> void:
 
 
 func _bounded(point: Vector2) -> Vector2:
+	# A jet at the coast may be several hundred pixels beyond the last
+	# piece of ground. Allow backdrop around it until the player lets go.
+	if inspecting and _following_air:
+		return point
 	# Clamp the screen-aligned map view at the four cardinal angles. At oblique
 	# angles leave room for the corners to pass over the coastal backdrop.
 	var mid := Terrain.WORLD / 2
@@ -99,7 +104,7 @@ func _view_scale() -> float:
 	return minf(size.y / 900.0, field_rect().size.x / 1284.0)
 
 
-func inspect(point: Vector2, magnification: float, height: float) -> void:
+func inspect(point: Vector2, magnification: float, height: float, aircraft := false) -> void:
 	if inspecting:
 		_target_zoom = _return_zoom
 		_target_yaw = _return_yaw
@@ -110,14 +115,20 @@ func inspect(point: Vector2, magnification: float, height: float) -> void:
 	_return_yaw = yaw
 	focus(point)
 	inspecting = true
+	_following_air = aircraft
 	_target_zoom = magnification * _view_scale()
 	_inspect_lift = height * UNITS * sqrt(1.0 - Terrain.ASPECT * Terrain.ASPECT)
 
 
-func follow_inspection(point: Vector2) -> void:
+func follow_inspection(point: Vector2, height := -1.0) -> void:
 	# Follow the displacement directly so a fast scout cannot outrun the zoom.
 	if inspecting:
-		center = _bounded(center + (point - _aim))
+		var delta := point - _aim
+		if _following_air and height >= 0.0:
+			var lift := height * UNITS * sqrt(1.0 - Terrain.ASPECT * Terrain.ASPECT)
+			delta += _delta(Vector2(0, (_inspect_lift - lift) * zoom))
+			_inspect_lift = lift
+		center = _bounded(center + delta)
 		_aim = point
 
 
