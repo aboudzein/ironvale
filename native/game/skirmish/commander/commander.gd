@@ -560,11 +560,10 @@ func _field(g, s) -> void:
 		state.replied = target.id
 	state.commit = 0
 	state.erase("wings")
-	# Two small batteries following the same long road can trade volleys
+	# Two small batteries following the same road can trade volleys
 	# in the centre for the rest of the match. After repeated attempts
 	# leave armor on the direct route and bring lighter columns around.
-	var flank: bool = state.limit == 8 and state.style != "armor" and state.sortie >= 3 and g.time >= 1080 \
-			and Terrain.distance(state.plan.apron, target.pos) > 2400
+	var flank: bool = state.limit == 8 and state.style != "armor" and state.sortie >= 3 and g.time >= 1080
 	state.forming = (state.limit > 8 or flank) and target.kind == "hq"
 	if late and target.kind == "hq":
 		Siege.assemble(g, s, state, _send)
