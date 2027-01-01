@@ -145,12 +145,16 @@ static func switch_flank(s, state: Dictionary) -> bool:
 	return true
 
 
-# Once the forward column has fallen in a short lane, both sides may
-# have guns on the same rally point. Bring replacements up together
-# from the side of our HQ until another column can take the field.
+# Sending each new gun straight to a distant battery exposes both the
+# replacements and the wounded vehicles returning across the same pass.
+static func long_road(state: Dictionary) -> bool:
+	var plan: Dictionary = state.plan
+	return plan.has("battery") and Terrain.distance(plan.battery, plan.apron) >= LONG_APPROACH
+
+
 static func rally(s, state: Dictionary) -> Vector2:
 	var plan: Dictionary = state.plan
-	if not plan.has("battery"):
+	if not plan.has("battery") or long_road(state):
 		return plan.apron
 	# Only a large column needs this reserve. Once we are down to
 	# quick reinforcements they must keep moving to the front.

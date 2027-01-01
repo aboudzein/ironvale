@@ -1,6 +1,7 @@
 extends RefCounted
 ## Only public map landmarks, the side's own records and its observations
 ## enter the plan. Orders in transit are part of the checkpoint too.
+const Reserves = preload("reserves.gd")
 const Navy = preload("navy.gd")
 const Ports = preload("ports.gd")
 const Sorties = preload("sorties.gd")
@@ -360,6 +361,8 @@ func _support(s) -> void:
 	for u in s.units:
 		if u.kind != "engineer" or u.moving or u.retreating or u.order.type in ["capture", "mend"]:
 			continue
+		if repair.get("kind") != "hq" and Reserves.mend(s, state, u):
+			return
 		for b in s.scouted.values():
 			if b.kind != "hq" and not b.fort and b.hp * 4 < b.max_hp and s.sees(b.pos):
 				s.capture([u.id], b.id)
@@ -462,6 +465,8 @@ func _field(g, s) -> void:
 	# Vanguard's cover. Keep it home when losses have cut the army down.
 	var full_column := 10 if state.limit == 22 else 7
 	var commit_guard: bool = state.limit == 8 or g.time >= Siege.MOBILIZE or (state.sortie >= 3 and siege.size() >= full_column)
+	if Siege.long_road(state) and not state.danger:
+		commit_guard = true
 	if state.get("cut_off") and siege.size() <= 2:
 		commit_guard = false
 	if not commit_guard:
@@ -484,7 +489,8 @@ func _field(g, s) -> void:
 		return
 	if forward and not state.plan.has("battery"):
 		state.plan.battery = Siege.deploy(s, state.plan, s.scouted[state.goal].pos)
-		_send(siege.filter(func(id): return id not in state.wave), 0, state.plan.battery)
+		if not Siege.long_road(state):
+			_send(siege.filter(func(id): return id not in state.wave), 0, state.plan.battery)
 	if reserve and not state.plan.has("regrouped"):
 		Siege.regroup(state)
 		_send(siege.filter(func(id): return id not in state.wave), 0, state.plan.apron)
@@ -511,32 +517,14 @@ func _field(g, s) -> void:
 		else:
 			_scout(g, s)
 	if state.wave:
-		# Keep the survivors firing while fresh guns exploit the opening.
-		# Waiting for a withdrawal here lets the recalled guard rebuild.
-		if (forward or reserve) and g.time >= Siege.REINFORCE and state.target == state.goal and not state.forming \
-				and not state.commit and state.wave.size() <= 3 and g.tick - state.launched >= 2700:
-			var target: Dictionary = s.scouted[state.goal]
-			var fresh := siege.filter(func(id): return id not in state.wave)
-			if target.hp * 3 < target.max_hp * 2 and fresh.size() >= 2:
-				state.wave.append_array(fresh)
-				if reserve and state.style == "armor":
-					# The same short approach as the leading armor. Give
-					# each gun its own order in case one route is blocked.
-					for id in fresh:
-						_send([id], state.goal, target.pos)
-				else:
-					var post: Vector2 = state.approach
-					for pos in state.last_positions.values():
-						if Terrain.distance(pos, target.pos) < Terrain.distance(post, target.pos):
-							post = pos
-					_send(fresh, 0, post)
+		Reserves.reinforce(s, state, siege, forward, reserve, _send)
 		_fight(g, s, scouts)
 		return
 	if not state.initial and state.raid and g.tick >= state.sweep:
 		_send(state.raid, 0, state.plan.apron)
 		state.raid.clear()
 	if state.initial:
-		if forward and Siege.switch_flank(s, state):
+		if forward and Siege.switch_flank(s, state) and not Siege.long_road(state):
 			_send(siege, 0, state.plan.battery)
 		state.failed = true
 		state.initial = 0

@@ -5,6 +5,8 @@ func _initialize() -> void:
 	Terrain.use_map(Terrain.decode(preload("res://maps/twin-lakes.json").data))
 	_ore_road()
 	_stockpile()
+	_reserves()
+	_breach()
 	print("Union roads: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
 
@@ -40,3 +42,59 @@ func _stockpile() -> void:
 	st.plan.threat = g.find(g.player.hq).pos
 	Industry.step(s, st)
 	_check(works.queue == ["siege"], "Use stockpiled alloy to break the blockade even after losing the refinery")
+
+
+func _reserves() -> void:
+	Terrain.use_map(Terrain.decode(preload("res://maps/kestrel-sound.json").data))
+	var g := Game.new({"rival_size": "large", "seed": 168, "style": "armor"})
+	var s := g.rival
+	var ai: Commander = s.commander
+	var st := ai.state
+	var home: Vector2 = st.plan.apron
+	g.player.declare_war()
+	g.tick = 1680 * 60
+	g.time = 1680
+	st.sortie = 2
+	st.goal = g.player.hq
+	s.scouted[st.goal] = g.find(st.goal).duplicate(true)
+	var gun := g.spawn(s, "siege", home)
+	var crew := g.spawn(s, "engineer", home + Vector2.LEFT * 1200)
+	g.refresh(s, true)
+	ai._field(g, s)
+	_check(st.plan.has("battery") and Terrain.distance(st.plan.battery, home) > 3000, "A distant assembly point beyond the pass")
+	_check(Siege.rally(s, st) == home and not st.messengers.any(func(m): return gun.id in m.ids),
+			"Keep the first replacement and the next factory exit on the near side of the pass")
+	var damaged := g.spawn(s, "siege", crew.pos + Vector2.RIGHT * 65)
+	damaged.hp -= 100
+	ai._support(s)
+	_check(crew.order.type == "mend" and crew.order.target == damaged.id, "Use an engineer beside a damaged gun")
+	for i in 14:
+		g.spawn(s, "siege", home)
+	g.refresh(s, true)
+	_depart(g, s)
+	_check(gun.id in st.wave and s.vanguard in st.wave and st.wave.size() > 5, "The heavy column leaves together with Vanguard")
+	_check(Commander.new().restore(ai.snapshot()), "Resume a distant column with the home rally intact")
+
+
+func _breach() -> void:
+	var g := Game.new({"rival_size": "large", "style": "shadow"})
+	var s := g.rival
+	var ai: Commander = s.commander
+	var st := ai.state
+	st.goal = g.player.hq
+	st.target = st.goal
+	st.plan.battery = st.plan.apron
+	var target := g.find(st.goal).duplicate(true)
+	s.scouted[st.goal] = target
+	target.hp = target.max_hp / 3
+	g.time = Siege.MOBILIZE + 40.0
+	g.tick = int(g.time * 60)
+	st.launched = Siege.MOBILIZE * 60
+	st.wave = [s.vanguard]
+	var first := g.spawn(s, "siege", st.plan.apron)
+	var second := g.spawn(s, "siege", st.plan.apron)
+	Commander.Reserves.reinforce(s, st, [first.id], true, false, ai._send)
+	_check(not st.messengers, "One gun waits for a partner")
+	Commander.Reserves.reinforce(s, st, [first.id, second.id], true, false, ai._send)
+	_check(st.wave.size() == 3 and st.messengers.size() == 2 and st.messengers.all(func(m): return m.target == st.goal),
+			"Help the surviving assault before the enemy closes the breach")
