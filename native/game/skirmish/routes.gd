@@ -2,7 +2,113 @@ extends "res://game/navigation.gd"
 ## For an assault, try hard obstacles first. Only if the destination is
 ## sealed do we charge for destroying enemy footprints. Walk the weighted
 ## grid path BEFORE smoothing so shortcuts cannot skip a cheaper breach.
+const Regions = preload("regions.gd")
 var _soft := []
+var _regions: Regions
+var _first := INVALID
+# Each side reuses a grid per footprint. Keep terrain solids intact when
+# overlapping building footprints are removed, captured or ignored for fire.
+var _revision_seen := -1
+var _ignore := -1
+var _cells := {}
+var _overlap := {}
+var _shapes: Array[Vector4] = []
+
+
+func prepare() -> void:
+	_prepare_grid()
+	_regions = Regions.new(_grid)
+
+
+func route(origin: Vector2, goal: Vector2) -> Array[Vector2]:
+	_first = INVALID
+	return super(origin, goal)
+
+
+# The parent first checks direct visibility, then asks for the two grid
+# anchors. An isolated landing must not make AStar visit the entire map.
+func _anchor(p: Vector2) -> Vector2i:
+	var cell := super(p)
+	if _regions and cell != INVALID:
+		if _first == INVALID:
+			_first = cell
+		elif not _regions.connected(_grid, _first, cell):
+			return INVALID
+	return cell
+
+
+func configure(g, owner: String, ignore: int) -> void:
+	if _revision_seen == g.layout_revision and _ignore == ignore:
+		return
+	_ignore = ignore
+	_revision_seen = g.layout_revision
+	var current := {}
+	_obstacles.clear()
+	for b in g.structures:
+		if b.id == ignore or (b.owner == owner and b.jobs.has("gate") and b.working):
+			continue
+		for p: Vector2 in b.slots:
+			var obstacle := Vector3(p.x, p.y, b.radius + _radius)
+			current[obstacle] = true
+			_obstacles.append(obstacle)
+	for obstacle in _cells.keys():
+		if current.has(obstacle):
+			continue
+		for cell in _cells[obstacle]:
+			_overlap[cell] -= 1
+			if _overlap[cell] == 0:
+				_grid.set_point_solid(cell, false)
+				_regions.changed(cell.y)
+				_overlap.erase(cell)
+		_cells.erase(obstacle)
+	for obstacle in _obstacles:
+		if _cells.has(obstacle):
+			continue
+		var covered := []
+		var p := Vector2(obstacle.x, obstacle.y)
+		var pad := Vector2.ONE * (obstacle.z + 5) / Terrain.GROUND
+		var lo := Vector2i((p - pad) / CELL).max(Vector2i.ZERO)
+		var hi := Vector2i((p + pad) / CELL).min(_bounds.size - Vector2i.ONE)
+		for y in range(lo.y, hi.y + 1):
+			for x in range(lo.x, hi.x + 1):
+				var cell := Vector2i(x, y)
+				if Terrain.distance(_grid.get_point_position(cell), p) >= obstacle.z + 5:
+					continue
+				if _overlap.has(cell):
+					_overlap[cell] += 1
+				elif not _grid.is_point_solid(cell):
+					_grid.set_point_solid(cell)
+					_regions.changed(cell.y)
+					_overlap[cell] = 1
+				else:
+					continue
+				covered.append(cell)
+		_cells[obstacle] = covered
+
+
+# Intersect each expanded ellipse directly. Long shortcuts used to resample
+# the terrain at eight-unit intervals on every probe during path smoothing.
+func _visible(a: Vector2, b: Vector2) -> bool:
+	var start := a * Terrain.GROUND
+	var end := b * Terrain.GROUND
+	var lo := a.min(b)
+	var hi := a.max(b)
+	for obstacle in _obstacles:
+		if obstacle.x + obstacle.z < lo.x or obstacle.x - obstacle.z > hi.x \
+				or obstacle.y + obstacle.z < lo.y or obstacle.y - obstacle.z > hi.y:
+			continue
+		var center := Vector2(obstacle.x, obstacle.y) * Terrain.GROUND
+		if center.distance_squared_to(Geometry2D.get_closest_point_to_segment(center, start, end)) < obstacle.z * obstacle.z:
+			return false
+	for shape: Vector4 in _shapes:
+		if shape.x + shape.z < lo.x or shape.x - shape.z > hi.x or shape.y + shape.w < lo.y or shape.y - shape.w > hi.y:
+			continue
+		var center := Vector2(shape.x, shape.y)
+		var scale := Vector2(shape.z, shape.w)
+		var closest := Geometry2D.get_closest_point_to_segment(Vector2.ZERO, (a - center) / scale, (b - center) / scale)
+		if closest.length_squared() < 1.0:
+			return false
+	return true
 
 
 static func obstacles(game, owner: String, ignore := 0) -> Array:
@@ -23,6 +129,8 @@ func _init(layout: Array, radius: float, attacker := "") -> void:
 		else:
 			solid.append(b)
 	super(solid, radius)
+	for shape: Vector4 in Terrain._shapes:
+		_shapes.append(shape + Vector4(0, 0, radius, radius * Terrain.ASPECT))
 
 
 func _prepare_grid() -> void:

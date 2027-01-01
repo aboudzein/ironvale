@@ -92,6 +92,7 @@ static func _convert(old: City.Mission, make_commander: Callable) -> Game:
 		if g.rival.commander.has_method("prepare"):
 			g.rival.commander.prepare(g, g.rival)
 	g.events.clear()
+	g.prepare_routes()
 	return g
 
 

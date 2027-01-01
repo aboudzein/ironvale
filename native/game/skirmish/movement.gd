@@ -68,7 +68,6 @@ static func _formation(g, side, selected: Dictionary, group: Array, pos: Vector2
 			reserved.append(u.destination if u.moving else u.pos)
 	var routes := {}
 	var planners := {}
-	var layout := Routes.obstacles(g, side.id)
 	for ring in ceili(sqrt(float(group.size()))) + 3:
 		var count := maxi(1, 6 * ring)
 		for i in count:
@@ -77,7 +76,7 @@ static func _formation(g, side, selected: Dictionary, group: Array, pos: Vector2
 			if reserved.any(func(q): return Terrain.distance(p, q) < 90):
 				continue
 			if not planners.has(u.radius):
-				planners[u.radius] = Routes.new(layout, u.radius)
+				planners[u.radius] = g.planner(side.id, u.radius)
 			var path: Array = planners[u.radius].route(u.pos, p)
 			if path.is_empty():
 				continue
@@ -90,14 +89,14 @@ static func _formation(g, side, selected: Dictionary, group: Array, pos: Vector2
 
 static func assault(g, u: Dictionary, target: Dictionary, planners := {}) -> Dictionary:
 	var reach: float = u.range - 2.0
-	if not planners.has(u.radius):
-		var layout := Routes.obstacles(g, u.owner, target.id)
-		planners[u.radius] = [Routes.new(layout, u.radius), Routes.new(layout, u.radius, u.owner)]
-	var pair: Array = planners[u.radius]
-	var path: Array = pair[0].route(u.pos, target.pos)
+	var ignore: int = target.id if target.has("ready") else 0
+	var path: Array = g.planner(u.owner, u.radius, ignore).route(u.pos, target.pos)
 	if not path.is_empty():
 		return {"path": Routes.approach(u.pos, path, target.pos, reach), "breach": 0}
-	return pair[1].breach(u.pos, target.pos, reach)
+	if not planners.has(u.radius):
+		var layout := Routes.obstacles(g, u.owner, ignore)
+		planners[u.radius] = Routes.new(layout, u.radius, u.owner)
+	return planners[u.radius].breach(u.pos, target.pos, reach)
 
 
 static func step(g, u: Dictionary) -> void:
@@ -117,8 +116,9 @@ static func step(g, u: Dictionary) -> void:
 			u.breach = plan.get("breach", 0)
 			follow(u, plan.get("path", []))
 	elif changed and u.moving:
-		var planner := Routes.new(Routes.obstacles(g, u.owner), u.radius)
-		follow(u, planner.route(u.pos, u.destination))
+		var planner: Routes = g.planner(u.owner, u.radius)
+		if not planner.valid_path(u.pos, u.path):
+			follow(u, planner.route(u.pos, u.destination))
 	if u.moving:
 		var before: Vector2 = u.pos
 		Routes.advance(u, u.path, u.speed * g.TICK * (0.6 if u.slow > 0 else 1.0))
@@ -140,7 +140,7 @@ static func chase(g, u: Dictionary, target: Dictionary, planners: Dictionary) ->
 	elif not u.chasing:
 		return
 	if not planners.has(u.radius):
-		planners[u.radius] = Routes.new(Routes.obstacles(g, u.owner), u.radius)
+		planners[u.radius] = g.planner(u.owner, u.radius)
 	var path: Array = planners[u.radius].route(u.pos, goal)
 	if target:
 		path = Routes.approach(u.pos, path, target.pos, u.range - 2.0)
@@ -205,7 +205,7 @@ static func contact_path(g, u: Dictionary, target: Dictionary) -> Array:
 	var touch: float = u.radius + target.radius + 12
 	if Terrain.distance(u.pos, target.pos) <= touch:
 		return [u.pos]
-	var planner := Routes.new(Routes.obstacles(g, u.owner), u.radius)
+	var planner: Routes = g.planner(u.owner, u.radius)
 	var direction: Vector2 = ((u.pos - target.pos) * Terrain.GROUND).normalized()
 	for turn in [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6]:
 		var p: Vector2 = target.pos + direction.rotated(turn * PI / 6) * touch / Terrain.GROUND

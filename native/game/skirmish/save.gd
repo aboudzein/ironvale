@@ -131,6 +131,7 @@ static func restore(data: Dictionary, make_commander := Callable()) -> Game:
 		s.commander = make_commander.call(g, s)
 		if not s.commander or not s.commander.has_method("restore") or not s.commander.restore(d[s.id].commander):
 			return null
+	g.prepare_routes()
 	return g
 
 

@@ -21,6 +21,7 @@ const Income = preload("jobs/income.gd")
 const Truck = preload("jobs/truck.gd")
 const Produce = preload("jobs/produce.gd")
 const Recover = preload("jobs/recover.gd")
+const Routes = preload("routes.gd")
 const Movement = preload("movement.gd")
 const Gate = preload("jobs/gate.gd")
 const TICK := Rules.TICK
@@ -50,6 +51,7 @@ var intel := player.intel
 var scouted := player.scouted
 var layout_revision := 0
 var fleet := Truck.new()
+var _planners := {}
 var _bank := 0.0
 var _next_id := 1
 var _records := {}
@@ -69,9 +71,29 @@ func _init(options := {}, site := Rules.IDLE, restoring := false) -> void:
 	if deployment_error == "":
 		for s in sides:
 			refresh(s, true)
+		prepare_routes()
 		fleet.discover(self)
 		fleet.plan(self)
 		_observe()
+
+
+# A rebuilt match gets the same grids from its layout. No cached search
+# results or mutable AStar state belong in a checkpoint.
+func prepare_routes() -> void:
+	for s in sides:
+		for radius in [26.0, 40.0, 30.0]:
+			planner(s.id, radius)
+
+
+func planner(owner: String, radius: float, ignore := 0) -> Routes:
+	var key := Vector2(radius, 0 if owner == "player" else 1)
+	if not _planners.has(key):
+		var routes := Routes.new([], radius)
+		routes.prepare()
+		_planners[key] = routes
+	var routes: Routes = _planners[key]
+	routes.configure(self, owner, ignore)
+	return routes
 
 
 func side(owner: String) -> Faction:

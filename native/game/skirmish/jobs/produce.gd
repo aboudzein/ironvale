@@ -56,7 +56,7 @@ static func rally(b: Dictionary, pos: Vector2) -> String:
 
 static func rollout(g, side, b: Dictionary, kind: String) -> bool:
 	var radius: float = Units.spec(kind).radius
-	var planner := Routes.new(Routes.obstacles(g, side.id), radius)
+	var planner: Routes = g.planner(side.id, radius)
 	for i in 30:
 		var turn := ceili(i / 2.0) * (-1 if i % 2 else 1)
 		var angle := PI * 0.5 + 0.47 + turn * TAU / 30

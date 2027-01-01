@@ -61,8 +61,12 @@ func _initialize() -> void:
 	print("BEGIN ", args)
 	var timing := "time" in args
 	var samples := PackedInt64Array()
-	var worst := 0
-	var peak := 0
+	var cpu := PackedInt64Array()
+	# Keep the unadjusted wall clock distribution. On busy Linux hosts also
+	# report wall time less time queued behind other runnable processes.
+	var sched: FileAccess
+	if timing and OS.get_name() == "Linux":
+		sched = FileAccess.open("/proc/thread-self/schedstat", FileAccess.READ)
 	for second in 2400:
 		if player == "rush":
 			_opening(g)
@@ -70,15 +74,15 @@ func _initialize() -> void:
 			g.player.declare_war()
 		if timing:
 			for frame in 60:
+				var queued := _wait_us(sched)
 				var start := Time.get_ticks_usec()
 				g.update(Game.TICK)
 				var duration := Time.get_ticks_usec() - start
 				samples.append(duration)
-				if duration > peak:
-					peak = duration
-					worst = g.tick
+				if sched:
+					cpu.append(maxi(0, duration - (_wait_us(sched) - queued)))
 				if duration > 8000:
-					print("SLOW ", g.tick, " ", duration, "us ", g.layout_revision, " ", g.events.back().type if g.events else "-")
+					print("SLOW ", g.tick, " ", duration, "us ", cpu[-1] if sched else "-", " ", g.layout_revision, " ", g.events.back().type if g.events else "-")
 				if g.finished():
 					break
 		else:
@@ -88,11 +92,9 @@ func _initialize() -> void:
 		if g.finished():
 			break
 	if timing:
-		samples.sort()
-		print("TICKS us median=%d p95=%d p99=%d p99.9=%d peak=%d tick=%d over16ms=%d" % [
-			samples[ceili(g.tick * 0.5) - 1], samples[ceili(g.tick * 0.95) - 1],
-			samples[ceili(g.tick * 0.99) - 1], samples[ceili(g.tick * 0.999) - 1], peak, worst,
-			samples.size() - samples.bsearch(16001)])
+		_distribution("TICKS", samples)
+		if sched:
+			_distribution("LESS_RUNQUEUE", cpu)
 	var timer = g.rival.commander
 	print("RESULT %s %s %d %s %s %s %.2f mean=%.2fus peak=%dus over1ms=%d ticks=%d" % [
 		map.id, size, seed, style, player, g.phase, g.time, float(timer.cost) / g.tick,
@@ -187,6 +189,7 @@ func _swapped(original: Game) -> Game:
 	g._observe()
 	g.rival.commander = Commander.new()
 	g.rival.commander.prepare(g, g.rival)
+	g.prepare_routes()
 	return g
 
 
@@ -206,3 +209,19 @@ func _geometry(g: Game) -> void:
 		var path := routes.route(apron, foe.pos)
 		print("BASE ", s.id, " ", home, " open=", open, " ore=", roundi(Terrain.distance(g.find(t.home).pos, t.ore)),
 			" haul=", roundi(Routes.length_from(t.dock, t.rig.path)), " approach=", roundi(Routes.length_from(apron, path)))
+
+func _wait_us(sched: FileAccess) -> int:
+	if not sched:
+		return 0
+	sched.seek(0)
+	return int(sched.get_buffer(128).get_string_from_ascii().get_slice(" ", 1)) / 1000
+
+
+func _distribution(label: String, samples: PackedInt64Array) -> void:
+	var n := samples.size()
+	var worst := samples.find(Array(samples).max()) + 1
+	samples.sort()
+	print("%s us median=%d p95=%d p99=%d p99.9=%d peak=%d tick=%d over16ms=%d" % [
+		label, samples[ceili(n * 0.5) - 1], samples[ceili(n * 0.95) - 1],
+		samples[ceili(n * 0.99) - 1], samples[ceili(n * 0.999) - 1], samples[-1], worst,
+		n - samples.bsearch(16001)])
