@@ -48,6 +48,36 @@ func discover() -> void:
 		_scan(_user_root, "Local", seen)
 
 
+# The engine decoder reports each bad byte separately. Reject malformed
+# sequences first so even a file full of bad bytes produces one message.
+static func _utf8(bytes: PackedByteArray) -> bool:
+	var left := 0
+	var low := 0x80
+	var high := 0xbf
+	for byte in bytes:
+		if left:
+			if byte < low or byte > high:
+				return false
+			left -= 1
+			low = 0x80
+			high = 0xbf
+		elif byte < 0x80:
+			continue
+		elif byte < 0xc2 or byte > 0xf4:
+			return false
+		elif byte < 0xe0:
+			left = 1
+		elif byte < 0xf0:
+			left = 2
+			low = 0xa0 if byte == 0xe0 else 0x80 # No overlong encoding.
+			high = 0x9f if byte == 0xed else 0xbf # No surrogates.
+		else:
+			left = 3
+			low = 0x90 if byte == 0xf0 else 0x80
+			high = 0x8f if byte == 0xf4 else 0xbf # At most U+10FFFF.
+	return left == 0
+
+
 func _scan(root: String, origin: String, seen: Dictionary) -> void:
 	if not DirAccess.dir_exists_absolute(root):
 		return
@@ -90,11 +120,10 @@ func _scan(root: String, origin: String, seen: Dictionary) -> void:
 			continue
 		if bytes.slice(0, 3) == PackedByteArray([0xef, 0xbb, 0xbf]):
 			bytes = bytes.slice(3)
-		var contents := bytes.get_string_from_utf8()
-		if contents.to_utf8_buffer() != bytes:
+		if not _utf8(bytes):
 			errors.append(label + " — invalid UTF-8")
 			continue
-		var pack := Manifest.parse(contents)
+		var pack := Manifest.parse(bytes.get_string_from_utf8())
 		if pack.has("error"):
 			errors.append(label + " — " + pack.error)
 			continue
