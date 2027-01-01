@@ -2,6 +2,7 @@ extends SceneTree
 ## The Skirmish field against the real simulation: it draws only what the player
 ## may know, stands still when the clock does, moves between ticks, and leaves
 ## nothing behind after a large battle.
+const Brush = preload("res://client/skirmish/brush.gd")
 const Camera = preload("res://client/input/camera.gd")
 const Field = preload("res://client/skirmish/field.gd")
 const Freighter = preload("res://client/models/freighter.gd")
@@ -31,7 +32,7 @@ func _initialize() -> void:
 
 
 func _run() -> void:
-	for test: Callable in [_smooth, _rollout, _pause, _fog, _capture, _walls, _losses, _cancel, _load, _people, _ghosts, _bunker, _quiet, _awake, _next_frame, _view, _wires, _secrets, _breaches, _operators, _finder, _outlines, _veils, _freight, _docks, _labs, _signals, _battle, _match]:
+	for test: Callable in [_smooth, _rollout, _pause, _fog, _capture, _walls, _losses, _cancel, _load, _people, _ghosts, _bunker, _quiet, _awake, _next_frame, _view, _wires, _secrets, _breaches, _operators, _finder, _outlines, _marks, _veils, _freight, _docks, _labs, _signals, _battle, _match]:
 		await test.call()
 		await process_frame
 	print("Field: %d passed, %d failed" % [_passed, _failed])
@@ -778,6 +779,65 @@ func _finder() -> void:
 	_play(stage, field, TICK, TICK, view)
 	_check(field.marks._answers.is_empty(), "The finder stays after the order")
 	field.free()
+
+
+## However much there is to say about a battle, it is said in a few draw calls.
+func _marks() -> void:
+	var stage := Stage.new("highland-reach", OPEN)
+	stage.battlefield()
+	for side: String in ["player", "rival"]:
+		for i in 8:
+			stage.put(side, "power", (-900 if side == "player" else 900) - i * 150, 1100, 3)
+	var desk := stage.put("rival", "bureau", 900, 900, 3)
+	var ours: Array = stage.game.player.buildings.filter(func(b: Dictionary) -> bool: return b.kind in ["cannon", "refinery", "factory"])
+	for i in 5:
+		stage.hacker(desk, "investigate", ours[i], "connected" if i % 2 else "breaking", 1.0 if i % 2 else 0.4, 0.5)
+	stage.open(true)
+	var field := _raise(stage)
+	field._camera.center = stage.middle - Vector2(620, 0)
+	var army := Marks.blank()
+	army.selected = stage.game.player.units.map(func(u: Dictionary) -> int: return u.id)
+	stage.game.player.move(army.selected, stage.middle + Vector2(-300, 0))
+	var placing := Marks.blank()
+	placing.merge({"placing": "veil", "pointer": stage.middle + Vector2(-620, 420), "valid": true, "hint": "Right click puts it away"}, true)
+	var aiming := Marks.blank()
+	var hacker := stage.hacker(stage.put("player", "bureau", -900, 900, 3))
+	aiming.merge({"aim": "hack", "hack": {"hacker": hacker.id, "op": "blackout"}, "hover": stage.game.rival.buildings[0].id}, true)
+	for scene: Array in [["a battle", Marks.blank()], ["a whole army selected", army], ["a building in hand", placing], ["a target to choose", aiming]]:
+		var most := 0
+		for i in 20:
+			_play(stage, field, TICK, TICK, scene[1])
+			field.marks.queue_redraw()
+			await process_frame
+			most = maxi(most, field.marks._brush.calls)
+		_check(most > 0, "Nothing was drawn for " + scene[0])
+		_check(most <= 16, "%s takes the marks %d draw calls" % [scene[0], most])
+	# A picture that stands still is not worked out again.
+	field.present(army, [], 0.0)
+	await process_frame
+	field.present(army, [], 0.0)
+	await process_frame
+	_check(field.marks._brush.made == 0, "%d shapes were worked out again for the same picture" % field.marks._brush.made)
+	# Whatever goes around the brush costs a call of its own.
+	var around := RegEx.create_from_string(r"(?m)^[^#\n]*(?<![\w.])draw_(?!set)\w+\(")
+	_check(around.search(field.marks.get_script().source_code) == null, "marks.gd draws something without its brush")
+	field.free()
+	# Shapes may share a layer with text until one of them lies over it.
+	var canvas := Node2D.new()
+	root.add_child(canvas)
+	canvas.draw.connect(func() -> void:
+		for over: bool in [false, true]:
+			var brush := Brush.new()
+			brush.begin(canvas)
+			brush.draw_rect(Rect2(0, 0, 90, 20), Color.BLACK)
+			brush.draw_string(Marks.FONT, Vector2(4, 15), "TEXT")
+			brush.draw_circle(Vector2(20, 10) if over else Vector2(300, 10), 9, Color.RED, true, -1, true)
+			brush.draw_string(Marks.FONT, Vector2(304, 65), "MORE")
+			brush.flush(canvas)
+			_check(brush.layers == (2 if over else 1) and brush.calls == (4 if over else 2), "%d layers and %d calls for a shape %s a text" % [brush.layers, brush.calls, "over" if over else "beside"]))
+	await process_frame
+	await process_frame
+	canvas.free()
 
 
 ## Everybody has visitors: every kind and level, on either side. However a building is
