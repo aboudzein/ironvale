@@ -222,6 +222,12 @@ func _wall() -> void:
 
 
 func _finish() -> void:
+	var game := Game.new({"commander": false})
+	game.player.declare_war()
+	for side in game.sides:
+		Weapon.hit(game, game.find(side.hq), 10000, game.enemy(side.id).hq)
+	Weapon.resolve(game)
+	_check(game.phase == "won" and game.events.back().type == "victory", "Both headquarters fall together")
 	for win in [true, false]:
 		var g := Game.new({"commander": false})
 		var s := g.rival if win else g.player

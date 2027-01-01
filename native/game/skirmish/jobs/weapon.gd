@@ -216,5 +216,5 @@ static func resolve(g) -> void:
 				s.intel.reset(s)
 				g.index_field(s)
 	if not g.find(g.player.hq) or not g.find(g.rival.hq):
-		g.phase = "won" if g.find(g.player.hq) else "lost"
+		g.phase = "won" if not g.find(g.rival.hq) else "lost"
 		g.event(g.player, "victory" if g.phase == "won" else "defeat")
