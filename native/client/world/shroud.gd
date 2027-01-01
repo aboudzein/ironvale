@@ -2,10 +2,12 @@ extends ColorRect
 ## North-up sight data is shared by the 3D viewport and the radar.
 const Recon = preload("res://game/recon.gd")
 const Terrain = preload("res://game/terrain.gd")
+const RUN := 96
 const ShaderFog = preload("res://client/world/shroud.gdshader")
 var texture: ImageTexture
 var _revision := -1
 var _pixels := PackedByteArray()
+var _known := PackedByteArray()
 var _cells := Vector2i((Terrain.WORLD / Recon.CELL).ceil())
 
 
@@ -26,19 +28,31 @@ func _refresh(intel: Recon) -> void:
 	var full := texture == null or intel.full_refresh or intel.revision != _revision + 1
 	_revision = intel.revision
 	if full:
-		for i in intel.coverage.size():
-			_pixels[i * 4 + 3] = intel.coverage[i]
+		_compare(intel.coverage)
 	elif intel.changed_cells.is_empty():
 		return
 	else:
 		for i in intel.changed_cells:
 			_pixels[i * 4 + 3] = intel.coverage[i]
+			_known[i] = intel.coverage[i]
 	var bitmap := Image.create_from_data(_cells.x, _cells.y, false, Image.FORMAT_RGBA8, _pixels)
 	if texture == null:
 		texture = ImageTexture.create_from_image(bitmap)
 		material.set_shader_parameter("sight", texture)
 	else:
 		texture.update(bitmap)
+
+
+# Most full refreshes change a few hundred cells of a few hundred thousand, for
+# example when one unit is lost. Skip the runs that are the same as before.
+func _compare(coverage: PackedByteArray) -> void:
+	for start in range(0, coverage.size(), RUN):
+		var run := coverage.slice(start, start + RUN)
+		if run == _known.slice(start, start + RUN):
+			continue
+		for i in run.size():
+			_pixels[(start + i) * 4 + 3] = run[i]
+	_known = coverage.duplicate()
 
 
 func present(intel: Recon, camera) -> void:
