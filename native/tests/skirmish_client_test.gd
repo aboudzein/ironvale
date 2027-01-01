@@ -213,6 +213,7 @@ func _run() -> void:
 	await _press("outpost")
 	_check(app.game is Game and app.hud.console != null, "Back to Skirmish")
 	await _survey()
+	await _pause_drag()
 	await _support_orders()
 	await _press("pause")
 	await _press("restart")
@@ -378,3 +379,28 @@ func _survey() -> void:
 	_check(crates.all(func(crate): return not crate.is_visible_in_tree()), "Supplies from the live match appear on a different map")
 	await _press("back")
 	_check(crates.all(func(crate): return crate.is_visible_in_tree()), "Restore the live supplies after cancelling New Game")
+
+
+func _pause_drag() -> void:
+	app.action("build/wall")
+	var event := InputEventMouseButton.new()
+	event.button_index = MOUSE_BUTTON_LEFT
+	event.position = app.camera.anchor()
+	event.pressed = true
+	app._input(event)
+	_key(KEY_P)
+	var tick: int = app.game.tick
+	app._process(0.1)
+	_check(app.hud.menu == "pause" and app.game.tick == tick, "P must pause during a wall drag")
+	event.pressed = false
+	app._input(event)
+	_check(app.orders.view.wall.is_empty() and app.game.player.forts.is_empty(), "Pausing discards the unfinished drag")
+	await _drawn()
+	await _press("save")
+	await _press("slot/2")
+	await _press("pause")
+	await _press("title")
+	await _press("leave_ok")
+	await _press("continue")
+	_check(app.game.tick == tick and not app.orders.busy() and app.game.player.forts.is_empty(),
+			"Continue must leave the discarded wall drag behind")

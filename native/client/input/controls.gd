@@ -187,7 +187,9 @@ func _click(event: InputEventMouseButton, app) -> void:
 func _key(event: InputEventKey, app) -> void:
 	var key := event.keycode
 	if _wall or (_selecting and _dragging):
-		if key == KEY_ESCAPE:
+		if key == KEY_P and app.orders is Commands:
+			app.action("pause")
+		elif key == KEY_ESCAPE:
 			app.orders.view.marquee = Rect2()
 			reset()
 		return
