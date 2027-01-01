@@ -43,6 +43,16 @@ godot --path native --script "$PWD/scripts/gallery.gd" -- show=factory styles=va
 
 The options are listed at the top of [the script](scripts/gallery.gd). On a machine without a display, run it under Xvfb. The [library suite](native/tests/library_test.gd) checks every file in both folders for sound geometry, size limits and motion that stops with the clock.
 
+## Preview a battle
+
+[field.gd](scripts/field.gd) stages a real Skirmish in situations that take a while to reach, such as a siege, a power cut or a scouted Union base, and photographs them. Each situation is a short function at the end of the script.
+
+```sh
+godot --path native --script "$PWD/scripts/field.gd" -- scene=siege zoom=0.97,2.4 at=-420,20 out=/tmp/siege.png
+```
+
+[benchmark-field.gd](scripts/benchmark-field.gd) times what drawing 120 buildings and 300 units costs in script, without a display. The [field suite](native/tests/field_test.gd) checks that the picture keeps to the fog, the clock and the simulation's ticks.
+
 ## Sharing work
 
 - Keep each commit focused, independently meaningful and runnable. Explain why a gameplay change helps the player.
