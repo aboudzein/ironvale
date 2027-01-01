@@ -15,7 +15,7 @@ const PULL := 3.4
 var _air: Air
 var _model: Node3D
 var _coat: Coat
-var _mark: MeshInstance3D
+var _mark: Ruin.Twin
 var _turret: Node3D
 var _rest: Transform3D
 var _fire: Array[Dictionary] = []
@@ -34,6 +34,10 @@ func setup(air: Air, model: Node3D, radius: float, rust: bool, clock: float, see
 	_seed = float(seed % 89)
 	_coat = Coat.new(model, 1.3, rust, 7.5, true)
 	_coat.strip(true)
+	# The hull already covers the ground its tracks could shade.
+	var gear := model.get_node_or_null("Gear") as GeometryInstance3D
+	if gear:
+		gear.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var at := model.position
 	var size := clampf(radius * 2.0, 0.6, 1.15)
 	_mark = Ruin.scorch(Vector2.ONE * size * 1.25)
@@ -62,7 +66,7 @@ func present(clock: float) -> bool:
 	_coat.wear(minf(1.0, 0.5 + age * 2.0), 0.0, 1.0, snappedf(1.0 - smoothstep(2.0, BURNS, age), 0.05))
 	var sunk := smoothstep(BURNS - 0.5, BURNS + SINKS, age)
 	_model.position.y = _foot - sunk * 0.42 + 0.10 * maxf(0.0, sin(minf(age / 0.34, 1.0) * PI))
-	_mark.set_instance_shader_parameter("strength", smoothstep(0.0, 0.4, age) * (1.0 - sunk) * 0.9)
+	_mark.tell(Color(smoothstep(0.0, 0.4, age) * (1.0 - sunk) * 0.9, 0, 0))
 	if _turret:
 		_toss(age)
 	return true

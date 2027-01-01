@@ -1,5 +1,5 @@
 extends MeshInstance3D
-## One of many alike. Every flag and every patch of shade under a building is a
+## One of many alike. Every flag, scorch mark and patch of shade on the ground is a
 ## node like any other: it can be moved, hidden or freed. But all twins in a world
 ## are drawn together, as rows of one call.
 ##
@@ -83,6 +83,13 @@ func _notification(what: int) -> void:
 		NOTIFICATION_TRANSFORM_CHANGED:
 			if _set:
 				_set.write(_row)
+
+
+## Change what its shader reads.
+func tell(value: Color) -> void:
+	mark = value
+	if _set:
+		_set.write(_row)
 
 
 ## Hide it for a while without touching `visible`, which belongs to animation.

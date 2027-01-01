@@ -11,6 +11,7 @@ const Coat = preload("res://client/models/coat.gd")
 const Cinder = preload("res://client/models/cinder.gd")
 const Collapse = preload("collapse.gd")
 const Kit = preload("kit.gd")
+const Twin = preload("res://client/models/twin.gd")
 const MARK = preload("mark.gdshader")
 const LASTS := 60.0
 const FADES := 8.0
@@ -26,7 +27,7 @@ var _coat: Coat
 var _heap_coat: Coat
 var _model: Node3D
 var _heap: Node3D
-var _mark: MeshInstance3D
+var _mark: Twin
 var _contact: Node3D
 var _smoke: Array[Dictionary] = []
 var _radius := 1.0
@@ -40,7 +41,7 @@ var _last := -1.0
 
 
 ## Burnt ground, shared with wrecks.
-static func scorch(size: Vector2) -> MeshInstance3D:
+static func scorch(size: Vector2) -> Twin:
 	if not _plane:
 		_plane = PlaneMesh.new()
 		_plane.size = Vector2.ONE
@@ -48,8 +49,8 @@ static func scorch(size: Vector2) -> MeshInstance3D:
 		_scorch.shader = MARK
 		_scorch.set_shader_parameter("grain", Coat.stock().get_shader_parameter("grain"))
 		_scorch.render_priority = -1
-		_plane.material = _scorch
-	var mark := MeshInstance3D.new()
+	var mark := Twin.new()
+	mark.material_override = _scorch
 	mark.name = "Scorch"
 	mark.mesh = _plane
 	mark.scale = Vector3(size.x, 1.0, size.y)
@@ -144,7 +145,7 @@ func present(clock: float) -> void:
 	_coat.fade(gone)
 	if _contact:
 		_contact.visible = fall < 0.6
-	_mark.set_instance_shader_parameter("strength", smoothstep(0.1, 0.9, fall) * (1.0 - smoothstep(LASTS - 3.0, LASTS, age)))
+	_mark.tell(Color(smoothstep(0.1, 0.9, fall) * (1.0 - smoothstep(LASTS - 3.0, LASTS, age)), 0, 0))
 
 
 func _embers(age: float) -> float:

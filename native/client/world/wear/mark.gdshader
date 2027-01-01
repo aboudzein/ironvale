@@ -2,10 +2,12 @@ shader_type spatial;
 render_mode unshaded, depth_draw_never, cull_disabled, shadows_disabled;
 // Burnt ground under a ruin or a wreck. One plane mesh, scaled to fit.
 uniform sampler2D grain : filter_linear_mipmap, repeat_enable;
-instance uniform float strength = 1.0;
+// twin.gd hands it over with each row.
+varying flat float strength;
 varying vec3 at;
 
 void vertex() {
+	strength = INSTANCE_CUSTOM.x;
 	at = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 }
 
