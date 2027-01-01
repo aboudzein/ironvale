@@ -1,13 +1,18 @@
 extends "res://game/recon.gd"
 ## There is no permanent Vanguard slot. All observers can disappear.
 var mobiles := []
+var _stations := {}
 var _seen_revision := -1
 var _seen_layout := -1
 var _visible_sites := []
 
 
 func reset(side, samples := PackedVector2Array()) -> void:
-	_clear_live()
+	# Observer IDs survive roster changes. A new squad must not force
+	# every building and vehicle on the map to repaint its sight circle.
+	full_refresh = revision == 0
+	changed_cells.clear()
+	var stations := {}
 	for b in side.buildings:
 		if not b.ready or b.stats.sight <= 0:
 			continue
@@ -16,12 +21,42 @@ func reset(side, samples := PackedVector2Array()) -> void:
 			reach += 35.0 * (b.level - 1) + 295.0 * (Terrain.regional_scale() - 1.0)
 		elif b.jobs.has("weapon") and not b.stats.has("spot"):
 			reach = maxf(reach, b.stats.range + 110)
-		_change(b.pos, reach)
+		stations[b.id] = Vector3(b.pos.x, b.pos.y, reach)
 	for i in side.outposts:
-		_change(Terrain.CAMPS[i], POST_RADIUS)
+		var p: Vector2 = Terrain.CAMPS[i]
+		stations[-1 - i] = Vector3(p.x, p.y, POST_RADIUS)
+	for id in _stations:
+		var old: Vector3 = _stations[id]
+		if not stations.has(id):
+			_change(Vector2.ZERO, -1, Vector2(old.x, old.y), old.z)
+	for id in stations:
+		var next: Vector3 = stations[id]
+		var old: Vector3 = _stations.get(id, Vector3(0, 0, -1))
+		if next != old:
+			_change(Vector2(next.x, next.y), next.z, Vector2(old.x, old.y), old.z)
+	_stations = stations
+	var previous := {}
+	for i in mobiles.size():
+		previous[mobiles[i].id] = i
+	var positions := PackedVector2Array()
+	var radii := PackedFloat64Array()
 	mobiles = side.units.filter(func(u): return not u.inside)
 	for i in mobiles.size():
-		_sync(i, mobiles[i].pos if samples.is_empty() else samples[i], mobiles[i].sight)
+		var u: Dictionary = mobiles[i]
+		var p: Vector2 = u.pos if samples.is_empty() else samples[i]
+		var j: int = previous.get(u.id, -1)
+		if j < 0:
+			_change(p, u.sight)
+		elif p != _positions[j] or u.sight != _radii[j]:
+			_change(p, u.sight, _positions[j], _radii[j])
+		previous.erase(u.id)
+		positions.append(p)
+		radii.append(u.sight)
+	for j in previous.values():
+		_change(Vector2.ZERO, -1, _positions[j], _radii[j])
+	_positions = positions
+	_radii = radii
+	_finish_changes()
 	revision += 1
 
 
