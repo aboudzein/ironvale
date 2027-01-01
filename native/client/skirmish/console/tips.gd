@@ -309,7 +309,7 @@ static func _project(c, id: String) -> void:
 		tag = "DONE"
 		blocks.append(["note", "It stays, even if the Lab falls.", h.MUTED])
 	elif b.project == id:
-		tag = "RUNNING"
+		tag = "RUNNING" if b.working else "STOPPED"
 		blocks.append(["note", "The work is lost if the Lab falls before it is done.", h.MUTED])
 	else:
 		var reason: String = c.side.researchable(b.id, id)

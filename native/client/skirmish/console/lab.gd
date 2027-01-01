@@ -96,7 +96,7 @@ static func _plate(c, r: Rect2, b: Dictionary, id: String, slot: int) -> void:
 		h.label("%s left" % Rulebook.seconds(left(b)) if b.working else "Stopped", x, foot, 12, h.WHITE, right-x, Sidebar.RIGHT, h.BODY)
 		return
 	if not open:
-		var tag: String = TAGS.get(reason, reason.to_upper().replace("REQUIRES ", "") if b.working else "THE LAB IS DARK")
+		var tag: String = TAGS.get(reason, reason.to_upper().replace("REQUIRES ", ""))
 		if not done:
 			Cards.padlock(h, Vector2(x+3, foot), h.GOLD)
 		h.label(tag, x + (0 if done else 11), foot, 12, h.GREEN if done else h.GOLD)
@@ -115,11 +115,18 @@ static func gauge(c, r: Rect2, b: Dictionary) -> void:
 	h.well(r)
 	var y := r.get_center().y - 0.5
 	if b.project == "":
-		var every: Array = keys(b)
-		var any := every.any(func(key): return c.side.researchable(b.id, key.get_slice("/", 1)) in ["", "Insufficient credits"])
-		h.label("PICK A PROJECT" if any else "NOTHING LEFT FOR THIS LAB", r.position.x, y, 14, h.GOLD if any else h.MUTED, r.size.x, Sidebar.CENTER)
+		var reasons := keys(b).map(func(key): return c.side.researchable(b.id, key.get_slice("/", 1)))
+		var any := "" in reasons or "Insufficient credits" in reasons
+		var text := "PICK A PROJECT" if any else "NOTHING LEFT FOR THIS LAB"
+		if not b.working:
+			text = b.why.to_upper()
+		elif not any and reasons.any(func(reason): return reason.begins_with("Requires level")):
+			text = "UPGRADE FOR MORE PROJECTS"
+		elif not any and "Another Lab is working on it" in reasons:
+			text = "RESEARCH IN ANOTHER LAB"
+		h.label(text, r.position.x, y, 14, h.GOLD if any else h.MUTED, r.size.x, Sidebar.CENTER)
 		return
 	h.draw_rect(Rect2(r.position + Vector2(1,1), Vector2((r.size.x-2) * b.research, r.size.y-2)), Color("2c5a66"))
 	h.draw_rect(Rect2(r.position.x+1, r.end.y-3, (r.size.x-2) * b.research, 2), h.CYAN)
 	h.label(Rulebook.Projects.spec(b.project).name.to_upper(), r.position.x+10, y, 15, h.WHITE)
-	h.label("%s left" % Rulebook.seconds(left(b)), r.position.x, y, 13, h.CYAN, r.size.x-10, Sidebar.RIGHT, h.BODY)
+	h.label("%s left" % Rulebook.seconds(left(b)) if b.working else "Stopped", r.position.x, y, 13, h.CYAN if b.working else h.RED, r.size.x-10, Sidebar.RIGHT, h.BODY)
