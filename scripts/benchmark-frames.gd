@@ -8,6 +8,10 @@ extends SceneTree
 ## Vertical sync is off, so a fast machine shows how much room is left. Keep the
 ## window visible. A covered window is slowed down by the system. Add frames=60
 ## for a quick try on a slow machine.
+##
+## With offscreen=1 it draws without needing a visible window, for a locked or
+## sleeping screen. Every frame is then read back, which waits for the graphics
+## card to finish and adds the time to copy a whole picture. A real frame costs less.
 const Camera = preload("res://client/input/camera.gd")
 const Commands = preload("res://client/skirmish/commands.gd")
 const Field = preload("res://client/skirmish/field.gd")
@@ -16,6 +20,7 @@ const Stage = preload("res://tests/support/stage.gd")
 const WARM := 90
 const VIEWS := {"normal": 0.97, "close": 2.2, "far": 0.3}
 var _frames := 600
+var _offscreen := false
 
 
 class Packs extends RefCounted:
@@ -29,13 +34,17 @@ func _initialize() -> void:
 	for argument in OS.get_cmdline_user_args():
 		if argument.begins_with("frames="):
 			_frames = maxi(1, argument.trim_prefix("frames=").to_int())
+		_offscreen = _offscreen or argument == "offscreen=1"
 	_run.call_deferred()
 
 
 func _run() -> void:
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 	Engine.max_fps = 0
-	print("%s, %s, %d x %d" % [RenderingServer.get_video_adapter_name(), OS.get_processor_name(), root.size.x, root.size.y])
+	if _offscreen:
+		RenderingServer.render_loop_enabled = false
+	print("%s, %s, %d x %d%s" % [RenderingServer.get_video_adapter_name(), OS.get_processor_name(), root.size.x, root.size.y,
+		", offscreen" if _offscreen else ""])
 	print("%-22s %8s %8s %8s %8s %8s" % ["milliseconds a frame", "median", "95%", "worst", "script", "fps"])
 	for war: bool in [false, true]:
 		for label: String in VIEWS:
@@ -65,8 +74,12 @@ func _measure(label: String, war: bool, zoom: float, sidebar: bool) -> void:
 	var frames := PackedFloat64Array()
 	var script := PackedFloat64Array()
 	var last := Time.get_ticks_usec()
-	for i in WARM + _frames:
+	var warm := mini(WARM, _frames)
+	for i in warm + _frames:
 		await process_frame
+		if _offscreen:
+			RenderingServer.force_draw(false)
+			assert(root.get_texture().get_image().get_width() > 0)
 		var now := Time.get_ticks_usec()
 		var passed := (now - last) / 1000.0
 		last = now
@@ -79,7 +92,7 @@ func _measure(label: String, war: bool, zoom: float, sidebar: bool) -> void:
 		field.present(orders.view, events, step)
 		hud.fog_texture = field.shroud.texture
 		hud.queue_redraw()
-		if i >= WARM:
+		if i >= warm:
 			frames.append(passed)
 			script.append((Time.get_ticks_usec() - now) / 1000.0)
 	frames.sort()
