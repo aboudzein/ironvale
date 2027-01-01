@@ -15,10 +15,7 @@ static func valid(sea: Variant) -> bool:
 	for kind in SITES:
 		if sea.has(kind) and (not sea[kind] is Vector2 or not Terrain.inside(sea[kind])):
 			return false
-	for key in ["sighted"]:
-		if not sea.get(key, false) is bool:
-			return false
-	return sea.get("survey", 0) is int
+	return sea.get("sighted", false) is bool and sea.get("survey", 0) is int
 
 
 static func _site(s, state: Dictionary, kind: String) -> Vector2:
@@ -123,6 +120,8 @@ static func train(s, by_kind: Dictionary, counts: Dictionary, state: Dictionary)
 	if not dock.working or dock.queue:
 		return 0
 	var goals := {"boat": 1}
+	if state.limit > 8 and state.goal and (state.style == "shadow" or state.failed or state.counter) and sea.get("landings", 0) < 2:
+		goals.lander = 1
 	if sea.get("sighted") or s.scouted.values().any(func(b): return b.kind == "offshore"):
 		goals.submarine = 1
 	if state.limit > 8:

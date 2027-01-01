@@ -231,6 +231,8 @@ func _dispatch(s) -> void:
 	var ids := []
 	for u in s.units:
 		if u.id in order.ids and not u.inside and not u.retreating and not u.refitting:
+			if u.id in state.get("sea", {}).get("troops", []):
+				continue
 			if order.target and u.kind == "flaktrack":
 				# A Track cannot fire at a ground target. Sending one
 				# mixed attack order would turn away the entire group.
@@ -434,6 +436,8 @@ func _field(g, s) -> void:
 	var scouts := []
 	var defenders := []
 	for u in s.units:
+		if u.id in state.get("sea", {}).get("troops", []):
+			continue
 		if u.layer != "ground" or u.kind == "operator" or u.inside or u.retreating or u.refitting or u.order.type == "enter":
 			continue
 		available.append(u.id)

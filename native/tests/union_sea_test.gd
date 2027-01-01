@@ -10,6 +10,7 @@ func _initialize() -> void:
 	_starts()
 	_ports()
 	_warnings()
+	_union_crossing()
 	print("Union sea: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
 
@@ -79,3 +80,44 @@ func _warnings() -> void:
 		report["in"] -= 1
 		check(ai.next_attack() == report, "Keep the announced hull and target")
 	check(hull.order.type == "attack" and hull.order.target == rig.id, "The promised submarine sails")
+
+
+func _union_crossing() -> void:
+	Terrain.use_map(Terrain.decode(Bay.data))
+	var g := Game.new({"style": "shadow", "rival_size": "medium"})
+	var s = g.rival
+	var ai: Commander = s.commander
+	var hq := g.find(g.player.hq)
+	Fog.remember(s, hq)
+	var craft := g.spawn(s, "lander", EAST + Vector2.LEFT * 190)
+	var ids := []
+	for i in 4:
+		ids.append(g.spawn(s, "siege", ai.state.plan.apron).id)
+	g.refresh(s, true)
+	ai.state.sea = {"shipyard": EAST}
+	g.player.declare_war()
+	for i in 55:
+		g.update(1)
+		if ai.next_attack().get("by") == "sea":
+			break
+	var report := ai.next_attack()
+	check(report.get("by") == "sea" and report.get("size") == 1 and report.get("in") == 20 \
+			and report.get("target") == hq.id and craft.aboard.size() == 4, "Announce one loaded craft, not five units")
+	if report.get("by") != "sea":
+		return
+	g.update(23)
+	check(craft.order.type == "unload" and craft.moving, "Cross after twenty seconds")
+	var saved := Save.capture(g)
+	var twin := Save.restore(bytes_to_var(var_to_bytes(saved)), func(_g, _s): return Commander.new())
+	check(twin != null and twin.rival.commander.next_attack() == ai.next_attack(), "Save a crossing")
+	if not twin:
+		return
+	for i in 45:
+		g.update(1)
+		twin.update(1)
+		if ai.state.sea.has("ashore"):
+			break
+	check(craft.aboard.is_empty() and ids.all(func(id):
+		var u := g.find(id)
+		return u and not u.inside and u.order.target == hq.id), "All four walk off and press the announced target")
+	check(Save.capture(g) == Save.capture(twin), "The restored landing follows the same orders")

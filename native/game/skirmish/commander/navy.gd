@@ -2,6 +2,7 @@ extends RefCounted
 ## The fleet shares the warning channel with the army and the wing.
 ## Local patrols are defensive. Every ordered attack reserves specific
 ## hulls, and a lost target cancels the sortie instead of redirecting it.
+const Landing = preload("landing.gd")
 const Ports = preload("ports.gd")
 const Terrain = preload("res://game/terrain.gd")
 const NOTICE := 20
@@ -12,7 +13,7 @@ static func valid(sea: Dictionary) -> bool:
 		if not sea.get(key, 0) is int:
 			return false
 	if not sea.has("mission"):
-		return true
+		return Landing.valid(sea)
 	var m: Variant = sea.mission
 	if not m is Dictionary or not m.get("ids") is Array or not m.ids \
 			or not m.get("target") is int or m.target <= 0 or not m.get("pos") is Vector2 or not Terrain.inside(m.pos) \
@@ -23,7 +24,7 @@ static func valid(sea: Dictionary) -> bool:
 	for id in m.ids:
 		if not id is int or id <= 0 or m.ids.count(id) != 1:
 			return false
-	return true
+	return Landing.valid(sea)
 
 
 static func pending(state: Dictionary) -> bool:
@@ -81,9 +82,12 @@ static func _contact(s, id: int) -> Dictionary:
 static func step(s, state: Dictionary) -> void:
 	var sea: Dictionary = state.sea
 	var now: int = s.game.tick
+	Landing.prepare(s, state)
 	if sea.has("mission"):
 		var m: Dictionary = sea.mission
 		if not m["in"]:
+			if m.has("beach"):
+				return
 			m.ids = m.ids.filter(func(id): return s.ships.any(func(u):
 				return u.id == id and u.order.type == "attack" and u.order.target == m.target))
 			if m.ids:
@@ -98,14 +102,22 @@ static func step(s, state: Dictionary) -> void:
 		m.pos = contact.pos
 		m["in"] -= 1
 		if not m["in"]:
-			if s.attack(m.ids, m.target) == "":
+			var result: String = s.unload(sea.craft, m.beach) if m.has("beach") else s.attack(m.ids, m.target)
+			if result == "":
 				sea.launched = now
+				if m.has("beach"):
+					sea.landings = sea.get("landings", 0) + 1
 			else:
 				sea.erase("mission")
 			sea.retry = now + 1800
 		return
 	if not s.ships or s.game.phase != "combat" or now < sea.get("retry", 0) or state.has("countdown") \
 			or state.launched == now or state.air.get("launched") == now or state.air.get("flight", {}).get("in", 0):
+		return
+	if Landing.ready(s, state):
+		var goal: Dictionary = s.scouted[state.goal]
+		sea.mission = {"ids": [sea.craft], "target": goal.id, "pos": goal.pos, "in": NOTICE,
+			"beach": Landing.beach(s, goal.pos)}
 		return
 	for u in s.ships:
 		if u.kind not in ["submarine", "frigate"] or not _ready(u):

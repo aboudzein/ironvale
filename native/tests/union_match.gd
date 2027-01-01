@@ -103,7 +103,15 @@ class Timed:
 		elif st.get("sea", {}).get("launched") == g.tick:
 			by = "sea"
 			for ship in s.ships:
-				if ship.order.type == "attack":
+				if ship.order.type == "unload":
+					# The landing order names the beach. The headquarters
+					# behind it is the objective for the four passengers.
+					target = st.goal
+					if ship.aboard.size() != 4 or Terrain.distance(ship.order.pos, st.sea.mission.beach) > 450:
+						audit_ok = false
+					print("CROSSING ", s.id, " ", g.tick, " ", ship.id, " ", ship.aboard, " to ", ship.order.pos)
+					size += 1
+				elif ship.order.type == "attack":
 					if target and target != ship.order.target:
 						audit_ok = false
 					target = ship.order.target
