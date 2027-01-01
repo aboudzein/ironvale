@@ -4,6 +4,7 @@ render_mode depth_draw_never, cull_disabled, diffuse_lambert, specular_disabled;
 // building, falling to 0 past its edge. Neighbouring fields add up, so lots
 // that stand close join into a single yard with straight, shared slabs.
 //   r  paved ground    g  traffic in front of working doors    b  wear
+//   a  how much of it is the Union's
 uniform sampler2D mask : filter_linear, repeat_disable;
 uniform sampler2D grain : filter_linear_mipmap, repeat_enable;
 uniform vec2 extent = vec2(1.0);
@@ -22,6 +23,10 @@ float chance(vec2 cell) {
 
 void fragment() {
 	vec4 yard = texture(mask, at / extent);
+	// Both sides' slabs can span the same ground. Each only draws its own.
+	if ((yard.a > 0.5) != cinder) {
+		discard;
+	}
 	float broad = texture(grain, at * 0.13).r;
 	float rough = texture(grain, at * 0.62 + 0.3).r;
 	float fine = texture(grain, at * 1.9).g;

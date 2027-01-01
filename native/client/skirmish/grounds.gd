@@ -34,6 +34,8 @@ var _cells := Vector2i.ONE
 var _yard := PackedFloat32Array()
 var _traffic := PackedFloat32Array()
 var _wear := PackedFloat32Array()
+# The Union's share of the yard, so each side's slab only covers its own.
+var _union := PackedFloat32Array()
 var _stamped := {}
 var _dirty := Rect2i()
 var _slabs := {}
@@ -48,7 +50,8 @@ func setup(cover: Array) -> void:
 	_yard.resize(_cells.x * _cells.y)
 	_traffic.resize(_cells.x * _cells.y)
 	_wear.resize(_cells.x * _cells.y)
-	_mask = Image.create_empty(_cells.x, _cells.y, false, Image.FORMAT_RGB8)
+	_union.resize(_cells.x * _cells.y)
+	_mask = Image.create_empty(_cells.x, _cells.y, false, Image.FORMAT_RGBA8)
 	_texture = ImageTexture.create_from_image(_mask)
 	add_child(_streets)
 	_streets.index_cover(cover)
@@ -103,6 +106,7 @@ func _stamp(lot: Dictionary, amount: float) -> void:
 	var c := cos(Arsenal.YAW)
 	var s := sin(Arsenal.YAW)
 	var doors: bool = lot.get("doors", false)
+	var union: bool = lot.style == "cinder"
 	for y in range(low.y, high.y + 1):
 		var dz := (y + 0.5) / DETAIL - at.z
 		for x in range(low.x, high.x + 1):
@@ -116,6 +120,8 @@ func _stamp(lot: Dictionary, amount: float) -> void:
 			var i := y * _cells.x + x
 			var near := 1.0 - smoothstep(0.0, reach, d)
 			_yard[i] += amount * near
+			if union:
+				_union[i] += amount * near
 			_wear[i] += amount * near * 0.5
 			if doors:
 				# A fan of traffic opens out from the working side.
@@ -130,7 +136,7 @@ func _upload() -> void:
 	if not _dirty.has_area():
 		return
 	var patch := PackedByteArray()
-	patch.resize(_dirty.size.x * _dirty.size.y * 3)
+	patch.resize(_dirty.size.x * _dirty.size.y * 4)
 	var slot := 0
 	for y in range(_dirty.position.y, _dirty.end.y):
 		for x in range(_dirty.position.x, _dirty.end.x):
@@ -138,8 +144,9 @@ func _upload() -> void:
 			patch[slot] = clampi(roundi(_yard[i] * 255.0), 0, 255)
 			patch[slot + 1] = clampi(roundi(_traffic[i] * 255.0), 0, 255)
 			patch[slot + 2] = clampi(roundi(_wear[i] * 255.0), 0, 255)
-			slot += 3
-	var tile := Image.create_from_data(_dirty.size.x, _dirty.size.y, false, Image.FORMAT_RGB8, patch)
+			patch[slot + 3] = clampi(roundi(_union[i] / maxf(_yard[i], 0.001) * 255.0), 0, 255)
+			slot += 4
+	var tile := Image.create_from_data(_dirty.size.x, _dirty.size.y, false, Image.FORMAT_RGBA8, patch)
 	_mask.blit_rect(tile, Rect2i(Vector2i.ZERO, _dirty.size), _dirty.position)
 	_texture.update(_mask)
 	_dirty = Rect2i()
