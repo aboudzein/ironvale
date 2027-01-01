@@ -1,5 +1,5 @@
 extends RefCounted
-## Version 2 keeps decisions, not generated weapons, navigation or field
+## Version 3 keeps decisions, not generated weapons, navigation or field
 ## indexes. A commander supplies snapshot() -> Dictionary and restore(data)
 ## -> bool. Pass restore a factory Callable(game, side) returning a NEW
 ## commander. Never reuse a live commander for a candidate save.
@@ -10,15 +10,19 @@ const Terrain = preload("res://game/terrain.gd")
 const Buildings = preload("res://game/catalogs/structures.gd")
 const Units = preload("res://game/catalogs/units.gd")
 const Wall = preload("jobs/wall.gd")
-const VERSION := 2
+const Upgrades = preload("upgrades.gd")
+const Research = preload("jobs/research.gd")
+const VERSION := 3
+const VERSIONS := [2, VERSION]
 const BASE := ["id", "kind", "owner", "pos", "angle", "level", "hp", "mending", "cooldown"]
 const BUILDING := BASE + ["ready", "work", "raising", "on", "wait", "charge", "queue",
-	"progress", "garrison", "open", "repair_requested", "auto_repair", "rally", "retry", "truck", "lost"]
+	"progress", "garrison", "open", "repair_requested", "auto_repair", "rally", "retry", "truck", "lost",
+	"project", "research", "finished", "trade", "freight"]
 const UNIT := BASE + ["aim", "moving", "path", "destination", "post", "inside", "order",
 	"refitting", "refit_progress", "retreating", "slow", "breach", "chasing", "route_revision"]
 const SIDE := ["credits", "alloy", "earned", "per_minute", "tax_remainder", "history", "deposits",
-	"outposts", "scouted", "projects", "strike_ticks", "recovery", "lost"]
-const TRUCK := ["id", "owner", "home", "level", "hp", "slow", "rig"]
+	"outposts", "scouted", "projects", "strike_ticks", "recovery", "lost", "hackers", "traced", "researched", "flows"]
+const TRUCK := ["id", "kind", "owner", "home", "level", "hp", "slow", "rig"]
 
 
 static func _pick(record, keys: Array) -> Dictionary:
@@ -42,6 +46,9 @@ static func capture(g: Game) -> Dictionary:
 	}
 	for s in g.sides:
 		var row := _pick(s, SIDE)
+		row.scouted = {}
+		for id in s.scouted:
+			row.scouted[id] = Upgrades.memory(s.scouted[id])
 		row.orders = s.orders.snapshot()
 		row.explored = s.intel.explored()
 		row.samples = s.intel.samples()
@@ -67,7 +74,7 @@ static func capture(g: Game) -> Dictionary:
 
 
 static func header(d: Dictionary) -> bool:
-	if d.get("version") != VERSION or d.get("mode") != "skirmish" or d.get("phase") not in ["prep", "combat"]:
+	if not d.get("version") is int or d.version not in VERSIONS or d.get("mode") != "skirmish" or d.get("phase") not in ["prep", "combat"]:
 		return false
 	if not d.get("map_id") is String or not d.get("map_digest") is String or d.map_digest.length() != 64:
 		return false
@@ -96,6 +103,8 @@ static func restore(data: Dictionary, make_commander := Callable()) -> Game:
 	if not header(data) or data.map_id != Terrain.current.id or data.map_digest != Terrain.current.digest:
 		return null
 	var d := data.duplicate(true)
+	if d.version == 2 and not Upgrades.two_to_three(d):
+		return null
 	var g := Game.new(d.config, Rules.IDLE, true)
 	g.phase = d.phase
 	g.tick = d.tick
@@ -249,7 +258,7 @@ static func _trucks(g: Game, d: Dictionary) -> bool:
 		last = row.id
 		g._next_id = last
 		var s := g.side(row.owner)
-		var t := {"kind": "truck", "max_hp": 150, "radius": 30.0, "armor": "light"}
+		var t := {"max_hp": 150, "radius": 30.0, "armor": "light"}
 		t.merge(row)
 		g.fleet._sync(t)
 		if t.ore != Rules.IDLE:
@@ -258,6 +267,9 @@ static func _trucks(g: Game, d: Dictionary) -> bool:
 				return false
 		g.register(s, t, g.trucks, s.trucks)
 	for b in g.structures:
+		for id in b.freight:
+			if g.find(id).get("home") != b.id:
+				return false
 		if b.truck and g.find(b.truck).get("home") != b.id:
 			return false
 		if b.ready and b.jobs.has("truck") and not b.truck and not b.lost and not d.dirty:
@@ -271,6 +283,19 @@ static func _side(g: Game, s, data: Dictionary) -> bool:
 	for key in SIDE:
 		if typeof(data.get(key)) != typeof(s.get(key)):
 			return false
+	if not Research.valid(data.researched) or data.hackers or data.traced:
+		return false
+	if data.flows.size() != s.flows.size():
+		return false
+	for key in s.flows:
+		if not Check.integer(data.flows.get(key)):
+			return false
+	var started: Array = data.researched.duplicate()
+	for b in s.buildings:
+		if b.project:
+			if b.project in started:
+				return false
+			started.append(b.project)
 	for kind in data.lost:
 		if not kind is String or not Check.integer(data.lost[kind], 1, g._next_id):
 			return false
@@ -293,14 +318,7 @@ static func _side(g: Game, s, data: Dictionary) -> bool:
 	for id in data.scouted:
 		var b: Variant = data.scouted[id]
 		if not Check.integer(id, 1) or not Check.record(b, 0, g._next_id) or b.id != id or b.owner == s.id \
-				or Buildings.spec(b.kind).is_empty() or b.get("stats") != Buildings.stats(b.kind, b.level) \
-				or not Check.integer(b.get("hp"), 1, b.stats.health):
-			return false
-		var template := g.find(s.hq)
-		var spec := Buildings.spec(b.kind)
-		if b.size() != template.size() or not Check.fields(b, template, template.keys()) \
-				or b.jobs != spec.jobs or b.radius != spec.radius or b.max_hp != b.stats.health \
-				or b.style != ("vale" if b.owner == "player" else "cinder") or not Check.building(b, b):
+				or not _remembered(b, g.find(s.hq)):
 			return false
 	if not s.orders.restore(data.get("orders")) or not _projects(g, s, data.projects):
 		return false
@@ -343,3 +361,29 @@ static func _projects(g: Game, s, projects: Array) -> bool:
 		if (b.raising > 0) != seen.has(b.id):
 			return false
 	return true
+
+
+# A sighting records the observed state. Rules, including pack weapons and
+# the value of each paid level, always come from the installed catalogs.
+static func _remembered(b: Dictionary, template: Dictionary) -> bool:
+	var spec := Buildings.spec(b.kind)
+	if not spec or not Check.integer(b.get("hp"), 1):
+		return false
+	for key in Upgrades.DERIVED:
+		if b.has(key):
+			return false
+	b.jobs = spec.jobs
+	b.stats = Buildings.stats(b.kind, b.level)
+	b.max_hp = b.stats.health
+	b.hp = mini(b.hp, b.max_hp)
+	b.group = spec.get("group", "production")
+	b.radius = spec.radius
+	b.breaches = []
+	b.spell = {}
+	b.spent = 0
+	if b.size() != template.size() or not Check.fields(b, template, template.keys()):
+		return false
+	if b.ready:
+		for level in range(1, b.level + 1):
+			b.spent += Buildings.price(b.kind, level)
+	return b.style == ("vale" if b.owner == "player" else "cinder") and Check.building(b, b)

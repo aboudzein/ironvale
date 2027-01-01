@@ -12,6 +12,7 @@ const Builders = preload("jobs/builders.gd")
 const Power = preload("jobs/power.gd")
 const Wall = preload("jobs/wall.gd")
 const Refit = preload("refit.gd")
+const Research = preload("jobs/research.gd")
 const Capture = preload("capture.gd")
 const Mend = preload("jobs/mend.gd")
 const Garrison = preload("jobs/garrison.gd")
@@ -40,6 +41,7 @@ var structures := []
 var gate_walls := {}
 var units := []
 var trucks := []
+var hackers := []
 var ruins := []
 var shots := []
 var shooters := []
@@ -162,6 +164,8 @@ func structure(s: Faction, kind: String, pos: Vector2, angle := 0.0, ready := tr
 		"rally": Rules.IDLE, "mending": false, "style": "vale" if s == player else "cinder",
 		"fort": kind in ["wall", "gate"], "slots": Wall.slots(kind, pos, angle),
 		"retry": 0, "truck": 0, "lost": false,
+		"breaches": [], "spell": {}, "project": "", "research": 0.0, "finished": [],
+		"trade": "hold", "freight": [],
 	}
 	register(s, b, structures, s.buildings)
 	if b.jobs.has("weapon"):
@@ -257,7 +261,11 @@ func remove(record: Dictionary) -> void:
 				s.projects.erase(line)
 		if record.truck:
 			remove(find(record.truck))
+		for id in record.freight.duplicate():
+			remove(find(id))
 	elif record.has("home"):
+		if record.kind == "freight" and find(record.home):
+			find(record.home).freight.erase(record.id)
 		trucks.erase(record)
 		s.trucks.erase(record)
 	else:
@@ -327,6 +335,8 @@ func _step() -> void:
 	for b in structures:
 		if not b.queue.is_empty():
 			Produce.step(self, b)
+		if b.project:
+			Research.step(self, b)
 	var arrivals := []
 	var breaches := {}
 	for u in units:

@@ -7,6 +7,8 @@ const Rules = preload("res://game/rules.gd")
 const Routes = preload("routes.gd")
 const Haul = preload("res://game/haul_routes.gd")
 const Damage = preload("damage.gd")
+const Research = preload("jobs/research.gd")
+const Trade = preload("jobs/trade.gd")
 const OWNERS := ["player", "rival"]
 const ORDERS := ["hold", "move", "attack", "guard", "enter", "mend", "capture", "repair"]
 
@@ -48,6 +50,12 @@ static func fields(row: Dictionary, template: Dictionary, keys: Array) -> bool:
 
 
 static func building(row: Dictionary, b: Dictionary) -> bool:
+	if not Research.valid_lab(row, b) or row.trade not in Trade.MODES:
+		return false
+	if (row.trade != "hold" or row.freight) and (not row.ready or not b.jobs.has("trade")):
+		return false
+	if row.freight.size() > b.stats.get("trucks", 0) or not ids(row.freight, 2147483647):
+		return false
 	if not integer(row.hp, 1, b.max_hp) or not number(row.work, 0, 1) or not integer(row.charge, 0, b.stats.shield):
 		return false
 	if not number(row.cooldown, 0, b.stats.interval) or not number(row.open, 0, 1) or not integer(row.retry, 0, 15):
@@ -117,7 +125,12 @@ static func truck(t: Variant, g, last: int, next_id: int) -> bool:
 	if not t is Dictionary or not integer(t.get("id"), last + 1, next_id - 1) or not integer(t.get("home"), 1):
 		return false
 	var b: Dictionary = g.find(t.home)
-	if not b.has("truck") or b.truck != t.id or b.owner != t.get("owner") or not integer(t.get("hp"), 1, 150):
+	if not b.has("truck") or b.owner != t.get("owner") or not integer(t.get("hp"), 1, 150):
+		return false
+	if t.get("kind") == "freight":
+		if t.id not in b.freight or not t.get("rig") is Dictionary or t.rig.get("state") != "idle":
+			return false
+	elif t.get("kind") != "truck" or b.truck != t.id:
 		return false
 	if not number(t.get("slow"), 0, 0.85) or not t.get("rig") is Dictionary or not integer(t.get("level"), 1, 3):
 		return false

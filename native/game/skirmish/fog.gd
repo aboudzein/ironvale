@@ -88,9 +88,15 @@ func observe(side, enemy, layout: int) -> void:
 			if visible(side.scouted[id].pos) and side.game.find(id).is_empty():
 				side.scouted.erase(id)
 	for b in _visible_sites:
-		# Rules and stats are immutable per level. Only live collections
-		# need a new copy while a structure stays in sight.
-		var copy: Dictionary = b.duplicate()
-		for key in ["queue", "progress", "garrison", "links"]:
-			copy[key] = b[key].duplicate()
-		side.scouted[b.id] = copy
+		remember(side, b)
+
+
+# Rules and stats are immutable per level. Snapshot the live collections,
+# without disclosing the defending side's list of intruders.
+static func remember(side, b: Dictionary) -> void:
+	var copy := b.duplicate()
+	for key in ["queue", "progress", "garrison", "links", "finished", "freight"]:
+		copy[key] = b[key].duplicate()
+	copy.breaches = []
+	copy.spell = {}
+	side.scouted[b.id] = copy

@@ -58,7 +58,7 @@ func list_slots() -> Array[Dictionary]:
 		else:
 			entry.mode = "No Rush" if data.get("no_rush", true) else "Classic"
 		entry.phase = data.get("phase", "prep")
-		if data.version == Save.VERSION:
+		if data.version in Save.VERSIONS:
 			entry.time = data.tick * Skirmish.TICK
 			entry.credits = data.player.credits
 			for b in data.structures:
@@ -83,7 +83,7 @@ func _valid_header(data: Dictionary) -> bool:
 			return false
 	if data.has("map_name") and (not data.map_name is String or data.map_name.is_empty() or data.map_name.length() > 40):
 		return false
-	if data.get("version") == Save.VERSION:
+	if data.get("version") in Save.VERSIONS:
 		if not Save.header(data):
 			return false
 		for b in data.structures:
@@ -178,7 +178,7 @@ func _read(file: String) -> Dictionary:
 	if trailer == CHECKSUM_BYTES and _checksum(bytes) != input.get_buffer(CHECKSUM_BYTES):
 		return {}
 	var value: Variant = bytes_to_var(bytes)
-	if not value is Dictionary or (value.get("version") == Save.VERSION and trailer != CHECKSUM_BYTES):
+	if not value is Dictionary or (value.get("version") in Save.VERSIONS and trailer != CHECKSUM_BYTES):
 		return {}
 	return value
 
@@ -207,7 +207,7 @@ func resume_match(extras: Dictionary, catalog := Maps.new(), slot := 0, make_com
 	var before := Terrain.current
 	Terrain.use_map(item)
 	var restored: RefCounted
-	if data.version == Save.VERSION:
+	if data.version in Save.VERSIONS:
 		var previous := Buildings.use_packs(extras)
 		restored = Save.restore(data, make_commander)
 		if not restored:

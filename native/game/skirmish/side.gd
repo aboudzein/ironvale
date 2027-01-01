@@ -3,6 +3,9 @@ extends RefCounted
 ## tick(game, side). Use side.intel, side.detected and side.scouted for
 ## reconnaissance, and the commands here for every order.
 const Rules = preload("res://game/rules.gd")
+const Projects = preload("res://game/catalogs/projects.gd")
+const Research = preload("jobs/research.gd")
+const Trade = preload("jobs/trade.gd")
 const Refit = preload("refit.gd")
 const Capture = preload("capture.gd")
 const Mend = preload("jobs/mend.gd")
@@ -47,6 +50,10 @@ var commander
 var buildings := []
 var units := []
 var trucks := []
+var hackers := []
+var traced := {}
+var researched := []
+var flows := {"siphoned": 0, "stolen": 0, "sold": 0, "bought": 0}
 var forts := []
 var active := []
 var projects := []
@@ -137,7 +144,7 @@ func sell(site: int) -> String:
 	var b := _building(site)
 	if not b or site == hq:
 		return "Choose a building other than headquarters"
-	if b.raising or not b.queue.is_empty() or not b.garrison.is_empty():
+	if b.raising or b.project or not b.queue.is_empty() or not b.garrison.is_empty():
 		return "Cancel work and empty the building first"
 	if b.working and b.stats.has("crew") and crew_total - b.stats.crew < crew_used:
 		return "Provide housing for the displaced crew first"
@@ -246,3 +253,23 @@ func refit_cost(unit: int) -> Dictionary:
 
 func refit(unit: int) -> String:
 	return Refit.begin(game, self, game.find(unit))
+
+
+func researchable(lab: int, project: String) -> String:
+	return Research.problem(self, _building(lab), project)
+
+
+func research(lab: int, project: String) -> String:
+	return Research.begin(self, _building(lab), project)
+
+
+func abandon(lab: int) -> String:
+	return Research.abandon(self, _building(lab))
+
+
+func boost(project: String) -> float:
+	return Projects.spec(project).factor if project in researched else 1.0
+
+
+func trade(terminal: int, mode: String) -> String:
+	return Trade.change(_building(terminal), mode)

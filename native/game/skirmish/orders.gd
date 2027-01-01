@@ -7,9 +7,12 @@ const Units = preload("res://game/catalogs/units.gd")
 const Terrain = preload("res://game/terrain.gd")
 const Builders = preload("jobs/builders.gd")
 const Wall = preload("jobs/wall.gd")
+const Projects = preload("res://game/catalogs/projects.gd")
+const Research = preload("jobs/research.gd")
 const FLAGS := ["enabled", "repair", "rebuild", "replace", "fill"]
 const FIELDS := ["enabled", "reserve", "alloy", "priority", "targets", "levels", "plans",
-	"rally", "rebuild", "repair", "retreat", "replace", "fill", "cuts", "last", "ticks"]
+	"rally", "rebuild", "repair", "retreat", "replace", "fill", "cuts", "last", "ticks",
+	"hackers", "watch", "guard", "strike", "siphon", "stock", "projects"]
 var _owner: WeakRef
 var side:
 	get: return _owner.get_ref()
@@ -29,6 +32,13 @@ var fill := false
 var cuts := Rules.CUTS.duplicate()
 var last := ""
 var ticks := 0
+var hackers := 0
+var watch := false
+var guard := false
+var strike := false
+var siphon := 0
+var stock := [10, 30]
+var projects := []
 
 
 func _init(owner) -> void:
@@ -52,7 +62,24 @@ func change(command: String) -> String:
 		key = ""
 	if action == "bunkers":
 		action = "fill"
-	if action in FLAGS and key in ["", "on", "off"]:
+	if action == "hack" and parts.size() == 3 and key in ["watch", "guard", "strike"]:
+		set(key, not get(key))
+	elif action == "hack" and parts.size() == 4 and key in ["count", "siphon"] and parts[3].is_valid_int():
+		if key == "count":
+			hackers = clampi(int(parts[3]), 0, 12)
+		else:
+			siphon = clampi(int(parts[3]), 0, 5000)
+	elif action == "stock" and parts.size() == 4 and key in ["low", "high"] and parts[3].is_valid_int():
+		var n := clampi(int(parts[3]), 0, 500)
+		if (key == "low" and n + 10 > stock[1]) or (key == "high" and n < stock[0] + 10):
+			return "Leave room for a load of 10 alloy"
+		stock[0 if key == "low" else 1] = n
+	elif action == "project" and parts.size() == 3 and Projects.spec(key):
+		if key in projects:
+			projects.erase(key)
+		else:
+			projects.append(key)
+	elif action in FLAGS and key in ["", "on", "off"]:
 		set(action, not get(action) if key == "" else key == "on")
 	elif action == "undo":
 		if plans.is_empty():
@@ -318,12 +345,35 @@ func report() -> Dictionary:
 		reason = "Standing orders paused"
 	result.reason = reason
 	result.why = reason
+	result.notes = _notes()
 	result.bunkers = fill
 	result.marked = result.plans
 	for site in result.marked:
 		site.why = _issue(site)
 	result.plans = plans.size()
 	return result
+
+
+func _notes() -> Dictionary:
+	var notes := {"hackers": "", "watch": "", "guard": "", "strike": "", "siphon": "", "stock": "", "projects": ""}
+	if hackers:
+		notes.hackers = "%d of %d seats filled" % [side.hackers.filter(func(h): return h.seat != 0).size(), hackers]
+	for key in ["watch", "guard", "strike", "siphon"]:
+		if not get(key):
+			continue
+		var op: String = {"watch": "investigate", "guard": "defend", "strike": "blackout", "siphon": "siphon"}[key]
+		notes[key] = "Waiting for a hacker" if enabled else "Standing orders paused"
+		for h in side.hackers:
+			if h.op == op:
+				notes[key] = "Breaking in" if h.state == "breaking" else "Connected"
+				break
+	if side.buildings.any(func(b): return b.trade == "auto"):
+		notes.stock = "Keep %d to %d alloy" % stock
+	for project in projects:
+		if project not in side.researched:
+			notes.projects = "Next is " + Projects.spec(project).name
+			break
+	return notes
 
 
 func restore(data: Variant) -> bool:
@@ -335,6 +385,11 @@ func restore(data: Variant) -> bool:
 	for key in ["reserve", "alloy", "retreat", "ticks"]:
 		if data[key] < 0 or data[key] > {"reserve": 10000, "alloy": 500, "retreat": 80, "ticks": 59}[key]:
 			return false
+	if data.hackers < 0 or data.hackers > 12 or data.siphon < 0 or data.siphon > 5000 or not Research.valid(data.projects):
+		return false
+	if data.stock.size() != 2 or not data.stock[0] is int or not data.stock[1] is int \
+			or data.stock[0] < 0 or data.stock[1] > 500 or data.stock[1] < data.stock[0] + 10:
+		return false
 	if data.priority not in ["army", "city"] or data.cuts.size() != Rules.CUTS.size():
 		return false
 	for group in Rules.CUTS:

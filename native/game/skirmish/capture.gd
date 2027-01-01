@@ -39,6 +39,9 @@ static func arrive(g, u: Dictionary) -> void:
 		old.projects.erase([b.id])
 		b.raising = 0
 		b.work = 1.0
+	b.project = ""
+	b.research = 0.0
+	b.trade = "hold"
 	b.queue.clear()
 	b.progress.fill(0.0)
 	b.rally = Rules.IDLE
@@ -58,8 +61,8 @@ static func arrive(g, u: Dictionary) -> void:
 	else:
 		old.size -= 1
 		s.size += 1
-	if b.truck:
-		var t: Dictionary = g.find(b.truck)
+	for id in [b.truck] if b.truck else b.freight:
+		var t: Dictionary = g.find(id)
 		old.trucks.erase(t)
 		s.trucks.append(t)
 		s.trucks.sort_custom(_by_id)

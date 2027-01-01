@@ -3,6 +3,7 @@ extends "res://game/hauling.gd"
 ## on the rig and expose a permanent refinery id on the combat record.
 const Paths = preload("../routes.gd")
 const Income = preload("income.gd")
+const Trade = preload("trade.gd")
 const Power = preload("power.gd")
 const REPLACEMENT := 250
 var dirty := true
@@ -89,6 +90,8 @@ func plan(g) -> void:
 	var planners := {}
 	var loads := {}
 	for b in g.structures:
+		if b.ready and b.jobs.has("trade"):
+			Trade.provision(g, b)
 		if not b.ready or not b.jobs.has("truck"):
 			continue
 		var side = g.side(b.owner)
@@ -147,6 +150,8 @@ func advance(g) -> void:
 	if dirty:
 		plan(g)
 	for t in g.trucks:
+		if t.kind == "freight":
+			continue
 		var b: Dictionary = g.find(t.home)
 		if not b.working:
 			continue
