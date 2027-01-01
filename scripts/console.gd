@@ -6,14 +6,16 @@ extends SceneTree
 ##     --resolution 1600x900 --script "$PWD/scripts/console.gd" -- \
 ##     --detail=high scene=match select=barracks out=/tmp/barracks.png
 ##
-##   scene    match, a real base under attack in the real battlefield, or a scene
+##   scene    match, a real base under attack in the real battlefield, wires, the
+##            same with hackers, a Lab and a Terminal on both sides, or a scene
 ##            of the stand-in: opening, base, blackout, poor, signals with hackers
-##            on both sides, a Lab and a Terminal
+##            at work
 ##   later    1 adds the buildings and units planned after 0.12, stand-in only
 ##   tab      city, military or defense      page    page of that tab
 ##   select   kind of the building or unit to select, `army` for every unit
 ##   placing  kind in hand                   menu    directives, economy, help, pause, won, survey
 ##   hover    key under the pointer, for example build/depot
+##   frames   how long a real scene runs before the picture, 30 to a second
 const Hud = preload("res://client/ui/hud.gd")
 const Camera = preload("res://client/input/camera.gd")
 const Commands = preload("res://client/skirmish/commands.gd")
@@ -24,7 +26,7 @@ const StandIn = preload("res://tests/support/skirmish_stand_in.gd")
 const Terrain = preload("res://game/terrain.gd")
 const STEP := 1.0 / 30.0
 const MAP := "highland-reach"
-var _options := {"scene": "match", "later": "0", "tab": "city", "page": "1", "select": "", "placing": "", "menu": "", "hover": "", "out": "user://console.png"}
+var _options := {"scene": "match", "later": "0", "tab": "city", "page": "1", "select": "", "placing": "", "menu": "", "hover": "", "frames": "150", "out": "user://console.png"}
 
 
 class Packs extends RefCounted:
@@ -47,10 +49,12 @@ func _shoot() -> void:
 	var field: Field
 	var camera := Camera.new()
 	camera.size = root.get_visible_rect().size
-	if _options.scene == "match":
+	if _options.scene in ["match", "wires"]:
 		var stage := Stage.new(MAP, Vector2(2140, 1450))
 		_base(stage)
 		game = stage.game
+		if _options.scene == "wires":
+			_wires(stage)
 		camera.center = stage.middle
 		field = Field.new()
 		root.add_child(field)
@@ -71,7 +75,7 @@ func _shoot() -> void:
 	hud.console.hear(game.events)
 	# The land is slow to draw in software, and only the last frames are seen.
 	root.disable_3d = true
-	for i in 150 if field else 20:
+	for i in int(_options.frames) if field else 20:
 		game.update(STEP)
 		hud.console.hear(game.events)
 		if field:
@@ -121,6 +125,39 @@ func _arrange(hud: Hud, orders: Commands, game) -> void:
 	if hud.menu == "survey":
 		hud.survey.reset(hud.size)
 		hud.survey.change_mode("skirmish")
+
+
+## Everybody hacks everybody. The Union's outpost stands within reach.
+func _wires(stage: Stage) -> void:
+	var game = stage.game
+	for row in [["bureau", -60, -420, 3], ["lab", 480, 250, 2], ["freight", -420, 480, 2], ["veil", 120, 130, 1], ["power", 640, -60, 3], ["power", 650, 130, 3], ["district", 400, -330, 2]]:
+		stage.put("player", row[0], row[1], row[2], row[3])
+	for row in [["factory", 1500, -250, 2], ["power", 1700, -100, 1], ["power", 1700, 90, 2], ["refinery", 1500, 260, 1], ["bureau", 1750, 300, 2], ["cannon", 1200, 0, 1], ["district", 1650, -400, 2]]:
+		stage.put("rival", row[0], row[1], row[2], row[3])
+	stage.open(true)
+	# Trade needs a known way to the edge of the map.
+	stage.explore("player")
+	for s in game.sides:
+		for b in game.enemy(s.id).buildings:
+			s.scouted[b.id] = b.duplicate(true)
+	var find := func(owner: String, kind: String) -> Dictionary:
+		return game.side(owner).buildings.filter(func(b): return b.kind == kind and b.ready).back()
+	var order := func(owner: String, op: String, kind: String) -> void:
+		var s = game.side(owner)
+		game.Hack.create(game, s, find.call(owner, "bureau").id, 0)
+		var target: int = find.call(game.enemy(owner).id, kind).id if kind != "" else 0
+		var refused: String = s.hack(s.hackers.back().id, op, target)
+		if refused != "":
+			print(op, ": ", refused)
+	find.call("rival", "factory").merge({"queue": ["tank", "siege", "tank"], "progress": [0.2]}, true)
+	order.call("player", "investigate", "factory")
+	order.call("player", "blackout", "power")
+	order.call("rival", "blackout", "power")
+	order.call("rival", "takeover", "cannon")
+	game.player.researched = ["armor"]
+	find.call("player", "lab").finished = ["armor"]
+	game.player.research(find.call("player", "lab").id, "ghost")
+	game.player.trade(find.call("player", "freight").id, "sell")
 
 
 ## A base in the middle of a war, with something of everything going on.

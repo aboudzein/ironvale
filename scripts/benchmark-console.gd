@@ -111,14 +111,21 @@ func _break_in(game) -> void:
 			for id in s.scouted:
 				if s.hack(s.hackers.back().id, op, id) == "":
 					break
+		if s.hackers.all(func(each): return each.op == ""):
+			push_error("Nobody breaks in")
 
 
 func _measure(war: bool) -> void:
 	var stage := Stage.new("highland-reach", Vector2(2140, 1450))
 	stage.battlefield()
 	if _options.hackers == "1":
-		stage.put("player", "bureau", -700, 860, 3)
-		stage.put("rival", "bureau", 700, 860, 3)
+		for i in 2:
+			var owner: String = ["player", "rival"][i]
+			var way: int = [-1, 1][i]
+			stage.put(owner, "bureau", way * 700, 860, 3)
+			# The base is short of power, and hackers are among the first to lose it.
+			for j in 12:
+				stage.put(owner, "power", way * (900 + j % 6 * 180), 860 + j / 6 * 180, 3)
 	stage.open(war)
 	var game := stage.game
 	if _options.hackers == "1":
