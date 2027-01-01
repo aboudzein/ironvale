@@ -23,8 +23,8 @@ const Structures = preload("res://game/catalogs/structures.gd")
 const Terrain = preload("res://game/terrain.gd")
 const Wear = preload("res://client/world/wear/wear.gd")
 const FORTS := ["wall", "gate"]
-const GUNS := ["cannon", "gatling", "missile", "barrage", "mortar", "tesla", "bunker", "shield", "radar"]
-const DOORS := ["factory", "barracks", "depot", "yard", "refinery"]
+const GUNS := ["cannon", "gatling", "missile", "barrage", "mortar", "tesla", "bunker", "shield", "radar", "veil"]
+const DOORS := ["factory", "barracks", "depot", "yard", "refinery", "freight", "bureau"]
 ## Working chimneys of the player's original buildings, in the building's frame.
 const STACKS := {
 	"power": [Vector3(-0.269, 1.04, -0.105), Vector3(0.269, 1.04, -0.105)],
@@ -81,6 +81,7 @@ class Actor:
 	var stale := false
 	# Nothing but its health, work, power and repairs can change.
 	var plain := true
+	var simple := true
 	# The record as it was on the last visit.
 	var hp := 0
 	var raising := 0
@@ -90,6 +91,8 @@ class Actor:
 	var owner := ""
 	var idle := true
 	var garrison := 0
+	var trade := ""
+	var project := ""
 	var docked := []
 	# Walls: the neighbours this pose was made for, and its parts in the world.
 	var joined: Variant = null
@@ -387,7 +390,22 @@ func _same(actor: Actor, record: Dictionary) -> bool:
 		return false
 	if actor.fort:
 		return record.open == actor.open and record.links == actor.joined and record.ready == (actor.raising != 1)
-	return record.queue.is_empty() == actor.idle and record.garrison.size() == actor.garrison
+	return record.queue.is_empty() == actor.idle and record.garrison.size() == actor.garrison \
+			and _trading(actor, record) == actor.trade and record.project == actor.project
+
+
+## What the board of a Terminal says. One that decides for itself shows what its
+## trucks are out for. Out of sight the player can't know, so it shows nothing.
+func _trading(actor: Actor, record: Dictionary) -> String:
+	if record.trade != "auto":
+		return record.trade
+	if not actor.live:
+		return "hold"
+	for id: int in record.freight:
+		var bill: Dictionary = _game.find(id).rig.bill
+		if bill:
+			return bill.way
+	return "hold"
 
 
 func _note(actor: Actor, record: Dictionary, clock: float) -> void:
@@ -399,9 +417,11 @@ func _note(actor: Actor, record: Dictionary, clock: float) -> void:
 	actor.owner = record.owner
 	actor.idle = record.queue.is_empty()
 	actor.garrison = record.garrison.size()
+	actor.trade = _trading(actor, record)
+	actor.project = record.project
 	actor.visited = clock
 	actor.stale = false
-	actor.plain = not actor.fort and not record.jobs.has("produce") and not record.jobs.has("garrison") and record.raising == 0
+	actor.plain = actor.simple and record.raising == 0
 
 
 ## Move on the machinery of a building where nothing else is happening.
@@ -460,6 +480,8 @@ func _show(record: Dictionary, live: bool, clock: float, dt: float) -> bool:
 	_point(actor, age, clock, maxf(dt, clock - actor.visited) if actor.first != _frame else dt)
 	var pose := actor.pose
 	pose.working = record.working and live
+	pose.trade = _trading(actor, record)
+	pose.project = record.project
 	pose.work = record.work
 	pose.shot_age = minf(age, STILL)
 	pose.garrison = record.garrison.size()
@@ -469,7 +491,9 @@ func _show(record: Dictionary, live: bool, clock: float, dt: float) -> bool:
 	pose.alarm = clock - actor.hurt < 4.0
 	pose.busy = ""
 	pose.progress = 0.0
-	if live and not record.queue.is_empty() and not record.progress.is_empty():
+	if live and pose.project != "":
+		pose.progress = record.research
+	elif live and not record.queue.is_empty() and not record.progress.is_empty():
 		pose.busy = record.queue[0]
 		pose.progress = record.progress.max()
 	actor.serves = live and pose.busy == "" and _serving.has(record.id)
@@ -490,7 +514,7 @@ func _show(record: Dictionary, live: bool, clock: float, dt: float) -> bool:
 					part.visible = false
 	_exhaust(actor, live and record.working and (actor.kind != "factory" or pose.busy != ""), clock)
 	_note(actor, record, clock)
-	actor.asleep = wear.settled(actor.id, clock) and (not live or ((pose.busy == "" or actor.serves) and not record.mending and age > CALM))
+	actor.asleep = wear.settled(actor.id, clock) and (not live or ((pose.busy == "" or actor.serves) and pose.project == "" and not record.mending and age > CALM))
 	# The current drives every machine, so one without it stands still.
 	actor.sweeps = pose.working and (actor.turret != null or actor.kind == "bunker")
 	actor.moves = pose.working and not Library.rests(actor.node, pose)
@@ -524,6 +548,10 @@ func _raise(record: Dictionary, level: int) -> Actor:
 	actor.record = record
 	actor.first = _frame
 	actor.pose = {"links": []}
+	actor.simple = not actor.fort
+	for job: String in record.get("jobs", {}):
+		if job in ["produce", "garrison", "trade", "research"]:
+			actor.simple = false
 	actor.visited = _clock
 	actor.node = Library.structure(record.kind, level, record.style)
 	actor.node.position = Camera.ground(record.pos)
@@ -692,6 +720,8 @@ func _serve() -> void:
 
 # The grate a truck backs up to, on the side of its refinery that faces the ore.
 func _dock(truck: Dictionary) -> void:
+	if truck.kind == "freight":
+		return
 	var plant: Actor = _actors.get(truck.home)
 	if plant == null or not plant.live:
 		return

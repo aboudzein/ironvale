@@ -40,6 +40,7 @@ const MUTED := Color("aebcc4")
 const DARK := Color("101b24dc")
 const TINTS := {"move": CYAN, "attack": RED, "guard": GREEN, "mend": GREEN, "repair": GREEN, "capture": GOLD, "enter": GOLD, "rally": GOLD, "hold": CYAN}
 const FORTS := ["wall", "gate"]
+const SQUADS := ["rifle", "rocket", "engineer", "operator"]
 ## A unit keeps its bar this long after the last hit.
 const SORE := 5.0
 const PING := 3.2
@@ -94,6 +95,9 @@ func present(view: Dictionary, events: Array, clock: float) -> void:
 			"trained":
 				if event.side == "player":
 					_note(event.pos, Units.spec(event.kind).name + " ready", CYAN)
+			"trade":
+				if event.side == "player":
+					_note(event.pos, "+%d" % event.amount if event.way == "sell" else "+%d alloy" % event.alloy, GOLD if event.way == "sell" else GREEN)
 	_pings = _pings.filter(func(ping: Dictionary) -> bool: return clock - ping.start < PING)
 	_notes = _notes.filter(func(note: Dictionary) -> bool: return clock - note.start < 1.5)
 	queue_redraw()
@@ -148,7 +152,7 @@ func _shown(record: Dictionary) -> bool:
 func _roof(record: Dictionary) -> float:
 	if record.has("ready"):
 		return Library.height(record.kind, maxi(1, record.level))
-	return 0.34 if record.get("kind", "") in ["rifle", "rocket", "engineer"] else (0.62 if record.has("home") else 0.50)
+	return 0.34 if record.get("kind", "") in SQUADS else (0.62 if record.has("home") else 0.50)
 
 
 func _on_field(at: Vector2, margin := 60.0) -> bool:
@@ -192,7 +196,7 @@ func _corners(pos: Vector2, half: Vector2, turn: float, tint: Color, strong: boo
 
 func _brackets(record: Dictionary, tint: Color, strong: bool) -> void:
 	if not record.has("ready"):
-		var radius: float = 34.0 if record.get("kind", "") in ["rifle", "rocket", "engineer"] else (58.0 if record.get("kind", "") == "siege" else 50.0)
+		var radius: float = 34.0 if record.get("kind", "") in SQUADS else (58.0 if record.get("kind", "") == "siege" else 50.0)
 		var at := _camera.to_screen(_spot(record))
 		var r := maxf(radius * _camera.zoom, 9.0)
 		draw_set_transform(at, 0, Vector2(1, Terrain.ASPECT))
@@ -252,7 +256,7 @@ func _reach(record: Dictionary) -> void:
 			far = maxf(far, _game.find(id).get("range", 0.0))
 		_ring(at, far + stats.get("bonus", 50), CYAN, 0.06)
 	var truck: Dictionary = _game.find(record.get("truck", 0))
-	if not truck.is_empty() and Terrain.inside(truck.dock):
+	if not truck.is_empty() and truck.kind != "freight" and Terrain.inside(truck.dock):
 		var start := _camera.to_screen(truck.dock)
 		for point: Vector2 in _field.estate.route(truck).slice(1):
 			var end := _camera.to_screen(point)
@@ -522,7 +526,7 @@ func _plate(at: Vector2, text: String, tint: Color, size := 15) -> Rect2:
 
 
 func _name(record: Dictionary, at: Vector2, note: String) -> void:
-	var title := "Ore Truck"
+	var title := "Freight Truck" if record.kind == "freight" else "Ore Truck"
 	if record.has("ready"):
 		title = Structures.spec(record.kind).name
 	elif not record.has("home"):

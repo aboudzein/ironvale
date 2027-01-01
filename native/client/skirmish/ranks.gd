@@ -18,13 +18,16 @@ const Camera = preload("res://client/input/camera.gd")
 const Coat = preload("res://client/models/coat.gd")
 const Detail = preload("res://client/terrain/detail.gd")
 const Details = preload("res://client/world/details.gd")
+const Freighter = preload("res://client/models/freighter.gd")
 const Harvester = preload("res://client/models/harvester.gd")
+const Forge = preload("res://client/models/forge.gd")
 const Herd = preload("herd.gd")
 const Infantry = preload("res://client/models/infantry.gd")
 const Installation = preload("res://client/world/installation.gd")
 const Library = preload("res://client/models/library.gd")
 const Livery = preload("livery.gd")
 const RunningGear = preload("res://client/models/running_gear.gd")
+const Terminal = preload("res://client/models/structures/freight.gd")
 const Terrain = preload("res://game/terrain.gd")
 const Tracks = preload("tracks.gd")
 const Workshop = preload("res://client/world/workshop.gd")
@@ -45,6 +48,13 @@ const MOURN := 3.2
 ## Vehicles that can turn into wrecks on one frame.
 const WRECKS := 2
 const TRADES := ["mend", "repair", "capture"]
+## How far past the edge freight drives, in metres, and the share of its stay each
+## way takes.
+const BEYOND := 1.1
+const GONE := 0.34
+## Seconds to back up to a door, and how far behind its middle a truck ends.
+const DOCKS_IN := 1.2
+const TAIL := 0.62
 
 class Actor:
 	var id := 0
@@ -97,6 +107,8 @@ class Actor:
 	# The last frame that saw this truck, and what it was doing.
 	var named := 0
 	var errand := ""
+	# How far freight has backed up to its door.
+	var berth := 0.0
 
 
 ## The parts every vehicle of one kind shares.
@@ -117,6 +129,8 @@ var herd := Herd.new()
 var tracks := Tracks.new()
 ## Set by the field: wear owns smoke, sparks and wrecks.
 var wear
+## Field Operators at work, with the map point their dish looks at. Set by the field.
+var dishes := {}
 ## Given a building id, the place its new units come from, or INF.
 var doorway: Callable
 ## Units that needed more than a glance this frame, for tests and timings.
@@ -144,6 +158,7 @@ var _absent: Array[Dictionary] = []
 var _strength := 0
 var _newest := 0
 var _fresh := false
+var _kneeling := {}
 var _moved_on := false
 
 
@@ -227,6 +242,8 @@ func present(events: Array, clock: float, show_at: float, dt: float) -> void:
 	# The first goes up on the frame it dies. Any others follow while less happens.
 	for i in mini(_doomed.size(), WRECKS if _game.units.size() == _strength else 1):
 		_wreck(_doomed.pop_front(), clock)
+	if not dishes.is_empty() or not _kneeling.is_empty():
+		_signal()
 	if dt > 0.0:
 		tracks.begin(dt)
 	Infantry.beat(clock)
@@ -405,7 +422,7 @@ func _arm(actor: Actor) -> void:
 
 
 static func _standing(unit: Dictionary) -> int:
-	return ceili(float(unit.hp) / unit.max_hp * FIGURES)
+	return ceili(float(unit.hp) / unit.max_hp * unit.get("members", FIGURES))
 
 
 func _regear(actor: Actor, unit: Dictionary) -> void:
@@ -467,6 +484,8 @@ func _march(actor: Actor, unit: Dictionary, clock: float, dt: float) -> void:
 	var bearing := Bores.yaw(unit.aim) - actor.yaw
 	if age > 1.6 and (unit.moving or not is_finite(actor.shot)):
 		bearing = 0.0
+	if _kneeling.has(actor.id):
+		bearing = Bores.bearing(unit.pos, _kneeling[actor.id]) - actor.yaw
 	actor.aim = lerp_angle(actor.aim, bearing, 1.0 - exp(-(22.0 if age < 0.4 else 7.0) * span))
 	if unit.mending or not actor.weld.is_empty():
 		_mended(actor, unit, clock)
@@ -548,6 +567,10 @@ func _squad(actor: Actor, unit: Dictionary, clock: float, dt: float, age: float,
 	var alive := _standing(unit)
 	var changed := alive != actor.alive
 	actor.alive = alive
+	# A dish blinks for as long as it has a connection.
+	var linked := _kneeling.has(actor.id)
+	if linked:
+		actor.stirred = maxf(actor.stirred, clock)
 	actor.asleep = placed and clock - actor.stirred > SETTLE
 	# Whoever falls out of view has fallen by the time the camera comes back.
 	node.visible = shown or changed
@@ -561,6 +584,8 @@ func _squad(actor: Actor, unit: Dictionary, clock: float, dt: float, age: float,
 		doing = "walk"
 	elif age < 0.9:
 		doing = "fire"
+	elif linked:
+		doing = "hack"
 	elif busy:
 		doing = "mend"
 	_drill(actor, doing, clock, age)
@@ -581,6 +606,15 @@ func _drill(actor: Actor, doing: String, clock: float, age: float) -> void:
 	state.live = true
 	Library.animate_unit(actor.node, state, clock, maxf(0.0, clock - actor.posed))
 	actor.posed = clock
+
+
+## Operators who started or ended a connection since the last frame.
+func _signal() -> void:
+	for list: Dictionary in [dishes, _kneeling]:
+		for id: int in list:
+			if dishes.get(id) != _kneeling.get(id) and _actors.has(id):
+				_actors[id].asleep = false
+	_kneeling = dishes.duplicate()
 
 
 ## A squad that entered a Bunker this frame runs the last steps and drops in.
@@ -693,7 +727,7 @@ func _bury(clock: float, dt: float) -> void:
 			_drill(actor, "stand", clock, 100.0)
 
 
-# Ore trucks -------------------------------------------------------------------
+# Trucks -----------------------------------------------------------------------
 
 func _haul(truck: Dictionary, clock: float, ticked: bool, dt: float) -> void:
 	var actor: Actor = _trucks.get(truck.id)
@@ -703,14 +737,17 @@ func _haul(truck: Dictionary, clock: float, ticked: bool, dt: float) -> void:
 	if actor == null:
 		actor = Actor.new()
 		actor.id = truck.id
-		actor.kind = "harvester"
+		actor.kind = "freighter" if truck.kind == "freight" else "harvester"
 		actor.level = truck.level
 		actor.own = truck.owner == "player"
 		actor.style = "vale" if actor.own else "cinder"
-		actor.node = Harvester.create(truck.level)
-		if not actor.own:
-			Livery.seize(actor.node)
-		Details.ground(actor.node, 0.43, "vehicle")
+		if actor.kind == "freighter":
+			actor.node = Freighter.create(Forge.BLUE if actor.own else Forge.CRIMSON, actor.style)
+		else:
+			actor.node = Harvester.create(truck.level)
+			if not actor.own:
+				Livery.seize(actor.node)
+		Details.ground(actor.node, Freighter.CONTACT if actor.kind == "freighter" else 0.43, "vehicle")
 		add_child(actor.node)
 		actor.before = truck.pos
 		actor.after = truck.pos
@@ -729,8 +766,11 @@ func _haul(truck: Dictionary, clock: float, ticked: bool, dt: float) -> void:
 	actor.rolled += travel
 	if dt > 0.0:
 		tracks.drive(actor.id, "harvester", actor.spot, actor.own, dt)
-	actor.node.transform = Transform3D(Basis(Vector3.UP, actor.yaw), actor.at)
 	actor.asleep = false
+	if actor.kind == "freighter":
+		_ship(actor, truck, travel, clock, dt)
+		return
+	actor.node.transform = Transform3D(Basis(Vector3.UP, actor.yaw), actor.at)
 	if not _window.has_point(_sight * actor.spot):
 		return
 	Harvester.animate(actor.node, actor.rolled, travel / dt if dt > 0.0 else 0.0,
@@ -739,3 +779,60 @@ func _haul(truck: Dictionary, clock: float, ticked: bool, dt: float) -> void:
 	actor.errand = truck.state
 	actor.asleep = truck.state in ["idle", "blocked"] and actor.before == actor.after and actor.pace < 0.01 \
 		and absf(angle_difference(actor.yaw, -truck.angle)) < 0.002
+
+
+
+## Freight leaves the map. While the game has the truck stand at the edge to trade,
+## it drives on out of sight and comes back with what it got. At home it backs up to
+## a door of its Terminal, wherever the game keeps it meanwhile.
+func _ship(actor: Actor, truck: Dictionary, travel: float, clock: float, dt: float) -> void:
+	var home: Dictionary = _game.find(truck.home)
+	var parked: bool = truck.state in ["idle", "loading", "unloading"] and not home.is_empty() and home.ready
+	actor.berth = move_toward(actor.berth, float(parked), dt / DOCKS_IN)
+	if actor.errand == "":
+		actor.berth = float(parked)
+	var place := Transform3D(Basis(Vector3.UP, actor.yaw), actor.at)
+	if actor.berth > 0.0 and not home.is_empty():
+		var door := _berth(home, truck.id)
+		place = place.interpolate_with(door, smoothstep(0.0, 1.0, actor.berth))
+	actor.node.visible = true
+	if truck.state == "trading":
+		place = _offstage(actor, truck, place)
+	actor.node.transform = place
+	actor.errand = truck.state
+	actor.asleep = (truck.state == "idle" and actor.berth >= 1.0 or truck.state == "blocked") and actor.before == actor.after and actor.pace < 0.01 \
+		and absf(angle_difference(actor.yaw, -truck.angle)) < 0.002
+	if not _window.has_point(_sight * actor.spot):
+		return
+	# Alloy one way, money the other. The goods change hands while nobody can see it.
+	var bill: Dictionary = truck.rig.bill
+	var cargo: float = truck.cargo
+	if truck.state == "trading":
+		cargo = float((bill.way == "sell") == (truck.progress < 0.5))
+	Freighter.load(actor.node, cargo, "alloy" if cargo > 0.0 else ("" if parked or bill.is_empty() else "credits"))
+	Freighter.drive(actor.node, actor.rolled, travel / dt if dt > 0.0 else 0.0, clock)
+
+
+## Where a truck stands with its tail at one of the Terminal's doors.
+func _berth(home: Dictionary, id: int) -> Transform3D:
+	var docks: Array = Terminal.DOCKS[clampi(home.level, 1, 3) - 1]
+	var door: Vector3 = docks[maxi(0, home.freight.find(id)) % docks.size()]
+	return Transform3D(Basis(Vector3.UP, Arsenal.YAW), Camera.ground(home.pos)) \
+		* Transform3D(Basis(Vector3.UP, -PI * 0.5), door + Vector3(0, 0, TAIL))
+
+
+## Past the nearest side of the map and back. The rim itself lies under a strip of
+## fog, so the truck fades into that.
+func _offstage(actor: Actor, truck: Dictionary, place: Transform3D) -> Transform3D:
+	var out := Terrain.WORLD
+	var side := Vector2(-1 if truck.pos.x < out.x - truck.pos.x else 1, 0)
+	var far := minf(truck.pos.x, out.x - truck.pos.x)
+	var down := minf(truck.pos.y, out.y - truck.pos.y) / Terrain.ASPECT
+	if down < far:
+		side = Vector2(0, -1 if truck.pos.y < out.y - truck.pos.y else 1)
+	var beyond := BEYOND + minf(far, down) / Camera.UNITS
+	var u: float = truck.progress
+	var away := smoothstep(0.0, GONE, u) * (1.0 - smoothstep(1.0 - GONE, 1.0, u)) * beyond
+	actor.node.visible = away < beyond * 0.98
+	actor.yaw = -side.angle() if u < 0.5 else PI - side.angle()
+	return Transform3D(Basis(Vector3.UP, actor.yaw), place.origin + Vector3(side.x, 0, side.y) * away)

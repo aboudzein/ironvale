@@ -193,6 +193,8 @@ func _land() -> void:
 	# Only the player's own roads are cleared. Others would give their ore away.
 	_haulers.clear()
 	for truck: Dictionary in _game.trucks:
+		if truck.kind == "freight":
+			continue
 		var home: Dictionary = _game.find(truck.home)
 		if truck.owner == "player" and not home.is_empty() and Terrain.inside(truck.dock):
 			_haulers[home.pos] = {"path": Estate.route(truck)}
