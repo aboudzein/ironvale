@@ -12,6 +12,6 @@ func _initialize() -> void:
 		quit(1)
 		return
 	g.update(10)
-	var ok := p.buildings.back().working and p.crew_total == 10 and p.tax == 360
+	var ok: bool = p.buildings.back().working and p.crew_total == 10 and p.tax == 360
 	print("Extra building: %d passed, %d failed" % [int(ok), int(not ok)])
 	quit(0 if ok else 1)
