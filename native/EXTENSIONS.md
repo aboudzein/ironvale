@@ -118,11 +118,12 @@ Every event has a `side`, either `player` or `rival`. Both sides send the same e
 | `pickup`, `capture`, `taken` | A supply crate (`amount`), a lookout (`site` is its number on the map) and an enemy building captured by Engineers (`id`, `kind`, `from` names the old owner). |
 | `entered`, `left` | A squad (`id`) went into or out of a `bunker`. |
 | `power` | `low` is true when buildings start to switch off and false when all are back. |
-| `shot`, `hit`, `shield`, `strike` | A shot goes `from` one place `to` another and has the shooter's `id`, its `target`, the weapon's look in `kind` and its `flight` in seconds. A hit has the `id` of what was hit, the `amount` and the shooter in `from`. A shield absorbed a hit at `pos`. A strike is the airstrike at `pos`. |
-| `destroy`, `collapse`, `truck_lost` | A unit, a building and a truck were lost. |
+| `shot`, `hit`, `shield`, `strike` | A shot goes `from` one place `to` another and has the shooter's `id`, its `target`, the weapon's look in `kind` and its `flight` in seconds. A hit has the `id` of what was hit, the `amount` and the shooter in `from`. A shield absorbed a hit at `pos`. A strike is the airstrike at `pos`, with the `ids` of the two jets that fly it. |
+| `destroy`, `collapse`, `truck_lost` | A unit, a building and a truck were lost. An aircraft adds `layer` and `angle`, and `why` is `fuel` when it found no pad in time. |
+| `airborne`, `landed`, `armed` | An aircraft took off, touched down, or is ready on its pad. Each has `id`, `kind`, `pos` and its Airfield in `site`. |
 | `hack` | A hacker's work changed. `id` is the hacker, with `op`, `target`, `pos` and `state`: `breaking`, `connected`, `left` or `cut`. `why` says what ended it. |
 | `siphon`, `trade`, `project` | Credits taken from the other side (`amount`), freight delivered (`way`, `amount`, `alloy`), and a finished research `project`. |
-| `alert` | What the sidebar warns about. `kind` is `attack`, `lost`, `power`, `ready`, `blocked`, `breach` or `traced`, with `id` and `pos`. |
+| `alert` | What the sidebar warns about. `kind` is `attack`, `lost`, `power`, `ready`, `blocked`, `breach`, `traced`, `air` or `fuel`, with `id` and `pos`. |
 | `automatic` | Standing orders spent something, described in `text`. |
 | `war`, `victory`, `defeat` | The ceasefire ended, or the match did. |
 

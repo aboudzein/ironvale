@@ -1,10 +1,10 @@
 # Ironvale
 
-[Play on desktop](#play-on-desktop) · [Skirmish](#play-a-skirmish) · [Buildings](#what-you-can-build) · [How a base works](#how-a-base-works) · [Hackers](#hack-and-be-hacked) · [Standing orders](#standing-orders) · [Wave modes](#no-rush-and-classic) · [Controls](#controls) · [Maps](MAPS.md) · [Roadmap](ROADMAP.md) · [Make an extension](native/EXTENSIONS.md) · [Architecture](ARCHITECTURE.md) · [Contribute](CONTRIBUTING.md)
+[Play on desktop](#play-on-desktop) · [Skirmish](#play-a-skirmish) · [Buildings](#what-you-can-build) · [How a base works](#how-a-base-works) · [Hackers](#hack-and-be-hacked) · [Aircraft](#fight-in-the-air) · [Standing orders](#standing-orders) · [Wave modes](#no-rush-and-classic) · [Controls](#controls) · [Maps](MAPS.md) · [Roadmap](ROADMAP.md) · [Make an extension](native/EXTENSIONS.md) · [Architecture](ARCHITECTURE.md) · [Contribute](CONTRIBUTING.md)
 
 ![A Vale Command base in Skirmish, with its sidebar, guns on the west side and tanks forming up](.github/skirmish.jpg)
 
-Ironvale is an open-source 3D real-time strategy game built in Godot. Build a base, wall it in, run it with standing orders, hack your rival and destroy the Cinder Union before it destroys you. It runs offline on Linux and Apple silicon Macs.
+Ironvale is an open-source 3D real-time strategy game built in Godot. Build a base, wall it in, run it with standing orders, hack your rival, bomb them from the air and destroy the Cinder Union before it destroys you. It runs offline on Linux and Apple silicon Macs.
 
 To start, choose **New Game → Skirmish → Start with Outpost**. You get a headquarters, a power plant, a refinery with its truck, two guns and your command tank, Vanguard. Nobody attacks until you declare war.
 
@@ -14,9 +14,9 @@ You lead **Vale Command**. Across the map, the **Cinder Union** has a base of it
 
 1. **Choose how far the rival may grow.** New Game offers Small (8 buildings), Medium (14) and Large (22). The Union stops at that size until war starts, so you can take your time.
 2. **Build during the ceasefire.** A Barracks trains soldiers. A Vehicle Works builds scouts, tanks and siege vehicles. Housing brings crew and taxes. An Engineering Yard lets you build two things at once.
-3. **Put guns where the roads come in.** The Union scouts, raids trucks and then sends an army. Two tanks will not beat it. Walls hold attackers in range of your guns.
+3. **Put guns where the roads come in.** The Union scouts, raids trucks and then sends an army. Two tanks will not beat it. Walls hold attackers in range of your guns. Once it has an Airfield, you need cover from above too.
 4. **Find out what they plan.** A Signals Bureau sends hackers into buildings you have scouted. One who investigates tells you what the next attack aims at and how big it is.
-5. **Declare war with Space.** During war, Space calls an airstrike on ground you can see. It recharges in 60 seconds.
+5. **Declare war with Space.** During war, Space sends two armed jets to bomb ground you can see.
 6. **Take their base apart.** Their buildings go dark when they lose their power plants. Siege vehicles outrange Cannons and Tesla Coils. Engineers can capture a building below 25% health. The match ends when a headquarters falls.
 
 ![Union armor and soldiers breaking into the west side of a walled base](.github/siege.jpg)
@@ -39,10 +39,11 @@ Each building has three levels. An upgrade adds a job, a bigger number or both, 
 | Military | Credits | Needs | What it does |
 | --- | ---: | --- | --- |
 | Barracks | 400 | Power Plant | Rifle Squads, then Rocket and Engineer Squads, then two squads at a time |
-| Vehicle Works | 1,000 | Refinery | Scouts, then tanks, then siege vehicles |
+| Vehicle Works | 1,000 | Refinery | Scouts, then tanks and Flak Tracks, then siege vehicles |
 | Radar Station | 700 | Refinery | Shows movement in the fog and aims your mortars |
 | Signals Bureau | 1,200 | Radar Station | Seats for two, three or four hackers. Trains Field Operators, who hack on foot |
 | Research Lab | 2,200 | Radar Station, Vehicle Works | One project for each level, for the whole army |
+| Airfield | 1,400 | Radar Station, Vehicle Works | Two, four or six pads for drones, jets and Gunships |
 
 | Defense | Credits | Needs | Use it against |
 | --- | ---: | --- | --- |
@@ -51,12 +52,14 @@ Each building has three levels. An upgrade adds a job, a bigger number or both, 
 | Bunker | 350 | Barracks | Anything your squads can fight. Needs no power |
 | Wall | 20 a section | Barracks | Everyone. Drag to draw a line |
 | Gate | 150 | Barracks | Everyone except your own units. Goes into a finished wall |
-| Missiles | 500 | Radar Station | Groups at long range |
+| Flak Battery | 400 | Barracks | Aircraft nearby, several at once |
+| Missiles | 500 | Radar Station | Groups on the ground at long range |
 | Rocket Rack | 650 | Radar Station | Tanks and siege vehicles |
 | Tesla Coil | 700 | Radar Station | Up to three targets at once, which it also slows |
 | Heavy Mortar | 800 | Radar Station | Distant groups that a unit or radar has spotted. It can't hit anything close |
 | Shield Array | 800 | Radar Station | Each charge absorbs one whole hit on a building it covers |
 | Veil Tower | 800 | Radar Station | Enemy radar and hackers. It hides what stands in its circle from radar, and breaking in there takes twice as long |
+| Skyguard Battery | 900 | Radar Station | Single aircraft from far away. Has four, six or eight missiles and then reloads for 10 seconds |
 
 Rifles are good against soldiers and poor against armor. Rockets and shells are the other way round. Siege shells do one and a half times their damage to buildings. Soldiers in a Bunker get a little more range and walk out if it falls.
 
@@ -93,6 +96,24 @@ Select a **Signals Bureau**, hire a hacker for 300 credits, pick an operation an
 - **Leave in time.** Red creeps back along the line as they trace you. When it arrives, your hacker is cut off for a minute and your Bureau appears on their map. Leave early and the trace fades.
 - **They do it too.** A red outline and an alert show which building they are in. Switch it off and they are out at once, put a hacker on Defend, or find their Bureau and destroy it.
 
+## Fight in the air
+
+![Union jets bomb a base while Skyguards and flak fire back](.github/raid.jpg)
+
+Build an **Airfield** and train aircraft there. They fly straight over walls, hills and water.
+
+| Aircraft | Credits | Alloy | Crew | What it does |
+| --- | ---: | ---: | ---: | --- |
+| Recon Drone | 250 | 2 | | Watches a place, or the way between two |
+| Strike Jet | 900 | 8 | 1 | Drops six bombs in one pass, up to 600 damage, and comes home for more |
+| Gunship | 1,100 | 10 | 2 | Stays over a fight and fires rockets for 30 seconds. Needs level 2 |
+
+- **Every aircraft needs a pad.** Ground crew arm a jet in 12 seconds and a Gunship in 15. The lights of its pad turn from red to green. An aircraft that has lost its pad circles for 60 seconds, and if no other pad comes free, it is gone.
+- **The airstrike is flown by your jets.** Two of them have to stand armed on their pads. If they are shot down, you have no airstrike until you replace them.
+- **Look for the aircraft in a gun sight.** It marks the guns that shoot at nothing else: the Flak Battery, the Skyguard Battery and the Flak Track, which drives along with your tanks. Rocket Squads do full damage to aircraft, and rifles, scouts and Rotary Guns half of theirs. Nothing else aims up.
+- **The siren gives you about four seconds.** It names the building that enemy jets and Gunships are closest to. Radar shows you more.
+- **They fly too.** The Union waits at least a minute after its first Airfield is finished before it attacks from the air. It goes for what you left uncovered, and stays away from places where it has lost aircraft.
+
 ## Standing orders
 
 Press **O** and the base looks after itself while you fight.
@@ -107,6 +128,7 @@ Press **O** and the base looks after itself while you fight.
 - **What goes dark first.** Put the groups in the order you can do without them.
 - **Hackers.** Keep one watching the rival and one on defense, cut their power when your attack arrives, and siphon when your bank runs low.
 - **Trade and research.** Keep alloy between two numbers, and list the projects you want in order.
+- **Aircraft.** Keep a drone over a place you choose. Jets bomb the buildings you have marked, two at a time, and as many as you like stay home for an airstrike.
 
 **Industry**, **Army** and **Defense** fill in sensible targets with one click. The top of the page says what happens next and why something is waiting. Automatic orders cost the same as your own and use the same crews.
 
@@ -166,12 +188,13 @@ These work in every mode unless the table says otherwise. Press **H** in the gam
 | Groups | `Ctrl` + `1`–`9` saves the selection and `Alt` + the number recalls it. Press it twice to go there. Skirmish only. |
 | Move and attack | Right-click ground, a target or the minimap. |
 | Fight along the way | `V`, then click. Skirmish only. |
+| Fly | `Z` and two clicks patrol between them. `,` sends aircraft home. `.` marks a building for your jets. Skirmish only. |
 | Hold, enter, repair, capture | `X`, `J`, `K`, `Y`. Any squad can enter a Bunker. Repairs and captures need Engineers. Skirmish only. |
-| Train | `B` picks the next Barracks or Vehicle Works. Click a unit card. In Skirmish, right-click ground to set where its new units gather. |
+| Train | `B` picks the next building that trains units. Click a unit card. In Skirmish, right-click ground to set where its new units gather. |
 | Upgrade | `U` upgrades the selected buildings or refits the selected unit. |
 | Hack | With a Signals Bureau or a Field Operator selected, `1`–`7` pick an operation and `8` leaves. Then click a target. `Shift` keeps the operation for the next free hacker. Skirmish only. |
 | Look inside | `I` moves close to the selection and back. |
-| War | `Space` declares war, then calls airstrikes. In No Rush and Classic it starts the next wave. |
+| War | `Space` declares war, then sends two armed jets where you click. In No Rush and Classic it starts the next wave and calls one airstrike in each. |
 | Alerts | Click one to go there, or press `Backspace` for the newest. Skirmish only. |
 | Standing orders · ledger · mark sites | `O` · `C` · `L` |
 | New game · speed · mute · pause | `N` · `F` · `M` · `P` |
