@@ -251,14 +251,10 @@ static func _replan(g, u: Dictionary, target: Dictionary, changed: bool) -> bool
 	return not g.planner(u.owner, u.radius, ignore, u.layer == "sea").valid_path(u.pos, u.path)
 
 
-# A frigate fires from beyond its own sight. When its shells have left no echo on
-# the radar, nobody has to go there and look before the order can end.
-static func _spent(g, side, u: Dictionary, target: Dictionary) -> bool:
-	if Terrain.distance(u.pos, target.pos) > u.range or not side.detected(target.pos):
-		return false
-	var live: Dictionary = g.find(target.id)
-	return not live or live.get("hidden", false) or live.get("inside", 0) \
-			or Terrain.distance(u.pos, live.pos) > u.range or not side.detected(live.pos)
+# Whether anything is left for a frigate, which fires at what only radar shows.
+static func _echo(g, side, id: int) -> bool:
+	var live: Dictionary = g.find(id)
+	return live and live.owner != side.id and not live.get("hidden", false) and not live.get("inside", 0) and side.detected(live.pos)
 
 
 static func _adjust_coast(g, side, u: Dictionary, target: Dictionary, changed: bool) -> bool:
@@ -278,23 +274,30 @@ static func step(g, u: Dictionary, breaches: Dictionary) -> void:
 	u.route_revision = g.layout_revision
 	if u.order.type == "attack":
 		var target := _known(g, side, u.order.target)
-		if not target and not side.sees(u.order.pos):
+		var ranged: bool = u.kind == "frigate"
+		if not target and (ranged or not side.sees(u.order.pos)):
 			# A mobile contact can disappear between observations.
 			target = {"id": u.order.target, "pos": u.order.pos}
-		if target and u.kind == "frigate" and _spent(g, side, u, target):
+		if ranged and side.detected(target.pos) and not _echo(g, side, target.id):
+			# It outranges its own sight, so nobody has to go there and look. And it
+			# holds its distance instead of guarding the place where the target was.
 			if side.scouted.has(target.id):
 				side.intel.forget(side, target.id)
-			target = {}
-		if not target or (target.has("armor") and not Damage.aims_at(u.aims, target)):
+			stop(u)
+			u.why = ""
+		elif not target or (target.has("armor") and not Damage.aims_at(u.aims, target)):
 			var post: Vector2 = u.order.pos
 			stop(u)
+			if u.layer == "sea":
+				u.why = ""
 			order(g, side, [u.id], "guard", post)
-		elif u.kind == "frigate" and Terrain.distance(u.pos, target.pos) <= u.range and side.detected(target.pos) \
+		elif ranged and Terrain.distance(u.pos, target.pos) <= u.range and side.detected(target.pos) \
 				and (not u.moving or not _taken(side, u, u.pos)):
 			if u.moving:
 				follow(u, [])
 			u.order.pos = target.pos
-			u.why = ""
+			# On radar a ship may have left the range without leaving the screen.
+			u.why = "" if Terrain.distance(u.pos, g.find(target.id).pos) <= u.range else SPOTTER
 		elif invalid or _replan(g, u, target, changed) or _adjust_coast(g, side, u, target, changed):
 			var plan := assault(g, u, target, breaches)
 			if u.layer == "sea":

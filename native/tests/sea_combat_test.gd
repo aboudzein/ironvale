@@ -12,6 +12,8 @@ func _initialize() -> void:
 		_lookout(owner)
 		_spotting(owner)
 		_echo(owner)
+		_distance(owner)
+		_ranks(owner)
 		_air(owner)
 		_hackers(owner)
 	_priority()
@@ -328,6 +330,88 @@ func _echo(owner: String) -> void:
 			if covered:
 				copy.side(owner).attack(ids, target.id)
 			check(Save.capture(copy) == Save.capture(g), "The same after loading")
+
+
+func _radar(owner: String, pos: Vector2) -> Game:
+	var g := Game.new({"commander": false})
+	g.structure(g.side(owner), "power", pos + Vector2(0, 240))
+	g.structure(g.side(owner), "radar", pos)
+	return g
+
+
+# A frigate keeps its distance, whatever becomes of its target.
+func _distance(owner: String) -> void:
+	var g := _radar(owner, Vector2(1350, 2690))
+	var s := g.side(owner)
+	var foe := g.enemy(owner)
+	var target := g.spawn(foe, "lander", Vector2(2480, 2800))
+	var ship := g.spawn(s, "frigate", Vector2(1800, 2800))
+	var scout := g.spawn(s, "boat", target.pos + Vector2(-200, 150))
+	for team in g.sides:
+		g.refresh(team, true)
+	s.declare_war()
+	check(not s.attack([ship.id], target.id), "Designate a ship in sight")
+	g.remove(scout)
+	g.refresh(s, true)
+	var post: Vector2 = ship.pos
+	var shots := 0
+	var near := {}
+	var far := {}
+	for i in 1440:
+		target.hp = target.max_hp
+		if i % 240 == 0:
+			foe.move([target.id], Vector2(2580 if i % 480 == 0 else 2480, 2800))
+		g.events.clear()
+		g.update(Game.TICK)
+		shots += g.events.filter(func(e): return e.type == "shot" and e.id == ship.id).size()
+		(near if Terrain.distance(ship.pos, target.pos) <= ship.range else far)[ship.why] = true
+		if ship.order.type != "attack":
+			break
+	check(ship.order.type == "attack" and ship.pos == post and shots > 2, "Wait for a ship that crosses the edge of range on radar")
+	check(near.keys() == [""] and far.keys() == [Game.Movement.SPOTTER], "Say so while it is too far: %s %s" % [near, far])
+	g.remove(target)
+	g.update(0.5)
+	check(ship.order.type == "hold" and ship.pos == post and not ship.why, "Hold when it has left the radar")
+	target = g.spawn(foe, "lander", Vector2(2480, 2800))
+	g.spawn(s, "drone", target.pos)
+	for team in g.sides:
+		g.refresh(team, true)
+	check(s.sees(target.pos) and not s.attack([ship.id], target.id), "Designate the next one")
+	Weapon.hit(g, target, target.hp, ship.id)
+	Weapon.resolve(g)
+	g.update(2)
+	check(ship.order.type == "hold" and ship.pos == post, "Hold after sinking a ship in sight, far from the wreck")
+
+
+# Only some of the line have room to fire. All of them hear that the target fell.
+func _ranks(owner: String) -> void:
+	var shore := (EAST if owner == "player" else WEST) + Vector2(0, 680)
+	var inland := Vector2.RIGHT if owner == "player" else Vector2.LEFT
+	var g := _radar(owner, shore + inland * 900 + Vector2(0, 600))
+	var s := g.side(owner)
+	var foe := g.enemy(owner)
+	var ships := []
+	for x in range(700, 1700, 130):
+		for y in range(-260, 261, 130):
+			var p: Vector2 = shore - inland * x + Vector2(0, y)
+			if ships.size() < 12 and Terrain.afloat(p, 62):
+				ships.append(g.spawn(s, "frigate", p))
+	var target := g.structure(foe, "power", shore + inland * 500)
+	for team in g.sides:
+		g.refresh(team, true)
+	s.intel.remember(s, target)
+	s.declare_war()
+	check(ships.size() == 12 and s.detected(target.pos) and not s.sees(target.pos)
+			and not s.attack(ships.map(func(u): return u.id), target.id), "Form a line")
+	for i in 2400:
+		target.hp = target.max_hp
+		g.update(Game.TICK)
+	check(ships.any(func(u): return u.why == Game.Movement.WAITING) and ships.any(func(u): return s.in_reach(u.id) == target.id), "Some fire, some wait")
+	Weapon.hit(g, target, target.hp, ships[0].id)
+	Weapon.resolve(g)
+	g.update(0.5)
+	check(ships.all(func(u): return u.order.type == "hold" and not u.moving and not u.why) and not s.scouted.has(target.id),
+			"The whole line stands down together")
 
 
 func _priority() -> void:
