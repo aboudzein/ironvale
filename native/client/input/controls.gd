@@ -227,6 +227,9 @@ func _key(event: InputEventKey, app) -> void:
 		if key == KEY_TAB:
 			app.orders.cycle()
 			return
+		if key == KEY_J and app.orders.landing_craft():
+			app.action("unload")
+			return
 		if SKIRMISH_KEYS.has(key):
 			app.action(SKIRMISH_KEYS[key])
 			return

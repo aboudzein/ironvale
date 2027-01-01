@@ -8,6 +8,7 @@ func _initialize() -> void:
 	Terrain.use_map(Terrain.decode(preload("res://tests/fixtures/bay.json").data))
 	_placement()
 	_submarines()
+	_dispatch()
 	print("Skirmish sea input: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
 
@@ -125,3 +126,109 @@ func _submarines() -> void:
 		_press(KEY_I)
 		orders.track(point)
 		_check(camera.inspecting and v.army == [peer.id], "Follow our own submerged ship")
+
+
+# Observe orders at the command boundary. Reject one layer deliberately
+# so the test can tell whether the other two kept their formations.
+class Orders:
+	var id := "player"
+	var calls := []
+	var blocked := 0
+
+	func load(craft: int, ids: Array) -> String:
+		calls.append(["board", craft, ids])
+		return ""
+
+	func unload(craft: int, pos: Vector2) -> String:
+		calls.append(["unload", craft, pos])
+		return ""
+
+	func move(ids: Array, _pos: Vector2) -> String:
+		calls.append(["move", ids])
+		return "Ground route blocked" if blocked in ids else ""
+
+	func attack(ids: Array, target: int) -> String:
+		calls.append(["attack", ids, target])
+		return ""
+
+	func patrol(ids: Array, _start: Vector2, _end: Vector2) -> String:
+		calls.append(["patrol", ids])
+		return ""
+
+	func repair(unit: int) -> String:
+		calls.append(["repair", unit])
+		return ""
+
+
+func _dispatch() -> void:
+	_field()
+	var s := game.player
+	var craft := game.spawn(s, "lander", WEST + Vector2(130, 0))
+	craft.aboard = []
+	var rifle := game.spawn(s, "rifle", WEST - Vector2(90, 0))
+	var tank := game.spawn(s, "tank", WEST - Vector2(100, 150))
+	var sub := game.spawn(s, "submarine", WEST + Vector2(300, 0))
+	var dock := game.structure(s, "shipyard", WEST + Vector2(0, 260))
+	var rig := game.structure(game.rival, "offshore", Terrain.DEPOSITS[0])
+	var jet := game.spawn(s, "jet", WEST + Vector2(220, 170))
+	game.refresh(s, true)
+	var v := orders.view
+	var spy := Orders.new()
+	orders.side = spy
+	var calls := spy.calls
+	_click(camera.to_screen(tank.pos))
+	_press(KEY_J)
+	orders.track(craft.pos)
+	_check(v.aim == "enter" and v.hint == "Board Landing Craft", "J can board a vehicle too")
+	_click(camera.to_screen(craft.pos))
+	_check(calls.pop_back() == ["board", craft.id, [tank.id]] and not orders.aiming(), "J and click to board")
+	_click(camera.to_screen(rifle.pos), MOUSE_BUTTON_LEFT, true)
+	_click(camera.to_screen(sub.pos), MOUSE_BUTTON_LEFT, true)
+	_click(camera.to_screen(craft.pos), MOUSE_BUTTON_RIGHT)
+	_check(calls.pop_back() == ["board", craft.id, [rifle.id, tank.id]], "Only the selected ground units can board")
+	_click(camera.to_screen(craft.pos))
+	orders.track(rifle.pos)
+	_check(v.intent == "board", "Offer boarding in the other direction")
+	_click(camera.to_screen(rifle.pos), MOUSE_BUTTON_RIGHT)
+	_check(calls.pop_back() == ["board", craft.id, [rifle.id]], "Craft first, squad second")
+	var beach := WEST + Vector2(-40, 100)
+	orders.track(beach)
+	_check(v.intent == "unload", "Offer a landing on the beach")
+	_click(camera.to_screen(beach), MOUSE_BUTTON_RIGHT)
+	var landing: Array = calls.pop_back()
+	_check(landing[0] == "unload" and landing[1] == craft.id and landing[2].is_equal_approx(beach), "Land at the pointer")
+	_press(KEY_J)
+	_check(last == "unload" and calls.pop_back() == ["unload", craft.id, craft.pos], "J unloads here")
+	action("unload")
+	_check(calls.pop_back() == ["unload", craft.id, craft.pos], "Console unloads here")
+	_click(camera.to_screen(WEST + Vector2(260, 80)), MOUSE_BUTTON_RIGHT)
+	_check(calls.pop_back() == ["move", [craft.id]], "A click in open water is a move")
+	craft.hp -= 1
+	_click(camera.to_screen(dock.pos), MOUSE_BUTTON_RIGHT)
+	_check(calls.pop_back() == ["repair", craft.id], "Repair at the dock")
+	_press(KEY_I)
+	_press(KEY_Z)
+	var start := WEST + Vector2(220, 60)
+	_click(camera.to_screen(start))
+	var saved := orders.panel(hud)
+	orders.cancel()
+	orders.side = s
+	orders.restore_panel(saved, hud)
+	_check(v.army == [craft.id] and v.aim == "patrol" and v.patrol.is_equal_approx(start) and camera.inspecting,
+		"Restore follow and a half-chosen patrol without moving the craft")
+	orders.side = spy
+	_click(camera.to_screen(WEST + Vector2(480, 60)))
+	_check(calls.pop_back() == ["patrol", [craft.id]], "Finish a ship patrol")
+	orders.cancel()
+	for u in [tank, sub, craft, jet]:
+		_click(orders._screen(u), MOUSE_BUTTON_LEFT, true)
+	spy.blocked = tank.id
+	_click(camera.to_screen(WEST + Vector2(260, 80)), MOUSE_BUTTON_RIGHT)
+	_check(calls.size() == 3 and ["move", [tank.id]] in calls and ["move", [craft.id, sub.id]] in calls
+		and ["move", [jet.id]] in calls and refusal == "Ground route blocked", "Report a blocked layer and move the others")
+	calls.clear()
+	_click(camera.to_screen(rig.pos), MOUSE_BUTTON_RIGHT)
+	_check(calls.size() == 3 and ["attack", [sub.id], rig.id] in calls and ["attack", [tank.id], rig.id] in calls
+		and ["attack", [jet.id], rig.id] in calls, "Attack a hull with shells, torpedoes and jets")
+	_check(orders._eligible("attack", dock) == [tank.id, jet.id], "A building on shore is not a hull")
+	_check(orders._eligible("patrol") == [craft.id, sub.id, jet.id], "Ships and aircraft can patrol together")

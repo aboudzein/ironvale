@@ -14,7 +14,7 @@ const Harbor = preload("res://game/skirmish/jobs/harbor.gd")
 const LABEL := {
 	"move": "Move", "attack": "Attack", "guard": "Attack-move", "mend": "Repair",
 	"repair": "Return for repairs", "capture": "Capture", "enter": "Enter Bunker",
-	"rally": "Set rally point", "strike": "Airstrike",
+	"rally": "Set rally point", "strike": "Airstrike", "board": "Board Landing Craft",
 }
 signal message(text: String, bad: bool)
 var game
@@ -124,7 +124,7 @@ func _prune() -> void:
 	elif view.aim == "mark":
 		if not _can_mark():
 			disarm()
-	elif view.aim != "" and _eligible(view.aim).is_empty():
+	elif view.aim != "" and not _can_aim(view.aim):
 		disarm()
 	if view.targeting and side.strike_ready() != "":
 		disarm()
@@ -322,7 +322,18 @@ func _pick(pos: Vector2, append: bool, double: bool) -> void:
 		_selection(b.has("order"), [b.id], append, true)
 
 
-func _eligible(kind: String, layer := "") -> Array:
+func landing_craft() -> Dictionary:
+	var u: Dictionary = game.find(view.army[0]) if view.army.size() == 1 else {}
+	return u if u.has("aboard") else {}
+
+
+func _can_aim(kind: String) -> bool:
+	if kind == "enter" and Terrain.coastal:
+		return not _eligible("board").is_empty()
+	return not _eligible(kind).is_empty()
+
+
+func _eligible(kind: String, target := {}) -> Array:
 	var ids := []
 	for id in view.army:
 		var u: Dictionary = game.find(id)
@@ -333,27 +344,37 @@ func _eligible(kind: String, layer := "") -> Array:
 				# A drone follows the target without firing.
 				if not u.damage:
 					if not Aloft.flies(u): continue
-				elif layer and layer not in u.aims:
-					continue
-			"home", "patrol":
+				elif target:
+					# A hull can also be hit by ordinary ground weapons.
+					var layer := "air" if target.get("armor") == "air" else "ground"
+					if layer not in u.aims and not (target.get("armor") == "ship" and "hull" in u.aims):
+						continue
+			"home":
 				if not Aloft.flies(u): continue
+			"patrol":
+				if u.layer not in ["air", "sea"]: continue
+			"board":
+				if u.layer != "ground": continue
 			"enter":
 				if "garrison" not in u.can: continue
 			"capture", "mend":
 				if kind not in u.can: continue
 			"repair":
-				if Aloft.flies(u) or u.armor == "soldier" or u.hp >= u.max_hp: continue
+				if u.layer != ("sea" if target.has("dock") else "ground"): continue
+				if u.armor == "soldier" or u.hp >= u.max_hp: continue
 		ids.append(id)
 	return ids
 
 
 # Hover and release resolve the same action. Only capable members of a
 # mixed selection receive special orders. The others keep their posts.
-func _context(b: Dictionary) -> String:
+func _context(b: Dictionary, pos: Vector2) -> String:
 	if view.targeting:
 		return "strike"
 	if view.rallying:
 		return "rally"
+	if view.aim == "enter" and b.has("aboard") and b.owner == side.id:
+		return "board"
 	if view.aim != "":
 		return view.aim
 	if view.army.is_empty():
@@ -364,16 +385,22 @@ func _context(b: Dictionary) -> String:
 		var producer: Dictionary = game.find(_single())
 		return "rally" if producer.get("owner") == side.id and producer.jobs.has("produce") else ""
 	if not b:
+		if Terrain.coastal and landing_craft() and Terrain.inside(pos) and not Terrain.water(pos):
+			return "unload"
 		return "move"
 	if b.owner != side.id:
 		if b.get("ready", false) and b.kind != "hq" and b.hp * 4 < b.max_hp and game.shows(b) and _eligible("capture"):
 			return "capture"
 		return "attack"
+	if b.has("aboard") and _eligible("board"):
+		return "board"
+	if b.get("layer") == "ground" and b.has("order") and landing_craft():
+		return "board"
 	if b.kind == "airfield" and _eligible("home"):
 		return "home"
-	if b.kind == "depot" and _eligible("repair"):
+	if (b.kind == "depot" or b.has("dock")) and _eligible("repair", b):
 		return "repair"
-	if b.hp < b.max_hp and not b.has("rig") and not Aloft.flies(b) \
+	if b.hp < b.max_hp and not b.has("rig") and b.get("layer", "ground") == "ground" \
 			and b.get("ready", true) and b.armor != "soldier" and _eligible("mend"):
 		return "mend"
 	if b.kind == "bunker" and _eligible("enter"):
@@ -408,21 +435,52 @@ func _retry_attack(ids: Array, target: int) -> int:
 	return blocked
 
 
-func _issue(kind: String, pos: Vector2, hit := {}) -> String:
-	var target: int = hit.get("id", 0)
-	# Parked and rolling aircraft can be hit by ground weapons.
-	var layer := "air" if hit.get("armor") == "air" else "ground"
-	var ids := _eligible(kind, layer)
+# A tank refused at the waterline must not stop ships or aircraft.
+# Keep each layer's formation together and show any refusal once.
+func _formation(kind: String, ids: Array, pos: Vector2, target: int) -> String:
+	if not Terrain.coastal or ids.size() < 2:
+		return _order(kind, ids, pos, target)
+	var groups := {}
+	for id in ids:
+		groups.get_or_add(game.find(id).layer, []).append(id)
+	var issues := []
+	var accepted := false
+	for group in groups.values():
+		var issue := _order(kind, group, pos, target)
+		if issue == "":
+			accepted = true
+		elif issue not in issues:
+			issues.append(issue)
+	if accepted and issues:
+		message.emit("    •    ".join(issues), true)
+		return ""
+	return "    •    ".join(issues)
+
+
+func _order(kind: String, ids: Array, pos: Vector2, target: int) -> String:
 	match kind:
 		"move": return side.move(ids, pos)
 		"guard": return side.guard(ids, pos)
-		"hold": return side.hold(ids)
-		"home": return side.home(ids)
 		"patrol": return side.patrol(ids, view.patrol, pos)
-		"attack":
-			if target and ids.is_empty():
+		"attack": return _attack(ids, target)
+		"hold": return side.hold(ids)
+	return ""
+
+
+func _issue(kind: String, pos: Vector2, hit := {}) -> String:
+	var target: int = hit.get("id", 0)
+	var ids := _eligible(kind, hit)
+	match kind:
+		"move", "guard", "patrol", "attack", "hold":
+			if kind == "attack" and target and ids.is_empty():
 				return "Select units that can attack this target"
-			return _attack(ids, target)
+			return _formation(kind, ids, pos, target)
+		"home": return side.home(ids)
+		"board":
+			if hit.has("aboard"):
+				return side.load(target, ids)
+			return side.load(_single(), [target])
+		"unload": return side.unload(_single(), pos)
 		"enter": return side.enter(ids, target)
 		"capture": return side.capture(ids, target)
 		"mend": return side.mend(ids, target)
@@ -444,7 +502,7 @@ func _report(issue: String) -> bool:
 func move(pos: Vector2) -> void:
 	_prune()
 	var b := _hit(pos)
-	_report(_issue(_context(b), pos, b))
+	_report(_issue(_context(b, pos), pos, b))
 
 
 func choose(kind: String) -> void:
@@ -535,7 +593,8 @@ func _gate(pos: Vector2) -> void:
 # A slot may remember the open desk. Keep it separate from the simulation:
 # loading must never spend money, start an operation or confirm a dismissal.
 func panel(console) -> Dictionary:
-	if view.army.any(func(id): return Aloft.flies(game.find(id))):
+	# Keep the 0.13 panel key for any selection able to patrol.
+	if view.army.any(func(id): return game.find(id).get("layer") in ["air", "sea"]):
 		var flight := {"flight": view.army.duplicate(), "follow": camera.inspecting}
 		if view.aim == "patrol":
 			flight.patrol = view.patrol
@@ -551,7 +610,7 @@ func panel(console) -> Dictionary:
 	return {"ids": view.selected.duplicate(), "hacker": id, "op": view.hack.get("op", "")}
 
 
-# A selection may mix air and ground. Treat bad optional view data as a
+# A selection may mix all three layers. Treat bad optional view data as a
 # closed panel, never as an order and never as a reason to refuse the save.
 func _restore_flight(data: Dictionary) -> void:
 	if not data.flight is Array or not data.get("follow") is bool:
@@ -560,7 +619,7 @@ func _restore_flight(data: Dictionary) -> void:
 	if not ids or ids.size() > side.units.size() or (data.follow and ids.size() != 1):
 		return
 	var seen := {}
-	var aircraft := false
+	var can_patrol := false
 	var center := Vector2.ZERO
 	for id in ids:
 		if not id is int or seen.has(id) or not _own(id):
@@ -569,9 +628,9 @@ func _restore_flight(data: Dictionary) -> void:
 		if not record.has("order"):
 			return
 		seen[id] = true
-		aircraft = aircraft or Aloft.flies(record)
+		can_patrol = can_patrol or record.layer in ["air", "sea"]
 		center += _center(record)
-	if not aircraft:
+	if not can_patrol:
 		return
 	var start: Variant = data.get("patrol", Rules.IDLE)
 	if not start is Vector2 or start != Rules.IDLE and not Terrain.inside(start):
@@ -807,9 +866,11 @@ func track(pos: Vector2, map_size := Vector2.ZERO) -> void:
 	else:
 		var b := _hit(pos)
 		view.hover = b.get("id", 0)
-		var kind := _context(b)
+		var kind := _context(b, pos)
 		if aiming():
 			view.hint = LABEL.get(kind, "")
+			if kind == "enter" and Terrain.coastal and not b:
+				view.hint = "Choose a Bunker or Landing Craft"
 		else:
 			view.intent = kind
 		view.valid = Terrain.inside(pos) and (not view.targeting or game.sees(pos))
@@ -853,7 +914,7 @@ func click(pos: Vector2, repeat: bool, double := false, map_size := Vector2.ZERO
 			_selection(false, [side.buildings.back().id])
 	elif aiming():
 		var b := _hit(pos)
-		if _report(_issue(_context(b), pos, b)):
+		if _report(_issue(_context(b, pos), pos, b)):
 			disarm()
 	else:
 		_pick(pos, repeat, double)
@@ -1000,9 +1061,14 @@ func action(key: String, console) -> bool:
 				_report(_issue("home", Rules.IDLE))
 			else:
 				_report("Select aircraft first")
+		"unload":
+			disarm()
+			var craft := landing_craft()
+			_report(side.unload(craft.id, craft.pos) if craft else "Select a Landing Craft first")
 		"guard", "enter", "mend", "capture", "patrol":
-			if not _eligible(key):
-				message.emit("Select aircraft first" if key == "patrol" else "Select units for this order first", true)
+			if not _can_aim(key):
+				var patrol := "Select aircraft or ships first" if Terrain.coastal else "Select aircraft first"
+				message.emit(patrol if key == "patrol" else "Select units for this order first", true)
 			else:
 				var arm: bool = view.aim != key
 				disarm()
