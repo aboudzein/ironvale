@@ -16,9 +16,9 @@ const Camera = preload("res://client/input/camera.gd")
 const Arsenal = preload("res://client/models/arsenal.gd")
 const Cinder = preload("res://client/models/cinder.gd")
 const CinderForge = preload("res://client/models/cinder_forge.gd")
-const Forge = preload("res://client/models/forge.gd")
 const Props = preload("res://client/models/props.gd")
 const Roads = preload("roads.gd")
+const Stores = preload("stores.gd")
 const APRON = preload("res://client/skirmish/apron.gdshader")
 # Mask cells per metre. Filtering rounds the corners between them.
 const DETAIL := 8.0
@@ -45,13 +45,16 @@ var _stamped := {}
 var _dirty := Rect2i()
 var _slabs := {}
 var _streets := Roads.new()
-var _props := {}
+var _stores := Stores.new()
+var _ready_to_furnish := false
 var _lots := {}
 # Lots to pour or lift, and lots whose equipment has to be placed again.
 var _pouring := {}
 var _moving := {}
-# The equipment of each lot, as [[style, kind], transform].
+# The equipment of each lot, as [[style, kind], transform], and in the numbers that
+# draw it.
 var _pieces := {}
+var _rows := {}
 
 
 func setup(cover: Array) -> void:
@@ -63,6 +66,7 @@ func setup(cover: Array) -> void:
 	_mask = Image.create_empty(_cells.x, _cells.y, false, Image.FORMAT_RGBA8)
 	_texture = ImageTexture.create_from_image(_mask)
 	add_child(_streets)
+	add_child(_stores)
 	_streets.index_cover(cover)
 
 
@@ -119,6 +123,8 @@ func advance(at_once := false) -> void:
 				spent += 4
 		else:
 			break
+	if spent == 0 and not at_once and not _ready_to_furnish:
+		_ready_to_furnish = not _stores.learn_ahead()
 	if poured:
 		_upload()
 		_lay(_lots.values())
@@ -285,6 +291,7 @@ static func _pick(id: int, salt: int) -> float:
 ## choice follows the building's id, so it never changes between frames or saves.
 func _equip(id: Variant) -> void:
 	_pieces.erase(id)
+	_rows.erase(id)
 	var lot: Dictionary = _lots.get(id, {})
 	if lot.is_empty() or lot.get("paved", 1.0) < 1.0 or lot.get("guns", false) or lot.get("bare", false):
 		return
@@ -305,27 +312,22 @@ func _equip(id: Variant) -> void:
 		var face := Basis(Vector3.UP, side + Arsenal.YAW + (_pick(lot.id, 30 + i) - 0.5) * 0.22)
 		places.append([[lot.style, kind], Transform3D(face, spot)])
 	_pieces[id] = places
+	var rows := PackedFloat32Array()
+	for place: Array in places:
+		rows.append_array(_stores.piece(place[0][0], place[0][1], place[1]))
+	_rows[id] = rows
 
 
-## Hand every piece to the shared draw call of its kind.
+## Hand every piece to the draw call they share.
 func _stock_up() -> void:
-	var places := {}
-	for id: Variant in _pieces:
+	var all := PackedFloat32Array()
+	var area := AABB()
+	for id: Variant in _rows:
+		all.append_array(_rows[id])
 		for piece: Array in _pieces[id]:
-			if not places.has(piece[0]):
-				places[piece[0]] = []
-			places[piece[0]].append(piece[1])
-	for key in _props.keys():
-		if not places.has(key):
-			_props[key].multimesh.instance_count = 0
-	for key: Array in places:
-		if not _props.has(key):
-			_props[key] = _stock(key[0], key[1])
-		var batch: MultiMesh = _props[key].multimesh
-		if batch.instance_count != places[key].size():
-			batch.instance_count = places[key].size()
-		for i in places[key].size():
-			batch.set_instance_transform(i, places[key][i])
+			var spot := AABB(piece[1].origin, Vector3.ZERO).grow(0.7)
+			area = area.merge(spot) if area.has_volume() else spot
+	_stores.show_all(all, area)
 
 
 func _crowded(own: Dictionary, spot: Vector3, lots: Array) -> bool:
@@ -340,17 +342,3 @@ func _crowded(own: Dictionary, spot: Vector3, lots: Array) -> bool:
 		var dock := Camera.ground(own.dock)
 		return flat.distance_to(Vector2(dock.x, dock.z)) < 0.62
 	return false
-
-
-func _stock(style: String, kind: String) -> MultiMeshInstance3D:
-	var mesh := Props.build(kind, Forge.CRIMSON if style == "cinder" else Forge.BLUE)
-	if style == "cinder":
-		mesh = CinderForge.repaint(mesh)
-	var batch := MultiMesh.new()
-	batch.transform_format = MultiMesh.TRANSFORM_3D
-	batch.mesh = mesh
-	var node := MultiMeshInstance3D.new()
-	node.name = "%s%s" % [kind.capitalize(), style.capitalize()]
-	node.multimesh = batch
-	add_child(node)
-	return node
