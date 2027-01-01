@@ -18,7 +18,7 @@ static func valid(sea: Dictionary) -> bool:
 	if sea.has("craft") and (sea.craft <= 0 or sea.troops.size() != 4 or not sea.has("embark") or not sea.has("shipyard")):
 		return false
 	var m: Dictionary = sea.get("mission", {})
-	return not m.has("beach") or (m.beach is Vector2 and Terrain.inside(m.beach) and sea.has("craft") and m.ids == [sea.craft])
+	return not m.has("beach") or (m.beach is Vector2 and Terrain.inside(m.beach) and sea.has("craft") and m.ids.size() <= 2 and m.ids[0] == sea.craft)
 
 
 # Prefer a stretch of beach beyond the HQ on the side away from the

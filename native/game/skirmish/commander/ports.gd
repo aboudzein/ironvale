@@ -1,6 +1,7 @@
 extends RefCounted
 ## The shore is public terrain. A building lot still needs reconnaissance,
 ## a free footprint and the same placement checks as a player's preview.
+const Escort = preload("escort.gd")
 const Harbor = preload("../jobs/harbor.gd")
 const Terrain = preload("res://game/terrain.gd")
 const Buildings = preload("res://game/catalogs/structures.gd")
@@ -156,14 +157,19 @@ static func patrol(s, state: Dictionary) -> void:
 		return
 	var bank := Terrain.shore(sea.shipyard)
 	for u in s.ships:
-		if u.retreating or u.order.type != "hold" or u.kind == "lander":
+		if u.retreating or u.kind == "lander":
+			continue
+		var frigate: bool = u.kind == "frigate"
+		if u.order.type != "hold" and not (frigate and u.order.type == "guard" and u.id != sea.get("escort", {}).get("id") \
+				and u.id not in sea.get("mission", {}).get("ids", [])):
 			continue
 		var reach := 1050 if u.kind == "boat" else 1450
 		var start: Vector2 = bank.pos + bank.normal * 390 / Terrain.GROUND
 		var end: Vector2 = bank.pos + bank.normal * reach / Terrain.GROUND
 		if u.kind == "boat" and sea.has("offshore"):
 			end = sea.offshore + bank.normal * 195 / Terrain.GROUND
+		var guns := Escort.batteries(s) if frigate else []
 		for i in 5:
-			if Terrain.afloat(end, u.radius) and s.patrol([u.id], start, end) == "":
+			if Terrain.afloat(end, u.radius) and Escort.safe(end, guns) and s.patrol([u.id], start, end) == "":
 				break
 			end = end.lerp(start, 0.3)
