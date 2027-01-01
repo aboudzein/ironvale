@@ -15,7 +15,7 @@ const TURN := 4.0
 const DIP := 0.2
 const CLIMB := 0.0
 ## How large it is at full height, compared with its pad.
-const GROWN := 1.45
+const GROWN := 1.75
 ## How its card turns it.
 const CARD := 3.75
 const HUBS: Array[Vector3] = [Vector3(0.082, 0.102, -0.082), Vector3(0.082, 0.102, 0.082), Vector3(-0.082, 0.102, 0.082), Vector3(-0.082, 0.102, -0.082)]
@@ -72,7 +72,7 @@ class Kit extends Airframe:
 	## The front pair of rotors is in the owner's colour and the rear pair is not, which
 	## is how one sees where a thing with four equal corners is going.
 	func _mark(hub: int) -> Color:
-		return accent if hub < 2 else (Color("d9c9a8") if union else Color("f4f2ea"))
+		return accent.lightened(0.0 if union else 0.16) if hub < 2 else (Color("d9c9a8") if union else Color("f4f2ea"))
 
 
 	func _hull() -> void:

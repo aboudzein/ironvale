@@ -41,6 +41,12 @@ void vertex() {
 	film = 1.0;
 	glow = 1.0;
 	int motion = int(UV.y + 0.5);
+	if (motion >= 16) {
+		// The contour. One pixel wide, and never so wide that it swallows a shape.
+		motion -= 16;
+		float pixels = abs(PROJECTION_MATRIX[1][1]) * VIEWPORT_SIZE.y * 0.5;
+		VERTEX += NORMAL * min(1.1 / pixels, 0.008);
+	}
 	float up = clamp(pace, 0.0, 1.0);
 	float fast = clamp(floor(travel) / 32.0, 0.0, 1.0) * up;
 	float turn = fract(travel);
@@ -109,6 +115,7 @@ const HARM := """
 ## wreck.gd lets go of a torn piece this far above the ground, which suits a turret. A
 ## wing is flat, so it hangs below its own middle by as much.
 const LAND := 0.085
+const CONTOUR := Color(0.045, 0.050, 0.065, 0.7)
 static var _sky: Shader
 
 var union := false
@@ -262,6 +269,7 @@ func _triangle(a: int, b: int, c: int) -> void:
 
 ## One mesh with its own finish. `hubs`, `axle` and `leaning` are for rotors.
 func finish_aloft(hubs: PackedVector3Array, axle: Vector2, leaning: float) -> ArrayMesh:
+	_outline()
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = _points
@@ -286,6 +294,37 @@ func finish_aloft(hubs: PackedVector3Array, axle: Vector2, leaning: float) -> Ar
 	finish_coat.set_shader_parameter("leaning", leaning)
 	mesh.surface_set_material(0, finish_coat)
 	return mesh
+
+
+## A dark line around everything solid. An aircraft passes over roofs of its own
+## colour, and without a shadow nothing else would lift it off them. It is the hull
+## once more, turned inside out and a little larger, so it takes no draw of its own.
+func _outline() -> void:
+	const SOLID := [Air.FIXED, Air.STORE, Air.NACELLE, Air.WING]
+	var normals := {}
+	var keys := []
+	for i in _points.size():
+		var key := [_points[i].snapped(Vector3.ONE * 0.0004), _uv[i]]
+		keys.append(key)
+		normals[key] = normals.get(key, Vector3.ZERO) + _normals[i]
+	var twins := {}
+	var corners := _indices.duplicate()
+	for i in range(0, corners.size(), 3):
+		if roundi(_uv[corners[i]].y) not in SOLID or _colors[corners[i]].a < 0.1:
+			continue
+		for k: int in [0, 2, 1]:
+			var from := corners[i + k]
+			var key: Array = keys[from]
+			if not twins.has(key):
+				twins[key] = _points.size()
+				_points.append(_points[from])
+				_normals.append((normals[key] as Vector3).normalized())
+				_colors.append(CONTOUR)
+				_uv.append(_uv[from] + Vector2(0, 16))
+				_pivot.append(_pivot[from])
+				_edges.append_array([1.0, 1.0, 1.0, 1.0])
+			_indices.append(twins[key])
+	_distant = _indices
 
 
 ## The vehicles' finish with other joints, so later edits to its paint show here too.

@@ -13,6 +13,8 @@ const SIDES := {"vale": Forge.BLUE, "cinder": Forge.CRIMSON}
 const PAD := 0.46
 ## Moving parts that are only drawn in the air.
 const LIGHT := [Airframe.Air.DISC, Airframe.Air.FLAME, Airframe.Air.BEAM]
+## Motions from here on belong to the dark line around the same parts.
+const CONTOUR := 16
 var _passed := 0
 var _failed := 0
 
@@ -59,9 +61,11 @@ func _mesh(kind: String, style: String) -> void:
 	var pivots: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV2]
 	var box := AABB(Vector3(0, 0.05, 0), Vector3.ZERO)
 	var wide := 0.0
+	var contour := 0
 	for i in points.size():
 		var motion := roundi(tags[i].y)
-		if motion in LIGHT:
+		if motion in LIGHT or motion >= CONTOUR:
+			contour += int(motion >= CONTOUR)
 			continue
 		var at := points[i]
 		wide = maxf(wide, absf(at.z))
@@ -70,6 +74,7 @@ func _mesh(kind: String, style: String) -> void:
 			at = Vector3(at.x, pivots[i].x + arm.y, (absf(pivots[i].y) + arm.x) * signf(pivots[i].y))
 		box = box.expand(at)
 	_check(box.size.x <= PAD + 0.03 and box.size.z <= PAD + 0.03 and absf(box.get_center().x) < 0.03, "%s doesn't fit its pad: %s" % [label, box])
+	_check(contour > 300, label + " would melt into a roof of its own colour")
 	_check(absf(box.position.y) < 0.004, "%s stands %.3f above its pad" % [label, box.position.y])
 	_check(kind != "jet" or wide > box.size.z * 0.85, "The jet has no wings to unfold")
 	# Its owner's colour covers enough of what the camera sees.
@@ -78,7 +83,7 @@ func _mesh(kind: String, style: String) -> void:
 	var own := 0.0
 	var all := 0.0
 	for i in range(0, corners.size(), 3):
-		if roundi(tags[corners[i]].y) in LIGHT:
+		if roundi(tags[corners[i]].y) in LIGHT or tags[corners[i]].y > CONTOUR - 1:
 			continue
 		var normal := (points[corners[i + 2]] - points[corners[i]]).cross(points[corners[i + 1]] - points[corners[i]])
 		var color := colors[corners[i]]

@@ -15,7 +15,7 @@ const TURN := 3.0
 const DIP := 0.1
 const CLIMB := 0.0
 ## How large it is at full height, compared with its pad.
-const GROWN := 1.5
+const GROWN := 1.75
 ## How its card turns it.
 const CARD := 3.75
 const HUBS: Array[Vector3] = [Vector3(0.0, 0.176, -0.132), Vector3(0.0, 0.176, 0.132)]
@@ -100,6 +100,9 @@ class Kit extends Airframe:
 			for i in 4:
 				box(Vector3(0.006 - i * 0.011, 0.151, s * 0.014), Vector3(0.005, 0.003, 0.015), GUNMETAL)
 			box(Vector3(0.060, 0.088, s * 0.0415), Vector3(0.110, 0.024, 0.004), accent)
+		# A pale stripe down the spine and the tail. Rotors and roofs may hide the rest.
+		box(Vector3(0.000, 0.1525, 0), Vector3(0.090, 0.003, 0.009), _pale)
+		box(Vector3(-0.092, 0.1275, 0), Vector3(0.070, 0.003, 0.010), _pale, 0, Basis(Z, 0.16))
 		box(Vector3(-0.165, 0.1245, 0), Vector3(0.018, 0.005, 0.026), accent)
 		# The tail: a level plane with a fin at either end.
 		_slab([Vector2(-0.172, 0.075), Vector2(-0.214, 0.080), Vector2(-0.214, -0.080), Vector2(-0.172, -0.075)], 0.118, 0.006, accent)
@@ -123,7 +126,7 @@ class Kit extends Airframe:
 
 	func _wing(s: float) -> void:
 		_slab([Vector2(0.040, s * 0.030), Vector2(0.026, s * 0.128), Vector2(-0.034, s * 0.128), Vector2(-0.044, s * 0.030)], 0.112, 0.012, accent)
-		bar(Vector3(0.040, 0.114, s * 0.040), Vector3(0.027, 0.114, s * 0.120), 0.009, _pale)
+		bar(Vector3(0.040, 0.114, s * 0.040), Vector3(0.027, 0.114, s * 0.120), 0.013, _pale)
 
 
 	## Engine pod at the end of a wing. It leans with its rotor.

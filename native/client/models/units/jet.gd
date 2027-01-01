@@ -122,13 +122,13 @@ class Kit extends Airframe:
 		_slab(INNER.map(func(p: Vector2) -> Vector2: return Vector2(p.x, p.y * s)), LINE, 0.009, accent)
 		# Flaps, a pale leading edge and a seam where it folds.
 		_slab([Vector2(-0.122, s * 0.062), Vector2(-0.112, s * 0.144), Vector2(-0.138, s * 0.144), Vector2(-0.152, s * 0.062)], LINE + 0.0045, 0.003, deep)
-		bar(Vector3(0.050, LINE + 0.002, s * 0.040), Vector3(-0.058, LINE + 0.002, s * 0.150), 0.007, _pale)
+		bar(Vector3(0.050, LINE + 0.002, s * 0.040), Vector3(-0.058, LINE + 0.002, s * 0.150), 0.012, _pale)
 		box(Vector3(-0.100, LINE + 0.004, s * HINGE), Vector3(0.082, 0.006, 0.005), SOOT)
 
 
 	func _outer_wing(s: float) -> void:
 		_slab(OUTER.map(func(p: Vector2) -> Vector2: return Vector2(p.x, p.y * s)), LINE, 0.007, accent)
-		bar(Vector3(-0.060, LINE + 0.002, s * 0.152), Vector3(-0.178, LINE + 0.002, s * 0.299), 0.006, _pale)
+		bar(Vector3(-0.060, LINE + 0.002, s * 0.152), Vector3(-0.178, LINE + 0.002, s * 0.299), 0.011, _pale)
 		# A pale band and a dark tip, which a turn shows from far away.
 		_slab([Vector2(-0.131, s * 0.236), Vector2(-0.147, s * 0.256), Vector2(-0.184, s * 0.256), Vector2(-0.176, s * 0.236)], LINE + 0.0035, 0.003, _pale)
 		_slab([Vector2(-0.160, s * 0.280), Vector2(-0.180, s * 0.3015), Vector2(-0.208, s * 0.3015), Vector2(-0.197, s * 0.280)], LINE, 0.009, SOOT)
