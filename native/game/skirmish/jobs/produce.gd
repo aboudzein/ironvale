@@ -80,7 +80,8 @@ static func rollout(g, side, b: Dictionary, kind: String) -> bool:
 		if _occupied(g, p, radius, sea):
 			doors.append(p)
 			continue
-		var u: Dictionary = g.spawn(side, kind, p, angle)
+		var heading := (Vector2.from_angle(angle) / Terrain.GROUND).angle() if sea else angle
+		var u: Dictionary = g.spawn(side, kind, p, heading)
 		side.intel.reset(side)
 		g.index_field(side)
 		var data: Dictionary = g.describe(u)

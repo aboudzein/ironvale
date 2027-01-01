@@ -9,6 +9,7 @@ func _initialize() -> void:
 	_beach_changes()
 	_standing()
 	_closed_slip()
+	_launch_angle()
 	_mixed()
 	print("Sea traffic: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
@@ -166,3 +167,16 @@ func _closed_slip() -> void:
 	g.refresh(s, true)
 	g.update(0.5)
 	check(not b.queue and s.ships.size() == 1 and Terrain.afloat(s.ships[0].pos, 36), "Launch when one passage opens")
+
+
+func _launch_angle() -> void:
+	var g := _bay()
+	var shore := Terrain.shore(Vector2(1870, 1295))
+	var yard := g.structure(g.player, "shipyard", shore.pos, shore.normal.angle())
+	g.refresh(g.player, true)
+	check(not g.player.train(yard.id, "boat"), "Launch on an oblique shore")
+	yard.progress[0] = 1
+	g.update(Game.TICK)
+	var ship: Dictionary = g.player.ships.front()
+	check(ship.pos.is_equal_approx(Harbor.slip(yard.pos, yard.angle)) and is_equal_approx(ship.angle, yard.pos.angle_to_point(ship.pos))
+			and not is_equal_approx(ship.angle, yard.angle), "Ship faces down the slip in map coordinates")
