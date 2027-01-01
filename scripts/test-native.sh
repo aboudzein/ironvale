@@ -69,6 +69,7 @@ suites=(
   freight_veil
   air_models
   sea_models
+  rocketry
   grounds
   city
   large_city
