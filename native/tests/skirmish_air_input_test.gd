@@ -10,6 +10,7 @@ func _initialize() -> void:
 	_picking()
 	_follow()
 	_orders()
+	_marks()
 	print("Skirmish air input: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
 
@@ -112,6 +113,16 @@ func _follow() -> void:
 class Dispatch:
 	var id := "player"
 	var calls := []
+	var scouted := {}
+	var orders := {"marks": []}
+
+	func mark(id_to_mark: int) -> String:
+		orders.marks.append(id_to_mark)
+		return ""
+
+	func unmark(id_to_mark: int) -> String:
+		orders.marks.erase(id_to_mark)
+		return ""
 
 	func move(ids: Array, pos: Vector2) -> String:
 		calls.append(["move", ids, pos])
@@ -186,3 +197,59 @@ func _orders() -> void:
 	_press(KEY_Z)
 	_press(KEY_COMMA)
 	_check(not orders.aiming() and dispatch.calls.size() == 1, "Ground units cannot fly")
+
+
+class AirDesk extends Console:
+	var map_rect := Rect2(1300, 0, 270, 174)
+
+
+func map_point(at: Vector2) -> Vector2:
+	return (at - hud.map_rect.position) / hud.map_rect.size * Terrain.WORLD
+
+
+func _marks() -> void:
+	hud = AirDesk.new()
+	_field()
+	var s := game.player
+	var strip := game.structure(s, "factory", CENTER + Vector2(345, 140))
+	strip.kind = "airfield"
+	var jet := _aircraft("jet", CENTER)
+	var hidden := game.structure(game.rival, "power", CENTER - Vector2(355, 50))
+	var dispatch := Dispatch.new()
+	dispatch.scouted[hidden.id] = hidden.duplicate(true)
+	orders.side = dispatch
+	var v := orders.view
+	var at := camera.to_screen(hidden.pos)
+	var mini: Vector2 = (hud.map_rect.position + hidden.pos / Terrain.WORLD * hud.map_rect.size).round()
+	_click(Aloft.to_screen(camera, jet))
+	_press(KEY_PERIOD)
+	orders.track(CENTER)
+	_check(v.aim == "mark" and not v.valid and not v.hover, "Only a scouted enemy site can be marked")
+	_click(camera.anchor())
+	_check(not dispatch.orders.marks and v.aim == "mark", "Try a different target")
+	orders.track(hidden.pos)
+	_check(v.valid and v.hover == hidden.id, "Find a known building through fog")
+	_click(at)
+	_check(dispatch.orders.marks == [hidden.id] and not orders.aiming(), "Mark from a jet")
+	_click(camera.to_screen(strip.pos))
+	_press(KEY_PERIOD)
+	var previous := camera._aim
+	_button(mini, true)
+	var motion := InputEventMouseMotion.new()
+	motion.position = mini + Vector2.ONE
+	controls.handle(motion, self)
+	orders.track(map_point(mini), hud.map_rect.size)
+	_check(v.hover == hidden.id and v.valid and camera._aim == previous, "Minimap target holds the camera still")
+	_button(mini, false)
+	_check(not dispatch.orders.marks and not orders.aiming() and v.sites == [strip.id], "Unmark from an Airfield")
+	_press(KEY_PERIOD)
+	_click(mini, MOUSE_BUTTON_LEFT, true)
+	_check(v.aim == "mark" and dispatch.orders.marks == [hidden.id], "Keep marking with Shift")
+	_click(at)
+	_check(not dispatch.orders.marks and not orders.aiming(), "Unmark in the field")
+	_press(KEY_PERIOD)
+	_button(mini, true)
+	game.remove(strip)
+	orders.track(CENTER)
+	_button(mini, false)
+	_check(not orders.busy() and camera._aim == previous and not dispatch.orders.marks, "Loss between press and release cancels marking")

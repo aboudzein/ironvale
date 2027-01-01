@@ -160,7 +160,7 @@ func _process(dt: float) -> void:
 	var sim_dt := elapsed * (hud.speed if game is Skirmish or game.phase == "combat" or game.no_rush else 1)
 	if active:
 		game.update(sim_dt)
-	if region == "minimap" and orders is Commands and orders.view.aim == "hack":
+	if region == "minimap" and orders is Commands and orders.map_target():
 		orders.track(map_point(hud.pointer), hud.map_rect.size)
 	else:
 		orders.track(camera.to_world(hud.pointer) if region == "" else Mission.IDLE)

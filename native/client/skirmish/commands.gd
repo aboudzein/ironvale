@@ -45,6 +45,10 @@ func aiming() -> bool:
 	return view.placing != "" or view.targeting or view.planning or view.rallying or view.aim != ""
 
 
+func map_target() -> bool:
+	return view.aim in ["hack", "mark"]
+
+
 func busy() -> bool:
 	return aiming() or not view.sites.is_empty() or not view.army.is_empty()
 
@@ -113,6 +117,9 @@ func _prune() -> void:
 		if reason:
 			disarm()
 			_report(reason)
+	elif view.aim == "mark":
+		if not _can_mark():
+			disarm()
 	elif view.aim != "" and _eligible(view.aim).is_empty():
 		disarm()
 	if view.rallying and not _preview_orders and not _own(_single()):
@@ -606,10 +613,21 @@ func _target(pos: Vector2, map_size: Vector2) -> int:
 	return target
 
 
+func _can_mark() -> bool:
+	return view.army.any(func(id): return game.find(id).kind == "jet") or view.sites.any(func(id):
+		var b: Dictionary = game.find(id)
+		return b.kind == "airfield" and b.owner == side.id)
+
+
 func _point_at(pos: Vector2, map_size: Vector2) -> void:
 	view.hover = _target(pos, map_size)
-	view.hint = Operations.spec(view.hack.op).name
-	view.site_issue = side.hackable(view.hack.hacker, view.hack.op, view.hover) if view.hover else "Choose a scouted enemy building"
+	view.site_issue = "" if view.hover else "Choose a scouted enemy building"
+	if view.aim == "mark":
+		view.hint = "Remove jet mark" if view.hover in side.orders.marks else "Mark a building for jets"
+	else:
+		view.hint = Operations.spec(view.hack.op).name
+		if view.hover:
+			view.site_issue = side.hackable(view.hack.hacker, view.hack.op, view.hover)
 	view.issue = view.site_issue
 	view.valid = view.issue == ""
 
@@ -617,6 +635,11 @@ func _point_at(pos: Vector2, map_size: Vector2) -> void:
 func _connect(pos: Vector2, repeat: bool, map_size: Vector2) -> void:
 	_point_at(pos, map_size)
 	if not _report(view.site_issue):
+		return
+	if view.aim == "mark":
+		var issue: String = side.unmark(view.hover) if view.hover in side.orders.marks else side.mark(view.hover)
+		if _report(issue) and not repeat:
+			disarm()
 		return
 	var op: String = view.hack.op
 	if not _report(side.hack(view.hack.hacker, op, view.hover)):
@@ -667,7 +690,7 @@ func track(pos: Vector2, map_size := Vector2.ZERO) -> void:
 	view.site_issue = ""
 	if pos == Rules.IDLE or view.marquee.has_area():
 		return
-	if view.aim == "hack":
+	if map_target():
 		_point_at(pos, map_size)
 	elif view.aim == "patrol":
 		view.hint = "Choose the start of the patrol" if view.patrol == Rules.IDLE else "Choose the end of the patrol"
@@ -715,7 +738,7 @@ func click(pos: Vector2, repeat: bool, double := false, map_size := Vector2.ZERO
 	_prune()
 	if aim != view.aim:
 		return
-	if aim == "hack":
+	if map_target():
 		_connect(pos, repeat, map_size)
 	elif aim == "patrol":
 		if not _report(_patrol_issue(pos)):
@@ -841,8 +864,15 @@ func action(key: String, console) -> bool:
 		"army":
 			_selection(true, side.units.filter(func(u): return not u.inside).map(func(u): return u.id))
 		"inspect": inspect()
+		"mark":
+			var arm: bool = view.aim != "mark"
+			disarm()
+			if not _can_mark():
+				_report("Select jets or an Airfield first")
+			elif arm:
+				view.aim = "mark"
 		"cancel":
-			if view.aim in ["hack", "patrol"]:
+			if map_target() or view.aim == "patrol":
 				disarm()
 			else:
 				cancel()

@@ -4,7 +4,7 @@ const Commands = preload("res://client/skirmish/commands.gd")
 const SKIRMISH_KEYS := {
 	KEY_V: "guard", KEY_X: "hold", KEY_J: "enter", KEY_K: "mend",
 	KEY_Y: "capture", KEY_BACKSPACE: "alert", KEY_C: "economy", KEY_O: "directives",
-	KEY_L: "auto/plan", KEY_Z: "patrol", KEY_COMMA: "land",
+	KEY_L: "auto/plan", KEY_Z: "patrol", KEY_COMMA: "land", KEY_PERIOD: "mark",
 }
 const DRAG_DISTANCE := 5.0
 const MENU_KEYS := {KEY_P: "pause", KEY_E: "extensions", KEY_C: "economy", KEY_O: "directives"}
@@ -16,6 +16,7 @@ var _selecting := false
 var _append := false
 var _double := false
 var _wall: Commands
+var _aim := ""
 var _hack := {}
 var _velocity := Vector2.ZERO
 var _last_motion := 0
@@ -25,6 +26,7 @@ func reset() -> void:
 	if _wall:
 		_wall.end_wall()
 		_wall = null
+	_aim = ""
 	_hack = {}
 	_double = false
 	_button = 0
@@ -89,7 +91,7 @@ func _motion(event: InputEventMouseMotion, app) -> void:
 		return
 	if _wall:
 		_wall.track(app.camera.to_world(event.position) if app.hud.hit(event.position) == "" else Vector2(-1, -1))
-	elif _pressed == "minimap" and not _hack:
+	elif _pressed == "minimap" and not _aim:
 		app.camera.focus(app.map_point(event.position))
 	elif _pressed == "":
 		if not _dragging and _origin.distance_to(event.position) < DRAG_DISTANCE:
@@ -163,8 +165,10 @@ func _click(event: InputEventMouseButton, app) -> void:
 					app.camera.drag(Vector2.ZERO)
 					_wall.begin_wall(app.camera.to_world(at))
 				if active and button == MOUSE_BUTTON_LEFT and key in ["", "minimap"] and app.orders is Commands:
-					_hack = app.orders.view.hack
-				if active and key == "minimap" and not _hack:
+					if app.orders.map_target() or app.orders.view.aim == "patrol" and key == "":
+						_aim = app.orders.view.aim
+						_hack = app.orders.view.hack
+				if active and key == "minimap" and not _aim:
 					app.camera.focus(app.map_point(at))
 	elif button == _button:
 		if _wall:
@@ -181,10 +185,10 @@ func _click(event: InputEventMouseButton, app) -> void:
 			if Time.get_ticks_msec() - _last_motion < 65:
 				app.camera.release(_velocity)
 		elif button == MOUSE_BUTTON_LEFT and key == _pressed:
-			if _hack:
+			if _aim:
 				# A loss, Escape or a different operation between press and
 				# release must never turn this into a selection or camera jump.
-				if active and is_same(_hack, app.orders.view.hack):
+				if active and _aim == app.orders.view.aim and is_same(_hack, app.orders.view.hack):
 					var pos: Vector2 = app.map_point(at) if key == "minimap" else app.camera.to_world(at)
 					app.orders.click(pos, _append or event.shift_pressed, false,
 						app.hud.map_rect.size if key == "minimap" else Vector2.ZERO)
@@ -234,7 +238,7 @@ func _key(event: InputEventKey, app) -> void:
 	match key:
 		KEY_ESCAPE:
 			reset()
-			if app.orders is Commands and app.orders.view.aim in ["hack", "patrol"]:
+			if app.orders is Commands and (app.orders.map_target() or app.orders.view.aim == "patrol"):
 				app.action("cancel")
 			elif app.camera.inspecting:
 				app.action("inspect")
