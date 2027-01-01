@@ -4,6 +4,7 @@ extends RefCounted
 const MODES := ["skirmish", "no_rush", "classic"]
 const TICK := 1.0 / 60.0
 const RATE := 30.0
+const CREDITS := 850
 const OUTPOST := ["hq", "cannon", "tesla", "power", "refinery"]
 const CUTS := ["research", "hackers", "trade", "production", "radar", "shields", "guns"]
 const LIMITS := {"small": 8, "medium": 14, "large": 22}

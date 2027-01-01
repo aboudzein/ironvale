@@ -2,6 +2,7 @@ extends RefCounted
 ## Match-owned side. Commanders attach to side.commander and implement
 ## tick(game, side). Use side.intel, side.detected and side.scouted for
 ## reconnaissance, and the commands here for every order.
+const Rules = preload("res://game/rules.gd")
 const Refit = preload("refit.gd")
 const Capture = preload("capture.gd")
 const Mend = preload("jobs/mend.gd")
@@ -22,7 +23,7 @@ var game:
 var id: String
 var name: String
 var hq := 0
-var credits := 850
+var credits := Rules.CREDITS
 var alloy := 12
 var supply := 0
 var demand := 0

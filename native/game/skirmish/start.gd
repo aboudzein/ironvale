@@ -11,6 +11,11 @@ const Commander = preload("commander/commander.gd")
 const Base = preload("commander/base.gd")
 
 
+## A bare site starts with the price of the outpost it goes without.
+static func funds() -> int:
+	return Rules.OUTPOST.reduce(func(sum: int, kind: String) -> int: return sum + Buildings.price(kind), Rules.CREDITS)
+
+
 static func setup(g, site: Vector2) -> String:
 	var escort := Terrain.TANK_START
 	if site == Rules.IDLE:
@@ -22,8 +27,7 @@ static func setup(g, site: Vector2) -> String:
 			return error
 		g.structure(g.player, "hq", site)
 		escort = Deployment.escort(site)
-		for kind in Rules.OUTPOST:
-			g.player.credits += Buildings.price(kind)
+		g.player.credits = funds()
 	var home: Vector2 = g.structures[0].pos
 	var candidates: Array = Terrain.current.starts.duplicate()
 	var fallback := []

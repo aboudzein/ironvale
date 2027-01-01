@@ -180,7 +180,8 @@ func draw(h) -> void:
 			h.draw_circle(Vector2(x+9,row), 5, [h.RED,h.GOLD,h.CYAN][i], true, -1, true)
 			h.label(["Enemy approach", "Ore deposit", "Lookout post"][i], x+28, row, 17, h.WHITE, -1, HORIZONTAL_ALIGNMENT_LEFT, h.BODY)
 	h.rule(x, below, 284)
-	h.paragraph("Click any open site or a numbered start for HQ, Vanguard and %d credits. The outpost includes a base and 850 credits." % Deployment.funds(), x, below+14, 281, 4, h.WHITE, 16)
+	var funds: int = Start.funds() if skirmish else Deployment.funds()
+	h.paragraph("Click any open site or a numbered start for HQ, Vanguard and %d credits. The outpost includes a base and %d credits." % [funds, Rules.CREDITS], x, below+14, 281, 4, h.WHITE, 16)
 	var y: float = h.size.y - 268
 	var status := message
 	if status.is_empty():
