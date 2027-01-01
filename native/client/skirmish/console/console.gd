@@ -45,7 +45,7 @@ extends RefCounted
 ## rally                          Ask for a point, then player.rally(producer, point)
 ## leave                          player.leave(selected Bunker)
 ## hold                X          player.hold(selected units)
-## guard               A or V     Set view.aim, then player.guard(units, clicked point)
+## guard               V          Set view.aim, then player.guard(units, clicked point)
 ## enter               J          Set view.aim, then player.enter(squads, clicked Bunker)
 ## mend                K          Set view.aim, then player.mend(engineers, clicked target)
 ## capture             Y          Set view.aim, then player.capture(engineers, clicked target)

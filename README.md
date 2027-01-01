@@ -69,12 +69,12 @@ Rifles are good against soldiers and poor against armor. Rockets and shells are 
 
 Press **O** and the base looks after itself while you fight.
 
-![The standing orders page, with army targets, building levels, rules and the order of power cuts](.github/standing-orders.png)
+![The standing orders page, with army targets, building levels, rules and the order of power cuts](.github/standing-orders.jpg)
 
 - **Army targets.** Set how many of each unit you want. Losses are replaced until you have them again.
 - **Building levels.** Choose the level each kind of building should reach.
 - **Rules.** Rebuild losses, repair damage and fill Bunkers. Units below 40% health go home for repairs and then return to their post. You can move that limit or switch it off.
-- **Reserves.** Automatic spending never touches the credits and alloy you hold back.
+- **Reserves.** Automatic spending leaves alone the credits and alloy you hold back. Replacing a lost truck is the one exception.
 - **Marked sites.** Press **L** to mark where future buildings go. Crews start on them when the money arrives.
 - **What goes dark first.** Put the groups in the order you can do without them.
 

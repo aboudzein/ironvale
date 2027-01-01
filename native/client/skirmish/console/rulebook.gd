@@ -120,10 +120,14 @@ static func _enlist() -> Array:
 	return list
 
 
-## A name that fits a card. A rules file may bring its own in `short`. Otherwise
-## the last word gives way first, because the first one tells buildings apart.
+## A name that fits. The whole name if there is room, then the one a rules file
+## brings in `short`. Otherwise the last word gives way first, because the first
+## one tells buildings apart.
 static func short(kind: String, w: float, px: int) -> String:
 	var rules := spec(kind)
+	var full := str(rules.get("name", kind)).to_upper()
+	if Sidebar.span(full, px) <= w:
+		return full
 	var words: PackedStringArray = str(rules.get("short", rules.get("name", kind))).to_upper().split(" ")
 	var order := range(words.size() - 1, -1, -1).filter(func(i): return words[i].length() > 6)
 	order.append_array(range(words.size()).filter(func(i): return i not in order))
@@ -139,10 +143,11 @@ static func short(kind: String, w: float, px: int) -> String:
 
 ## The same name at the larger of two sizes, if either holds it whole.
 static func label(kind: String, w: float, px: int) -> Array:
-	var full := str(spec(kind).get("short", spec(kind).get("name", kind))).to_upper()
-	for size in [px, px - 1]:
-		if Sidebar.span(full, size) <= w:
-			return [full, size]
+	for field in ["name", "short"]:
+		var text := str(spec(kind).get(field, "")).to_upper()
+		for size in [px, px - 1]:
+			if text != "" and Sidebar.span(text, size) <= w:
+				return [text, size]
 	return [short(kind, w, px - 1), px - 1]
 
 
