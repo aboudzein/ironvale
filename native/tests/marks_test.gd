@@ -169,7 +169,7 @@ func _units(owner: String, level: int) -> void:
 	var stage := Stage.new("highland-reach", OPEN)
 	stage.put("player", "hq", -1700, 900)
 	var all := []
-	var ids: Array = Units.ids().filter(func(id: String) -> bool: return owner == "player" or id != "vanguard")
+	var ids: Array = Units.ids().filter(func(id: String) -> bool: return (owner == "player" or id != "vanguard") and Units.spec(id).layer != "sea")
 	for i in ids.size():
 		var u := stage.unit(owner, ids[i], -560 + (i % 5) * 260, -330 + (i / 5) * 240)
 		u.level = level

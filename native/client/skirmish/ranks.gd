@@ -330,7 +330,9 @@ func _sort() -> void:
 	_roster.clear()
 	_absent.clear()
 	for unit: Dictionary in _game.units:
-		if Aloft.flies(unit):
+		# Ships have no turret to turn and no ground to stand on. They get a file of their
+		# own, as aircraft have.
+		if Aloft.flies(unit) or unit.get("layer", "ground") == "sea":
 			continue
 		var actor: Actor = _actors.get(unit.id)
 		if actor:
