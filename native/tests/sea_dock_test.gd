@@ -8,6 +8,7 @@ func _initialize() -> void:
 		_retreat(owner)
 		_loss(owner)
 	_capture()
+	_launches()
 	print("Slip repairs: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
 
@@ -127,3 +128,23 @@ func _capture() -> void:
 	check(not g.player.repair(ship.id) and not g.rival.capture([squad.id], b.id), "Order a takeover while repairing")
 	g.update(Game.TICK)
 	check(b.owner == "rival" and not b.dock and not ship.retreating and ship.owner == "player", "A captured yard does not take the ships")
+
+
+func _launches() -> void:
+	var g := _bay()
+	var s := g.player
+	for i in 4:
+		g.structure(s, "district", WEST - Vector2(670, i * 180))
+	var yard := _yard(g, s)
+	yard.raising = 3
+	g.finish_site(yard)
+	g.refresh(s, true)
+	for i in 16:
+		var kind: String = ["boat", "frigate", "lander", "submarine"][i % 4]
+		if s.train(yard.id, kind):
+			break
+		yard.progress[0] = 1.0
+		g.update(6)
+		if yard.queue:
+			break
+	check(s.ships.size() == 16 and not yard.wait, "Launch sixteen ships without a rally point")

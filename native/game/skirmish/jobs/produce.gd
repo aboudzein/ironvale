@@ -118,10 +118,12 @@ static func _clear_door(g, side, b: Dictionary, doors: Array, radius: float) -> 
 			continue
 		var delta: Vector2 = (u.pos - b.pos) * Terrain.GROUND
 		var distance: float = b.radius + 2 * radius + u.radius + 80
-		for turn in [0, 1, -1, 2, -2]:
-			var goal: Vector2 = b.pos + delta.normalized().rotated(turn * PI / 6) * distance / Terrain.GROUND
-			if not _occupied(g, goal, u.radius, side if b.has("dock") else null) and side.move([u.id], goal) == "":
-				return
+		for ring in (4 if b.has("dock") else 1):
+			for turn in [0, 1, -1, 2, -2]:
+				var goal: Vector2 = b.pos + delta.normalized().rotated(turn * PI / 6) * distance / Terrain.GROUND
+				if not _occupied(g, goal, u.radius, side if b.has("dock") else null) and side.move([u.id], goal) == "":
+					return
+			distance += 130
 
 
 static func _occupied(g, p: Vector2, radius: float, launching = null) -> bool:
