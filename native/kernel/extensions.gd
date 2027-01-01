@@ -133,3 +133,34 @@ func tips() -> Array[String]:
 		if pack.enabled:
 			messages.append_array(pack.tips)
 	return messages
+
+
+## Called before changing maps or installing rules. Only the enabled snapshot
+## can satisfy a requirement. The full list lets us explain a disabled pack.
+static func missing_pack(data: Dictionary, extras: Dictionary, installed: Array = []) -> String:
+	var required: Variant = data.get("packs", {})
+	if not required is Dictionary:
+		return "This save has damaged extension details."
+	for kind in required:
+		var need: Variant = required[kind]
+		if not Manifest.valid_requirement(kind, need):
+			return "This save has damaged extension details."
+		var id: String = kind.get_slice(".", 0)
+		var version: String = extras.get(kind, {}).get("pack_version", "")
+		if version == need.version:
+			continue
+		var enabled := true
+		for pack in installed:
+			if pack.id == id:
+				version = pack.version
+				enabled = pack.enabled
+				break
+		var label := "%s v%s" % [need.name, need.version]
+		if version.is_empty():
+			return "Install %s and rescan Extensions to load this save." % label
+		if version != need.version:
+			return "This save needs %s. You have v%s." % [label, version]
+		if not enabled:
+			return "Enable %s in Extensions to load this save." % label
+		return "Reinstall %s. It lacks %s." % [label, kind]
+	return ""

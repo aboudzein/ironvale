@@ -44,6 +44,12 @@ static func _version(value: Variant) -> bool:
 	return true
 
 
+static func valid_requirement(kind: Variant, need: Variant) -> bool:
+	return kind is String and kind.count(".") == 1 and _identifier(kind.get_slice(".", 0)) \
+			and _identifier(kind.get_slice(".", 1)) and need is Dictionary \
+			and _label(need.get("name"), 40) and _version(need.get("version"))
+
+
 static func _number(value: Variant, low: float, high: float, whole := true) -> bool:
 	if typeof(value) not in [TYPE_INT, TYPE_FLOAT] or not is_finite(value):
 		return false
@@ -115,7 +121,7 @@ static func parse(text: String) -> Dictionary:
 			return {"error": "duplicate weapon id '%s'" % entry.id}
 		catalog[key] = {
 			"name": entry.name, "description": entry.description, "sprite": entry.sprite,
-			"color": entry.color,
+			"color": entry.color, "pack": data.name, "pack_version": data.version,
 			"cost": int(entry.cost), "power": int(entry.power), "damage": int(entry.damage),
 			"range": int(entry.range), "interval": float(entry.interval),
 		}

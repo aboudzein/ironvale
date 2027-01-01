@@ -72,6 +72,23 @@ func _check_schema() -> void:
 	_check(parsed.structures.size() == 2 and parsed.structures.has("meteor.light"), "Multiple weapons missing")
 
 
+func _check_requirements() -> void:
+	var pack := Manifest.parse(JSON.stringify(_valid_data()))
+	var data := {"packs": {"meteor.heavy": {"name": "Meteor", "version": "2.0.1"}}}
+	_check(pack.structures.values()[0].name == "Hammer", "Extensions must list the building")
+	_check(Extensions.missing_pack({}, {}).is_empty(), "Old saves have no pack list")
+	_check(Extensions.missing_pack(data, pack.structures).is_empty(), "Wrong pack version in the catalog")
+	_check(Extensions.missing_pack(data, {}).contains("Install Meteor v2.0.1"), "Missing pack unnamed")
+	pack.enabled = false
+	_check(Extensions.missing_pack(data, {}, [pack]).contains("Enable Meteor"), "Disabled pack reported missing")
+	pack.enabled = true
+	_check(Extensions.missing_pack(data, {}, [pack]).contains("meteor.heavy"), "Missing building unnamed")
+	data.packs["meteor.heavy"].version = "1.0.0"
+	_check(Extensions.missing_pack(data, pack.structures).contains("Meteor v1.0.0. You have v2.0.1"), "Wrong version unnamed")
+	for bad in [null, [], {"meteor.heavy": null}, {123: {}}, {"meteor.heavy": {"name": [], "version": "1.0.0"}}]:
+		_check(Extensions.missing_pack({"packs": bad}, {}).contains("damaged"), "Bad requirements accepted")
+
+
 func _check_registry(root: String) -> void:
 	var shipped := root.path_join("bundled")
 	var local := root.path_join("local")
@@ -220,6 +237,7 @@ func _initialize() -> void:
 		return
 	var root := scratch.get_current_dir()
 	_check_schema()
+	_check_requirements()
 	_check_registry(root)
 	_check_bundled(root)
 	_check_links(root)
