@@ -114,10 +114,9 @@ static func assault(g, u: Dictionary, target: Dictionary, planners := {}, groupe
 		return {"path": Routes.approach(u.pos, path, target.pos, reach), "breach": 0}
 	# All units moving in this phase see the same structure health.
 	# Share the weighted grid until a shot or capture can change it.
-	var key := Vector3i(ignore, int(u.radius), 0 if u.owner == "player" else 1)
-	if not planners.has(key):
-		var layout := Routes.obstacles(g, u.owner, ignore)
-		planners[key] = Routes.new(layout, u.radius, u.owner)
+	var key := Vector2(u.radius, 0 if u.owner == "player" else 1)
+	if not planners.has(key) or planners[key]._focus != ignore:
+		planners[key] = g.assault_planner(u.owner, u.radius, ignore)
 	return planners[key].breach(u.pos, target.pos, reach)
 
 

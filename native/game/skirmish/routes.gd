@@ -4,6 +4,8 @@ extends "res://game/navigation.gd"
 ## grid path BEFORE smoothing so shortcuts cannot skip a cheaper breach.
 const Regions = preload("regions.gd")
 var _soft := []
+var _weighted := {}
+var _focus := -1
 var _gates := []
 var _regions: Regions
 var _first := INVALID
@@ -141,7 +143,7 @@ func _anchor(p: Vector2) -> Vector2i:
 	return cell
 
 
-func configure(g, owner: String, ignore: int) -> void:
+func configure(g, owner: String, ignore: int, friendly_only := false) -> void:
 	if _revision_seen == g.layout_revision and _ignore == ignore:
 		return
 	_ignore = ignore
@@ -150,6 +152,8 @@ func configure(g, owner: String, ignore: int) -> void:
 	_obstacles.clear()
 	_gates.clear()
 	for b in g.structures:
+		if friendly_only and b.owner != owner:
+			continue
 		if b.id == ignore or (b.jobs.has("gate") and b.working and (b.owner == owner or b.spell.has("open"))):
 			continue
 		if b.jobs.has("gate"):
@@ -165,7 +169,8 @@ func configure(g, owner: String, ignore: int) -> void:
 			_overlap[cell] -= 1
 			if _overlap[cell] == 0:
 				_grid.set_point_solid(cell, false)
-				_regions.changed(cell.y)
+				if _regions:
+					_regions.changed(cell.y)
 				_overlap.erase(cell)
 		_cells.erase(obstacle)
 	for obstacle in _obstacles:
@@ -185,7 +190,8 @@ func configure(g, owner: String, ignore: int) -> void:
 					_overlap[cell] += 1
 				elif not _grid.is_point_solid(cell):
 					_grid.set_point_solid(cell)
-					_regions.changed(cell.y)
+					if _regions:
+						_regions.changed(cell.y)
 					_overlap[cell] = 1
 				else:
 					continue
@@ -253,6 +259,27 @@ func _init(layout: Array, radius: float, attacker := "") -> void:
 
 func _prepare_grid() -> void:
 	super()
+	_weights()
+
+
+# Health can change without a layout revision. Reapply contributions in
+# footprint order from a clean weight of one, including overlapping slots.
+func assault_mask(g, owner: String, ignore: int) -> void:
+	configure(g, owner, 0, true)
+	_focus = ignore
+	_soft.clear()
+	for b in g.structures:
+		if b.owner == owner or b.id == ignore or (b.working and b.spell.has("open")):
+			continue
+		for p in b.slots:
+			_soft.append({"pos": p, "center": b.pos, "radius": b.radius, "id": b.id, "hp": b.hp})
+	for cell in _weighted:
+		_grid.set_point_weight_scale(cell, 1.0)
+	_weighted.clear()
+	_weights()
+
+
+func _weights() -> void:
 	for b in _soft:
 		var r: float = b.radius + _radius + 5
 		var pad := Vector2(r, r * Terrain.ASPECT)
@@ -262,6 +289,7 @@ func _prepare_grid() -> void:
 			for x in range(lo.x, hi.x + 1):
 				var cell := Vector2i(x, y)
 				if Terrain.distance(_grid.get_point_position(cell), b.pos) <= r:
+					_weighted[cell] = true
 					_grid.set_point_weight_scale(cell, _grid.get_point_weight_scale(cell) + b.hp / 120.0)
 
 

@@ -60,6 +60,7 @@ var scouted := player.scouted
 var layout_revision := 0
 var fleet := Truck.new()
 var _planners := {}
+var _assaults := {}
 var _bank := 0.0
 var _next_id := 1
 var _records := {}
@@ -91,6 +92,19 @@ func prepare_routes() -> void:
 	for s in sides:
 		for radius in [26.0, 40.0, 30.0]:
 			planner(s.id, radius)
+			if radius != 30.0: # Trucks never assault.
+				assault_planner(s.id, radius, 0)
+
+
+func assault_planner(owner: String, radius: float, ignore: int) -> Routes:
+	var key := Vector2(radius, 0 if owner == "player" else 1)
+	if not _assaults.has(key):
+		var fresh := Routes.new([], radius)
+		fresh._prepare_grid()
+		_assaults[key] = fresh
+	var routes: Routes = _assaults[key]
+	routes.assault_mask(self, owner, ignore)
+	return routes
 
 
 func planner(owner: String, radius: float, ignore := 0) -> Routes:

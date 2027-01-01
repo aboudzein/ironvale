@@ -21,6 +21,7 @@ func _initialize() -> void:
 	_masks()
 	_formation()
 	_gate_range()
+	_assaults()
 	_covered_goal()
 	_gate_exit()
 	print("Skirmish route cache: %d passed, %d failed" % [passed, failed])
@@ -167,3 +168,26 @@ func _gate_exit() -> void:
 		_check(copy != null and u.moving, "Restore a tank partway out of a closed gate")
 		g.update(3)
 		_check(u.pos == goal and not planner.route(u.pos, gate.pos), "Exit without opening a route back in")
+
+
+func _assaults() -> void:
+	var g := Game.new({"commander": false})
+	var center := Vector2(8000, 3700)
+	var target := g.structure(g.rival, "factory", center)
+	var u := g.spawn(g.player, "tank", center - Vector2(900, 0))
+	var walls := []
+	for i in 36:
+		walls.append(g.structure(g.rival, "wall", center + Vector2.from_angle(TAU * i / 36) * 360 / Terrain.GROUND))
+	g.refresh(g.rival, true)
+	var previous: AStarGrid2D
+	for i in [18, 17, 19, 18]:
+		walls[i].hp = 1
+		var planners := {}
+		var result := Game.Movement.assault(g, u, target, planners)
+		var fresh := Routes.new(Routes.obstacles(g, u.owner, target.id), u.radius, u.owner)
+		_check(result.has("breach") and result == fresh.breach(u.pos, target.pos, u.range - 2),
+				"Damage and overlapping wall weights match a fresh assault")
+		var grid: AStarGrid2D = planners.values()[0]._grid
+		_check(not previous or grid == previous, "Separate attacks reuse the weighted grid")
+		previous = grid
+		walls[i].hp = walls[i].max_hp
