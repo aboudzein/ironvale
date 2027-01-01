@@ -9,6 +9,7 @@ func _initialize() -> void:
 		_loss(owner)
 	_capture()
 	_launches()
+	_clear_quay()
 	print("Slip repairs: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
 
@@ -59,9 +60,12 @@ func _queue(owner: String) -> void:
 	first.hp -= 1
 	s.credits = 0
 	check(not s.repair(first.id), "Repair a scratch")
-	for tick in 12:
+	# The frigate has to sail back to the quay before it gets its bill.
+	for tick in 360:
 		s.credits = 0
 		g.update(Game.TICK)
+		if first.why:
+			break
 	check(first.why == "Repairs wait for credits", "Show the unpaid bill")
 	check(not s.move([first.id], Vector2(2500, 2730)) and not b.dock and not first.why and not first.retreating,
 			"Manual sailing leaves an unpaid repair immediately")
@@ -148,3 +152,21 @@ func _launches() -> void:
 		if yard.queue:
 			break
 	check(s.ships.size() == 16 and not yard.wait, "Launch sixteen ships without a rally point")
+
+
+func _clear_quay() -> void:
+	var g := _bay()
+	var s := g.player
+	var b := _yard(g, s)
+	for kind in ["boat", "frigate", "lander", "submarine"]:
+		var ship := g.spawn(s, kind, Vector2(2150, 2150 + 90 * s.ships.size()))
+		ship.hp -= 60
+		check(not s.repair(ship.id), "Request manual repairs for " + kind)
+	g.update(45)
+	check(not b.dock and s.ships.all(func(u): return u.hp == u.max_hp and not u.moving and not u.why),
+			"All four manual repairs finish")
+	for ship in s.ships:
+		for other in s.ships:
+			if ship.id < other.id:
+				check(Terrain.distance(ship.pos, other.pos) >= ship.radius + other.radius,
+						"Repaired ships settle in different places")

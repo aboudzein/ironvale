@@ -101,6 +101,11 @@ static func _service(g, s, b: Dictionary) -> void:
 		leave(g, u)
 		if automatic and Terrain.distance(u.pos, post) > 1:
 			u.why = s.guard([u.id], post)
+		elif not automatic:
+			# Use the ordinary formation reservations to clear the quay
+			# without sending a manually repaired ship back into combat.
+			var clear := Vector2.from_angle(b.angle) * 260 / Terrain.GROUND
+			u.why = s.move([u.id], u.pos + clear)
 	elif u.mending:
 		u.why = "Under repair"
 	else:
