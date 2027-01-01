@@ -224,10 +224,40 @@ static func opening(origin: Vector2, obstacles: Array) -> Dictionary:
 			plan.sites.pop_back()
 			if attempt < 4:
 				plan.pending.push_front(kind)
+	if plan.sites.size() == OPENING.size():
+		_cover_road(plan, obstacles)
 	for b in plan.sites:
 		if not clear(b.pos, b.radius, obstacles):
 			return {}
 	return plan
+
+
+# When the field is beyond the home guard, put the rear Cannon beside
+# the haul road. Leave the mine, the apron and the public outpost clear.
+static func _cover_road(plan: Dictionary, obstacles: Array) -> void:
+	var refinery: Vector2 = plan.sites[2].pos
+	if not plan.ore or Terrain.distance(plan.sites[0].pos, refinery) < 450 or Terrain.distance(refinery, Terrain.START[0]) > 1000:
+		return
+	var field: Vector2 = plan.ore[0]
+	for ore in plan.ore:
+		if Terrain.distance(ore, refinery) < Terrain.distance(field, refinery):
+			field = ore
+	var gun: Dictionary = plan.sites.back()
+	var sites: Array = plan.sites.slice(0, -1)
+	var post: Vector2 = refinery.lerp(field, 0.5) + plan.front * 110 / Terrain.GROUND
+	var best := minf(210, Terrain.distance(gun.pos, post))
+	for i in 24:
+		var p: Vector2 = (refinery + Vector2.from_angle(i * TAU / 24) * 245 / Terrain.GROUND).round()
+		var d := Terrain.distance(p, post)
+		if d >= best or Terrain.distance(plan.apron, p) < gun.radius + 91 or Terrain.distance(p, Terrain.START[0]) < 600:
+			continue
+		if Terrain.START.any(func(q): return Terrain.distance(p, q) < gun.radius + 110):
+			continue
+		if plan.ore.any(func(o): return Terrain.distance(p, o) < gun.radius + 38):
+			continue
+		if clear(p, gun.radius, sites, 97) and clear(p, gun.radius, obstacles):
+			best = d
+			gun.pos = p
 
 
 static func _align_dock(plan: Dictionary, site: Dictionary) -> void:

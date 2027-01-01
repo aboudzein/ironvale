@@ -49,6 +49,8 @@ func _announcements() -> void:
 		g.update(8)
 		s.commander = ai
 		var b: Dictionary = g.player.buildings[i % 5]
+		# Isolate the announced target even if the mine guard sees another gun.
+		s.scouted.clear()
 		Fog.remember(s, b)
 		for j in 2 + i % 4:
 			g.spawn(s, "siege", ai.state.plan.apron)
@@ -275,6 +277,7 @@ func _support() -> void:
 		var state: Dictionary = s.commander.state
 		state.offensive = true
 		var b := _bureau(g, s)
+		s.scouted.clear()
 		s.credits = 600
 		Signals.step(s, state)
 		_check(not s.hackers, "A hidden base offers no target")

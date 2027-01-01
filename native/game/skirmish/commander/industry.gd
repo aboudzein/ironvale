@@ -45,9 +45,15 @@ static func _exposed(s, site: Dictionary) -> bool:
 	return false
 
 
-# A protracted siege can exhaust the same position even on a wide map.
+# In a short lane replacing each lost guard can cost the next upgrade.
+static func _raided(s, state: Dictionary) -> bool:
+	return state.limit > 8 and state.plan.has("threat") and not state.sortie and s.lost.get("truck", 0) > 0
+
+
 static func _exhausted(s, state: Dictionary, kind: String) -> bool:
 	var losses: int = s.lost.get(kind, 0)
+	if state.limit > 8 and state.plan.has("threat") and s.game.phase == "combat" and not state.sortie and losses >= 2:
+		return true
 	return losses >= 2 and (Siege.reserve(s, state) or (losses >= 6 and Siege.active(s, state)))
 
 
@@ -111,9 +117,12 @@ static func _build(s, state: Dictionary, by_kind: Dictionary, occupied: Dictiona
 				else:
 					s.upgrade(dock.id)
 				return
-	if air.get("field") and _expand(s, state, by_kind, occupied, spare, reserve, ["radar", "airfield"]):
+	# During an ore blockade the first housing block and heavy guns
+	# take precedence over a runway. Anti-air still has first call.
+	var raided := _raided(s, state)
+	if air.get("field") and not raided and _expand(s, state, by_kind, occupied, spare, reserve, ["radar", "airfield"]):
 		return
-	if by_kind.has("airfield") and not by_kind.has("district") and _expand(s, state, by_kind, occupied, spare, reserve, ["district"]):
+	if (raided or by_kind.has("airfield")) and not by_kind.has("district") and _expand(s, state, by_kind, occupied, spare, reserve, ["district"]):
 		return
 	# More tax and crew first, then speed up the first ore run and unlock
 	# heavy armor. Alternate growth and upgrades so neither starves.
@@ -137,6 +146,8 @@ static func _build(s, state: Dictionary, by_kind: Dictionary, occupied: Dictiona
 			elif s.credits >= Buildings.price("veil", b.level + 1) + reserve:
 				s.upgrade(b.id)
 			return
+	if raided and s.credits < 1800 and by_kind.has("district") and s.crew_total - s.crew_used >= 3:
+		return
 	if _expand(s, state, by_kind, occupied, spare, reserve, []):
 		return
 	if Siege.reserve(s, state) and s.game.time >= 1200 and s.credits < 1800:
@@ -295,7 +306,8 @@ static func step(s, state: Dictionary) -> void:
 		counts[u.kind] = counts.get(u.kind, 0) + 1
 	_build(s, state, by_kind, occupied)
 	_services(s, state)
-	if not by_kind.has("power") or not by_kind.has("refinery") or not by_kind.has("factory"):
+	# A captured refinery stops deliveries. The stockpile can still pay for troops.
+	if not by_kind.has("power") or not by_kind.has("factory"):
 		return
 	# Spend surplus beyond the next replacement and training bill on
 	# range. Never interrupt a march, emergency defence or withdrawal.
@@ -330,7 +342,7 @@ static func step(s, state: Dictionary) -> void:
 		# assault and can take abandoned structures under observation.
 		goals = {"siege": 17 if state.limit == 22 else 10, "engineer": 2, "scout": 1}
 	# Do not keep pouring scouts and engineers into the same fight.
-	for kind in ["engineer", "scout", "rocket", "rifle"]:
+	for kind in ["engineer", "scout", "rocket", "rifle", "tank"]:
 		if _exhausted(s, state, kind):
 			goals.erase(kind)
 	if state.get("air", {}).get("tracks") and state.air.get("tank"):
