@@ -1,4 +1,6 @@
 extends RefCounted
+const Buildings = preload("res://game/catalogs/structures.gd")
+const Units = preload("res://game/catalogs/units.gd")
 const Projects = preload("res://game/catalogs/projects.gd")
 
 
@@ -80,7 +82,63 @@ static func step(g, lab: Dictionary) -> void:
 		return
 	var side = g.side(lab.owner)
 	side.researched.append(lab.project)
+	apply(g, side, lab.project)
 	lab.finished.append(lab.project)
 	g.event(side, "project", {"id": lab.id, "project": lab.project, "pos": lab.pos})
 	lab.project = ""
 	lab.research = 0.0
+
+
+# Always start from the installed rule. A refit, capture or a second
+# project must not multiply the first project's bonus a second time.
+static func building(b: Dictionary, projects: Array) -> void:
+	var stats := Buildings.stats(b.kind, b.level)
+	b.applied = []
+	if "mining" in projects and b.jobs.has("truck"):
+		b.applied.append("mining")
+		stats.load = roundi(stats.load * Projects.spec("mining").factor)
+		stats.alloy = roundi(stats.alloy * Projects.spec("mining").factor)
+	if "barrels" in projects and b.kind == "mortar":
+		b.applied.append("barrels")
+		stats.range = roundi(stats.range * Projects.spec("barrels").factor)
+	if "loaders" in projects and b.jobs.has("weapon"):
+		b.applied.append("loaders")
+		stats.interval *= Projects.spec("loaders").factor
+	# Fog snapshots retain the old dictionary and its observed bonuses.
+	b.stats = stats
+	b.cooldown = minf(b.cooldown, stats.interval)
+
+
+static func vehicle(side, u: Dictionary, base: int) -> void:
+	var maximum := roundi(base * side.boost("armor"))
+	if u.max_hp != maximum:
+		u.hp = maxi(1, roundi(float(u.hp) * maximum / u.max_hp))
+		u.max_hp = maximum
+
+
+static func unit(side, u: Dictionary) -> void:
+	var stats := Units.stats(u.kind, u.level)
+	u.damage = stats.damage
+	u.range = stats.range
+	if u.kind in ["siege", "frigate"]:
+		u.range *= side.boost("barrels")
+	u.interval = stats.interval * side.boost("loaders")
+	u.cooldown = minf(u.cooldown, u.interval)
+	if u.armor in ["light", "heavy"]:
+		vehicle(side, u, stats.health)
+		u.health = u.max_hp
+
+
+static func apply(g, side, project: String) -> void:
+	if project in ["loaders", "barrels", "mining"]:
+		for b in side.buildings:
+			if b.jobs.has("weapon") or b.jobs.has("truck"):
+				building(b, side.researched)
+	if project in ["armor", "barrels", "loaders"]:
+		for u in side.units:
+			unit(side, u)
+	if project == "armor":
+		for t in side.trucks:
+			vehicle(side, t, 150)
+	if project == "grid":
+		g.refresh(side)

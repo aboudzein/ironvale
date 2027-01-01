@@ -167,7 +167,7 @@ func structure(s: Faction, kind: String, pos: Vector2, angle := 0.0, ready := tr
 		"rally": Rules.IDLE, "mending": false, "style": "vale" if s == player else "cinder",
 		"fort": kind in ["wall", "gate"], "slots": Wall.slots(kind, pos, angle),
 		"retry": 0, "truck": 0, "lost": false,
-		"breaches": [], "spell": {}, "project": "", "research": 0.0, "finished": [],
+		"breaches": [], "spell": {}, "applied": [], "project": "", "research": 0.0, "finished": [],
 		"trade": "hold", "freight": [],
 	}
 	register(s, b, structures, s.buildings)
@@ -216,6 +216,8 @@ func finish_site(b: Dictionary) -> void:
 	b.max_hp = stats.health
 	b.charge += stats.shield - b.stats.shield if b.level > 1 else stats.shield
 	b.stats = stats
+	if side(b.owner).researched:
+		Research.building(b, side(b.owner).researched)
 	while b.progress.size() < stats.get("lines", 0):
 		b.progress.append(0.0)
 	if b.kind == "hq":
@@ -236,6 +238,8 @@ func spawn(s: Faction, kind: String, pos: Vector2, angle := 0.0, restoring := fa
 		"mending": false, "retreating": false, "slow": 0.0, "cooldown": 0.0, "breach": 0,
 		"chasing": false, "route_revision": layout_revision,
 	}, true)
+	if s.researched:
+		Research.unit(s, u)
 	register(s, u, units, s.units)
 	if not restoring and "hack" in u.can:
 		Hack.create(self, s, 0, u.id)

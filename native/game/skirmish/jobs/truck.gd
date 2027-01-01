@@ -2,6 +2,7 @@ extends "res://game/hauling.gd"
 ## The old shuttle uses a dock position as its home. Keep that geometry
 ## on the rig and expose a permanent refinery id on the combat record.
 const Paths = preload("../routes.gd")
+const Research = preload("research.gd")
 const Income = preload("income.gd")
 const Trade = preload("trade.gd")
 const Power = preload("power.gd")
@@ -129,6 +130,7 @@ func plan(g) -> void:
 		if not t:
 			t = {"kind": "truck", "home": b.id, "rig": rig, "hp": 150,
 				"max_hp": 150, "radius": Planner.RADIUS, "armor": "light", "slow": 0.0}
+			Research.vehicle(side, t, 150)
 			g.register(side, t, g.trucks, side.trucks)
 			b.truck = t.id
 		t.level = b.level

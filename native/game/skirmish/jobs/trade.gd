@@ -1,4 +1,5 @@
 extends RefCounted
+const Research = preload("research.gd")
 const Income = preload("income.gd")
 const MODES := ["hold", "sell", "buy", "auto"]
 
@@ -24,6 +25,7 @@ static func provision(g, b: Dictionary) -> void:
 		var t := {"kind": "freight", "home": b.id, "level": b.level, "rig": rig, "hp": 150,
 			"max_hp": 150, "radius": 30.0, "armor": "light", "slow": 0.0}
 		g.fleet._sync(t)
+		Research.vehicle(s, t, 150)
 		g.register(s, t, g.trucks, s.trucks)
 		b.freight.append(t.id)
 

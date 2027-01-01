@@ -127,7 +127,7 @@ static func truck(t: Variant, g, last: int, next_id: int) -> bool:
 	if not t is Dictionary or not integer(t.get("id"), last + 1, next_id - 1) or not integer(t.get("home"), 1):
 		return false
 	var b: Dictionary = g.find(t.home)
-	if not b.has("truck") or b.owner != t.get("owner") or not integer(t.get("hp"), 1, 150):
+	if not b.has("truck") or b.owner != t.get("owner") or not integer(t.get("hp"), 1, roundi(150 * g.side(b.owner).boost("armor"))):
 		return false
 	if t.get("kind") == "freight":
 		if t.id not in b.freight or not t.get("rig") is Dictionary or t.rig.get("state") != "idle":

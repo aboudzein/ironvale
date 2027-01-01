@@ -34,6 +34,8 @@ static func refresh(game, side) -> void:
 			loads[category].append(b)
 	var excess: int = side.demand - side.supply
 	for category in side.orders.cuts:
+		if category == "guns" and "grid" in side.researched:
+			continue
 		if excess <= 0:
 			break
 		for b in loads.get(category, []):

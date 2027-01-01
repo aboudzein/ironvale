@@ -31,6 +31,7 @@ suites=(
   skirmish_service
   skirmish_save
   skirmish_signals
+  skirmish_projects
   skirmish_legacy
   skirmish_releases
   skirmish_slots

@@ -1,5 +1,6 @@
 extends RefCounted
 const Units = preload("res://game/catalogs/units.gd")
+const Research = preload("jobs/research.gd")
 const Movement = preload("movement.gd")
 const DURATION := [4, 6]
 
@@ -34,9 +35,7 @@ static func step(g, u: Dictionary) -> void:
 	u.refit_progress += g.TICK / DURATION[u.level - 1]
 	if u.refit_progress >= 1.0 - 1e-10:
 		u.level += 1
-		var stats := Units.stats(u.kind, u.level)
-		u.damage = stats.damage
-		u.range = stats.range
+		Research.unit(g.side(u.owner), u)
 		u.refit_progress = 0.0
 		u.refitting = false
 		g.event(g.side(u.owner), "refitted", g.describe(u))

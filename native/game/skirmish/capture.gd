@@ -1,5 +1,6 @@
 extends RefCounted
 ## The squad is consumed only if the target still qualifies on arrival.
+const Research = preload("jobs/research.gd")
 const Movement = preload("movement.gd")
 const Garrison = preload("jobs/garrison.gd")
 const Hack = preload("jobs/hack.gd")
@@ -70,7 +71,9 @@ static func arrive(g, u: Dictionary) -> void:
 		s.trucks.append(t)
 		s.trucks.sort_custom(_by_id)
 		t.owner = s.id
+		Research.vehicle(s, t, 150)
 	b.owner = s.id
+	Research.building(b, s.researched)
 	b.style = "vale" if s == g.player else "cinder"
 	s.scouted.erase(b.id)
 	g.remove(u)

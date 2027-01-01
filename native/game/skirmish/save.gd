@@ -119,6 +119,13 @@ static func restore(data: Dictionary, make_commander := Callable()) -> Game:
 	if not Check.ids(d.claimed, Terrain.SUPPLIES.size()):
 		return null
 	g.claimed = d.claimed
+	# Health and cooldown limits must include completed research before
+	# validating any record. A remembered site carries its own observations.
+	for s in g.sides:
+		var list: Variant = d[s.id].get("researched")
+		if not list is Array or not Research.valid(list):
+			return null
+		s.researched = list
 	if not _structures(g, d) or not _gate_walls(g, d.get("gate_walls", {})) or not _units(g, d) or not _trucks(g, d):
 		return null
 	for walls in g.gate_walls.values():
@@ -244,9 +251,7 @@ static func _units(g: Game, d: Dictionary) -> bool:
 		if row.size() != UNIT.size() or not Check.fields(row, u, UNIT) or not Check.unit(row, u, g, planners, d.next_id):
 			return false
 		u.merge(row, true)
-		var stats := Units.stats(u.kind, u.level)
-		u.damage = stats.damage
-		u.range = stats.range
+		Research.unit(s, u)
 	for b in g.structures:
 		var previous := 0
 		for id in b.garrison:
@@ -265,7 +270,7 @@ static func _trucks(g: Game, d: Dictionary) -> bool:
 		last = row.id
 		g._next_id = last
 		var s := g.side(row.owner)
-		var t := {"kind": row.kind, "max_hp": 150, "radius": 30.0, "armor": "light"}
+		var t := {"kind": row.kind, "max_hp": roundi(150 * s.boost("armor")), "radius": 30.0, "armor": "light"}
 		t.merge(row)
 		g.fleet._sync(t)
 		if t.ore != Rules.IDLE:
@@ -290,8 +295,6 @@ static func _side(g: Game, s, data: Dictionary) -> bool:
 	for key in SIDE:
 		if typeof(data.get(key)) != typeof(s.get(key)):
 			return false
-	if not Research.valid(data.researched):
-		return false
 	if data.flows.size() != s.flows.size():
 		return false
 	for key in s.flows:
@@ -384,7 +387,12 @@ static func _remembered(b: Dictionary, template: Dictionary) -> bool:
 		if b.has(key):
 			return false
 	b.jobs = spec.jobs
-	b.stats = Buildings.stats(b.kind, b.level)
+	var observed: Variant = b.get("applied", [])
+	if not observed is Array or not Research.valid(observed) or not Check.number(b.get("cooldown")):
+		return false
+	Research.building(b, observed)
+	if b.applied != observed:
+		return false
 	b.max_hp = b.stats.health
 	b.hp = mini(b.hp, b.max_hp)
 	b.group = spec.get("group", "production")
