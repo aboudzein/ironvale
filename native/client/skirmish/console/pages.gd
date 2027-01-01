@@ -40,16 +40,16 @@ static func draw(c) -> void:
 
 static func _manual(c) -> void:
 	var h = c.h
-	var size := Vector2(980, 790)
+	var size := Vector2(980, minf(h.size.y - 20, 790))
 	var p: Vector2 = ((h.size - size) / 2).floor()
 	h.panel(Rect2(p, size))
 	h.label("SKIRMISH    /    FIELD MANUAL", p.x+32, p.y+32, 18, h.GOLD)
 	h.label("Destroy the %s HQ" % c.game.rival.name, p.x+32, p.y+74, 38)
 	for i in TOPICS.size():
-		var at := p + Vector2(32 + (i % 2) * 470, 112 + i / 2 * 98)
+		var at := p + Vector2(32 + (i % 2) * 470, 94 + i / 2 * floorf((size.y - 166) / 6))
 		h.draw_rect(Rect2(at, Vector2(446, 1)), h.EDGE)
-		h.label(TOPICS[i][0], at.x, at.y+19, 18, h.CYAN)
-		h.paragraph(TOPICS[i][1], at.x, at.y+32, 446, 3, h.WHITE, 16)
+		h.label(TOPICS[i][0], at.x, at.y+17, 18, h.CYAN)
+		h.paragraph(TOPICS[i][1], at.x, at.y+28, 446, 3, h.WHITE, 15 if size.y < 760 else 16)
 	h.button("back", Rect2(p + Vector2(32, size.y-72), Vector2(size.x-64, 48)), "BACK", true, 22)
 
 

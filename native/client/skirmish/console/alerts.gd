@@ -44,10 +44,17 @@ func fresh() -> Array:
 func hear(c, events: Array) -> void:
 	# A dead unit is gone by now, but the event of its death still has its kind.
 	var fallen := {}
+	var reported := {}
 	for event: Dictionary in events:
+		if event.type == "alert" and event.kind == "lost":
+			reported[event.id] = true
 		if event.type in ["destroy", "collapse", "truck_lost"]:
 			fallen[event.get("id", 0)] = event.get("kind", "truck")
 	for event: Dictionary in events:
+		# Nearby losses share one warning in the simulation. Each fallen
+		# building still needs its own button to rebuild that particular site.
+		if event.type == "collapse" and not reported.has(event.id):
+			event = event.merged({"type": "alert", "kind": "lost"}, true)
 		if event.type != "alert" or event.get("side", c.side.id) != c.side.id:
 			continue
 		var id: int = event.get("id", 0)

@@ -463,6 +463,11 @@ func _alerts() -> void:
 	c.hear(g.events)
 	await _drawn()
 	_check(_says("Tank lost"), "A lost unit should have a name")
+	var plant := g.of("power")
+	g.collapse(plant)
+	c.hear([{"type": "collapse", "side": "player", "id": plant.id, "kind": plant.kind, "pos": plant.pos}])
+	await _drawn()
+	_check("rebuild/%d" % plant.id in _keys(), "A nearby unit loss cannot hide a rebuild action")
 	for i in 9:
 		g.alert("ready", {"id": 5000 + i, "pos": Vector2(i, i)})
 	c.hear(g.events)
