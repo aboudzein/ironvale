@@ -47,8 +47,16 @@ func _init(level := 1) -> void:
 
 
 func finish() -> ArrayMesh:
+	# Corners of one face wear the same paint, so most are a repeat of the last.
+	var before := Color(-1, -1, -1)
+	var dress := -1.0
 	for i in _colors.size():
-		_colors[i] = _union(_colors[i], int(_finish[i].x))
+		if _colors[i] == before and _finish[i].x == dress:
+			_colors[i] = _colors[i - 1]
+			continue
+		before = _colors[i]
+		dress = _finish[i].x
+		_colors[i] = _union(before, int(dress))
 	return super()
 
 
@@ -117,9 +125,17 @@ static func repaint(mesh: ArrayMesh) -> ArrayMesh:
 		var arrays := mesh.surface_get_arrays(0)
 		var colors: PackedColorArray = arrays[Mesh.ARRAY_COLOR]
 		var coats: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV2]
+		# Corners of one face wear the same paint, so most are a repeat of the last.
+		var before := Color(-1, -1, -1)
+		var dress := -1.0
 		for i in colors.size():
 			var color := colors[i]
-			var coat := roundi(coats[i].x)
+			if color == before and coats[i].x == dress:
+				colors[i] = colors[i - 1]
+				continue
+			before = color
+			dress = coats[i].x
+			var coat := roundi(dress)
 			if coat == FINISH_MATTE and color.s < 0.12 and color.v > 0.7:
 				colors[i] = SCARLET
 			elif coat != FINISH_LAMP and _is_team(color):

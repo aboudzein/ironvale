@@ -69,6 +69,7 @@ suites=(
   dispatch
   automation
   planning_input
+  draws
   wear
   field
   client

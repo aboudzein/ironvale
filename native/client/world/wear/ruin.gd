@@ -133,6 +133,8 @@ func present(clock: float) -> void:
 	_coat.strip(fall > 0.06)
 	if _parts:
 		_parts.fall(_model, fall)
+		if _model.has_meta(&"whole"):
+			_model.get_meta(&"whole").update()
 	var drop := _top * 0.10 * fall * fall
 	var shake := sin(age * 46.0) * 0.012 * (1.0 - fall) * smoothstep(0.0, 0.08, age)
 	_model.position.y = _foot - drop

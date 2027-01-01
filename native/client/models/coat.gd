@@ -46,8 +46,9 @@ float worn_noise(vec3 p) {
 		mix(mix(worn_hash(c + vec3(0, 0, 1)), worn_hash(c + vec3(1, 0, 1)), f.x), mix(worn_hash(c + vec3(0, 1, 1)), worn_hash(c + vec3(1)), f.x), f.y), f.z);
 }
 
-void vertex() {
-	stand = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;"""
+void vertex() {"""
+## Where a vertex stands on the field, once its part has moved there.
+const STAND := "\n\tstand = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;"
 const PLAIN := """
 	if ((works.z < 0.5 && stand.y > works.x) || (works.z > 0.5 && stand.y <= works.x)) {
 		discard;
@@ -73,6 +74,7 @@ var _wear := Vector4.ZERO
 var _works := Vector4(WHOLE, WHOLE, NEW, WHOLE)
 var _body := Vector4(1.3, 7.5, 0.0, 0.0)
 var _bare := false
+var _whole: MeshInstance3D
 
 
 func _init(model: Node3D, roof := 1.3, rust := false, block := 7.5, all := false) -> void:
@@ -99,6 +101,13 @@ static func is_loose(part: Node, free: Array) -> bool:
 func _gather(node: Node, all: bool, free: Array) -> void:
 	for child in node.get_children():
 		if child.name in SKIP:
+			continue
+		if child.has_meta(&"joined"):
+			# whole.gd draws this one, and wears the coat for it.
+			continue
+		if child.name == &"Whole":
+			_whole = child
+			shells.append(child)
 			continue
 		if child is MeshInstance3D and child.mesh:
 			var finish: Material = child.mesh.surface_get_material(0) if child.mesh.get_surface_count() else null
@@ -139,6 +148,8 @@ func strip(bare: bool) -> void:
 	if bare == _bare:
 		return
 	_bare = bare
+	if is_instance_valid(_whole):
+		_whole.strip(bare)
 	for part in extras:
 		if is_instance_valid(part):
 			part.layers = 0 if bare else 1
@@ -195,9 +206,11 @@ static func worn(source: Material) -> ShaderMaterial:
 		if not code.contains("void vertex() {") or not code.contains("void fragment() {"):
 			_variants[shader] = null
 		else:
-			var enamel := source == stock()
+			var enamel: bool = source == stock() or source.has_meta(&"enamel")
 			if enamel:
 				code = code.replace("render_mode ", "render_mode cull_disabled, ")
+			# whole.gd marks the place where a part has reached its spot.
+			code = code.replace("// standing", STAND) if code.contains("// standing") else code.replace("void vertex() {", "void vertex() {" + STAND)
 			code = code.replace("void vertex() {", HEAD)
 			# The fragment function closes the file.
 			code = code.insert(code.rfind("}"), SURFACE.code if enamel else PLAIN)

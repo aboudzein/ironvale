@@ -1,0 +1,119 @@
+extends SceneTree
+## What is drawn together must still look and move like separate things: the parts
+## of a building, and the flags and shades of a base.
+const Coat = preload("res://client/models/coat.gd")
+const Library = preload("res://client/models/library.gd")
+const Whole = preload("res://client/models/whole.gd")
+const KINDS := ["hq", "power", "refinery", "district", "factory", "radar", "cannon", "gatling", "missile", "tesla", "barrage",
+	"mortar", "shield", "yard", "barracks", "depot", "bunker", "bureau", "lab", "veil", "freight"]
+const STATES := [{"working": true}, {"working": false}, {"working": true, "busy": "tank", "progress": 0.55, "garrison": 3, "shot_age": 0.1, "aim": 1.0},
+	{"working": true, "hackers": 2, "project": "mining", "progress": 0.3}]
+var _passed := 0
+var _failed := 0
+
+
+func _check(ok: bool, why: String) -> void:
+	if ok:
+		_passed += 1
+	else:
+		_failed += 1
+		push_error(why)
+
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+
+func _run() -> void:
+	for style in ["vale", "cinder"]:
+		for kind in KINDS:
+			for level in [1, 3]:
+				_building(kind, level, style)
+	_turret()
+	_strip()
+	_lines()
+	print("Draws: %d passed, %d failed" % [_passed, _failed])
+	quit(1 if _failed else 0)
+
+
+func _parts(model: Node3D) -> Array:
+	return model.find_children("*", "MeshInstance3D", true, false).filter(func(part): return part.name != "Whole")
+
+
+func _place(model: Node3D, part: Node3D) -> Transform3D:
+	return part.transform if part.get_parent() == model else part.get_parent().transform * part.transform
+
+
+func _near(a: Transform3D, b: Transform3D) -> bool:
+	return a.origin.distance_to(b.origin) < 0.001 and a.basis.x.distance_to(b.basis.x) < 0.001 \
+		and a.basis.y.distance_to(b.basis.y) < 0.001 and a.basis.z.distance_to(b.basis.z) < 0.001
+
+
+# Every painted part is in the one mesh, and the table puts it where it stands.
+func _building(kind: String, level: int, style: String) -> void:
+	var label := "%s %d %s" % [kind, level, style]
+	var model := Library.structure(kind, level, style)
+	var whole: Whole = model.get_node_or_null("Whole")
+	var painted := _parts(model).filter(func(part): return part.mesh is ArrayMesh and not part.material_override and part.mesh.surface_get_material(0) == Coat.stock())
+	_check(painted.size() == 1 or painted.all(func(part): return part.has_meta("joined") and part.layers == 0), label + " draws a painted part on its own")
+	if whole == null:
+		_check(painted.size() == 1, label + " was not joined")
+		model.free()
+		return
+	var corners := 0
+	for part in painted:
+		corners += part.mesh.surface_get_array_len(0)
+	_check(whole.mesh.surface_get_array_len(0) == corners, label + " lost some of its walls")
+	for state: Dictionary in STATES:
+		for time in [0.0, 3.3, 7.9]:
+			Library.animate(model, time, state)
+			for part: MeshInstance3D in painted:
+				if part.name == "Body":
+					continue
+				var shown: bool = part.visible and (part.get_parent() == model or part.get_parent().visible)
+				_check(whole.shows(part) == shown, "%s: %s should %s" % [label, part.name, "show" if shown else "hide"])
+				if shown:
+					_check(_near(whole.stands(part), _place(model, part)), "%s: %s is drawn in the wrong place" % [label, part.name])
+	# Nothing that moves may leave the box the camera checks.
+	var box := whole.transform * whole.custom_aabb
+	for part: MeshInstance3D in painted:
+		if part.visible:
+			_check(box.grow(0.01).encloses(_place(model, part) * part.mesh.get_aabb()), "%s: %s can be cut off at the edge of the screen" % [label, part.name])
+	model.free()
+
+
+# The field turns guns itself, without posing the rest of the building.
+func _turret() -> void:
+	var model := Library.structure("cannon", 2)
+	root.add_child(model)
+	var turret: Node3D = model.get_node("Turret")
+	turret.rotation.y = 1.2
+	Whole._catch_up()
+	_check(_near(model.get_meta("whole").stands(turret), turret.transform), "A gun turned and nobody saw it")
+	model.free()
+
+
+func _strip() -> void:
+	var model := Library.structure("barracks", 2, "cinder")
+	var whole: Whole = model.get_meta("whole")
+	var coat := Coat.new(model)
+	coat.strip(true)
+	Library.animate(model, 6.0, {"working": true})
+	_check(not whole.shows(model.get_node("Squad")) and not whole.shows(model.get_node("Mast")) and whole.shows(model.get_node("Door0")),
+		"Soldiers drill on a building site")
+	coat.off()
+	_check(whole.shows(model.get_node("Squad")), "The soldiers never came back")
+	model.free()
+
+
+func _lines() -> void:
+	var before: int = Whole._table.used()
+	var models := range(70).map(func(_i): return Library.structure("yard"))
+	_check(Whole._table.used() == before + 70 and Whole._table.texture.get_height() == Whole._table.lines, "The table is too short for a large base")
+	var lines := {}
+	for model in models:
+		lines[model.get_meta("whole")._line] = true
+	_check(lines.size() == 70, "Two buildings share a line")
+	for model in models:
+		model.free()
+	_check(Whole._table.used() == before, "A building that is gone keeps its line")

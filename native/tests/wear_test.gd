@@ -108,6 +108,18 @@ func _show(wear: Wear, s: Dictionary, model: Node3D, clock: float) -> float:
 	return time
 
 
+## Painted parts are drawn together, and the rest one by one or in rows.
+func _drawn(part: Node) -> bool:
+	if part.has_meta("joined"):
+		return part.get_parent().get_meta("whole").shows(part)
+	return not part._bare if part.has_method("strip") else part.layers == 1
+
+
+## The painted shell, whether its parts are joined or not.
+func _shell(model: Node) -> MeshInstance3D:
+	return model.get_node("Whole" if model.has_node("Whole") else "Body")
+
+
 func _flames(wear: Wear, s: Dictionary) -> int:
 	return _slots(wear, s, "_fires")
 
@@ -179,7 +191,7 @@ func _stages(kind: String, style: String) -> void:
 	_show(wear, s, model, clock + DT)
 	_check(not wear._records.has(s.id) and wear.census().nodes == 4, kind + " left its building site behind")
 	for part in model.get_children():
-		_check(part.layers == 1, "%s of %s never came back" % [part.name, kind])
+		_check(_drawn(part) or not part.visible, "%s of %s never came back" % [part.name, kind])
 	_show(wear, s, model, clock + 20.0)
 	_check(wear.air.count() == 0, "Welding sparks outlived the %s site" % kind)
 	model.free()
@@ -251,14 +263,14 @@ func _upgrade(style: String) -> void:
 	var s := _structure("factory", style, {"raising": 2, "work": 0.6})
 	var model := _model(s)
 	_show(wear, s, model, 3.0)
-	_check(wear.has_node("Next") and model.get_node("Body").material_override != null, "An upgrade replaces nothing")
-	var before = model.get_node("Body").get_instance_shader_parameter("works")
-	var after = wear.get_node("Next/Body").get_instance_shader_parameter("works")
+	_check(wear.has_node("Next") and _shell(model).material_override != null, "An upgrade replaces nothing")
+	var before = _shell(model).get_instance_shader_parameter("works")
+	var after = _shell(wear.get_node("Next")).get_instance_shader_parameter("works")
 	_check(before.z == Coat.OLD and after.z == Coat.NEW and before.x == after.x, "Old and new walls should meet at one height")
 	# Cancelling gives the old building back whole.
 	s.merge({"raising": 0, "work": 1.0}, true)
 	_show(wear, s, model, 3.1)
-	_check(not wear.has_node("Next") and model.get_node("Body").material_override == null, "A cancelled upgrade left its mark")
+	_check(not wear.has_node("Next") and _shell(model).material_override == null, "A cancelled upgrade left its mark")
 	# Finishing brings a new model, which the field scene swaps in.
 	s.merge({"raising": 2, "work": 0.99}, true)
 	_show(wear, s, model, 3.2)
@@ -348,12 +360,12 @@ func _loose() -> void:
 	var model := _model(s)
 	_show(wear, s, model, 5.0)
 	var hook: MeshInstance3D = model.get_node("Hook1")
-	_check(hook.layers == 0 and wear._records[s.id].seen.top < 1.0, "A loose hook hangs over a building site")
+	_check(not _drawn(hook) and wear._records[s.id].seen.top < 1.0, "A loose hook hangs over a building site")
 	s.merge({"ready": true, "raising": 0, "work": 1.0}, true)
 	_show(wear, s, model, 5.1)
-	_check(hook.layers == 1, "A finished building lost its hook")
+	_check(_drawn(hook), "A finished building lost its hook")
 	wear.ruin(s.merged({"at": 5.2}), 7.0, model)
-	_check(hook.layers == 0, "A loose hook hangs over a ruin")
+	_check(not _drawn(hook), "A loose hook hangs over a ruin")
 	wear.free()
 
 

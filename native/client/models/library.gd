@@ -6,9 +6,15 @@ extends RefCounted
 const Arsenal = preload("res://client/models/arsenal.gd")
 const Cinder = preload("res://client/models/cinder.gd")
 const Forge = preload("res://client/models/forge.gd")
+const Lumen = preload("res://client/models/lumen.gd")
+const Whole = preload("res://client/models/whole.gd")
 const STRUCTURES := "res://client/models/structures/%s.gd"
 const UNITS := "res://client/models/units/%s.gd"
 const CINDER := "cinder"
+## Fortifications stand in rows that share their calls, part by part.
+const ROWS := ["wall", "gate"]
+## Lit surfaces that lie inside the walls.
+const INNER: Array[StringName] = [&"Screens", &"Slag"]
 ## Roofs of the original buildings in metres, one height or one for each level.
 const HEIGHT := {
 	"hq": [1.42], "cannon": [0.65], "tesla": [1.28], "missile": [0.83], "power": [1.22],
@@ -39,6 +45,17 @@ static func knows(kind: String) -> bool:
 ## frame, with positive Z at the front, and the whole model turns to the camera.
 ## Walls and gates turn with their line instead, so their owner sets the angle.
 static func structure(kind: String, level := 1, style := "vale") -> Node3D:
+	var model := _model(kind, level, style)
+	if kind not in ROWS:
+		Whole.join(model, [sprites.get(kind, kind), level, style, tints.get(kind)])
+		for part in model.get_children():
+			# What shines from inside a building throws no shadow anyone could see.
+			if part is MeshInstance3D and not part.has_meta(&"joined") and (part.name in INNER or part.mesh.surface_get_material(0) == Lumen.gleam()):
+				part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return model
+
+
+static func _model(kind: String, level: int, style: String) -> Node3D:
 	var team: Color = Forge.CRIMSON if style == CINDER else tints.get(kind, Forge.BLUE)
 	kind = sprites.get(kind, kind)
 	var file := _file(STRUCTURES, kind)
@@ -77,6 +94,12 @@ static func height(kind: String, level := 1) -> float:
 ## The same time and state always give the same pose, so a paused or reloaded
 ## game shows the picture it left.
 static func animate(model: Node3D, time: float, state: Dictionary) -> void:
+	_pose(model, time, state)
+	if model.has_meta(&"whole"):
+		model.get_meta(&"whole").update()
+
+
+static func _pose(model: Node3D, time: float, state: Dictionary) -> void:
 	if model.has_meta("file"):
 		model.get_meta("file").animate(model, time, state)
 		if model.has_node("Flag"):

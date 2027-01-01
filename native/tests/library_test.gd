@@ -50,8 +50,9 @@ func _files(folder: String) -> Array:
 	return ids
 
 
+## The parts as they were modelled. What draws them together is draws_test.gd's.
 func _meshes(model: Node3D) -> Array:
-	return model.find_children("*", "MeshInstance3D", true, false)
+	return model.find_children("*", "MeshInstance3D", true, false).filter(func(part): return part.name != "Whole")
 
 
 func _pose(model: Node3D) -> Array:
