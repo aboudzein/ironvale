@@ -1,6 +1,9 @@
 extends RefCounted
 const Terrain = preload("res://game/terrain.gd")
 const STEP := 52.0
+const MIN_STEP := 39.99
+# Two 30-unit posts leave room for a 26-radius squad at exactly 112.
+const CLEARANCE := 112.0
 
 
 static func slots(kind: String, pos: Vector2, angle: float) -> Array:
@@ -27,13 +30,15 @@ static func line(side, start: Vector2, end: Vector2) -> Array:
 		return []
 	var a := snap(side, start)
 	var b := snap(side, end)
-	var delta := (b - a) * Terrain.GROUND
-	var count := roundi(delta.length() / STEP)
+	var length := Terrain.distance(a, b)
+	# Evenly distribute the rounding error. A span under 80 cannot
+	# accommodate an intermediate post without violating minimum spacing.
+	var count := mini(floori(length / MIN_STEP), maxi(roundi(length / STEP), ceili(length / 62.0)))
 	var points := []
 	for i in count + 1:
-		var p := a + delta.normalized() * STEP * i / Terrain.GROUND
+		var p := a.lerp(b, float(i) / count) if count else a
 		# Joined endpoints are already paid for.
-		if snap(side, p) == p and not occupied(side, p):
+		if not occupied(side, p):
 			points.append(p)
 	return points
 
@@ -41,28 +46,40 @@ static func line(side, start: Vector2, end: Vector2) -> Array:
 static func occupied(side, pos: Vector2) -> bool:
 	for b in side.forts:
 		for p in b.slots:
-			if Terrain.distance(pos, p) < 1.0:
+			if Terrain.distance(pos, p) < MIN_STEP:
 				return true
 	return false
 
 
 static func links(side) -> void:
+	var neighbours := {}
 	for b in side.forts:
 		b.links.clear()
+		neighbours[b.id] = {}
 	for i in side.forts.size():
 		var a: Dictionary = side.forts[i]
 		for j in range(i + 1, side.forts.size()):
 			var b: Dictionary = side.forts[j]
-			if Terrain.distance(a.pos, b.pos) > 167:
+			var gap := Terrain.distance(a.pos, b.pos)
+			if gap >= CLEARANCE + 2 * STEP:
 				continue
-			if _joined(a, b):
-				a.links.append(b.id)
-				b.links.append(a.id)
+			for p in a.slots:
+				for q in b.slots:
+					gap = minf(gap, Terrain.distance(p, q))
+			if gap < CLEARANCE:
+				neighbours[a.id][b.id] = gap
+				neighbours[b.id][a.id] = gap
+	# A nearer common neighbour already closes this span. Avoid drawing
+	# through the next post in a straight run or diagonally over a corner.
+	for b in side.forts:
+		var near: Dictionary = neighbours[b.id]
+		for id in near:
+			if not _via_post(near, neighbours[id], near[id]):
+				b.links.append(id)
 
 
-static func _joined(a: Dictionary, b: Dictionary) -> bool:
-	for p in a.slots:
-		for q in b.slots:
-			if Terrain.distance(p, q) <= 62.01:
-				return true
+static func _via_post(a: Dictionary, b: Dictionary, gap: float) -> bool:
+	for id in a:
+		if a[id] < gap and b.get(id, INF) < gap:
+			return true
 	return false

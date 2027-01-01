@@ -25,6 +25,7 @@ func _initialize() -> void:
 	_salvo()
 	_support()
 	_wall()
+	_spacing()
 	_finish()
 	print("Skirmish combat: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
@@ -263,3 +264,37 @@ func _preferred() -> void:
 		records[2].pos = start
 		for r in records:
 			r.hp = 10
+
+
+func _post(id: int, p: Vector2) -> Dictionary:
+	return {"id": id, "pos": p, "slots": [p], "links": [], "kind": "wall", "radius": 30.0}
+
+
+func _spacing() -> void:
+	const Wall = preload("res://game/skirmish/jobs/wall.gd")
+	var start := Vector2(8000, 3700)
+	var broken := []
+	for gap in range(60, 420, 2):
+		var end := start + Vector2(gap, 0)
+		var side := {"forts": [_post(1, start), _post(2, end)]}
+		var points := Wall.line(side, start, end)
+		var last: Dictionary = side.forts.pop_back()
+		for p in points:
+			side.forts.append(_post(side.forts.size() + 2, p))
+		side.forts.append(last)
+		Wall.links(side)
+		var step := float(gap) / (points.size() + 1)
+		for i in range(1, side.forts.size()):
+			var a: Dictionary = side.forts[i - 1]
+			var b: Dictionary = side.forts[i]
+			if absf(Terrain.distance(a.pos, b.pos) - step) > 0.01 or step < 39.99 or step >= 80 \
+					or a.id not in b.links or b.id not in a.links:
+				broken.append(gap)
+				break
+	_check(broken.is_empty(), "Even, linked drags across 180 gaps: " + str(broken))
+	for gap in [78, 104, 111, 112, 113]:
+		var side := {"forts": [_post(1, start), _post(2, start + Vector2(gap, 0))]}
+		Wall.links(side)
+		var mid := start + Vector2(gap * 0.5, 0)
+		var passable := Routes.new(side.forts, 26)._visible(mid - Vector2(0, 120), mid + Vector2(0, 120))
+		_check(passable == side.forts[0].links.is_empty(), "Wall link agrees with infantry clearance at %d" % gap)

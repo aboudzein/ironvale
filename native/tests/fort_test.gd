@@ -71,8 +71,8 @@ func _walls(level: int) -> void:
 		var way := Vector2.from_angle(angle * 0.55) * Wall.PITCH
 		Library.animate(model, 0.0, {"links": [way, -way]})
 		_check(_shown(model).size() == 1 and _tip(_shown(model)[0]).distance_to(way * 0.5) < 0.001, "A straight section should be one piece")
-		# A neighbour up to 62 units away, at any angle to the first.
-		var bend := way.rotated(1.1) * 1.15
+		# Stretch to just below the 112-unit infantry clearance.
+		var bend := way.rotated(1.1).normalized() * 1.119
 		Library.animate(model, 0.0, {"links": [way, bend, -way]})
 		_check(_shown(model).size() == 4, "A joint needs its post and three halves")
 		for i in 3:
@@ -104,7 +104,7 @@ func _gate(level: int) -> void:
 	# The wall beside it may leave at any angle from the gate's last slot.
 	var slot := Vector2(Wall.PITCH, 0)
 	for angle in [-1.5, 0.0, 0.8]:
-		var beside := slot + Vector2.from_angle(angle) * Wall.PITCH
+		var beside := slot + Vector2.from_angle(angle) * 1.119
 		Library.animate(model, 0.0, {"links": [beside]})
 		_check(_tip(model.get_node("Arm0")).distance_to((slot + beside) * 0.5) < 0.01, "The gate doesn't meet its wall")
 	model.free()

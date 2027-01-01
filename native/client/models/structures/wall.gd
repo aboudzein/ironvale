@@ -15,8 +15,6 @@ const MAST := []
 const CONTACT := 0.0
 const PITCH := 0.52
 const HALF := PITCH * 0.5
-## Neighbours link within 0.62 m. Nothing further away stretches a wall.
-const LIMIT := 0.31
 const ARMS := 4
 const PRECAST := Color("97938a", 0.96)
 const PLINTH := Color("6a6862", 0.96)
@@ -54,7 +52,7 @@ static func arms(level: int, team: Color) -> Array:
 static func animate(model: Node3D, _time: float, state: Dictionary) -> void:
 	var links: Array = state.get("links", [Vector2(PITCH, 0), Vector2(-PITCH, 0)])
 	var run := model.get_node("Run") as Node3D
-	var straight: bool = links.size() == 2 and (links[0] + links[1]).length() < 0.02
+	var straight: bool = links.size() == 2 and (links[0] + links[1]).length() < 0.001
 	run.visible = straight
 	model.get_node("Post").visible = not straight
 	if straight:
@@ -69,7 +67,7 @@ static func animate(model: Node3D, _time: float, state: Dictionary) -> void:
 ## Turn and stretch a half-wall so that it runs from one point to another.
 static func reach(half: Node3D, from: Vector2, to: Vector2) -> void:
 	var way := to - from
-	var long := clampf(way.length(), 0.02, LIMIT)
+	var long := maxf(way.length(), 0.02)
 	half.transform = Transform3D(Basis(Vector3.UP, -way.angle()).scaled_local(Vector3(long / HALF, 1, 1)),
 		Vector3(from.x, 0, from.y))
 
