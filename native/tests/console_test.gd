@@ -510,6 +510,15 @@ func _ids(list: Array) -> Array:
 	return list.map(func(each): return each.id)
 
 
+## The reasons of the rules, the longest of an Airfield included.
+const GROUNDED := ["Too damaged to fly", "Repairs wait for credits", "Repairs wait for alloy", "Low power", "Locked by hackers", "Waiting for a construction crew"]
+
+
+func _ground(u: Dictionary, why: String) -> void:
+	u.merge({"flight": "parked", "armor": "light", "height": 0.0, "arms": 1.0, "cooldown": 0.0, "left": 0, "retreating": false, "hp": ceili(u.max_hp * 0.3), "why": why,
+		"order": {"type": "guard", "target": 0, "pos": Vector2(5000, 2000)}}, true)
+
+
 ## Every state an Airfield, an aircraft, a battery or the strike can be in.
 func _flights() -> Dictionary:
 	var big := func(g, view): view.sites = [_fields(g)[0].id]
@@ -564,6 +573,23 @@ func _flights() -> Dictionary:
 	}
 	for n in 5:
 		scenes["jet %d" % n] = jet.bind(n)
+	# What keeps an aircraft on its pad, alone, in both sizes of Airfield and in a group.
+	for why in GROUNDED:
+		scenes["a jet on the ground: " + why] = func(g, view):
+			jet.call(g, view, 0)
+			_ground(_flock(g, "jet")[0], why)
+		scenes["a large Airfield: " + why] = func(g, view):
+			big.call(g, view)
+			_ground(_flock(g, "jet")[0], why)
+		scenes["a small Airfield: " + why] = func(g, view):
+			view.sites = [_fields(g)[1].id]
+			_ground(_flock(g, "jet")[2], why)
+	scenes["a mixed group that can't fly"] = func(g, view):
+		view.army = g.player_units()
+		for u in _flock(g): _ground(u, GROUNDED[0])
+	scenes["ten of thirty-one that can't fly"] = func(g, view):
+		for i in 24: _ground(g.spawn(g.player, "jet", Terrain.START[0]), GROUNDED[1])
+		view.army = _ids(_flock(g))
 	for flight in ["rolling", "landing"]:
 		scenes["a jet that is " + flight] = func(g, view):
 			jet.call(g, view, 0)
@@ -689,6 +715,22 @@ func _wing() -> void:
 	await _drawn()
 	for key in ["hold", "guard", "patrol", "land", "mark"]:
 		_check(key in _keys(), "A mixed group can " + key)
+	# One that can't follow its order says so in its own panel, on its pad and in a group.
+	var late: Dictionary = g.find(field.pads[0])
+	_ground(late, "Repairs wait for credits")
+	hud.view.army = [late.id]
+	await _drawn()
+	_check(_says("Repairs wait for credits") and not _says("Ready on its pad") and not _says("Guarding"), "The reason stands in place of what it is doing")
+	hud.view.army = [g.of("tank").id, late.id, field.pads[1], field.pads[2]]
+	await _drawn()
+	_check(_says("1 CAN’T FLY") and _says("1 OF 3 ARMED"), "A mixed group counts those that can't fly")
+	hud.view.army = []
+	hud.view.sites = [field.id]
+	await _drawn()
+	_check(_says("GROUNDED") and not _says("READY"), "Its pad is marked")
+	late.merge({"why": "", "hp": late.max_hp}, true)
+	await _drawn()
+	_check(_says("READY") and not _says("GROUNDED"), "Once it can fly the mark is gone")
 	# A pad that becomes free, and a field that goes dark.
 	hud.view.army = []
 	hud.view.sites = [_fields(g)[1].id]
@@ -721,7 +763,15 @@ func _strike_button() -> void:
 		if u.flight == "parked":
 			u.merge({"arms": 1.0, "cooldown": 0.0}, true)
 	await _drawn()
-	_check(_says("3 jets ready") and "primary" in _keys(), "Armed jets are counted")
+	_check(_says("2 jets ready") and "primary" in _keys() and g.player.strike_ready() == "", "Armed jets are counted, without the one below the retreat line")
+	for u in _flock(g, "jet"):
+		u.hp = 20
+	await _drawn()
+	_check(_says("Jets need repairs") and not _says("jets ready") and g.player.strike_ready() != "", "Damaged jets are no strike")
+	g.player.orders.state.enabled = false
+	await _drawn()
+	_check(_says("3 jets ready") and g.player.strike_ready() == "", "Without standing orders there is no line")
+	g.player.orders.state.enabled = true
 	g.units = g.units.filter(func(u): return u.kind != "jet")
 	await _drawn()
 	_check(_says("Needs two jets") and "primary" in _keys(), "Without jets the key still leads somewhere")
@@ -866,6 +916,35 @@ func _real_air() -> void:
 	await step.call(0.1)
 	_check(_says("Being armed") and _says("AIRFIELD, PAD 1"), "A real jet has a home")
 	hud.orders.action("land", c)
+	# Damaged, under orders, and nobody pays: it stays and says why. Money alone
+	# isn't enough, and above the line it goes.
+	await step.call(14.0)
+	var late: Dictionary = g.find(field.pads[0])
+	_check(late.flight == "parked" and late.arms >= 1.0, "The jet is armed again")
+	side.orders.enabled = true
+	side.orders.retreat = 40
+	late.hp = 20
+	var bank: int = side.credits
+	side.credits = 0
+	_check(side.guard([late.id], field.pos + Vector2(900, 0)) == "", "Guard")
+	await step.call(0.1)
+	_check(late.why == "Repairs wait for credits" and _says(late.why), "A real jet should say why it stays: " + late.why)
+	_clean("A real jet that waits for money")
+	hud.view.army = []
+	hud.view.sites = [field.id]
+	await _drawn()
+	_check(_says("GROUNDED"), "A real pad should be marked")
+	side.credits = bank
+	await step.call(0.1)
+	_check(late.why == "Too damaged to fly" and _says("GROUNDED"), "Money alone doesn't make it fly: " + late.why)
+	late.hp = late.max_hp
+	await step.call(2.0)
+	_check(late.flight == "flying" and late.why == "" and not _says("GROUNDED"), "Above the line it takes off")
+	side.orders.enabled = false
+	side.home([late.id])
+	await step.call(25.0)
+	hud.view.army = [late.id]
+	hud.view.sites = []
 	# The Airfield falls.
 	var jets: Array = field.pads.duplicate()
 	g.Weapon.hit(g, field, 999999, 0, "rival")
@@ -892,7 +971,7 @@ func _real_air() -> void:
 	# What the stand-in makes up has to exist.
 	var twin := StandIn.new("air")
 	var theirs: Dictionary = twin.find(_fields(twin)[0].pads[0])
-	for key in ["home", "pad", "flight", "arms", "height", "left", "run", "layer", "armor", "cooldown", "arm", "retreating"]:
+	for key in ["home", "pad", "flight", "arms", "height", "left", "run", "layer", "armor", "cooldown", "arm", "retreating", "why"]:
 		_check(circling[0].has(key) and theirs.has(key), "Aircraft look different: " + key)
 	for key in ["pads", "booked"]:
 		_check(field.has(key) and _fields(twin)[0].has(key), "Airfields look different: " + key)

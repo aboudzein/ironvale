@@ -9,8 +9,9 @@ const HEAD := 24.0
 
 
 ## Every selection opens the same way: what it is, its level, and the way out. With
-## a `weapon`, the kind that carries it, also what that can aim at.
-static func heading(c, r: Rect2, title: String, accent: Color, badge := "", tint := Color.TRANSPARENT, look := false, leave := true, weapon := "") -> void:
+## a `weapon`, the kind that carries it, also what that can aim at. An `alarm` is
+## red and takes that place.
+static func heading(c, r: Rect2, title: String, accent: Color, badge := "", tint := Color.TRANSPARENT, look := false, leave := true, weapon := "", alarm := "") -> void:
 	var h = c.h
 	h.plate(r, Color("414b4f"), Color("20262a"))
 	var lid := Rect2(r.position + Vector2(1.5, 1.5), Vector2(r.size.x-3, HEAD-1.5))
@@ -30,7 +31,7 @@ static func heading(c, r: Rect2, title: String, accent: Color, badge := "", tint
 		h.draw_circle(eye.get_center() - Vector2(0,0.5), 2.2, h.CYAN if h.camera.inspecting else h.WHITE, true, -1, true)
 		right = eye.position.x - 4
 	var tag := Sidebar.span(badge, 13) + 10 if badge != "" else 0.0
-	var sights := Rulebook.sights(weapon) if weapon != "" else ""
+	var sights := alarm if alarm != "" else (Rulebook.sights(weapon) if weapon != "" else "")
 	var eyes := Sidebar.span(sights, 12) + 14 if sights != "" else 0.0
 	var w := Sidebar.title(h, title, x, y, right - x - tag - eyes - (6 if tag > 0 else 0), h.WHITE, 18, 13)
 	if badge != "":
@@ -39,11 +40,12 @@ static func heading(c, r: Rect2, title: String, accent: Color, badge := "", tint
 		h.box(plate, Color("0b0e10d8"), Color(tone, 0.75), 2)
 		h.label(badge, plate.position.x, y-0.5, 13, tone, tag, Sidebar.CENTER)
 	if sights != "":
-		var up := Rulebook.reaches_up(weapon)
+		var tone: Color = h.RED if alarm != "" else (Cards.SKY if Rulebook.reaches_up(weapon) else h.MUTED)
 		var plate := Rect2(x + w + tag + (11 if tag > 0 else 7), y-7.5, eyes - 4, 15)
-		h.box(plate, Color("0b0e10d8"), Color(Cards.SKY if up else h.MUTED, 0.6), 2)
-		h.label(sights, plate.position.x, y-0.5, 12, Cards.SKY if up else h.MUTED, plate.size.x, Sidebar.CENTER)
-		c.zone(plate, "aims/" + weapon)
+		h.box(plate, Color("0b0e10d8"), Color(tone, 0.6), 2)
+		h.label(sights, plate.position.x, y-0.5, 12, tone, plate.size.x, Sidebar.CENTER)
+		if alarm == "":
+			c.zone(plate, "aims/" + weapon)
 
 
 ## A key on a button. A comma and a period are drawn larger than the font has them,

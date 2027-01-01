@@ -821,6 +821,12 @@ func _sorties(g) -> Array:
 		["a take-off", func(): jets[0].merge({"flight": "flying", "armor": "air", "height": 1.0, "order": {"type": "attack", "target": g.of("factory", "rival").id, "pos": Vector2(7000, 2000)}}, true)],
 		["an empty bomb bay", func(): jets[0].merge({"arms": 0.0, "retreating": true}, true)],
 		["a landing", func(): jets[0].flight = "landing"],
+		["a jet that can't fly", func(): jets[0].merge({"flight": "parked", "armor": "light", "arms": 1.0, "hp": 60, "retreating": false, "why": "Repairs wait for credits"}, true)],
+		["another reason", func(): jets[0].why = "Too damaged to fly"],
+		["a second one that can't fly", func(): jets[1].merge({"why": "Low power", "order": {"type": "guard", "target": 0, "pos": Vector2(5000, 2000)}}, true)],
+		["both free to fly", func():
+			jets[0].merge({"why": "", "hp": jets[0].max_hp}, true)
+			jets[1].why = ""],
 		["a jet on its pad", func(): jets[0].merge({"flight": "parked", "armor": "light", "height": 0.0, "retreating": false, "cooldown": 11.0, "order": {"type": "hold", "target": 0, "pos": Vector2(-1, -1)}}, true)],
 		["rockets fired", func(): ship.arms = 0.31],
 		["a hit on a Gunship", func(): ship.hp = 90],

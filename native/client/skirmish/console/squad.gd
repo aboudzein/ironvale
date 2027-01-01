@@ -138,7 +138,12 @@ static func _one(c, r: Rect2, u: Dictionary) -> void:
 		step = 22
 		y = bay.end.y + 15
 	Sidebar.lamp(h, Vector2(left+5, y+0.5), state[1])
-	h.label(Sidebar.cut(state[0], right-left-16, 14, h.BODY), left+15, y, 14, state[1], -1, Sidebar.LEFT, h.BODY)
+	if stacked and wing and Sidebar.span(state[0], 14, h.BODY) > right-left-16:
+		# Beside a tall picture a reason needs two lines, and there is height for them.
+		h.paragraph(state[0], left+15, y-14, right-left-15, 2, state[1], 12)
+	else:
+		var px := 12 if wing and Sidebar.span(state[0], 14, h.BODY) > right-left-16 else 14
+		h.label(Sidebar.cut(state[0], right-left-16, px, h.BODY), left+15, y, px, state[1], -1, Sidebar.LEFT, h.BODY)
 	y += step
 	var ratio: float = float(u.hp) / u.max_hp
 	var tint: Color = h.GREEN if ratio > 0.66 else (h.GOLD if ratio > 0.33 else h.RED)
@@ -242,8 +247,10 @@ static func _many(c, r: Rect2, units: Array) -> void:
 	var wing := units.filter(Wing.flies)
 	var armed := Wing.armed(wing)
 	var bombers: int = armed[1]
+	var stuck := wing.filter(Wing.stuck).size()
 	Bezel.heading(c, r, "%d %s" % [units.size(), "AIRCRAFT" if wing.size() == units.size() else "UNITS"], h.CYAN,
-		"%d OF %d ARMED" % armed if bombers > 0 else "", h.GREEN if armed[0] == bombers else h.GOLD)
+		"%d OF %d ARMED" % armed if bombers > 0 else "", h.GREEN if armed[0] == bombers else h.GOLD,
+		false, true, "", "%d CAN’T FLY" % stuck if stuck > 0 else "")
 	var tally := {}
 	var health := {}
 	# The roster's order keeps a kind in one place while the group changes.

@@ -14,6 +14,7 @@ const Operations = preload("res://game/catalogs/operations.gd")
 const Projects = preload("res://game/catalogs/projects.gd")
 const Recon = preload("res://game/recon.gd")
 const Terrain = preload("res://game/terrain.gd")
+const Pads = preload("res://game/skirmish/jobs/pads.gd")
 const NOWHERE := Vector2(-1, -1)
 const UNION := Vector2(9030, 1700)
 const BASE := [
@@ -46,6 +47,10 @@ class Orders extends RefCounted:
 
 	var marks: Array:
 		get: return state.marks
+	var enabled: bool:
+		get: return state.enabled
+	var retreat: int:
+		get: return state.retreat
 
 	func report() -> Dictionary:
 		var data := state.duplicate(true)
@@ -230,7 +235,7 @@ class Party extends RefCounted:
 	func strike_ready() -> String:
 		if game.phase == "prep":
 			return "Declare war first"
-		var times: Array = game.units.filter(func(u): return u.owner == id and u.kind == "jet").map(armed_in).filter(func(left): return left >= 0)
+		var times: Array = game.units.filter(func(u): return u.owner == id and u.kind == "jet" and not Pads.below_line(self, u)).map(armed_in).filter(func(left): return left >= 0)
 		times.sort()
 		if times.size() < 2:
 			return "Needs two jets on their pads"
@@ -491,7 +496,7 @@ func spawn(side: Party, kind: String, pos: Vector2, level := 1) -> Dictionary:
 	}
 	u.merge(s)
 	if s.layer == "air":
-		u.merge({"home": 0, "pad": -1, "flight": "flying", "arms": 1.0, "height": 1.0, "left": 0, "run": {}, "cooldown": 0.0})
+		u.merge({"home": 0, "pad": -1, "flight": "flying", "arms": 1.0, "height": 1.0, "left": 0, "run": {}, "cooldown": 0.0, "why": ""})
 	units.append(u)
 	return u
 

@@ -47,7 +47,7 @@ static func face(c) -> Array:
 			list.append([each.state, each.op, each.target])
 	elif not units.is_empty():
 		var wing := units.filter(Wing.flies)
-		list.append([Wing.armed(wing), wing.filter(func(u): return u.left > 0).map(func(u): return u.id)])
+		list.append([Wing.armed(wing), wing.filter(Wing.stuck).size(), wing.filter(func(u): return u.left > 0).map(func(u): return u.id)])
 	elif c.picked.size() < 2:
 		# A site counts in the rest of its line, and no site at all shows every job.
 		if c.picked.is_empty() or not c.picked[0].ready:

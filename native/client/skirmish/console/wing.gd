@@ -7,6 +7,7 @@ const Rulebook = preload("res://client/skirmish/console/rulebook.gd")
 const Cards = preload("res://client/skirmish/console/cards.gd")
 const Keys = preload("res://client/skirmish/console/keys.gd")
 const Bezel = preload("res://client/skirmish/console/bezel.gd")
+const Pads = preload("res://game/skirmish/jobs/pads.gd")
 const GAP := 4.0
 ## One word for what an aircraft is out for, and the same in a sentence.
 const AWAY := {
@@ -22,6 +23,11 @@ static func flies(u: Dictionary) -> bool:
 ## Pads that nobody has and nobody waits for.
 static func vacant(b: Dictionary) -> int:
 	return b.pads.count(0) - b.booked.size()
+
+
+## Whether an aircraft has an order that it can't follow. `why` says what keeps it.
+static func stuck(u: Dictionary) -> bool:
+	return flies(u) and u.flight == "parked" and u.why != ""
 
 
 static func running(b: Dictionary) -> bool:
@@ -46,6 +52,8 @@ static func state(c, u: Dictionary) -> Dictionary:
 		"rolling": return {"word": "ROLLS", "text": "Rolling to its pad", "tint": h.CYAN, "clock": false}
 		"landing": return {"word": "LANDS", "text": "Landing", "tint": h.CYAN, "clock": false}
 		"parked":
+			if stuck(u):
+				return {"word": "GROUNDED", "text": u.why, "tint": h.RED, "clock": false}
 			var left: int = c.side.armed_in(u)
 			if left > 0:
 				return {"word": "", "text": "Being armed", "tint": h.GOLD, "clock": true}
@@ -206,7 +214,11 @@ static func _pad(c, r: Rect2, b: Dictionary, i: int, layers: Layers) -> void:
 	var chosen: bool = c.chosen.has(u.id)
 	var here: bool = u.flight in ["parked", "rolling", "landing"]
 	var now := state(c, u)
-	if here:
+	if stuck(u):
+		# Red all over, with a sign across it: this one isn't coming.
+		h.plate(r, Color("6e3a31") if hover else Color("562c26"), Color("43211c") if hover else Color("311814"), h.GOLD if chosen else h.RED)
+		layers.marks.append(func(): barred(h, bay.get_center(), minf(11, bay.size.y * 0.34)))
+	elif here:
 		h.plate(r, Color("566064") if hover else h.STEEL, Color("363e41") if hover else h.STEEL_LOW, h.GOLD if chosen else Color("0a0d0e"))
 		layers.light.append(func(): h.glow(bay, Color(0.86, 0.92, 0.95, 0.22)))
 	else:
@@ -283,6 +295,12 @@ static func _metal(h, layers: Layers, right: float, y: float, amount: int, enoug
 	var w := Sidebar.span(str(amount), 13, Sidebar.figures())
 	layers.marks.append(func(): Sidebar.ingots(h, Vector2(right - w - 9, y+0.5), 0.58, Sidebar.ALLOY if enough else h.RED))
 	layers.words.append(func(): Sidebar.figure(h, str(amount), right, y, 13, h.WHITE if enough else h.RED))
+
+
+static func barred(h, at: Vector2, radius: float) -> void:
+	for pair in [[Color(0, 0, 0, 0.7), 4.4], [h.RED, 2.2]]:
+		h.draw_arc(at, radius, 0, TAU, 28, pair[0], pair[1], true)
+		h.draw_line(at - Vector2(1, 1) * radius * 0.68, at + Vector2(1, 1) * radius * 0.68, pair[0], pair[1], true)
 
 
 # --- One aircraft ----------------------------------------------------------------
@@ -389,18 +407,22 @@ static func based(c) -> bool:
 
 
 ## The jets that could take part: those ready, the wait for the second one or -1,
-## and how many there are at all.
+## and how many there are at all. `hurt` is true when only repairs are missing.
 static func strike(c) -> Dictionary:
 	var times := []
 	var all := 0
 	var grounded := 0
+	var hurt := 0
 	for u: Dictionary in c.army:
 		if u.kind == "jet":
 			all += 1
 			var left: int = c.side.armed_in(u)
 			if u.flight == "parked" and not running(c.game.find(u.home)):
 				grounded += 1
+			elif left >= 0 and Pads.below_line(c.side, u):
+				hurt += 1
 			elif left >= 0:
 				times.append(left)
 	times.sort()
-	return {"ready": times.count(0), "wait": times[1] if times.size() > 1 else -1, "jets": all, "grounded": times.size() < 2 and times.size() + grounded >= 2}
+	return {"ready": times.count(0), "wait": times[1] if times.size() > 1 else -1, "jets": all, "grounded": times.size() < 2 and times.size() + grounded >= 2,
+		"hurt": times.size() < 2 and times.size() + hurt >= 2}
