@@ -40,6 +40,12 @@ func _run() -> void:
 		"Carry on in New Game with the same viewport")
 	app.action("outpost")
 	_check(not preview.get_ref() and not app._preparation, "Release the menu viewport on deployment")
+	var fog: Texture2D = app.hud.fog_texture
+	_check(fog != null and fog == app.world.shroud.texture, "Fog the radar before the first curtain frame")
+	# Exercise the handover after the curtain's time budget runs out,
+	# regardless of how quickly this machine can draw the early steps.
+	var patience := Rehearsal.patience
+	Rehearsal.patience = 0.0
 	app._warming = true
 	var frames := 0
 	var steps := 0
@@ -48,6 +54,7 @@ func _run() -> void:
 		app._process(0.0)
 		steps += int(Rehearsal.done != before)
 		frames += 1
+	Rehearsal.patience = patience
 	_check(app.world._rehearsed == survey and Rehearsal.done == Rehearsal.EARLY.size()
 		and not app._warming and steps == Rehearsal.EARLY.size() - survey, "The curtain only rehearses missing steps")
 	app._main_menu()
@@ -57,6 +64,9 @@ func _run() -> void:
 	await _press("survey")
 	_rest(12)
 	_check(not app._preparation, "Do not rehearse again")
+	app.action("outpost")
+	_check(app.hud.fog_texture != fog and app.hud.fog_texture == app.world.shroud.texture,
+		"Replace the previous match's sight before the new curtain opens")
 	app.free()
 	print("Menu rehearsal: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
