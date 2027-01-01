@@ -25,6 +25,45 @@ func route(origin: Vector2, goal: Vector2) -> Array[Vector2]:
 	return super(origin, goal)
 
 
+# A large selection often shares most of a long detour. Reuse a
+# corridor only within this command and vehicle radius. Each new link
+# is checked against the current obstacles. Paths have private arrays
+# because advance consumes waypoints as each vehicle reaches them.
+func formation(origin: Vector2, goal: Vector2, guides: Dictionary) -> Array:
+	if not _open(origin) or not _open(goal):
+		return []
+	if _visible(origin, goal):
+		return [goal]
+	if guides.has(_radius):
+		var guide: Array = guides[_radius]
+		if Terrain.distance(origin, guide.front()) <= 900 and Terrain.distance(goal, guide.back()) <= 900:
+			var path := _join(origin, goal, guide)
+			if path:
+				return path
+	var path := route(origin, goal)
+	if path.size() >= 2 and Terrain.distance(origin, goal) > 1500:
+		guides[_radius] = [origin] + path
+	return path
+
+
+func _join(origin: Vector2, goal: Vector2, guide: Array) -> Array:
+	var path := []
+	if not _visible(origin, guide[1]):
+		path = route(origin, guide.front())
+		if not path or length_from(origin, path) > 1200:
+			return []
+	path.append_array(guide.slice(1, -1))
+	if goal == guide.back() or _visible(guide[-2], goal):
+		path.append(goal)
+	else:
+		var exit := route(guide.back(), goal)
+		if not exit or length_from(guide.back(), exit) > 1200:
+			return []
+		path.append(guide.back())
+		path.append_array(exit)
+	return path
+
+
 # The parent first checks direct visibility, then asks for the two grid
 # anchors. An isolated landing must not make AStar visit the entire map.
 func _anchor(p: Vector2) -> Vector2i:

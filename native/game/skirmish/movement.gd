@@ -39,7 +39,7 @@ static func order(g, side, ids: Array, type: String, pos: Vector2, target := 0) 
 			var u: Dictionary = selected[id]
 			if not u.damage:
 				return "Select armed units"
-			routes[id] = assault(g, u, victim, planners)
+			routes[id] = assault(g, u, victim, planners, group.size() > 3)
 			if not routes[id]:
 				return "Cannot reach that target"
 	elif type != "hold":
@@ -68,6 +68,7 @@ static func _formation(g, side, selected: Dictionary, group: Array, pos: Vector2
 			reserved.append(u.destination if u.moving else u.pos)
 	var routes := {}
 	var planners := {}
+	var guides := {}
 	for ring in ceili(sqrt(float(group.size()))) + 3:
 		var count := maxi(1, 6 * ring)
 		for i in count:
@@ -77,7 +78,8 @@ static func _formation(g, side, selected: Dictionary, group: Array, pos: Vector2
 				continue
 			if not planners.has(u.radius):
 				planners[u.radius] = g.planner(side.id, u.radius)
-			var path: Array = planners[u.radius].route(u.pos, p)
+			var planner: Routes = planners[u.radius]
+			var path: Array = planner.formation(u.pos, p, guides) if group.size() > 3 else planner.route(u.pos, p)
 			if path.is_empty():
 				continue
 			routes[u.id] = {"path": path}
@@ -87,10 +89,11 @@ static func _formation(g, side, selected: Dictionary, group: Array, pos: Vector2
 	return {}
 
 
-static func assault(g, u: Dictionary, target: Dictionary, planners := {}) -> Dictionary:
+static func assault(g, u: Dictionary, target: Dictionary, planners := {}, grouped := false) -> Dictionary:
 	var reach: float = u.range - 2.0
 	var ignore: int = target.id if target.has("ready") else 0
-	var path: Array = g.planner(u.owner, u.radius, ignore).route(u.pos, target.pos)
+	var planner: Routes = g.planner(u.owner, u.radius, ignore)
+	var path: Array = planner.formation(u.pos, target.pos, planners) if grouped else planner.route(u.pos, target.pos)
 	if not path.is_empty():
 		return {"path": Routes.approach(u.pos, path, target.pos, reach), "breach": 0}
 	# All units moving in this phase see the same structure health.

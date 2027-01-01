@@ -18,6 +18,7 @@ func _check(ok: bool, label: String) -> void:
 func _initialize() -> void:
 	_connections()
 	_masks()
+	_formation()
 	print("Skirmish route cache: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
 
@@ -64,3 +65,30 @@ func _masks() -> void:
 			g.remove(wall)
 			g.remove(gate)
 			g.refresh(g.player, true)
+
+
+func _formation() -> void:
+	Terrain.use_map(Terrain.decode(preload("res://maps/highland-reach.json").data))
+	var g := Game.new({"commander": false})
+	var p := g.player
+	var planner := g.planner(p.id, 40)
+	var ids := []
+	for y in range(-6, 7):
+		for x in range(-6, 7):
+			var pos := Terrain.TANK_START + Vector2(x, y) * 92 / Terrain.GROUND
+			if ids.size() < 16 and planner._open(pos):
+				ids.append(g.spawn(p, "tank", pos).id)
+	g.refresh(p, true)
+	var apron: Vector2 = g.find(g.rival.vanguard).pos
+	_check(ids.size() == 16 and p.move(ids, apron) == "", "Long group order")
+	_check(p.units.slice(1).all(func(u): return u.moving and planner.valid_path(u.pos, u.path)),
+			"Joined first and last legs clear obstacles")
+	var next: Array = g.find(ids[1]).path
+	var original := next.duplicate()
+	g.find(ids[0]).path.pop_front()
+	_check(next == original, "Vehicles consume independent waypoint lists")
+	p.declare_war()
+	p.scouted[g.rival.hq] = g.find(g.rival.hq)
+	_check(p.attack(ids, g.rival.hq) == "", "Long group assault")
+	_check(p.units.slice(1).all(func(u): return u.moving and planner.valid_path(u.pos, u.path)),
+			"Assault routes reach a firing position")
