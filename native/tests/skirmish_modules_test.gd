@@ -33,6 +33,8 @@ func _run() -> void:
 			{"type": "alert", "kind": "air"}, {"type": "alert", "kind": "fuel"}, {"type": "airborne", "kind": "jet"}, {"type": "airborne", "kind": "gunship"},
 			{"type": "landed", "kind": "jet"}, {"type": "shot", "kind": "bomb"}, {"type": "shot", "kind": "flak"}, {"type": "shot", "kind": "skyguard"},
 			{"type": "destroy", "kind": "jet", "layer": "air"},
+			{"type": "launched", "kind": "boat"}, {"type": "alert", "kind": "sea"}, {"type": "surfaced", "why": "sonar"}, {"type": "shot", "kind": "torpedo"},
+			{"type": "ashore", "kind": "lander"}, {"type": "destroy", "kind": "frigate", "layer": "sea"},
 		]:
 			change.side = "player"
 			var cue: String = audio._cue(change)
@@ -41,10 +43,13 @@ func _run() -> void:
 		_check(audio._cue({"type": "power", "low": false}) == "", "Restored power cannot sound like a power cut")
 		_check(audio._cue({"type": "built", "side": "rival"}) == "", "No announcement of hidden construction")
 		for change in [{"type": "hack", "state": "connected"}, {"type": "project"}, {"type": "trade"}, {"type": "siphon"}, {"type": "airborne", "kind": "jet"},
-				{"type": "landed", "kind": "jet"}, {"type": "armed", "kind": "jet"}, {"type": "alert", "kind": "air"}, {"type": "alert", "kind": "fuel"}]:
+				{"type": "landed", "kind": "jet"}, {"type": "armed", "kind": "jet"}, {"type": "alert", "kind": "air"}, {"type": "alert", "kind": "fuel"},
+				{"type": "launched", "kind": "submarine"}, {"type": "boarded"}, {"type": "ashore"}, {"type": "alert", "kind": "sea"}]:
 			change.side = "rival"
 			_check(audio._cue(change) == "", "The Union's hackers, trucks and Airfields make no sound")
 		_check(audio._clips.has("flyby") and audio._cue({"type": "strike", "side": "player", "ids": [1, 2]}) != "strike", "Jets that only take off don't explode yet")
+		_check(audio._cue({"type": "surfaced", "side": "rival", "why": "sonar"}) == "sonar", "Nobody hears that a submarine was found")
+		_check(audio._cue({"type": "surfaced", "side": "player", "why": "shot"}) == "", "A submarine that fires sounds like one that was found")
 		for key: String in audio._clips:
 			var loud := 0
 			for at in range(0, audio._clips[key].data.size() - 1, 2):

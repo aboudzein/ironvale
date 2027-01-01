@@ -3,7 +3,7 @@ extends Node
 const RATE := 22050
 const VOICES := 10
 ## Milliseconds before the same effect may start again.
-const GAPS := {"flyby": 1100, "flak": 130, "bomb": 90, "siren": 3000, "rotors": 400}
+const GAPS := {"flyby": 1100, "flak": 130, "bomb": 90, "siren": 3000, "rotors": 400, "bell": 3000, "horn": 1500, "engines": 1500, "sonar": 900, "torpedo": 150, "ramp": 500}
 var _clips := {}
 var _voices: Array[AudioStreamPlayer] = []
 var _next := 0
@@ -52,6 +52,14 @@ func _ready() -> void:
 		"flak": _effect(0.13, 230, 62, 0.62),
 		"skyguard": _engine(0.75, 190, 520, 0.85, 0.10),
 		"crash": _engine(1.15, 620, 48, 0.58, 0.72),
+		# At sea. The bell warns of ships. A siren always means aircraft.
+		"horn": _horn(1.7, 98),
+		"engines": _engine(1.6, 34, 58, 0.34, 0.45, 9.0),
+		"bell": _bell([0.0, 0.24, 0.72, 0.96], 1.9, 830),
+		"sonar": _ping(1.3, 1480),
+		"torpedo": _engine(0.85, 150, 380, 0.90, 0.16, 26.0),
+		"ramp": _bell([0.0, 0.11], 0.5, 176),
+		"founder": _groan(1.9),
 	}
 
 
@@ -96,6 +104,60 @@ func _wail(duration: float, low: float, high: float, turns: float) -> AudioStrea
 	return _sample(duration, func(_i: int, t: float, hold: Dictionary) -> float:
 		hold.phase += TAU * lerpf(low, high, 0.5 - 0.5 * cos(TAU * turns * t)) / RATE
 		return (sin(hold.phase) + 0.35 * sin(hold.phase * 2.0) + 0.18 * sin(hold.phase * 3.0)) * 0.42 * smoothstep(0.0, 0.05, t) * (1.0 - smoothstep(0.8, 1.0, t)))
+
+
+## Two deep pipes a fifth apart that start and stop together.
+func _horn(duration: float, pitch: float) -> AudioStreamWAV:
+	return _sample(duration, func(i: int, t: float, _hold: Dictionary) -> float:
+		var at := TAU * i / RATE
+		var wave := 0.0
+		for k: int in [1, 2, 3, 4, 5]:
+			wave += (sin(at * pitch * k) + 0.8 * sin(at * pitch * 1.503 * k)) / k
+		return wave * 0.52 * smoothstep(0.0, 0.07, t) * (1.0 - smoothstep(0.82, 1.0, t)))
+
+
+## Strokes on bronze or on steel. The high partials die first, and one that can't be
+## heard any more isn't worked out.
+func _bell(strokes: Array, duration: float, pitch: float) -> AudioStreamWAV:
+	var ring := PackedFloat32Array()
+	ring.resize(int(duration * RATE))
+	for partial: Array in [[0.5, 0.35, 2.6], [1.0, 1.0, 3.2], [1.19, 0.5, 4.0], [2.0, 0.55, 6.0], [2.74, 0.4, 9.0], [4.07, 0.25, 16.0]]:
+		var step: float = TAU * pitch * partial[0] / RATE
+		var fade := exp(-float(partial[2]) / RATE)
+		var level: float = partial[1]
+		for i in mini(ring.size(), int(5.0 / partial[2] * RATE)):
+			ring[i] += sin(step * i) * level
+			level *= fade
+	return _sample(duration, func(i: int, t: float, _hold: Dictionary) -> float:
+		var wave := 0.0
+		for stroke: float in strokes:
+			var at := i - int(stroke * RATE)
+			if at >= 0:
+				wave += ring[at]
+		return wave * 0.42 * (1.0 - smoothstep(0.85, 1.0, t)))
+
+
+## One clear note, and the same one coming back from far away.
+func _ping(duration: float, pitch: float) -> AudioStreamWAV:
+	return _sample(duration, func(i: int, t: float, _hold: Dictionary) -> float:
+		var age := t * duration
+		var echo := age - 0.46
+		var level := minf(1.0, age * 400.0) * exp(-age * 7.0) + (0.34 * minf(1.0, echo * 60.0) * exp(-echo * 5.0) if echo > 0.0 else 0.0)
+		return sin(TAU * pitch * i / RATE) * level * 0.9)
+
+
+## Plates that tear: a blow, then steel that gives way in jerks.
+func _groan(duration: float) -> AudioStreamWAV:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1912
+	return _sample(duration, func(i: int, t: float, hold: Dictionary) -> float:
+		var age := t * duration
+		var jerk := 0.5 + 0.5 * sin(TAU * (2.3 * age + 0.6 * sin(age * 7.0)))
+		hold.phase += TAU * (lerpf(128.0, 52.0, t) + 34.0 * jerk) / RATE
+		hold.air = lerpf(hold.air, rng.randf_range(-1, 1), 0.16)
+		var steel: float = sin(hold.phase + 2.2 * sin(hold.phase * 1.41)) * (0.25 + 0.75 * jerk) * smoothstep(0.05, 0.3, t)
+		var blow: float = (sin(TAU * 46.0 * i / RATE) + hold.air * 2.6) * exp(-age * 5.0)
+		return (steel * 0.62 + blow * 0.8 + hold.air * 0.5) * (1.0 - smoothstep(0.55, 1.0, t)))
 
 
 func _sample(duration: float, wave: Callable) -> AudioStreamWAV:
@@ -170,6 +232,8 @@ func on_event(event: String, payload: Dictionary) -> void:
 				if cue == "bomb":
 					# The jet is overhead at that moment.
 					_play("flyby", -7.0)
+				if cue == "horn":
+					_play("engines", -11.0)
 				if cue != "":
 					_play(cue, -10.0 if change.type == "shot" else (-2.0 if cue == "strike" else -6.0))
 
@@ -177,6 +241,10 @@ func on_event(event: String, payload: Dictionary) -> void:
 # Both sides emit the same events. Never announce the Union's private
 # production, power cuts or alerts to the player.
 func _cue(change: Dictionary) -> String:
+	if change.type == "surfaced":
+		# Either side's sonar has found somebody. One that fires gives itself away, and
+		# its torpedo says so.
+		return "sonar" if change.why == "sonar" else ""
 	if change.get("side", "player") != "player" and change.type not in ["shot", "strike", "collapse", "destroy", "war"]:
 		return ""
 	match change.type:
@@ -184,7 +252,7 @@ func _cue(change: Dictionary) -> String:
 		"trained": return "squad" if change.kind in ["rifle", "rocket", "engineer", "operator"] else "build"
 		"entered", "left": return "squad"
 		"built": return "ready"
-		"alert": return {"attack": "attack", "breach": "intruder", "traced": "found", "air": "siren", "fuel": "fuel"}.get(change.kind, "")
+		"alert": return {"attack": "attack", "breach": "intruder", "traced": "found", "air": "siren", "fuel": "fuel", "sea": "bell"}.get(change.kind, "")
 		"hack": return {"breaking": "dial", "connected": "link", "cut": "cut"}.get(change.state, "")
 		"project": return "project"
 		"trade": return "paid"
@@ -194,12 +262,15 @@ func _cue(change: Dictionary) -> String:
 		"sell": return "select"
 		"airborne": return "takeoff" if change.kind == "jet" else "rotors"
 		"landed": return "touchdown"
+		"launched": return "horn"
+		"boarded", "ashore": return "ramp"
 		"armed": return "ready"
 		"shot":
-			if change.kind in ["tesla", "rifle", "launcher", "bomb", "flak", "skyguard"]:
+			if change.kind in ["tesla", "rifle", "launcher", "bomb", "flak", "skyguard", "torpedo"]:
 				return change.kind
 			return "launcher" if change.kind == "rocket" else "shot"
 		"destroy" when change.get("layer", "") == "air": return "crash"
+		"destroy" when change.get("layer", "") == "sea": return "founder"
 		"destroy", "truck_lost", "breach", "rival_destroyed": return "destroy"
 		"strike", "defeat":
 			# In a Skirmish two real jets take off, and their bombs are heard later.
