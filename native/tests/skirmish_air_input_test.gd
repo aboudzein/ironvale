@@ -12,6 +12,7 @@ func _initialize() -> void:
 	_orders()
 	_mixed_attack()
 	_marks()
+	_lost_strike()
 	_restore()
 	print("Skirmish air input: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
@@ -289,3 +290,26 @@ func _restore() -> void:
 		_check(not orders.busy() and not camera.inspecting, "Ignore invalid aircraft panel")
 	orders.restore_panel({"flight": [tank.id, jet.id], "follow": false}, hud)
 	_check(orders.view.army == [jet.id, tank.id] and not orders.aiming(), "Restore mixed selection")
+
+
+func _lost_strike() -> void:
+	_field()
+	var side := game.player
+	var strip := game.structure(side, "airfield", CENTER + Vector2(350, 0))
+	game.structure(side, "power", CENTER + Vector2(600, 200))
+	for pad in 2:
+		var jet := game.spawn(side, "jet", game.Pads.spot(strip, pad))
+		game.Pads.bind(jet, strip, pad)
+		game.Flight._park(game, jet, strip)
+	var tank := game.spawn(side, "tank", CENTER)
+	game.refresh(side, true)
+	side.declare_war()
+	_click(camera.to_screen(tank.pos))
+	_press(KEY_SPACE)
+	_check(orders.view.targeting and orders.view.army == [tank.id], "Aim a strike over a selected tank")
+	var at := camera.to_screen(strip.pos)
+	_button(at, true)
+	side.switch(strip.id)
+	orders.track(strip.pos)
+	_button(at, false)
+	_check(not orders.aiming() and orders.view.army == [tank.id], "Losing an airstrike between press and release picked a building")

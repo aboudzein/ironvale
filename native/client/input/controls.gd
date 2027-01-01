@@ -17,6 +17,7 @@ var _append := false
 var _double := false
 var _wall: Commands
 var _aim := ""
+var _strike := false
 var _hack := {}
 var _velocity := Vector2.ZERO
 var _last_motion := 0
@@ -27,6 +28,7 @@ func reset() -> void:
 		_wall.end_wall()
 		_wall = null
 	_aim = ""
+	_strike = false
 	_hack = {}
 	_double = false
 	_button = 0
@@ -165,6 +167,7 @@ func _click(event: InputEventMouseButton, app) -> void:
 					app.camera.drag(Vector2.ZERO)
 					_wall.begin_wall(app.camera.to_world(at))
 				if active and button == MOUSE_BUTTON_LEFT and key in ["", "minimap"] and app.orders is Commands:
+					_strike = key == "" and app.orders.view.targeting
 					if app.orders.map_target() or app.orders.view.aim == "patrol" and key == "":
 						_aim = app.orders.view.aim
 						_hack = app.orders.view.hack
@@ -194,7 +197,8 @@ func _click(event: InputEventMouseButton, app) -> void:
 						app.hud.map_rect.size if key == "minimap" else Vector2.ZERO)
 			elif key == "" and active:
 				if app.orders is Commands:
-					app.orders.click(app.camera.to_world(at), _append or event.shift_pressed, _double)
+					if not _strike or app.orders.view.targeting:
+						app.orders.click(app.camera.to_world(at), _append or event.shift_pressed, _double)
 				else:
 					app.orders.click(app.camera.to_world(at), _append or event.shift_pressed)
 			elif key != "minimap":
