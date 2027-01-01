@@ -41,3 +41,17 @@ func preferred(origin: Vector2, reach: float) -> Dictionary:
 				if not building or t.id < building.id:
 					building = t
 	return building if best == _column.size() else _column[best]
+
+
+# A change of altitude transfers one record between the sorted columns.
+# Only cell indices depend on the shifted offsets.
+func transfer_to(other, u: Dictionary) -> void:
+	var by_id := func(a, b): return a.id < b.id
+	var i := _column.bsearch_custom(u, by_id)
+	if i < _column.size() and _column[i].id == u.id:
+		_column.remove_at(i)
+		_buckets.clear()
+	var j: int = other._column.bsearch_custom(u, by_id)
+	if j == other._column.size() or other._column[j].id != u.id:
+		other._column.insert(j, u)
+		other._buckets.clear()

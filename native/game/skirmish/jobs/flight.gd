@@ -82,6 +82,8 @@ static func _places(goal: Vector2, count: int) -> Array:
 static func _park(g, u: Dictionary, b: Dictionary) -> void:
 	u.pos = Pads.spot(b, u.pad)
 	u.flight = "parked"
+	if u.order.type == "home":
+		u.order = {"type": "hold", "target": 0, "pos": u.pos}
 	u.height = 0.0
 	u.armor = "light"
 	u.angle = Pads.heading(b)
@@ -89,7 +91,8 @@ static func _park(g, u: Dictionary, b: Dictionary) -> void:
 	u.moving = false
 	u.retreating = false
 	Pads.signal_event(g, u, "landed")
-	g.index_field(g.side(u.owner))
+	var side = g.side(u.owner)
+	side.sky.transfer_to(side.field, u)
 
 
 static func step(g, s, u: Dictionary) -> void:
@@ -123,7 +126,7 @@ static func step(g, s, u: Dictionary) -> void:
 		return
 	if u.flight == "parked":
 		Pads.service(g, b, u)
-		if not Pads.operating(b) or u.arms < 1.0 or u.order.type in ["hold", "home"]:
+		if not Pads.operating(b) or u.arms < 1.0 or u.hp < u.max_hp or u.order.type in ["hold", "home"]:
 			return
 		Pads.launch(g, u)
 	if u.flight == "landing":
@@ -134,6 +137,11 @@ static func step(g, s, u: Dictionary) -> void:
 	u.height = minf(1.0, u.height + climb)
 	if u.kind == "gunship":
 		u.cooldown = maxf(0.0, u.cooldown - g.TICK)
+	if s.orders.enabled and u.hp * 100 < u.max_hp * s.orders.retreat:
+		u.retreating = true
+		u.run = {}
+		if u.order.type == "strike" or u.order.get("mark", false):
+			u.order = {"type": "home", "target": 0, "pos": u.pos}
 	if u.run:
 		_pass(g, u)
 	elif u.retreating or u.order.type in ["hold", "home"] or u.arms <= 0:
@@ -165,7 +173,11 @@ static func _toward(g, u: Dictionary, goal: Vector2) -> bool:
 	# cannot trap the aircraft in a permanent orbit.
 	var error := absf(angle_difference(u.angle, delta.angle()))
 	if u.kind != "jet" or delta.length() < 520:
+		# Inside the turn radius cap tangential speed as well. A fixed
+		# fraction of cruise speed can sustain an orbit at any distance.
 		stride *= maxf(0, cos(error))
+		if error > 0.05:
+			stride = minf(stride, delta.length() * turn * g.TICK * 0.8)
 	u.moving = stride > 0
 	u.pos = (u.pos + Vector2.from_angle(u.angle) * stride / Terrain.GROUND).clamp(Vector2.ZERO, Terrain.WORLD)
 	return false
@@ -193,22 +205,27 @@ static func _mission(g, s, u: Dictionary) -> void:
 	var action: String = u.order.type
 	var goal: Vector2 = u.order.pos
 	var enemy := {}
+	if u.order.get("mark", false) and (not s.orders.enabled or u.order.target not in s.orders.marks):
+		u.order = {"type": "home", "target": 0, "pos": goal}
+		return
 	if action == "attack":
 		enemy = Movement._known(g, s, u.order.target)
 		if enemy and enemy.hp > 0 and (enemy.armor != "air" or u.kind == "drone"):
 			goal = enemy.pos
 			u.order.pos = goal
-		elif s.sees(goal):
-			u.order = {"type": "guard", "target": 0, "pos": goal}
+		elif enemy or s.sees(goal):
+			u.order = {"type": "home", "target": 0, "pos": goal}
 			return
 	elif action == "patrol" and u.chasing:
 		goal = u.order.to
-	if u.kind != "drone" and g.phase == "combat" and u.height >= 1.0 - 1e-9:
+	if u.kind != "drone" and g.phase == "combat" and (u.kind == "jet" or u.height >= 1.0 - 1e-9):
 		if action not in ["attack", "strike"]:
 			var origin: Vector2 = u.pos if action == "patrol" else goal
 			enemy = _target(g, s, origin, 500 if u.kind == "jet" else u.range + Movement.LEASH)
-		if u.kind == "jet" and (enemy or action in ["attack", "strike"]):
-			_line_up(g, u, enemy.pos if enemy else goal)
+		if u.kind == "jet" and (enemy or action in ["attack", "strike"] or u.order.has("start")):
+			if not u.order.has("start"):
+				_plan(u, enemy.pos if enemy else goal)
+			_line_up(g, u)
 			return
 		if u.kind == "gunship" and enemy:
 			_engage(g, u, enemy, goal)
@@ -228,7 +245,7 @@ static func _engage(g, u: Dictionary, t: Dictionary, goal: Vector2) -> void:
 	if u.order.type in ["move", "guard"]:
 		at = goal + ((at - goal) * Terrain.GROUND).limit_length(Movement.LEASH) / Terrain.GROUND
 	_toward(g, u, at)
-	if u.cooldown > 1e-9 or Terrain.distance(u.pos, t.pos) > u.range or not g.side(u.owner).sees(t.pos):
+	if t.armor == "air" or u.cooldown > 1e-9 or Terrain.distance(u.pos, t.pos) > u.range or not g.side(u.owner).sees(t.pos):
 		return
 	u.aim = u.pos.angle_to_point(t.pos)
 	u.cooldown = u.interval
@@ -237,32 +254,55 @@ static func _engage(g, u: Dictionary, t: Dictionary, goal: Vector2) -> void:
 	g.Weapon.hit(g, t, Damage.amount(u.weapon, t.armor, u.damage), u.id)
 
 
-# Pick a straight approach from inside the map, even for corner targets.
-# Once committed the pilot flies the pass, without tracking under fog.
-static func _line_up(g, u: Dictionary, target: Vector2) -> void:
+# Commit to fixed ground coordinates. Moving the approach every tick
+# would let even a slow vehicle keep a jet turning indefinitely.
+static func _plan(u: Dictionary, target: Vector2) -> void:
 	var bearing: float = ((u.pos - target) * Terrain.GROUND).angle()
 	for i in 16:
 		var turn := ceili(i * 0.5) * (-1 if i % 2 else 1)
-		var approach := Vector2.from_angle(bearing + turn * TAU / 16.0)
-		var start: Vector2 = target + approach * PASS / Terrain.GROUND
-		if not Terrain.inside(start):
-			continue
-		if _toward(g, u, start):
-			u.run = {"from": start, "to": target, "dropped": 0}
-			u.angle = (-approach).angle()
-			u.moving = true
+		var axis := Vector2.from_angle(bearing + turn * TAU / 16.0)
+		var start := target + axis * PASS / Terrain.GROUND
+		if Terrain.inside(start):
+			u.order.start = start
+			u.order.impact = target
+			return
+
+
+static func _line_up(g, u: Dictionary) -> void:
+	var o: Dictionary = u.order
+	if not o.has("start") or not _toward(g, u, o.start):
 		return
+	var bearing: float = ((o.impact - o.start) * Terrain.GROUND).angle()
+	u.angle = rotate_toward(u.angle, bearing, u.speed / u.turn * g.TICK)
+	if u.height < 1.0 - 1e-9 or absf(angle_difference(u.angle, bearing)) > 0.001:
+		return
+	if o.has("wing"):
+		var mate: Dictionary = g.find(o.wing)
+		if mate and mate.hp > 0 and mate.order.get("wing") == u.id and not mate.retreating:
+			o.formed = true
+			if not mate.order.get("formed", false):
+				return
+			if not o.has("depart"):
+				o.depart = g.tick + 1
+				mate.order.depart = o.depart
+			if g.tick < o.depart:
+				return
+	u.run = {"from": o.start, "to": o.impact, "dropped": 0}
+	o.erase("start")
+	o.erase("impact")
+	u.moving = true
 
 
 static func _pass(g, u: Dictionary) -> void:
 	var axis: Vector2 = ((u.run.to - u.run.from) * Terrain.GROUND).normalized()
 	var along: float = ((u.pos - u.run.to) * Terrain.GROUND).dot(axis) + u.speed * g.TICK
-	u.pos = (u.run.to + axis * along / Terrain.GROUND).clamp(Vector2.ZERO, Terrain.WORLD)
+	var next: Vector2 = u.run.to + axis * along / Terrain.GROUND
+	u.pos = next.clamp(Vector2.ZERO, Terrain.WORLD)
+	if u.pos != next and along >= 0:
+		along = RELEASE
 	u.destination = u.run.to
 	while u.run.dropped < 6:
 		var distance: float = -RELEASE + u.run.dropped * 32.0
-		if distance > along and u.pos != u.pos.clamp(Vector2.ONE, Terrain.WORLD - Vector2.ONE):
-			along = RELEASE
 		if distance > along:
 			break
 		var impact: Vector2 = (u.run.to + axis * distance / Terrain.GROUND).clamp(Vector2.ZERO, Terrain.WORLD)
@@ -275,7 +315,7 @@ static func _pass(g, u: Dictionary) -> void:
 	if u.run.dropped == 6:
 		u.run = {}
 		u.retreating = true
-		if u.order.type == "strike":
+		if u.order.type == "strike" or u.order.get("mark", false):
 			u.order = {"type": "home", "target": 0, "pos": u.pos}
 
 
@@ -305,12 +345,22 @@ static func strike(g, s, pos: Vector2) -> String:
 			ready.append([Terrain.distance(u.pos, pos), u.id])
 	ready.sort()
 	var ids := [ready[0][1], ready[1][1]]
-	var axis: Vector2 = ((pos - g.find(ids[0]).pos) * Terrain.GROUND).normalized()
+	var lead: Dictionary = g.find(ids[0])
+	lead.order = {}
+	_plan(lead, pos)
+	var axis: Vector2 = ((pos - lead.order.start) * Terrain.GROUND).normalized()
 	var across := axis.orthogonal() * 45 / Terrain.GROUND
+	# Translate the pair as a whole at a map edge to retain 90 spacing.
+	var lower: Vector2 = pos.min(lead.order.start) - across.abs()
+	var upper: Vector2 = pos.max(lead.order.start) + across.abs()
+	var shift := (Terrain.WORLD - upper).min(Vector2.ZERO) - lower.min(Vector2.ZERO)
+	var start: Vector2 = lead.order.start + shift
 	for i in 2:
 		var u: Dictionary = g.find(ids[i])
-		var goal := (pos + across * (2 * i - 1)).clamp(Vector2.ZERO, Terrain.WORLD)
-		u.order = {"type": "strike", "target": 0, "pos": goal}
+		var offset := across * (2 * i - 1)
+		var goal := (pos + shift + offset).clamp(Vector2.ZERO, Terrain.WORLD)
+		u.order = {"type": "strike", "target": 0, "pos": goal, "wing": ids[1 - i],
+			"start": (start + offset).clamp(Vector2.ZERO, Terrain.WORLD), "impact": goal}
 		u.retreating = false
 		Pads.launch(g, u)
 	g.event(s, "strike", {"pos": pos, "ids": ids})

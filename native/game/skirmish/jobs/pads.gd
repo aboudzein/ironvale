@@ -85,7 +85,8 @@ static func launch(g, u: Dictionary) -> void:
 	u.armor = "air"
 	u.moving = true
 	signal_event(g, u, "airborne")
-	g.index_field(g.side(u.owner))
+	var side = g.side(u.owner)
+	side.field.transfer_to(side.sky, u)
 
 
 static func assign(g, s, u: Dictionary, exclude := 0) -> bool:
@@ -117,6 +118,8 @@ static func orphan(g, s, u: Dictionary, center: Vector2, exclude := 0) -> void:
 		launch(g, u)
 	release(g, u)
 	u.run = {}
+	if u.order.type == "strike":
+		u.order = {"type": "home", "target": 0, "pos": u.pos}
 	u.retreating = true
 	u.moving = true
 	if assign(g, s, u, exclude):
@@ -132,8 +135,8 @@ static func orphan(g, s, u: Dictionary, center: Vector2, exclude := 0) -> void:
 static func evacuate(g, b: Dictionary) -> void:
 	var s = g.side(b.owner)
 	b.booked.clear()
-	for u in s.units:
-		if u.get("home") == b.id and u.hp > 0:
+	for u in s.aircraft:
+		if u.home == b.id and u.hp > 0:
 			orphan(g, s, u, b.pos, b.id)
 
 

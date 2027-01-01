@@ -124,6 +124,14 @@ static func step(g, side) -> void:
 		b.mending = false
 	for u in side.units:
 		u.mending = false
+	for u in side.aircraft:
+		if u.flight != "parked" or u.arms < 1.0 or u.hp >= u.max_hp:
+			continue
+		var site: Dictionary = g.find(u.home)
+		if g.Pads.operating(site):
+			var rate: int = site.stats.mend
+			var pulse := floori(g.tick * rate / 60.0) - floori((g.tick - PULSE) * rate / 60.0)
+			_heal(g, side, u, pulse, side.orders.enabled)
 	for u in side.units:
 		if u.order.type == "mend":
 			_engineer(g, side, u)

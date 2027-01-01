@@ -50,6 +50,14 @@ static func aircraft(row: Dictionary, u: Dictionary, next_id: int) -> bool:
 			or (row.order.type == "attack") != (row.order.target > 0) \
 			or (row.order.type == "patrol" and not Check.point(row.order.get("to"))):
 		return false
+	if not row.order.get("watch", false) is bool or not row.order.get("mark", false) is bool:
+		return false
+	for key in ["start", "impact"]:
+		if row.order.has(key) and not Check.point(row.order[key]):
+			return false
+	if row.order.has("start") != row.order.has("impact") or not Check.integer(row.order.get("wing", 0), 0, next_id - 1) \
+			or not Check.integer(row.order.get("depart", 0)) or not row.order.get("formed", false) is bool:
+		return false
 	if row.path.size() > 4096 or not row.path.all(Check.point) or (row.destination != Rules.IDLE and not Check.point(row.destination)):
 		return false
 	if row.run and (not Check.point(row.run.get("from")) or not Check.point(row.run.get("to")) \
@@ -112,6 +120,12 @@ static func restore(g) -> bool:
 
 static func _pass_valid(u: Dictionary) -> bool:
 	if not u.run:
+		if not u.order.has("start"):
+			return true
+		if absf(Terrain.distance(u.order.start, u.order.impact) - 500) > 1:
+			u.order.erase("start")
+			u.order.erase("impact")
+			return false
 		return true
 	if u.kind != "jet" or u.flight != "flying" or not Check.integer(u.run.dropped, 0, 5):
 		return false

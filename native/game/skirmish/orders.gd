@@ -1,6 +1,7 @@
 extends RefCounted
 ## Once per second, spend through the same commands as a human. The report
 ## runs the same checks without issuing orders or changing any counters.
+const Pads = preload("jobs/pads.gd")
 const Rules = preload("res://game/rules.gd")
 const Buildings = preload("res://game/catalogs/structures.gd")
 const Units = preload("res://game/catalogs/units.gd")
@@ -14,7 +15,7 @@ const FLAGS := ["enabled", "repair", "rebuild", "replace", "fill"]
 const FIELDS := ["enabled", "reserve", "alloy", "priority", "targets", "levels", "plans",
 	"rally", "rebuild", "repair", "retreat", "replace", "fill", "cuts", "last", "ticks",
 	"hackers", "watch", "guard", "strike", "siphon", "stock", "projects", "assigned",
-	"watch_at", "marks", "cover"]
+	"watch_at", "marks", "cover", "watch_after"]
 var _owner: WeakRef
 var side:
 	get: return _owner.get_ref()
@@ -43,6 +44,7 @@ var stock := [10, 30]
 var projects := []
 var assigned := {}
 var watch_at := Rules.IDLE
+var watch_after := 0
 var marks := []
 var cover := 0
 
@@ -56,9 +58,16 @@ func _init(owner) -> void:
 			targets[id] = 0
 
 
+func _release_watch() -> void:
+	for u in side.aircraft:
+		if u.order.get("watch", false):
+			side.hold([u.id])
+
+
 func watch_over(pos: Vector2) -> String:
 	if side.game.finished() or not Terrain.inside(pos):
 		return "Choose a place on the map"
+	_release_watch()
 	watch_at = pos
 	return ""
 
@@ -76,6 +85,7 @@ func change(command: String) -> String:
 	if action == "bunkers":
 		action = "fill"
 	if action == "watch_at" and parts.size() == 3 and key == "clear":
+		_release_watch()
 		watch_at = Rules.IDLE
 	elif action == "cover" and parts.size() == 3 and key.is_valid_int():
 		cover = clampi(int(key), 0, 6)
@@ -187,6 +197,8 @@ func set_rally(pos: Vector2) -> String:
 
 
 func lost(record: Dictionary) -> void:
+	if record.get("order", {}).get("watch", false):
+		watch_after = side.game.tick + 1800
 	if record.has("ready") and rebuild and record.kind != "hq":
 		var site := {"kind": record.kind, "pos": record.pos, "angle": record.angle, "ruin": record.id}
 		# A dark base can't wait behind sites that were marked earlier.
@@ -307,6 +319,9 @@ func _army(counts: Dictionary, execute: bool) -> String:
 			if b.level < spec.level:
 				issue = "Requires level %d %s" % [spec.level, Buildings.spec(b.kind).name]
 				continue
+			if b.has("pads") and Pads.available(b) < 0:
+				issue = "Every pad is taken"
+				continue
 			if b.queue.size() >= b.progress.size():
 				issue = "Waiting for a free production line"
 				continue
@@ -333,7 +348,7 @@ func step() -> void:
 	ticks = (ticks + 1) % 60
 	if ticks:
 		return
-	if hackers or watch or guard or strike or siphon or projects or assigned:
+	if hackers or watch or guard or strike or siphon or projects or assigned or marks or watch_at != Rules.IDLE:
 		Directives.run(self, true)
 	if priority == "army":
 		_army(_counts(), true)
@@ -380,9 +395,10 @@ func report() -> Dictionary:
 
 
 func restore(data: Variant) -> bool:
-	if data is Dictionary and not data.has("assigned"):
+	if data is Dictionary:
 		data = data.duplicate()
-		data.assigned = {}
+		data.get_or_add("assigned", {})
+		data.get_or_add("watch_after", 0)
 	if not data is Dictionary or data.size() != FIELDS.size():
 		return false
 	for key in FIELDS:
@@ -391,7 +407,7 @@ func restore(data: Variant) -> bool:
 	for key in ["reserve", "alloy", "retreat", "ticks"]:
 		if data[key] < 0 or data[key] > {"reserve": 10000, "alloy": 500, "retreat": 80, "ticks": 59}[key]:
 			return false
-	if data.cover < 0 or data.cover > 6 or (data.watch_at != Rules.IDLE and not Terrain.inside(data.watch_at)):
+	if data.watch_after < 0 or data.watch_after > side.game.tick + 1800 or data.cover < 0 or data.cover > 6 or (data.watch_at != Rules.IDLE and not Terrain.inside(data.watch_at)):
 		return false
 	if data.marks.size() > 16384 or not data.marks.all(func(id): return id is int and id > 0):
 		return false

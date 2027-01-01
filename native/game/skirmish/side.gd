@@ -72,10 +72,6 @@ var outposts := []
 var scouted := {}
 var kills := {}
 var lost := {}
-# Compatibility for the previous commander until it adopts strike_ready().
-# There is no strike timer. Readiness comes from actual jets on pads.
-var strike_ticks: int:
-	get: return int(not strike_ready().is_empty())
 var vanguard := 0
 var recovery := 0
 

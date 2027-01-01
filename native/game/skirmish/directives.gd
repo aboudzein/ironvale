@@ -139,11 +139,50 @@ static func _stock(o) -> String:
 	return ""
 
 
+static func _watch(o, execute: bool) -> String:
+	var s = o.side
+	if o.watch_after > s.game.tick:
+		return "Next watch in %d s" % ceili((o.watch_after - s.game.tick) / 60.0)
+	var available := {}
+	for u in s.aircraft:
+		if u.kind != "drone":
+			continue
+		if u.order.get("watch", false):
+			return "Watching" if u.flight == "flying" else "Returning to watch"
+		if not available and u.order.type in ["hold", "home"] and u.flight == "parked" and s.Pads.operating(s.game.find(u.home)):
+			available = u
+	if not available:
+		return "Waiting for a free drone" if o.targets.drone else "Set a drone target"
+	if execute and not s.guard([available.id], o.watch_at):
+		available.order.watch = true
+		o._record("Send a drone to watch")
+	return "Drone ready to watch"
+
+
+static func _marks(o, execute: bool) -> String:
+	var s = o.side
+	if s.game.phase != "combat":
+		return "Declare war first"
+	var ready := []
+	for u in s.aircraft:
+		if u.kind == "jet" and u.order.type == "hold" and u.hp == u.max_hp \
+				and s.armed_in(u) == 0 and s.Pads.operating(s.game.find(u.home)):
+			ready.append(u.id)
+	if ready.size() < o.cover + 2:
+		return "Waiting for two spare jets"
+	var id: int = o.marks.front()
+	if execute and not s.attack(ready.slice(0, 2), id):
+		for jet in ready.slice(0, 2):
+			s.game.find(jet).order.mark = true
+		o._record("Send two jets to a mark")
+	return "%d marked, two jets ready" % o.marks.size()
+
+
 static func run(o, execute: bool) -> Dictionary:
 	var s = o.side
 	var notes := {"hackers": "", "watch": "", "guard": "", "strike": "", "siphon": "", "stock": "", "projects": ""}
-	notes.air_watch = "Watch point set" if o.watch_at != Rules.IDLE else ""
-	notes.marks = "%d targets marked" % o.marks.size() if o.marks else ""
+	notes.air_watch = _watch(o, execute) if o.watch_at != Rules.IDLE else ""
+	notes.marks = _marks(o, execute) if o.marks else ""
 	notes.cover = "Keep %d jets ready" % o.cover if o.cover else ""
 	var attack := _attack(s) if o.strike else Vector2.INF
 	var shortfall: bool = o.siphon > s.credits
