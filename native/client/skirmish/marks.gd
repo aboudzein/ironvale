@@ -51,6 +51,7 @@ var _field
 var _view := {}
 var _clock := 0.0
 var _hurt := {}
+var _sweep := 0.0
 var _pings: Array[Dictionary] = []
 var _notes: Array[Dictionary] = []
 
@@ -70,6 +71,11 @@ func setup(game, camera: Camera, field) -> void:
 func present(view: Dictionary, events: Array, clock: float) -> void:
 	_view = view
 	_clock = clock
+	if clock >= _sweep:
+		_sweep = clock + SORE
+		for id in _hurt.keys():
+			if clock - _hurt[id] >= SORE:
+				_hurt.erase(id)
 	for event: Dictionary in events:
 		match event.type:
 			"hit": _hurt[event.id] = clock

@@ -28,7 +28,7 @@ func _initialize() -> void:
 
 
 func _run() -> void:
-	for test: Callable in [_smooth, _pause, _fog, _capture, _walls, _losses, _load, _people, _ghosts, _bunker, _battle, _match]:
+	for test: Callable in [_smooth, _pause, _fog, _capture, _walls, _losses, _cancel, _load, _people, _ghosts, _bunker, _battle, _match]:
 		await test.call()
 		await process_frame
 	print("Field: %d passed, %d failed" % [_passed, _failed])
@@ -206,6 +206,23 @@ func _losses() -> void:
 	_check(field.ranks.find(tank.id) == null and field.estate.find(hall.id) == null, "The dead are still counted among the living")
 	_play(stage, field, 20.0, 0.1)
 	_check(field.estate.wear.census().wrecks == 0 and field.ranks._fallen.is_empty(), "The wreck should have gone by now")
+	field.free()
+
+
+func _cancel() -> void:
+	var stage := Stage.new("highland-reach", OPEN)
+	stage.put("player", "hq", 0, 0)
+	var site := stage.site("player", "power", 300, 0, 0.25)
+	stage.open()
+	var field := _raise(stage)
+	stage.game.Weapon.hit(stage.game, site, 100, 0)
+	_play(stage, field, 0.1)
+	var wear := field.estate.wear
+	_check(site.id in field.marks._hurt and site.id in wear._lag, "The site should have a hit and a paused clock")
+	stage.game.player.cancel(site.id)
+	_play(stage, field, 12.0, 0.1)
+	_check(site.id not in field.marks._hurt, "A cancelled site still has a hit marker")
+	_check(site.id not in wear._met and site.id not in wear._lag, "A cancelled site still has a machinery clock")
 	field.free()
 
 

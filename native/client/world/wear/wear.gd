@@ -50,6 +50,7 @@ var _wrecks: Array[Wreck] = []
 # lags behind the clock after the power cuts it has been through.
 var _met := {}
 var _lag := {}
+var _sweep := 0.0
 var _frame := 0
 
 
@@ -278,6 +279,13 @@ func _clear(remains: Node3D) -> void:
 
 ## Call once, after everything in sight has been named.
 func present(clock: float) -> void:
+	# Healthy buildings keep clocks too. Retire missing ones in batches.
+	if clock >= _sweep:
+		_sweep = clock + 5.0
+		for id in _met.keys():
+			if _met[id] != _frame:
+				_met.erase(id)
+				_lag.erase(id)
 	for id: int in _records.keys():
 		if _records[id].named != _frame:
 			_drop(_records[id])
