@@ -143,7 +143,7 @@ func _ping(duration: float, pitch: float) -> AudioStreamWAV:
 		var age := t * duration
 		var echo := age - 0.46
 		var level := minf(1.0, age * 400.0) * exp(-age * 7.0) + (0.34 * minf(1.0, echo * 60.0) * exp(-echo * 5.0) if echo > 0.0 else 0.0)
-		return sin(TAU * pitch * i / RATE) * level * 0.9)
+		return sin(TAU * pitch * i / RATE) * level * 0.9 * (1.0 - smoothstep(0.99, 1.0, t)))
 
 
 ## Plates that tear: a blow, then steel that gives way in jerks.
@@ -157,7 +157,7 @@ func _groan(duration: float) -> AudioStreamWAV:
 		hold.air = lerpf(hold.air, rng.randf_range(-1, 1), 0.16)
 		var steel: float = sin(hold.phase + 2.2 * sin(hold.phase * 1.41)) * (0.25 + 0.75 * jerk) * smoothstep(0.05, 0.3, t)
 		var blow: float = (sin(TAU * 46.0 * i / RATE) + hold.air * 2.6) * exp(-age * 5.0)
-		return (steel * 0.62 + blow * 0.8 + hold.air * 0.5) * (1.0 - smoothstep(0.55, 1.0, t)))
+		return (steel * 0.62 + blow * 0.8 + hold.air * 0.5) * smoothstep(0.0, 0.002, age) * (1.0 - smoothstep(0.55, 1.0, t)))
 
 
 func _sample(duration: float, wave: Callable) -> AudioStreamWAV:
