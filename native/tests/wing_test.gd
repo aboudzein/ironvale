@@ -30,7 +30,7 @@ func _initialize() -> void:
 
 
 func _run() -> void:
-	for test: Callable in [_smooth, _rollout, _asleep, _fog, _hidden_pad, _turret, _pass, _hidden_pass, _missiles, _shot_down, _dry, _sides, _still, _many, _marks]:
+	for test: Callable in [_smooth, _rollout, _asleep, _fog, _hidden_pad, _turret, _pass, _hidden_pass, _lost_target, _missiles, _shot_down, _dry, _sides, _still, _many, _marks]:
 		await test.call()
 		await process_frame
 	print("Wing: %d passed, %d failed" % [_passed, _failed])
@@ -444,4 +444,27 @@ func _hidden_pass() -> void:
 		most = maxi(most, field.fire._bodies.busy())
 	_check(bombs == 6 and not stage.game.sees(goal), "A bombing run outside sight")
 	_check(most == 0, "%d bombs give away an unseen jet" % most)
+	field.free()
+
+
+func _lost_target() -> void:
+	var set := _base()
+	var stage: Stage = set.stage
+	var drone := stage.based(set.home, "drone", 0, Vector2.ZERO)
+	var tank := stage.unit("rival", "tank", 1300, 0)
+	var eyes := stage.unit("player", "scout", 1300, 120)
+	stage.open(true)
+	var field := _raise(stage)
+	var g := stage.game
+	_check(g.player.attack([drone.id], tank.id) == "", "Follow the visible tank")
+	var last: Vector2 = tank.pos
+	eyes.pos = stage.middle
+	tank.pos += Vector2(300, 0)
+	g.player.intel.reset(g.player)
+	_play(stage, field, TICK * 3)
+	_check(not g.sees(tank.pos) and drone.order.target == tank.id, "Pursue the tank after losing sight")
+	var ends := {}
+	field.marks._flight(drone, true, ends)
+	var end: Array = ends.values()[0]
+	_check(end[0] == last and end[2].is_empty(), "An attack marker follows the hidden tank past its last known position")
 	field.free()

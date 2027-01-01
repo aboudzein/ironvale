@@ -190,7 +190,9 @@ func _picture() -> void:
 
 func _record(id: int) -> Dictionary:
 	var found: Dictionary = _game.find(id)
-	return found if not found.is_empty() else _game.scouted.get(id, {})
+	if found and (found.owner == "player" or not found.get("inside", 0) and _game.sees(found.pos)):
+		return found
+	return _game.scouted.get(id, {})
 
 
 ## Where something is drawn this frame, which is between two ticks for a unit.
