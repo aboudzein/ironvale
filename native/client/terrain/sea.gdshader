@@ -159,5 +159,5 @@ void fragment() {
 	EMISSION = mirror * gloss * (1.0 - foam * 0.8);
 	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
 	ROUGHNESS = mix(mix(0.16, 0.42, height), 0.7, foam);
-	SPECULAR = 0.55;
+	SPECULAR = mix(0.26, 0.07, height);
 }
