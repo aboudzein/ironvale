@@ -16,14 +16,19 @@ class Timed:
 	var cost := 0
 	var peak := 0
 	var expensive := 0
+	var samples := PackedInt64Array()
+	var clock: Callable
 
 	func _init(brain) -> void:
 		ai = brain
 
 	func tick(g, s) -> void:
+		var wait: int = clock.call() if clock.is_valid() else 0
 		var start := Time.get_ticks_usec()
 		ai.tick(g, s)
 		var elapsed := Time.get_ticks_usec() - start
+		if clock.is_valid():
+			samples.append(maxi(0, elapsed - int(clock.call()) + wait))
 		cost += elapsed
 		peak = maxi(peak, elapsed)
 		if elapsed > 1000:
@@ -67,6 +72,8 @@ func _initialize() -> void:
 	var sched: FileAccess
 	if timing and OS.get_name() == "Linux":
 		sched = FileAccess.open("/proc/thread-self/schedstat", FileAccess.READ)
+		if sched and "decisions" in args:
+			g.rival.commander.clock = _wait_us.bind(sched)
 	for second in 2400:
 		if player == "rush":
 			_opening(g)
@@ -96,6 +103,8 @@ func _initialize() -> void:
 		if sched:
 			_distribution("LESS_RUNQUEUE", cpu)
 	var timer = g.rival.commander
+	if timer.samples:
+		_distribution("DECISIONS_LESS_RUNQUEUE", timer.samples)
 	print("RESULT %s %s %d %s %s %s %.2f mean=%.2fus peak=%dus over1ms=%d ticks=%d" % [
 		map.id, size, seed, style, player, g.phase, g.time, float(timer.cost) / g.tick,
 		timer.peak, timer.expensive, g.tick])
@@ -221,8 +230,11 @@ func _wait_us(sched: FileAccess) -> int:
 func _distribution(label: String, samples: PackedInt64Array) -> void:
 	var n := samples.size()
 	var worst := samples.find(Array(samples).max()) + 1
+	var total := 0
+	for us in samples:
+		total += us
 	samples.sort()
-	print("%s us median=%d p95=%d p99=%d p99.9=%d peak=%d tick=%d over16ms=%d" % [
+	print("%s us median=%d p95=%d p99=%d p99.9=%d peak=%d tick=%d over16ms=%d mean=%.2f" % [
 		label, samples[ceili(n * 0.5) - 1], samples[ceili(n * 0.95) - 1],
 		samples[ceili(n * 0.99) - 1], samples[ceili(n * 0.999) - 1], samples[-1], worst,
-		n - samples.bsearch(16001)])
+		n - samples.bsearch(16001), float(total) / n])

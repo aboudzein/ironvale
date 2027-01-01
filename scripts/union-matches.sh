@@ -9,7 +9,7 @@ cd "$(dirname "$0")/.."
 if [[ $# -gt 0 ]]; then
   map="native/maps/$1.json"
   [[ -f "$map" ]] || map="examples/maps/$1.json"
-  [[ -f "$map" && $# -ge 5 ]] || { echo 'Expected map size seed Union-style player-policy [time] [swap]' >&2; exit 2; }
+  [[ -f "$map" && $# -ge 5 ]] || { echo 'Expected map size seed Union-style player-policy [time] [decisions] [swap]' >&2; exit 2; }
   shift
   exec "${GODOT:-godot}" --headless --path native --script res://tests/union_match.gd -- "$PWD/$map" "$@"
 fi
@@ -44,7 +44,8 @@ export logs
 printf '%s\n' "${matches[@]}" | xargs -P "${JOBS:-4}" -n 5 bash -c '
   file="$logs/$1-$2-$3-$4-$5.log"
   flags=()
-  if [[ ${TIMING:-0} == 1 ]]; then flags+=(time); fi
+  if [[ ${TIMING:-0} == 1 || ${DECISIONS:-0} == 1 ]]; then flags+=(time); fi
+  if [[ ${DECISIONS:-0} == 1 ]]; then flags+=(decisions); fi
   if [[ ${SWAP:-0} == 1 ]]; then flags+=(swap); fi
   scripts/union-matches.sh "$@" "${flags[@]}" > "$file" 2>&1
   result=$?
