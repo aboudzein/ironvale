@@ -5,7 +5,9 @@ extends SceneTree
 const Armada = preload("res://client/skirmish/armada.gd")
 const Camera = preload("res://client/input/camera.gd")
 const Field = preload("res://client/skirmish/field.gd")
+const Harbor = preload("res://game/skirmish/jobs/harbor.gd")
 const Ledger = preload("res://tests/support/ledger.gd")
+const Library = preload("res://client/models/library.gd")
 const Marks = preload("res://client/skirmish/marks.gd")
 const Ships = preload("res://client/models/ships.gd")
 const Stage = preload("res://tests/support/stage.gd")
@@ -29,7 +31,7 @@ func _initialize() -> void:
 
 
 func _run() -> void:
-	for test: Callable in [_kinds, _sail, _sink, _secret, _dive, _hold, _still]:
+	for test: Callable in [_kinds, _sail, _sink, _secret, _dive, _hold, _still, _shore, _battery, _plots]:
 		test.call()
 		await process_frame
 	print("Armada: %d passed, %d failed" % [_passed, _failed])
@@ -257,4 +259,85 @@ func _still() -> void:
 		field._camera.center.x += 2.0
 		field.present(Marks.blank(), [], 0.0)
 	_check(poses.call() == before, "Ships move while the game is paused")
+	field.free()
+
+
+## On every coast the yard looks out to sea, and the ship on its slip lies where the game
+## puts it a moment later.
+func _shore() -> void:
+	var stage := _sea()
+	var yards := []
+	for x in [0.15, 0.4, 0.65]:
+		var shore := Terrain.shore(Terrain.WORLD * Vector2(x, 0.5))
+		yards.append(stage.put("player", "shipyard", shore.pos.x - SEA.x, shore.pos.y - SEA.y, 1, {"angle": shore.normal.angle()}))
+	stage.open()
+	var field := _raise(stage)
+	_play(stage, field, TICK * 2)
+	for b: Dictionary in yards:
+		var actor = field.estate.find(b.id)
+		var ahead: Vector3 = actor.node.basis.x
+		var out := Camera.ground(Harbor.slip(b.pos, b.angle)) - Camera.ground(b.pos)
+		_check(ahead.normalized().dot(out.normalized()) > 0.9999, "A Shipyard looks past the sea by %.2f" % ahead.angle_to(out))
+		_check(not field.estate.lots.any(func(lot: Dictionary) -> bool: return lot.id == b.id and not lot.get("bare", false)), "Concrete is poured into the sea")
+	var hall := Library.structure("hq")
+	_check(absf(field.estate.find(stage.game.player.hq).node.rotation.y - hall.rotation.y) < 0.001, "Another building turned with it")
+	hall.free()
+	field.free()
+
+
+## The barrel comes up for a ship in reach and goes down after it. It says nothing about
+## one that nobody has found.
+func _battery() -> void:
+	var stage := _sea()
+	for i in 3:
+		stage.put("player", "power", -700, -300 + i * 200, 3)
+	var gun := stage.put("player", "coastal", 0, 0, 3)
+	gun.stats = gun.stats.duplicate()
+	gun.stats.sonar = 0
+	var foe := stage.unit("rival", "submarine", 200, 0)
+	stage.open(true)
+	var field := _raise(stage)
+	_play(stage, field, 2.0)
+	var actor = field.estate.find(gun.id)
+	_check(foe.hidden and stage.game.sees(foe.pos), "The test needs a hidden submarine in front of the battery")
+	_check(actor.open_wide == 0.0, "The battery opens for a submarine that nobody has found")
+	var prey := stage.unit("rival", "frigate", 250, 60, {"hp": 90000, "max_hp": 90000})
+	stage.game.rival.intel.reset(stage.game.rival)
+	stage.game.index_field(stage.game.rival)
+	var heard := _play(stage, field, 3.0)
+	_check(actor.open_wide == 1.0 and actor.pose.open == 1.0, "It stays %.0f%% shut with a Frigate in front of it" % (100 - 100 * actor.open_wide))
+	_check(heard.any(func(event: Dictionary) -> bool: return event.type == "shot" and event.id == gun.id), "It never fires")
+	var mouth: Vector3 = field.estate.muzzle(actor, field.armada.find(prey.id).at)
+	_check(mouth.y > 0.3 and mouth.distance_to(actor.node.position) < 1.6, "It fires from %s" % [mouth - actor.node.position])
+	actor.volley += 1
+	_check(field.estate.muzzle(actor, field.armada.find(prey.id).at).distance_to(mouth) > 0.05, "Both barrels are one")
+	prey.pos = stage.middle + Vector2(2500, 0)
+	_play(stage, field, 2.5)
+	_check(actor.open_wide == 0.0, "It stays open for nobody")
+	field.free()
+
+
+## Earth, slabs and rubble only lie on land.
+func _plots() -> void:
+	var stage := _sea()
+	var shore := Terrain.shore(stage.middle)
+	var rig := stage.site("player", "offshore", 0, 0, 0.3)
+	var yard: Dictionary = stage.game.structure(stage.game.player, "shipyard", shore.pos, shore.normal.angle(), false)
+	yard.work = 0.1
+	stage.game.player.projects.append([yard.id])
+	stage.open()
+	var field := _raise(stage)
+	_play(stage, field, TICK * 3)
+	var wear = field.estate.wear
+	_check(not wear._records[rig.id].site._yard.visible, "Somebody pours a slab into the open sea")
+	var site = wear._records[yard.id].site
+	_check(site._yard.visible and site._yard.position.x < -0.3, "The yard is dug in the middle of the slip")
+	for b: Dictionary in [rig, yard]:
+		b.hp = 0
+		stage.game.dead.append(b)
+	stage.game.Weapon.resolve(stage.game)
+	_play(stage, field, 3.0)
+	_check(wear._ruins.size() == 2, "%d of 2 ruins" % wear._ruins.size())
+	_check(not wear._ruins[rig.id][0]._heap.visible and not wear._ruins[rig.id][0]._mark.visible, "Rubble floats on the sea")
+	_check(wear._ruins[yard.id][0]._heap.visible, "A Shipyard leaves no rubble")
 	field.free()

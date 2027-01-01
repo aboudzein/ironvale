@@ -56,6 +56,12 @@ static func blow(air: Air, seen: Dictionary, at: Transform3D, radius: float, bir
 	air.burst("ball", heart, core, size * 1.35, seed + 12.0)
 	air.throw(at * Vector3(0, top * 0.55, 0), birth + 0.05, roundi(22 * size), radius * 1.15, brick, seed, 0.13 * sqrt(size))
 	air.throw(heart, core, roundi(14 * size), radius * 0.8, brick, seed + 31.0, 0.10 * sqrt(size))
+	if not seen.plot.has_area():
+		# It breaks into the sea.
+		for i in 5:
+			var wide := Vector2.from_angle(seed + i * 1.9) * half * 0.8
+			air.burst("splash", at * Vector3(wide.x, -0.06, wide.y), birth + fall * (0.3 + 0.16 * i), size * 1.2, seed + 20.0 + i)
+		return
 	# Masonry dust rolls out as the walls land, in two waves.
 	air.burst("dust", at * Vector3(0, 0.10, 0), birth + fall * 0.30, size, seed + 3.0, dirt)
 	air.burst("dust", at * Vector3(0, 0.10, 0), birth + fall * 0.66, size * 0.8, seed + 4.0, dirt, 0.6)

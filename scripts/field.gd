@@ -25,7 +25,7 @@ const STEP := 1.0 / 30.0
 ## Level ground with room for a whole base and ore beside it.
 const OPEN := {"highland-reach": Vector2(2140, 1450), "kestrel-sound": Vector2(9300, 3800)}
 var _options := {"scene": "base", "zoom": "0.97", "run": "1.0", "frames": "1", "gap": "6", "yaw": "0", "at": "0,0",
-	"map": "highland-reach", "stats": "0", "level": "2", "owner": "player", "hackers": "99", "air": "60", "army": "1", "water": "0", "out": "user://field.png"}
+	"map": "highland-reach", "stats": "0", "level": "2", "owner": "player", "hackers": "99", "air": "60", "army": "1", "water": "0", "launch": "0.6", "out": "user://field.png"}
 var _stage: Stage
 var _view := {}
 # Things that happen during the run, as [seconds, what].
@@ -792,7 +792,7 @@ func navy() -> void:
 ## Both harbours of Kestrel Sound with everything that stands at the water: shipyards on
 ## a straight and a slanting beach and next to a cliff, batteries behind them, and a rig
 ## over the deposit. at=0,0 is the northern one.
-func harbour() -> void:
+func shores() -> void:
 	_stage.middle = Vector2(6700, 2050)
 	var game = _stage.game
 	_stage.put("player", "hq", -200, -710)
@@ -813,3 +813,48 @@ func harbour() -> void:
 	_stage.unit("player", "lander", -250, 420)
 	_stage.explore("player")
 	_stage.open()
+
+
+## A harbour: a Shipyard with a Frigate on its slip, one that is being built, one that was
+## just lost, a battery with ships in front of it and two rigs. Use map=kestrel-sound.
+## `owner` says whose it is, and `launch` how far the ship on the slip has come.
+func harbor() -> void:
+	var owner: String = _options.owner
+	var foe := "rival" if owner == "player" else "player"
+	var coast := Terrain.shore(Terrain.START[0])
+	_stage.middle = coast.pos
+	var out: Vector2 = coast.normal
+	var along := out.orthogonal()
+	for side: String in ["player", "rival"]:
+		_stage.put(side, "hq", -3000, -3000 if side == owner else 3000)
+	for i in 3:
+		var at: Vector2 = (-out * 420 + along * (i * 210 - 210)) / Terrain.GROUND
+		_stage.put(owner, "power", at.x, at.y, 3)
+	var yards := []
+	for i in 3:
+		var shore := Terrain.shore(_stage.middle + along * (i - 1) * 300 / Terrain.GROUND)
+		var at: Vector2 = shore.pos - _stage.middle
+		if i == 1:
+			yards.append(_stage.game.structure(_stage.side(owner), "shipyard", shore.pos, shore.normal.angle(), false))
+			yards[-1].work = 0.5
+			_stage.side(owner).projects.append([yards[-1].id])
+		else:
+			yards.append(_stage.put(owner, "shipyard", at.x, at.y, 3, {"angle": shore.normal.angle()}))
+	yards[0].merge({"queue": ["frigate"], "progress": [_options.launch.to_float()]}, true)
+	var gun: Vector2 = (-out * 110 + along * 520) / Terrain.GROUND
+	_stage.put(owner, "coastal", gun.x, gun.y, 3)
+	for i in 2:
+		var rig: Vector2 = (out * 620 + along * (i * 330 - 160)) / Terrain.GROUND
+		if i == 0:
+			_stage.put(owner, "offshore", rig.x, rig.y, 2)
+		else:
+			_stage.site(owner, "offshore", rig.x, rig.y, 0.6)
+	var ships := []
+	for i in 2:
+		var at: Vector2 = (out * 430 + along * (420 + i * 160)) / Terrain.GROUND
+		ships.append(_stage.unit(foe, ["boat", "lander"][i], at.x, at.y))
+	var eyes := (out * 200 + along * 200) / Terrain.GROUND as Vector2
+	_stage.unit("player", "boat", eyes.x, eyes.y, {"sight": 1500.0})
+	_stage.explore("player")
+	_stage.open(true)
+	_cues = [[0.5, func() -> void: _stage.game.Weapon.hit(_stage.game, yards[2], 99999, 0)]]

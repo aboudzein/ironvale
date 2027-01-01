@@ -201,7 +201,7 @@ func _mark(grip: Grip, op: String, actor, tint: Color, top: float) -> void:
 			# Across the front, where the doors of every hall are.
 			var bar := MeshInstance3D.new()
 			bar.mesh = _bar(tint)
-			bar.transform = Transform3D(Basis(Vector3.UP, Arsenal.YAW), at) * Transform3D(Basis.IDENTITY, Vector3(0, 0, span * 0.86))
+			bar.transform = Transform3D(Basis(Vector3.UP, Library.heading(actor.kind, actor.record.get("angle", 0.0))), at) * Transform3D(Basis.IDENTITY, Vector3(0, 0, span * 0.86))
 			add_child(bar)
 			grip.props.append(bar)
 			for side: int in [-1, 1]:

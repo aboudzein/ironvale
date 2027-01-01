@@ -301,7 +301,7 @@ func _brackets(record: Dictionary, tint: Color, strong: bool) -> void:
 	elif record.kind in FORTS:
 		_corners(record.pos, Vector2(82 if record.kind == "gate" else 30, 24), -record.angle, tint, strong)
 	else:
-		_corners(record.pos, Vector2.ONE * (record.radius + 6.0), Arsenal.YAW, tint, strong)
+		_corners(record.pos, Vector2.ONE * (record.radius + 6.0), Library.heading(record.kind, record.get("angle", 0.0)), tint, strong)
 
 
 ## An aircraft stands over a ring on the ground, at the end of a thin line. That is

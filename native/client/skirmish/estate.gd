@@ -27,7 +27,7 @@ const Pads = preload("res://game/skirmish/jobs/pads.gd")
 const Wear = preload("res://client/world/wear/wear.gd")
 const Wing = preload("wing.gd")
 const FORTS := ["wall", "gate"]
-const GUNS := ["cannon", "gatling", "missile", "barrage", "mortar", "tesla", "bunker", "shield", "radar", "veil", "flak", "skyguard"]
+const GUNS := ["cannon", "gatling", "missile", "barrage", "mortar", "tesla", "bunker", "shield", "radar", "veil", "flak", "skyguard", "coastal"]
 const DOORS := ["factory", "barracks", "depot", "yard", "refinery", "freight", "bureau", "airfield"]
 ## Working chimneys of the player's original buildings, in the building's frame.
 const STACKS := {
@@ -50,6 +50,10 @@ const RUBBLE := 4
 ## somebody is in front of it. Seconds it takes to open.
 const GATEWAY := 0.75
 const OPENS := 0.7
+## Seconds for a battery to raise its barrel, and how far beyond its range a ship has to
+## be for it to go down again, in map units.
+const WAKES := 1.2
+const LOSES := 80.0
 
 
 class Actor:
@@ -77,6 +81,11 @@ class Actor:
 	# The measures of its mount, as its model's file has them.
 	var known := {}
 	var rounds := 0
+	# A battery that sleeps under shutters, how far they are open, and whether anything
+	# is there to open them for.
+	var sleeps := false
+	var open_wide := 0.0
+	var roused := false
 	# An Airfield's hangar door, and the last look at who stands on its pads.
 	var hangar := false
 	var door := 0.0
@@ -231,13 +240,15 @@ func doorway(id: int) -> Vector3:
 	var door: Vector3 = Vector3(0, 0, actor.record.radius / Camera.UNITS * 0.62)
 	if file:
 		door = file.get_script_constant_map().get("DOOR", door)
-	return actor.node.position + Basis(Vector3.UP, Arsenal.YAW) * door
+	return actor.node.position + _turned(actor) * door
 
 
 ## Where a round leaves this building on its way to `to`, in metres.
 func muzzle(actor: Actor, to: Vector3) -> Vector3:
 	var at := actor.node.position
 	var yaw := -Vector2(to.x - at.x, to.z - at.z).angle()
+	if actor.sleeps:
+		return at + actor.mount + Basis(Vector3.UP, yaw) * _file(actor).muzzle(maxi(actor.level, 1), actor.volley)
 	if actor.lofty:
 		return at + actor.mount + Basis(Vector3.UP, yaw) * _tip(actor)
 	if actor.turret:
@@ -491,10 +502,11 @@ func _run(actor: Actor, clock: float) -> void:
 		pose.shot_age = minf(age, STILL)
 	if actor.hangar:
 		_stands(actor, clock)
+	var stirs := actor.sleeps and _rouse(actor, clock - actor.visited)
 	if actor.serves:
 		pose.progress = fposmod(clock / 9.0, 1.0)
 	actor.visited = clock
-	if actor.moves or clock - actor.shot < CALM:
+	if actor.moves or stirs or clock - actor.shot < CALM:
 		Library.animate(actor.node, wear.time(actor.id, clock), pose)
 
 
@@ -557,6 +569,8 @@ func _show(record: Dictionary, live: bool, clock: float, dt: float) -> bool:
 			pose.reload = 1.0 - clampf(record.cooldown / maxf(record.stats.get("reload", 10), 0.1), 0.0, 1.0) if record.rounds == 0 else 0.0
 	if actor.hangar:
 		_stands(actor, clock)
+	if actor.sleeps:
+		_rouse(actor, dt)
 	pose.alarm = clock - actor.hurt < 4.0
 	pose.busy = ""
 	pose.progress = 0.0
@@ -635,12 +649,16 @@ func _raise(record: Dictionary, level: int) -> Actor:
 		var reach: float = record.radius / Camera.UNITS
 		if file:
 			reach = file.get_script_constant_map().get("CONTACT", reach)
+			# Most turn to the camera, and what stands on the shore looks out to sea. The
+			# original thirteen are turned part by part already.
+			actor.node.rotation.y = Library.heading(record.kind, record.angle)
 		if reach > 0.0:
 			# City and military buildings stand on a poured pad, guns in a ring of dirt.
 			Details.ground(actor.node, reach, "gun" if Structures.spec(record.kind)["class"] == "defense" else "hq")
 			# Models from their own file are turned as a whole already.
 			actor.node.get_node("Contact").rotation.y -= actor.node.rotation.y
 	actor.turret = actor.node.get_node_or_null("Turret")
+	actor.sleeps = actor.turret != null and _file(actor) != null and _file(actor).has_method("muzzle")
 	actor.hangar = record.get("jobs", {}).has("pads")
 	actor.lofty = actor.turret != null and Structures.stats(record.kind, level).get("aims", []) == ["air"] and _file(actor) != null
 	if actor.lofty:
@@ -682,6 +700,30 @@ func _point(actor: Actor, age: float, clock: float, dt: float) -> void:
 		actor.pitch = lerpf(actor.pitch, actor.rest if age > 3.0 or not is_finite(actor.raise) else actor.raise, 1.0 - exp(-(16.0 if age < 0.5 else 2.2) * dt))
 
 
+## Which way the front of a building looks.
+static func _turned(actor: Actor) -> Basis:
+	return Basis(Vector3.UP, Library.heading(actor.kind, actor.record.get("angle", 0.0)))
+
+
+## A battery opens as soon as it has something to shoot at, and not only for the shot.
+## What the player can't see in front of somebody else's gun doesn't open it either.
+func _rouse(actor: Actor, dt: float) -> bool:
+	var record := actor.record
+	if (_frame + actor.id) % 12 == 0 or not actor.live:
+		actor.roused = false
+		var reach: float = record.stats.range + (LOSES if actor.open_wide > 0.0 else 0.0)
+		if actor.live and record.working and _game.phase == "combat":
+			for ship: Dictionary in (_game.rival if actor.own else _game.player).ships:
+				if ship.hp > 0 and not ship.get("hidden", false) and Eyes.see(_game, ship) and Terrain.distance(ship.pos, record.pos) <= reach:
+					actor.roused = true
+					break
+	var was := actor.open_wide
+	actor.open_wide = move_toward(was, float(actor.roused), dt / WAKES)
+	actor.pose.open = actor.open_wide
+	actor.pose.volley = actor.volley
+	return actor.open_wide != was
+
+
 ## Who stands on the pads of an Airfield, how far each is armed, and whether the
 ## hangar has to open for one. What is only remembered has empty pads.
 func _stands(actor: Actor, clock: float) -> void:
@@ -720,7 +762,7 @@ static func _file(actor: Actor) -> GDScript:
 
 func _vents(actor: Actor) -> Array:
 	var file := _file(actor)
-	var turn := Basis(Vector3.UP, Arsenal.YAW)
+	var turn := _turned(actor)
 	var list := []
 	if file:
 		for row: Array in file.vents(actor.level):
@@ -961,6 +1003,10 @@ func _survey() -> void:
 	ids.sort()
 	for id: int in ids:
 		var actor: Actor = _actors.get(id)
+		var site: String = Structures.spec(actor.kind if actor else _ruined[id].kind).get("site", "")
+		if site == "deposit" or (site == "shore" and actor == null):
+			# Nobody paves the sea, and a yard on the shore brings its own quay.
+			continue
 		if actor == null:
 			# The slab outlives the building. Just short of whole, it carries no equipment.
 			var ruin: Dictionary = _ruined[id]
@@ -969,6 +1015,6 @@ func _survey() -> void:
 			continue
 		var lot := {"id": id, "pos": actor.record.pos, "radius": actor.record.radius, "kind": actor.kind, "style": actor.style,
 			"paved": actor.paved / 8.0, "guns": actor.kind in GUNS, "doors": actor.kind in DOORS}
-		if actor.fort:
+		if actor.fort or site == "shore":
 			lot.bare = true
 		lots.append(lot)

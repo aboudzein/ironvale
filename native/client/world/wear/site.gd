@@ -34,6 +34,10 @@ var _rig: Coat
 var _light := false
 var _rust := false
 var _half := Vector2.ONE
+# The land it is built on, which is the whole plot or less, and where that lies. Earth,
+# slab and stores lie there, and nowhere if there is none.
+var _land := Vector2.ONE
+var _yard: Node3D
 var _mast := 0.0
 var _reach := 1.0
 var _trips := 4.0
@@ -56,16 +60,25 @@ func setup(air: Air, seen: Dictionary, coat: Coat, before: Coat, rust: bool, lig
 	if light:
 		_prop("stakes", "trench", [_half])
 		return
+	_land = _half
+	_yard = Node3D.new()
+	_yard.name = "Yard"
+	add_child(_yard)
+	var whole: Rect2 = Rect2(-seen.half, seen.half * 2.0)
+	if seen.plot != whole:
+		_land = Vector2(ceilf(seen.plot.size.x * 10.0), ceilf(seen.plot.size.y * 10.0)) / 20.0
+		_yard.position = Vector3(seen.plot.get_center().x, 0, seen.plot.get_center().y)
+		_yard.visible = seen.plot.has_area()
 	_mast = ceilf((seen.top + 0.42) * 10.0) / 10.0
 	# The jib reaches the panel stack in front from the far corner.
 	_reach = snappedf(Vector2(_half.x * 1.14, _half.y * 2.0 + 0.19).length() + 0.06, 0.1)
 	# About one trip of the crane every four seconds on a single crew.
 	_trips = maxf(3.0, roundf(8.5 * pow(_half.length(), 2.5)))
 	if not before:
-		_prop("stakes", "stakes", [_half + Vector2(0.05, 0.05)])
-		_prop("earth", "earth", [_half])
-		_prop("formwork", "formwork", [_half * 0.96])
-		_prop("slab", "slab", [_half * 0.95])
+		_lay("stakes", "stakes", [_land + Vector2(0.05, 0.05)])
+		_lay("earth", "earth", [_land])
+		_lay("formwork", "formwork", [_land * 0.96])
+		_lay("slab", "slab", [_land * 0.95])
 		# An open yard has nothing tall enough for columns.
 		if seen.roofs.any(func(tall: float) -> bool: return tall >= Kit.STOREY):
 			_steel = _works("frame", [seen.half * 0.86, seen.across, seen.deep, seen.roofs])
@@ -74,11 +87,11 @@ func setup(air: Air, seen: Dictionary, coat: Coat, before: Coat, rust: bool, lig
 	_prop("jib", "crane_jib", [_reach]).position = _props.mast.position + Vector3.UP * _mast
 	_prop("cable", "cable", [])
 	_prop("load", "load_panel", [])
-	var front := _half.y + 0.17
+	var front := _land.y + 0.17
 	for i in 2:
-		_prop("girders%d" % i, "girders", [5 - i * 3]).position = Vector3(-_half.x * 0.50, 0, front)
-		_prop("panels%d" % i, "panels", [7 - i * 4]).position = Vector3(_half.x * 0.12, 0, front + 0.01)
-	_prop("stores", "stores", []).position = Vector3(_half.x * 0.68, 0, front)
+		_lay("girders%d" % i, "girders", [5 - i * 3]).position = Vector3(-_land.x * 0.50, 0, front)
+		_lay("panels%d" % i, "panels", [7 - i * 4]).position = Vector3(_land.x * 0.12, 0, front + 0.01)
+	_lay("stores", "stores", []).position = Vector3(_land.x * 0.68, 0, front)
 
 
 func _prop(label: String, method: String, args: Array) -> MeshInstance3D:
@@ -87,6 +100,13 @@ func _prop(label: String, method: String, args: Array) -> MeshInstance3D:
 	node.mesh = Kit.piece(method, _rust, args)
 	add_child(node)
 	_props[label] = node
+	return node
+
+
+## Something that needs ground under it.
+func _lay(label: String, method: String, args: Array) -> MeshInstance3D:
+	var node := _prop(label, method, args)
+	node.reparent(_yard, false)
 	return node
 
 
@@ -141,7 +161,7 @@ func _building(work: float, top: float, frame: float) -> void:
 		var pour := _span(work, 0.065, 0.135)
 		_props.slab.visible = pour > 0.0 and work < FRAME + 0.02
 		_props.slab.scale.z = maxf(0.01, pour)
-		_props.slab.position.z = -_half.y * 0.95 * (1.0 - pour)
+		_props.slab.position.z = -_land.y * 0.95 * (1.0 - pour)
 		if _steel:
 			_steel.rise(clad - 0.12, frame * 1.02, Coat.WHOLE, Coat.WORKS)
 			_props.frame.visible = work > FRAME and work < FINISH
@@ -173,7 +193,7 @@ func _crane(work: float) -> void:
 	var turn := floorf(trip)
 	var u := trip - turn
 	var hub: Vector3 = _props.mast.position + Vector3.UP * _mast * raised
-	var stack := Vector3(_half.x * 0.12, 0.12, _half.y + 0.17)
+	var stack := _yard.position + Vector3(_land.x * 0.12, 0.12, _land.y + 0.17)
 	var place := Vector3(_half.x * (0.72 * sin(turn * 2.4 + _seed)), maxf(clad, 0.16) + 0.12, _half.y * (0.1 + 0.62 * cos(turn * 1.7)))
 	var swing := smoothstep(0.16, 0.44, u) - smoothstep(0.66, 0.94, u)
 	var from := Vector2(stack.x - hub.x, stack.z - hub.z)

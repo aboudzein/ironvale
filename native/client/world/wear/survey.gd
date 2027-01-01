@@ -5,6 +5,8 @@ extends RefCounted
 ##
 ##   facing  turns the building's own frame, front along +Z, into the model's
 ##   half    half the footprint in that frame, metres
+##   plot    the part of the footprint that is land, as x and z. A building on the shore
+##           has some, and one in the sea none. Its file says so with PLOT
 ##   top     the highest wall, without flags, masts and a file's LOOSE parts
 ##   fires   where flames sit when it burns, worst last
 ##   roofs   finished height over a grid of `across` by `deep` posts
@@ -19,12 +21,12 @@ static var _known := {}
 ## afresh, without roofs, and burn only where their file says.
 static func of(model: Node3D, kind: String, level: int, style: String, radius: float, light := false) -> Dictionary:
 	if light:
-		var outline := _outline(model, level, INF)
+		var outline := _plot(model, _outline(model, level, INF))
 		outline.fires = _fires(model, level)
 		return outline
 	var key := [kind, level, style]
 	if not _known.has(key):
-		_known[key] = _roofs(model, _outline(model, level, radius), level)
+		_known[key] = _roofs(model, _plot(model, _outline(model, level, radius)), level)
 	return _known[key]
 
 
@@ -53,6 +55,12 @@ static func _outline(model: Node3D, _level: int, radius: float) -> Dictionary:
 	# Gun barrels reach past the plinth. The plot they stand on does not.
 	var half := Vector2(maxf(-low.x, high.x), maxf(-low.z, high.z)).min(Vector2.ONE * radius * 0.86)
 	return {"facing": facing, "half": half, "top": maxf(high.y, 0.12), "fires": [], "across": 0, "deep": 0, "roofs": []}
+
+
+static func _plot(model: Node3D, seen: Dictionary) -> Dictionary:
+	var file: GDScript = model.get_meta("file") if model.has_meta("file") else null
+	seen.plot = file.get_script_constant_map().get("PLOT", Rect2(-seen.half, seen.half * 2.0)) if file else Rect2(-seen.half, seen.half * 2.0)
+	return seen
 
 
 static func _roofs(model: Node3D, seen: Dictionary, level: int) -> Dictionary:
