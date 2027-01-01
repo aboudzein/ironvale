@@ -8,6 +8,6 @@ const SPEC := {
 	"adds": ["7 damage at 225 range", "12 damage at 245 range", "19 damage at 265 range"],
 	"facts": [["DAMAGE", "damage"], ["RANGE", "range"]],
 	"jobs": {
-		"weapon": {"weapon": "bullet", "look": "gatling", "damage": [7, 12, 19], "range": [225, 245, 265], "interval": 0.13, "splash": 0, "priority": "scout"},
+		"weapon": {"weapon": "bullet", "look": "gatling", "aims": ["ground", "air"], "damage": [7, 12, 19], "range": [225, 245, 265], "interval": 0.13, "splash": 0, "priority": "scout"},
 	},
 }

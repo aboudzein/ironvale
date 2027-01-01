@@ -1,5 +1,5 @@
 extends RefCounted
-## Percentages by armor. Only infantry launchers can shoot upward.
+## Percentages by armor. The weapon selects its layers before applying armor.
 const ARMOR := ["soldier", "light", "heavy", "building", "air", "ship"]
 const TABLE := {
 	"bullet": [100, 60, 20, 15, 50, 20],
@@ -8,11 +8,15 @@ const TABLE := {
 	"siege": [80, 80, 70, 150, 0, 60],
 	"tesla": [120, 100, 100, 40, 0, 100],
 	"flak": [0, 0, 0, 0, 100, 0],
+	"bomb": [80, 100, 100, 100, 0, 100],
 	"torpedo": [0, 0, 0, 0, 0, 100],
 }
 
 
-static func amount(weapon: String, armor: String, base: float, launcher := false) -> int:
-	if weapon == "rocket" and armor == "air" and not launcher:
-		return 0
+static func valid_aims(spec: Dictionary) -> bool:
+	var aims: Variant = spec.get("aims", ["ground"])
+	return aims is Array and aims in [["ground"], ["air"], ["ground", "air"], ["air", "ground"]]
+
+
+static func amount(weapon: String, armor: String, base: float) -> int:
 	return roundi(base * TABLE[weapon][ARMOR.find(armor)] / 100.0)

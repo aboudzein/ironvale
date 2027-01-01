@@ -15,7 +15,7 @@ const BUILDINGS := {
 		"class": "city", "needs": ["lab"], "text": "Powers a huge base. Deals 1,500 damage around it when it is destroyed.",
 		"adds": ["400 power", "550 power", "700 power"], "facts": [["POWER", "power"], ["BLAST", "blast"]],
 		"jobs": {"power": {"power": [-400, -550, -700], "blast": 1500}}},
-	"airfield": {"name": "Airfield", "tab": "military", "order": 60, "price": 1400, "power": 35, "radius": 117.0, "sight": 450.0,
+	"airfield": {"name": "Airfield", "tab": "military", "order": 60, "price": 1400, "power": 35, "radius": 135.0, "sight": 450.0,
 		"class": "military", "needs": ["radar", "factory"], "text": "Flies drones, jets and gunships.",
 		"adds": ["Two pads", "Four pads and Gunships", "Six pads"], "facts": [["PADS", "pads"]],
 		"jobs": {"produce": {"units": ["drone", "jet", "gunship"], "lines": 1}, "pads": {"pads": [2, 4, 6]}}},
@@ -97,7 +97,7 @@ class Structures extends Book:
 		}
 		for job in s.jobs.values():
 			for key in job:
-				result[key] = job[key][i] if job[key] is Array and key != "units" else job[key]
+				result[key] = job[key][i] if job[key] is Array and key not in Buildings.LISTS else job[key]
 		return result
 
 
@@ -119,7 +119,6 @@ static func structures(complete := false) -> Structures:
 		book.specs[id] = Buildings.spec(id).duplicate(true)
 	if complete:
 		book.specs.merge(BUILDINGS.duplicate(true))
-		book.specs.factory.jobs.produce.units.insert(2, "flaktrack")
 	return book
 
 
@@ -129,6 +128,8 @@ static func units(complete := false) -> Units:
 	for id in Soldiers.ids():
 		book.specs[id] = Soldiers.spec(id).duplicate(true)
 	for id in UNITS if complete else {}:
+		if book.specs.has(id):
+			continue
 		var u: Array = UNITS[id]
 		book.specs[id] = {
 			"name": u[0], "from": u[1], "level": u[2], "order": u[3], "price": u[4], "alloy": u[5], "crew": u[6],

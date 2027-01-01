@@ -6,7 +6,7 @@ static var _scripts := {}
 
 
 static func valid(s: Dictionary) -> bool:
-	return s.get("from") is String and s.get("level") in [1, 2, 3] and s.get("crew", -1) >= 0 \
+	return Damage.valid_aims(s) and s.get("from") is String and s.get("level") in [1, 2, 3] and s.get("crew", -1) >= 0 \
 			and s.get("alloy", -1) >= 0 and s.get("layer") in ["ground", "air", "sea"] \
 			and s.get("armor") in Damage.ARMOR and s.get("health", 0) > 0 and s.get("speed", 0) > 0 \
 			and s.get("range", -1) >= 0 and s.get("splash", -1) >= 0 and s.get("can") is Array \
@@ -33,6 +33,7 @@ static func spec(id: String) -> Dictionary:
 static func stats(id: String, level := 1) -> Dictionary:
 	var result := spec(id).duplicate()
 	if not result.is_empty():
+		result.get_or_add("aims", ["ground"])
 		if id == "vanguard":
 			result.damage += 15 * (level - 1)
 		else:

@@ -9,7 +9,8 @@ const Units = preload("units.gd")
 const Damage = preload("res://game/skirmish/damage.gd")
 const HEALTH := {"city": 1600, "military": 4000, "defense": 2000}
 const JOBS := ["power", "income", "crew", "truck", "produce", "builders", "mend",
-	"garrison", "weapon", "shield", "radar", "recover", "wall", "gate", "hack", "research", "veil", "trade"]
+	"garrison", "weapon", "shield", "radar", "recover", "wall", "gate", "hack", "research", "veil", "trade", "pads"]
+const LISTS := ["units", "aims", "spots"]
 static var _scripts := {}
 static var _packs := {}
 
@@ -64,7 +65,7 @@ static func valid(s: Dictionary) -> bool:
 		if job not in JOBS or not params is Dictionary:
 			return false
 		for key in params:
-			if key != "units" and params[key] is Array and params[key].size() != 3:
+			if key not in LISTS and params[key] is Array and params[key].size() != 3:
 				return false
 		if job == "hack" and (not params.get("seats") is Array or params.get("reach", 0) <= 0):
 			return false
@@ -73,6 +74,10 @@ static func valid(s: Dictionary) -> bool:
 		if job == "trade" and not params.has_all(["trucks", "buy", "sell", "lot"]):
 			return false
 		if job == "veil" and not params.has("cover"):
+			return false
+		if job == "pads" and (not params.get("spots") is Array or params.spots.size() != 6 or not params.has_all(["pads", "arm", "mend"])):
+			return false
+		if job == "weapon" and not Damage.valid_aims(params):
 			return false
 		if job == "produce":
 			if not params.get("units") is Array or not params.has("lines"):
@@ -131,12 +136,12 @@ static func stats(id: String, level := 1) -> Dictionary:
 	var result := {
 		"health": roundi(s.get("health", HEALTH[s["class"]]) * (1.0 + 0.25 * i)),
 		"power": s.power + (5 * i if s.power > 0 else 0), "sight": s.sight,
-		"damage": 0, "range": 0, "interval": 0.0, "minimum": 0, "splash": 0.0, "shield": 0,
+		"aims": ["ground"], "damage": 0, "range": 0, "interval": 0.0, "minimum": 0, "splash": 0.0, "shield": 0,
 	}
 	for job in s.jobs.values():
 		for key in job:
 			var value: Variant = job[key]
-			result[key] = value[i] if value is Array and key != "units" else value
+			result[key] = value[i] if value is Array and key not in LISTS else value
 	if _scripts[id].has_method("stats"):
 		result.merge(_scripts[id].stats(level), true)
 	return result

@@ -115,7 +115,7 @@ static func _fire(g, u: Dictionary, t: Dictionary, stats: Dictionary, mobile: bo
 			g.shots.append(shot)
 		return
 	_shot(g, u, look, u.pos, t)
-	hit(g, t, Damage.amount(stats.weapon, t.armor, stats.damage, u.kind == "rocket"), u.id)
+	hit(g, t, Damage.amount(stats.weapon, t.armor, stats.damage), u.id)
 	var foe = g.enemy(g.weapon_owner(u))
 	if stats.splash > 0:
 		for other in foe.field.candidates(t.pos, stats.splash):
@@ -164,6 +164,8 @@ static func step(g) -> void:
 		if u.cooldown > 1e-10:
 			continue
 		var stats: Dictionary = u if mobile else u.stats
+		if "ground" not in stats.aims:
+			continue
 		if mobile and u.inside:
 			var bunker: Dictionary = g.find(u.inside)
 			if not bunker.working or bunker.hp <= 0:

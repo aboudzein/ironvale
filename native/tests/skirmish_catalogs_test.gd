@@ -17,7 +17,7 @@ func _check(ok: bool, label: String) -> void:
 
 
 func _initialize() -> void:
-	_check(Buildings.ids().size() == 23 and Units.ids().size() == 8, "Rules missing")
+	_check(Buildings.ids().size() == 26 and Units.ids().size() == 12, "Rules missing")
 	_signals()
 	var yard := Buildings.spec("yard").duplicate()
 	_check(yard.short != yard.name and Registry.valid(yard), "Compact card name")
@@ -38,7 +38,13 @@ func _initialize() -> void:
 		if id != "vanguard":
 			_check(id in Buildings.stats(u.from, u.level).units, "Production menu for " + id)
 	_check(Damage.amount("siege", "building", 92) == 138 and Damage.amount("shell", "building", 38) == 27, "Armor")
-	_check(Damage.amount("rocket", "air", 45) == 0 and Damage.amount("rocket", "air", 45, true) == 45, "Air")
+	_check(Damage.amount("rocket", "air", 45) == 45 and Damage.amount("bomb", "soldier", 100) == 80, "Air")
+	_check(Units.stats("rocket").aims == ["air", "ground"] and Units.stats("tank").aims == ["ground"], "Layer priority")
+	_check(Buildings.stats("gatling").aims == ["ground", "air"] and Buildings.stats("flak").aims == ["air"], "Anti-air guns")
+	for level in [1, 2, 3]:
+		var field := Buildings.stats("airfield", level)
+		_check(field.pads == level * 2 and field.spots.size() == 6 and field.units == Units.ids("airfield"), "Pad geometry")
+		_check(Buildings.stats("skyguard", level).rounds == 2 + 2 * level, "Missile capacity")
 	print("Skirmish catalogs: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
 
