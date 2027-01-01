@@ -2,40 +2,55 @@ extends RefCounted
 const Terrain = preload("res://game/terrain.gd")
 const SPEED := 1200.0
 const SIREN := 2600.0
+const REPEAT := 600
 
 
-# While the siren is sounding one contact suffices to restart its quiet
-# period. Only the first warning needs the nearest building of all.
+# There are only two sides. Each aircraft has exactly one enemy listener.
+# Keep listening during the cooldown so a formation makes just one sound.
 static func listen(g, side, enemy) -> void:
 	if not enemy.aircraft or not g.find(side.hq):
 		return
-	var quiet: bool = g.tick >= side.quiet_until
+	var ready: bool = g.tick >= side.siren_until
 	var closest := {}
 	var best := SIREN
 	for u in enemy.aircraft:
-		if u.armor != "air" or u.hp <= 0:
+		if u.kind == "drone" or u.armor != "air" or u.hp <= 0:
 			continue
-		# A circle of empty space remains safe until the aircraft
-		# crosses its boundary or a building changes. Derived only.
-		if u.get("clear_layout", -1) == g.layout_revision and Terrain.distance(u.clear_pos, u.pos) < u.clear_radius:
-			continue
-		var nearest := INF
-		for b in side.buildings:
-			var d := Terrain.distance(b.pos, u.pos)
-			nearest = minf(nearest, d)
-			if d > best or b.hp <= 0:
+		# Until the aircraft leaves this circle or the layout changes,
+		# it remains either out of earshot or within reach of one site.
+		if u.get("clear_layout", -1) == g.layout_revision and Terrain.distance(u.clear_pos, u.pos) <= u.clear_radius:
+			if not u.audible:
 				continue
-			side.quiet_until = g.tick + 1801
-			if not quiet:
-				return
-			if not closest or d < best or b.id < closest.id:
+			if u.heard_at == g.tick - 1:
+				u.heard_at = g.tick
+				continue
+		var warn: bool = ready and (u.heard_at < 0 or g.tick - u.heard_at >= REPEAT)
+		var nearest := INF
+		var site := {}
+		for b in side.buildings:
+			if b.hp <= 0:
+				continue
+			var d := Terrain.distance(b.pos, u.pos)
+			if d > SIREN:
+				nearest = minf(nearest, d)
+				continue
+			site = b
+			if not warn:
+				break
+			if d < best or (d == best and (not closest or b.id < closest.id)):
 				closest = b
 				best = d
-		if nearest > SIREN:
-			u.clear_layout = g.layout_revision
+		u.clear_layout = g.layout_revision
+		u.audible = not site.is_empty()
+		if site:
+			u.heard_at = g.tick
+			u.clear_pos = site.pos
+			u.clear_radius = SIREN
+		else:
 			u.clear_pos = u.pos
 			u.clear_radius = nearest - SIREN - 1.0
 	if closest:
+		side.siren_until = g.tick + REPEAT
 		g.event(side, "alert", {"kind": "air", "id": closest.id, "pos": closest.pos})
 
 

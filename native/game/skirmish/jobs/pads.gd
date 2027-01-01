@@ -50,7 +50,7 @@ static func release(g, u: Dictionary) -> void:
 
 static func initialize(u: Dictionary) -> void:
 	u.merge({"home": 0, "pad": -1, "flight": "flying", "arms": 1.0,
-			"height": 1.0, "left": 0, "run": {}})
+			"height": 1.0, "left": 0, "run": {}, "heard_at": -1})
 
 
 static func roll(g, s, b: Dictionary, kind: String) -> bool:

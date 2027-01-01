@@ -31,7 +31,7 @@ func _initialize() -> void:
 				a.version = b.version
 				for owner in ["player", "rival"]:
 					a[owner].erase("strike_ticks")
-					b[owner].erase("quiet_until")
+					b[owner].erase("siren_until")
 					for key in b[owner].orders.keys():
 						if not a[owner].orders.has(key):
 							b[owner].orders.erase(key)

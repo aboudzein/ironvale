@@ -8,7 +8,9 @@ func _initialize() -> void:
 	_cadence()
 	_missiles()
 	_swarm()
-	_warning()
+	for owner in ["player", "rival"]:
+		_warning(owner)
+		_warning_save(owner)
 	_priorities()
 	print("Skirmish air defense: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
@@ -157,21 +159,93 @@ func _swarm() -> void:
 	check(g.shots.size() == 3 and g.shots[0].homing != g.shots[1].homing and g.shots[1].homing != g.shots[2].homing, "Share missiles already in flight")
 
 
-func _warning() -> void:
-	var g := Game.new()
-	var site := g.structure(g.player, "factory", AT)
-	var u := g.spawn(g.rival, "jet", AT + Vector2(2550, 0) / Terrain.GROUND)
+func _listen(g: Game, s, ticks: int) -> void:
+	for i in ticks:
+		g.tick += 1
+		Weapon.Air.listen(g, s, g.enemy(s.id))
+
+
+func _warning(owner: String) -> void:
+	var g := Game.new({}, Rules.IDLE, true)
+	var s := g.side(owner)
+	var foe := g.enemy(owner)
+	var west := g.structure(s, "hq", AT - Vector2(3500, 0))
+	var east := g.structure(s, "factory", AT + Vector2(3500, 0))
+	g.spawn(foe, "drone", west.pos)
+	_listen(g, s, 1801)
+	check(not g.events, "A drone since the truce stays silent")
+	var pair := [g.spawn(foe, "jet", east.pos + Vector2(2550, 0)), g.spawn(foe, "jet", east.pos)]
+	_listen(g, s, 1)
+	var warning := {"type": "alert", "side": owner, "kind": "air", "pos": east.pos, "id": east.id}
+	check(g.events == [warning] and not s.sees(pair[0].pos), "Pair behind a drone reveals only the nearest site")
+	_listen(g, s, 600)
+	for seconds in [5, 15]:
+		g.events.clear()
+		for jet in pair:
+			jet.pos = AT
+		_listen(g, s, seconds * 60)
+		for jet in pair:
+			jet.pos = east.pos
+		_listen(g, s, 1)
+		check(g.events == ([] if seconds == 5 else [warning]), "Pair returns after %d seconds" % seconds)
 	g.events.clear()
-	Weapon.Air.listen(g, g.player, g.rival)
-	check(g.events == [{"type": "alert", "side": "player", "kind": "air", "pos": AT, "id": site.id}], "Siren reveals only the nearest site")
-	g.tick += 2000
-	Weapon.Air.listen(g, g.player, g.rival)
-	g.tick += 1800
-	Weapon.Air.listen(g, g.player, g.rival)
-	check(g.events.size() == 2, "No repeat before 30 quiet seconds")
-	g.tick += 1801
-	Weapon.Air.listen(g, g.player, g.rival)
-	check(g.events.size() == 3 and not g.player.sees(u.pos), "Siren after 30 quiet seconds under fog")
+	_listen(g, s, 599)
+	g.spawn(foe, "gunship", west.pos)
+	_listen(g, s, 1)
+	check(g.events.size() == 1 and g.events.back().id == west.id, "Gunship on the other flank at exactly ten seconds")
+	g.events.clear()
+	for jet in pair:
+		jet.pos = AT
+	_listen(g, s, 900)
+	for jet in pair:
+		jet.pos = east.pos + Vector2(2600, 0)
+	_listen(g, s, 1)
+	check(g.events == [warning], "Hovering Gunship cannot hide or redirect the next raid")
+	_listen(g, s, 598)
+	g.spawn(foe, "jet", west.pos)
+	_listen(g, s, 601)
+	check(g.events == [warning], "One shared cooldown, with no delayed warning for a lingering arrival")
+	g.events.clear()
+	g.spawn(foe, "jet", west.pos + Vector2(400, 0))
+	g.spawn(foe, "jet", east.pos + Vector2(300, 0))
+	_listen(g, s, 1)
+	check(g.events == [warning], "Simultaneous raids name the closest site to either new arrival")
+	g.events.clear()
+	g.spawn(foe, "gunship", AT)
+	_listen(g, s, 600)
+	var center := g.structure(s, "power", AT)
+	g.refresh(s, true)
+	_listen(g, s, 1)
+	check(g.events.size() == 1 and g.events.back().id == center.id, "A new site invalidates the empty circle")
+
+
+func _warning_save(owner: String) -> void:
+	var f := _base(owner)
+	var g: Game = f.g
+	var defender := g.enemy(owner)
+	g.structure(defender, "factory", AT + Vector2(1200, 0))
+	var jet := g.spawn(f.s, "jet", AT)
+	Pads.bind(jet, f.b, 0)
+	g.refresh(f.s, true)
+	g.refresh(defender, true)
+	f.s.guard([jet.id], AT + Vector2(500, 0))
+	g.update(Game.TICK)
+	check(g.events.any(func(e): return e.type == "alert" and e.kind == "air" and e.side == defender.id), "Alert on the save tick")
+	var raw := Save.capture(g)
+	var twin := _twin(g, "siren for " + defender.id)
+	check(twin.find(jet.id).heard_at == twin.tick and twin.enemy(owner).siren_until == twin.tick + 600, "Both siren clocks survive")
+	raw[defender.id].siren_until += 1
+	check(Save.restore(raw) == null, "Reject a cooldown beyond ten seconds")
+	raw[defender.id].siren_until -= 1
+	var row: Dictionary = raw.units.back()
+	row.heard_at = raw.tick + 1
+	check(Save.restore(raw) == null, "Reject a future hearing")
+	row.erase("heard_at")
+	for id in ["player", "rival"]:
+		raw[id].erase("siren_until")
+		raw[id].quiet_until = raw.tick + 1801
+	var old := Save.restore(raw)
+	check(old != null and old.enemy(owner).siren_until == 0, "Earlier version 4 loads without the old silence")
 
 
 func _cadence() -> void:

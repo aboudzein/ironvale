@@ -6,7 +6,7 @@ const Rules = preload("res://game/rules.gd")
 const Terrain = preload("res://game/terrain.gd")
 const Approach = preload("jobs/approach.gd")
 const Pads = preload("jobs/pads.gd")
-const AIR := ["home", "pad", "flight", "arms", "height", "left", "run"]
+const AIR := ["home", "pad", "flight", "arms", "height", "left", "run", "heard_at"]
 const ORDERS := ["hold", "home", "move", "guard", "patrol", "attack", "strike"]
 
 

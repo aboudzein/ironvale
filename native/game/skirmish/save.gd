@@ -52,7 +52,7 @@ static func capture(g: Game) -> Dictionary:
 		for id in s.scouted:
 			row.scouted[id] = Upgrades.memory(s.scouted[id])
 		row.orders = s.orders.snapshot()
-		row.quiet_until = s.quiet_until
+		row.siren_until = s.siren_until
 		row.explored = s.intel.explored()
 		row.samples = s.intel.samples()
 		row.revision = s.intel.revision
@@ -256,6 +256,11 @@ static func _units(g: Game, d: Dictionary) -> bool:
 		last = row.id
 		g._next_id = last
 		var u := g.spawn(s, row.kind, row.pos, row.angle, true)
+		if u.layer == "air":
+			# Early version 4 saves only had a side-wide quiet period.
+			row.get_or_add("heard_at", -1)
+			if not Check.integer(row.heard_at, -1, g.tick):
+				return false
 		var keys := UNIT + Air.unit_keys(u)
 		if row.size() != keys.size() or not Check.fields(row, u, keys):
 			return false
@@ -347,9 +352,9 @@ static func _side(g: Game, s, data: Dictionary) -> bool:
 		if not Check.integer(id, 1) or not Check.record(b, 0, g._next_id) or b.id != id or b.owner == s.id \
 				or not _remembered(b, g.find(s.hq)):
 			return false
-	if not Check.integer(data.get("quiet_until", 0), 0, g.tick + 1801):
+	if not Check.integer(data.get("siren_until", 0), 0, g.tick + Game.Weapon.Air.REPEAT):
 		return false
-	s.quiet_until = data.get("quiet_until", 0)
+	s.siren_until = data.get("siren_until", 0)
 	if not s.orders.restore(data.get("orders")) or not _projects(g, s, data.projects):
 		return false
 	if not s.orders.marks.all(func(id): return data.scouted.has(id)):
