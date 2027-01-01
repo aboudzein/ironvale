@@ -1,6 +1,7 @@
 extends SceneTree
 const Game = preload("res://game/skirmish/skirmish.gd")
 const Terrain = preload("res://game/terrain.gd")
+const Weapon = preload("res://game/skirmish/jobs/weapon.gd")
 const Rules = preload("res://game/rules.gd")
 var passed := 0
 var failed := 0
@@ -58,5 +59,32 @@ func _initialize() -> void:
 	_check(p.sell(b.id) == "" and p.credits == cash + 450, "Damaged sale")
 	_check(g.rival.sell(p.hq) != "" and p.refit(p.vanguard) != "", "Command bounds")
 	_check(g.events.all(func(e): return e.has("side")), "Event ownership")
+	_check(p.place("barracks", at) == "", "New construction")
+	var site: Dictionary = p.buildings.back()
+	g.update(1)
+	Weapon.hit(g, site, site.max_hp, g.rival.hq)
+	Weapon.resolve(g)
+	_check(p.builders_used == 0 and not g.find(site.id) and not p.missing("bunker").is_empty(), "Site lost")
+	_check(p.rebuild(site.id) == "" and p.buildings.back().id > site.id and g.ruins.is_empty(), "Rebuild from ruin")
+	g.update(11)
+	_check(p.buildings.back().working, "Faster rebuild with Yard")
+	_replay()
 	print("Skirmish construction: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
+
+
+
+func _replay() -> void:
+	var a := Game.new({"seed": 17})
+	var b := Game.new({"seed": 17})
+	for g in [a, b]:
+		g.player.place("district", Terrain.START[0] - Vector2(0, 245))
+		g.rival.train(g.rival.buildings[3].id, "rifle")
+		g.player.move([g.player.vanguard], Terrain.SUPPLIES[0])
+	a.update(12.0)
+	for i in 360:
+		b.update(1.0 / 30)
+	_check(a.tick == 720 and a.tick == b.tick and a.events == b.events and a.rng.state == b.rng.state,
+			"Frame batching preserves event and random order")
+	_check(a.structures == b.structures and a.units == b.units and a.trucks == b.trucks,
+			"Frame batching preserves positions and work")

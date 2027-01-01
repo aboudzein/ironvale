@@ -57,10 +57,27 @@ func _initialize() -> void:
 	_check(g.player.move([g.player.vanguard], Terrain.CAMPS[0]) == "", "Lookout order")
 	g.update(24)
 	_check(0 in g.outposts, "Lookout")
+	_parallel()
 	_blocked()
 	_deposits()
 	print("Skirmish industry: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
+
+
+func _parallel() -> void:
+	var g := Game.new()
+	var s := g.rival
+	var b: Dictionary = s.buildings[3]
+	s.credits = 4000
+	for level in [2, 3]:
+		_check(s.upgrade(b.id) == "", "Upgrade Barracks")
+		g.update(Catalog.seconds("barracks", level))
+	_check(b.progress.size() == 2 and s.train(b.id, "engineer") == "" and s.train(b.id, "rifle") == "",
+			"Parallel lines")
+	g.update(5)
+	_check(b.queue == ["engineer"] and is_equal_approx(b.progress[0], 0.5), "Faster second order can exit first")
+	g.update(5)
+	_check(b.queue.is_empty() and s.units.back().kind == "engineer", "First line kept progress")
 
 
 func _blocked() -> void:
