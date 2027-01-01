@@ -434,10 +434,11 @@ func _field(g, s) -> void:
 	if not commit_guard:
 		defenders.erase(s.vanguard)
 	var forward := Siege.forward(s, state)
-	# Once the guard has cleared a long approach, do not sit on a full
+	var reserve := Siege.reserve(s, state)
+	# Once the guard has cleared the approach, do not sit on a full
 	# battery for the entire repair. Leave lone operators to the guard.
 	var threatened: bool = not state.danger.is_empty() and state.danger.get("kind") != "operator"
-	var counterattack: bool = forward and g.time >= Siege.REINFORCE and not threatened \
+	var counterattack: bool = (forward or reserve) and g.time >= Siege.REINFORCE and not threatened \
 			and hq.hp * 4 >= hq.max_hp and (siege.size() >= full_column or state.wave)
 	if g.phase == "combat" and hq.hp * 2 < hq.max_hp and not counterattack:
 		state.reason = "Recall every column to protect headquarters"
@@ -448,7 +449,6 @@ func _field(g, s) -> void:
 			_send(available, 0, state.plan.apron)
 			state.defend = g.tick + 600
 		return
-	var reserve := Siege.reserve(s, state)
 	if forward and not state.plan.has("battery"):
 		state.plan.battery = Siege.staging(state.plan, s.scouted[state.goal].pos)
 		_send(siege.filter(func(id): return id not in state.wave), 0, state.plan.battery)

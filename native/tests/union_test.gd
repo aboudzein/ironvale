@@ -34,7 +34,8 @@ func _initialize() -> void:
 	_wings()
 	_lakeside()
 	_standoff()
-	_counterattack()
+	_counterattack(false)
+	_counterattack(true)
 	_services()
 	_lost_target()
 	_change_flank()
@@ -572,7 +573,7 @@ func _change_flank() -> void:
 	_check(st.forming and st.has("wings"), "An unescorted pair keeps to the flank")
 
 
-func _counterattack() -> void:
+func _counterattack(short_lane: bool) -> void:
 	var g := Game.new({"rival_size": "medium"})
 	var s := g.rival
 	g.update(16)
@@ -581,7 +582,10 @@ func _counterattack() -> void:
 	g.tick = Siege.REINFORCE * 60
 	var ai: Commander = s.commander
 	var st: Dictionary = ai.state
-	st.plan.erase("threat")
+	if short_lane:
+		st.plan.threat = g.find(g.player.hq).pos
+	else:
+		st.plan.erase("threat")
 	st.sortie = 3
 	var hq := g.find(s.hq)
 	hq.hp = hq.max_hp / 3
