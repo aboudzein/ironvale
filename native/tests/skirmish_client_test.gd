@@ -212,6 +212,7 @@ func _run() -> void:
 	await _press("skirmish")
 	await _press("outpost")
 	_check(app.game is Game and app.hud.console != null, "Back to Skirmish")
+	await _survey()
 	await _support_orders()
 	await _press("pause")
 	await _press("restart")
@@ -366,3 +367,14 @@ func _support_orders() -> void:
 	g.update(6)
 	await _drawn()
 	_check(plant.owner == s.id and not g.find(engineer.id), "Y and click to capture a damaged building")
+
+
+func _survey() -> void:
+	var crates: Array = app.world._cargo.filter(func(crate): return crate.is_visible_in_tree())
+	_check(not crates.is_empty(), "The outpost has visible supplies")
+	_key(KEY_N)
+	await _drawn()
+	await _press("map_next")
+	_check(crates.all(func(crate): return not crate.is_visible_in_tree()), "Supplies from the live match appear on a different map")
+	await _press("back")
+	_check(crates.all(func(crate): return crate.is_visible_in_tree()), "Restore the live supplies after cancelling New Game")

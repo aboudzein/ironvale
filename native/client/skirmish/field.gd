@@ -126,6 +126,8 @@ func survey(plan) -> void:
 	if not _planning:
 		_planning = true
 		_reveal(false)
+		for crate in _cargo:
+			crate.visible = false
 	if _survey_revision != Terrain.revision:
 		_survey_revision = Terrain.revision
 		if _survey_land:
