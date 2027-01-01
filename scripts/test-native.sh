@@ -47,6 +47,7 @@ suites=(
   hauling
   terrain
   selection
+  skirmish_commands
   dispatch
   automation
   planning_input

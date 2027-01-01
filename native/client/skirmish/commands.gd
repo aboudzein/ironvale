@@ -1,0 +1,483 @@
+extends RefCounted
+## The player's selection and cursor belong to this match. The simulation
+## owns every order, including refusals. Never retain an array index across ticks.
+const Terrain = preload("res://game/terrain.gd")
+const Rules = preload("res://game/rules.gd")
+const Buildings = preload("res://game/catalogs/structures.gd")
+const Library = preload("res://client/models/library.gd")
+const Wall = preload("res://game/skirmish/jobs/wall.gd")
+const LABEL := {
+	"move": "Move", "attack": "Attack", "guard": "Attack-move", "mend": "Repair",
+	"repair": "Return for repairs", "capture": "Capture", "enter": "Enter Bunker",
+	"rally": "Set rally point", "strike": "Airstrike",
+}
+signal message(text: String, bad: bool)
+var game
+var camera
+var side
+var view := {
+	"army": [], "sites": [], "marquee": Rect2(), "hover": 0,
+	"pointer": Rules.IDLE, "placing": "", "valid": false, "site_issue": "",
+	"from": Rules.IDLE, "wall": [], "wall_cost": 0, "angle": 0.0, "hint": "",
+	"aim": "", "targeting": false, "planning": false, "rallying": false,
+}
+var _groups := {}
+var _last_group := 0
+var _last_recall := 0
+var _truck := 0
+
+
+func _init(match_game, viewport) -> void:
+	game = match_game
+	side = game.player
+	camera = viewport
+
+
+func aiming() -> bool:
+	return view.placing != "" or view.targeting or view.planning or view.rallying or view.aim != ""
+
+
+func busy() -> bool:
+	return aiming() or not view.sites.is_empty() or not view.army.is_empty()
+
+
+func disarm() -> void:
+	view.placing = ""
+	view.aim = ""
+	view.targeting = false
+	view.planning = false
+	view.rallying = false
+	view.valid = false
+	view.hint = ""
+	view.site_issue = ""
+	view.angle = 0.0
+	end_wall()
+
+
+func cancel() -> void:
+	camera.release_inspection()
+	disarm()
+	view.army.clear()
+	view.sites.clear()
+	view.marquee = Rect2()
+	_truck = 0
+	_last_group = 0
+
+
+func _own(id: int) -> bool:
+	var record: Dictionary = game.find(id)
+	return record.get("owner") == side.id and not record.get("inside", 0)
+
+
+func _prune() -> void:
+	for i in range(view.army.size() - 1, -1, -1):
+		if not _own(view.army[i]):
+			view.army.remove_at(i)
+	for i in range(view.sites.size() - 1, -1, -1):
+		if not _own(view.sites[i]) and not game.sees(game.find(view.sites[i]).get("pos", Rules.IDLE)):
+			view.sites.remove_at(i)
+	if view.army.is_empty() and view.aim != "":
+		disarm()
+
+
+func _single() -> int:
+	if view.army.size() == 1:
+		return view.army.front()
+	return view.sites.front() if view.sites.size() == 1 else 0
+
+
+func _selection(army: bool, ids: Array, append := false, toggle := false) -> void:
+	var previous: Array = view.army if army else view.sites
+	if append and not army:
+		previous = previous.filter(_own)
+	var result := []
+	if append:
+		result = previous.duplicate()
+		for id in ids:
+			if id in result:
+				result.erase(id)
+			else:
+				result.append(id)
+	elif not toggle or previous != ids:
+		result = ids.duplicate()
+	cancel()
+	result.sort()
+	if army:
+		view.army = result
+	else:
+		view.sites = result
+
+
+func group(number: int, save: bool) -> void:
+	_prune()
+	if save:
+		_last_group = 0
+		var ids: Array = view.army if not view.army.is_empty() else view.sites
+		_groups[number] = ids.filter(_own)
+		message.emit("Group %d    •    %d selected" % [number, _groups[number].size()], false)
+		return
+	var members: Array = _groups.get(number, []).filter(_own)
+	if members.is_empty():
+		_last_group = 0
+		message.emit("Group %d is empty" % number, false)
+		return
+	var now := Time.get_ticks_msec()
+	var jump := _last_group == number and now - _last_recall <= 500
+	_selection(game.find(members[0]).has("order"), members)
+	_last_group = number
+	_last_recall = now
+	if jump:
+		var center := Vector2.ZERO
+		for id in members:
+			center += game.find(id).pos
+		camera.focus(center / members.size())
+
+
+func _focus(id: int) -> void:
+	if not _own(id):
+		return
+	var record: Dictionary = game.find(id)
+	_selection(record.has("order"), [id])
+	camera.focus(record.pos)
+
+
+func inspect() -> void:
+	var b: Dictionary = game.find(_truck if _truck else _single())
+	if not b or b.owner != side.id:
+		message.emit("Select one of your buildings or units to inspect", false)
+	elif b.has("ready"):
+		camera.inspect(b.pos, 3.05, Library.height(b.kind, b.level) * 0.4)
+	else:
+		camera.inspect(b.pos, clampf(245.0 / b.radius, 5.2, 7.8), 0.26)
+
+
+# Project a vertical capsule through each footprint, including a gate's
+# outer slots. A roof click and a box edge use the same test at every yaw.
+func _score(rect: Rect2, b: Dictionary) -> float:
+	var height := Library.height(b.kind, b.level) if b.has("ready") else 0.45
+	var best := INF
+	var radius: float = b.radius * camera.zoom
+	for point in b.get("slots", [b.pos]):
+		var base: Vector2 = camera.to_screen(point)
+		var roof: Vector2 = camera.to_screen(point, height)
+		var nearest := Vector2(base.x, clampf(rect.get_center().y, roof.y, base.y))
+		var delta := (nearest - nearest.clamp(rect.position, rect.end)) * Terrain.GROUND
+		best = minf(best, delta.length_squared() / (radius * radius))
+	return best
+
+
+func _hit(pos: Vector2) -> Dictionary:
+	var rect := Rect2(camera.to_screen(pos), Vector2.ZERO)
+	var hit := {}
+	var score := 1.0
+	for records in [game.units, game.trucks, game.structures]:
+		for b in records:
+			if b.get("inside", 0) or not Terrain.inside(b.pos):
+				continue
+			if b.owner != side.id and not game.sees(b.pos):
+				continue
+			var d := _score(rect, b)
+			if d < score:
+				score = d
+				hit = b
+		if hit:
+			return hit
+	# Use last-seen positions only. Unseen units and unscouted buildings
+	# must never change the cursor or reveal themselves through targeting.
+	for b in game.scouted.values():
+		if not game.sees(b.pos):
+			var d := _score(rect, b)
+			if d < score:
+				score = d
+				hit = b
+	return hit
+
+
+func select_area(append: bool) -> void:
+	var rect: Rect2 = view.marquee.abs().intersection(camera.field_rect())
+	view.marquee = Rect2()
+	if not rect.has_area():
+		return
+	var units: Array = side.units.filter(func(u): return not u.inside and _score(rect, u) <= 1)
+	if units:
+		_selection(true, units.map(func(u): return u.id), append)
+		return
+	var buildings: Array = side.buildings.filter(func(b): return _score(rect, b) <= 1)
+	if buildings or not append:
+		_selection(false, buildings.map(func(b): return b.id), append)
+
+
+func _pick(pos: Vector2, append: bool, double: bool) -> void:
+	var b := _hit(pos)
+	if not b or b.owner != side.id and (not b.has("ready") or not game.sees(b.pos)):
+		if not append:
+			cancel()
+	elif b.owner != side.id:
+		if not append:
+			_selection(false, [b.id], false, true)
+	elif b.has("home"):
+		_selection(false, [b.home])
+		_truck = b.id
+	elif b.has("order") and double:
+		var units: Array = side.units.filter(func(u):
+			return not u.inside and u.kind == b.kind and camera.field_rect().has_point(camera.to_screen(u.pos)))
+		_selection(true, units.map(func(u): return u.id), append)
+	else:
+		_selection(b.has("order"), [b.id], append, true)
+
+
+func _eligible(kind: String) -> Array:
+	var ids := []
+	for id in view.army:
+		var u: Dictionary = game.find(id)
+		if not u or u.inside or u.refitting or u.owner != side.id:
+			continue
+		match kind:
+			"attack":
+				if not u.damage: continue
+			"enter":
+				if "garrison" not in u.can: continue
+			"capture", "mend":
+				if kind not in u.can: continue
+			"repair":
+				if u.armor == "soldier" or u.hp >= u.max_hp: continue
+		ids.append(id)
+	return ids
+
+
+# Hover and release resolve the same action. Only capable members of a
+# mixed selection receive special orders. The others keep their posts.
+func _context(b: Dictionary) -> String:
+	if view.targeting:
+		return "strike"
+	if view.rallying:
+		return "rally"
+	if view.aim != "":
+		return view.aim
+	if view.army.is_empty():
+		var producer: Dictionary = game.find(_single())
+		return "rally" if producer.get("owner") == side.id and producer.jobs.has("produce") else ""
+	if not b:
+		return "move"
+	if b.owner != side.id:
+		if b.has("ready") and b.kind != "hq" and b.hp * 4 < b.max_hp and game.sees(b.pos) and _eligible("capture"):
+			return "capture"
+		return "attack"
+	if b.kind == "bunker" and _eligible("enter"):
+		return "enter"
+	if b.kind == "depot" and _eligible("repair"):
+		return "repair"
+	if b.hp < b.max_hp and b.armor != "soldier" and _eligible("mend"):
+		return "mend"
+	return "move"
+
+
+func _issue(kind: String, pos: Vector2, target: int) -> String:
+	var ids := _eligible(kind)
+	match kind:
+		"move": return side.move(ids, pos)
+		"guard": return side.guard(ids, pos)
+		"hold": return side.hold(ids)
+		"attack": return side.attack(ids, target)
+		"enter": return side.enter(ids, target)
+		"capture": return side.capture(ids, target)
+		"mend": return side.mend(ids, target)
+		"repair":
+			for id in ids:
+				var problem: String = side.repair(id)
+				if problem != "": return problem
+		"strike": return side.strike(pos)
+		"rally": return side.rally(_single(), pos) if Terrain.inside(pos) else "Outside the map"
+	return ""
+
+
+func _report(issue: String) -> bool:
+	if issue != "":
+		message.emit(issue, true)
+	return issue == ""
+
+
+func move(pos: Vector2) -> void:
+	_prune()
+	var b := _hit(pos)
+	_report(_issue(_context(b), pos, b.get("id", 0)))
+
+
+func choose(kind: String) -> void:
+	if view.placing == kind:
+		disarm()
+		return
+	cancel()
+	view.placing = kind
+	var missing: Array = side.missing(kind)
+	if missing:
+		message.emit("Requires " + Buildings.spec(missing[0]).name, true)
+
+
+func begin_wall(pos: Vector2) -> void:
+	view.from = pos
+	track(pos)
+
+
+func end_wall() -> void:
+	view.from = Rules.IDLE
+	view.wall = []
+	view.wall_cost = 0
+
+
+func _line(pos: Vector2) -> String:
+	var start: Vector2 = pos if view.from == Rules.IDLE else view.from
+	view.wall = side.wall_line(start, pos)
+	view.wall_cost = view.wall.size() * Buildings.price("wall")
+	view.angle = ((pos - start) * Terrain.GROUND).angle()
+	if view.wall.is_empty():
+		return "Choose an empty section"
+	for point in view.wall:
+		var issue: String = side.problem("wall", point, view.angle)
+		if issue != "":
+			return issue
+	return "Insufficient credits" if side.credits < view.wall_cost else ""
+
+
+func _gate(pos: Vector2) -> void:
+	view.pointer = Wall.snap(side, pos)
+	for b in side.forts:
+		if b.kind != "wall" or b.pos != view.pointer:
+			continue
+		view.angle = b.angle
+		# A section at a join may have been laid by an earlier drag.
+		for id in b.links:
+			var other: Dictionary = game.find(id)
+			if other.kind == "wall":
+				var angle: float = ((other.pos - b.pos) * Terrain.GROUND).angle()
+				if side.problem("gate", b.pos, angle) == "":
+					view.angle = angle
+					break
+		return
+
+
+func track(pos: Vector2) -> void:
+	_prune()
+	if camera.inspecting:
+		var inspected: Dictionary = game.find(_truck if _truck else _single())
+		if inspected and inspected.owner == side.id:
+			camera.follow_inspection(inspected.pos)
+		else:
+			camera.release_inspection()
+	view.pointer = pos
+	view.hover = 0
+	view.hint = ""
+	view.angle = 0.0
+	view.valid = false
+	view.site_issue = ""
+	if pos == Rules.IDLE or view.marquee.has_area():
+		return
+	if view.placing != "":
+		if view.placing == "wall":
+			view.site_issue = _line(pos)
+		else:
+			if view.placing == "gate":
+				_gate(pos)
+			view.site_issue = side.problem(view.placing, view.pointer, view.angle)
+		view.valid = view.site_issue == ""
+	else:
+		var b := _hit(pos)
+		view.hover = b.get("id", 0)
+		view.hint = LABEL.get(_context(b), "")
+		view.valid = Terrain.inside(pos) and (not view.targeting or game.sees(pos))
+
+
+func click(pos: Vector2, repeat: bool, double := false) -> void:
+	_prune()
+	if view.placing != "":
+		track(pos)
+		var issue: String = view.site_issue
+		if issue == "":
+			if view.placing == "wall":
+				issue = side.place_wall(pos if view.from == Rules.IDLE else view.from, pos)
+			else:
+				issue = side.place(view.placing, view.pointer, view.angle)
+		end_wall()
+		if _report(issue) and not repeat:
+			_selection(false, [side.buildings.back().id])
+	elif aiming():
+		var b := _hit(pos)
+		if _report(_issue(_context(b), pos, b.get("id", 0))):
+			disarm()
+	else:
+		_pick(pos, repeat, double)
+
+
+func _sites(key: String) -> void:
+	for id in view.sites.duplicate():
+		var issue := ""
+		match key:
+			"upgrade": issue = side.upgrade(id)
+			"switch": issue = side.switch(id)
+			"repair": issue = side.repair(id)
+			"halt": issue = side.cancel(id)
+			"sell": issue = side.sell(id)
+			"leave": issue = side.leave(id)
+		if not _report(issue):
+			break
+	_prune()
+
+
+func action(key: String, console) -> bool:
+	_prune()
+	if console.act(key):
+		return true
+	var arg := key.get_slice("/", 1)
+	match key.get_slice("/", 0):
+		"build": choose(arg)
+		"train": _report(side.train(_single(), arg))
+		"cancel_job": _report(side.untrain(_single()))
+		"upgrade", "switch", "repair", "halt", "sell", "leave": _sites(key)
+		"refit": _report(side.refit(_single()))
+		"rebuild": _report(side.rebuild(arg.to_int()))
+		"site": _focus(arg.to_int())
+		"alert", "rival":
+			var pos: Vector2 = console.place_of(key)
+			if pos != Rules.IDLE:
+				camera.focus(pos)
+		"works", "producer":
+			var id: int = console.producer(arg)
+			if id:
+				_focus(id)
+			else:
+				console.show_card("factory" if arg == "" else arg)
+		"tank":
+			if side.vanguard:
+				_focus(side.vanguard)
+			else:
+				message.emit("Vanguard is being replaced", false)
+		"army":
+			_selection(true, side.units.filter(func(u): return not u.inside).map(func(u): return u.id))
+		"inspect": inspect()
+		"cancel": cancel()
+		"rally":
+			disarm()
+			view.rallying = true
+		"hold":
+			disarm()
+			_report(_issue("hold", Rules.IDLE, 0))
+		"guard", "enter", "mend", "capture":
+			if not _eligible(key):
+				message.emit("Select units for this order first", true)
+			else:
+				var arm: bool = view.aim != key
+				disarm()
+				if arm:
+					view.aim = key
+		"primary":
+			if game.phase == "prep":
+				_report(side.declare_war())
+			elif game.phase == "combat":
+				var arm: bool = not view.targeting
+				disarm()
+				if side.strike_ticks:
+					message.emit("Airstrike recharging", true)
+				else:
+					view.targeting = arm
+		_: return false
+	return true
