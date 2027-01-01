@@ -12,6 +12,18 @@ static func follow(u: Dictionary, path: Array) -> void:
 	u.destination = path.back() if u.moving else Rules.IDLE
 
 
+# Until we can see the site again, a remembered building is the same
+# target whether it is still standing or has been sold under fog.
+static func _known(g, side, id: int) -> Dictionary:
+	var memory: Dictionary = side.scouted.get(id, {})
+	if memory and not side.sees(memory.pos):
+		return memory
+	var live: Dictionary = g.find(id)
+	if live and live.owner != side.id and not live.get("inside", 0) and side.sees(live.pos):
+		return live
+	return {}
+
+
 static func order(g, side, ids: Array, type: String, pos: Vector2, target := 0) -> String:
 	if g.finished():
 		return "Match complete"
@@ -29,10 +41,10 @@ static func order(g, side, ids: Array, type: String, pos: Vector2, target := 0) 
 	group.sort()
 	var routes := {}
 	if type == "attack":
-		var victim: Dictionary = g.find(target)
+		var victim := _known(g, side, target)
 		if g.phase != "combat":
 			return "Declare war first"
-		if not victim or victim.owner == side.id or (not side.sees(victim.pos) and not side.scouted.has(target)):
+		if not victim:
 			return "Scout an enemy target first"
 		pos = victim.pos
 		var planners := {}
@@ -122,12 +134,14 @@ static func step(g, u: Dictionary, breaches: Dictionary) -> void:
 	var changed: bool = g.layout_revision != u.route_revision
 	u.route_revision = g.layout_revision
 	if u.order.type == "attack":
-		var target: Dictionary = g.find(u.order.target)
-		if not target or target.owner == u.owner or (not target.has("ready") and not side.sees(target.pos)):
-			u.order = {"type": "hold", "target": 0, "pos": u.pos}
-			u.post = u.pos
-			u.breach = 0
-			follow(u, [])
+		var target := _known(g, side, u.order.target)
+		if not target and not side.sees(u.order.pos):
+			# A mobile contact can disappear between observations.
+			target = {"id": u.order.target, "pos": u.order.pos}
+		if not target:
+			var post: Vector2 = u.order.pos
+			stop(u)
+			order(g, side, [u.id], "guard", post)
 		elif _replan(g, u, target, changed):
 			var plan := assault(g, u, target, breaches)
 			u.order.pos = target.pos

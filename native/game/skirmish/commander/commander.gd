@@ -505,6 +505,14 @@ func _fight(g, s, scouts: Array) -> void:
 		_send(state.wave + state.raid, 0, state.plan.apron)
 		state.wave.clear()
 		return
+	# A failed route or a lost secondary target can leave one member
+	# idle. Do not interrupt staging, a firing line or orders in flight.
+	if not state.forming and not state.commit and not state.messengers:
+		var goal: Vector2 = s.scouted[state.target].pos
+		for u in s.units:
+			if u.id in state.wave and not u.moving and u.order.type in ["hold", "guard"] \
+					and Terrain.distance(u.pos, goal) > u.range:
+				_send([u.id], state.target, goal)
 	if state.get("wings"):
 		Siege.press(g, s, state, _send)
 	elif state.forming:

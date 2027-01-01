@@ -35,6 +35,7 @@ func _initialize() -> void:
 	_lakeside()
 	_standoff()
 	_services()
+	_lost_target()
 	print("Union command: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
 
@@ -354,3 +355,47 @@ func _standoff() -> void:
 	st.messengers.clear()
 	ai._fight(g, s, [])
 	_check(not st.wave and not st.messengers, "Prepare reinforcements without calling the last two guns home")
+
+
+func _lost_target() -> void:
+	Terrain.use_map(Terrain.decode(preload("res://maps/highland-reach.json").data))
+	var g := Game.new({"commander": false})
+	var s := g.player
+	var site: Dictionary = g.rival.buildings[1]
+	s.scouted[site.id] = site.duplicate(true)
+	s.declare_war()
+	var u: Dictionary = g.find(s.vanguard)
+	_check(not s.sees(site.pos) and s.attack([u.id], site.id) == "", "March on a remembered site")
+	g.update(1)
+	var path: Array = u.path.duplicate()
+	_check(g.rival.sell(site.id) == "", "Sell the hidden site")
+	g.update(Game.TICK)
+	_check(u.moving and u.order.type == "attack" and u.path == path, "A hidden sale cannot cancel a march")
+	_check(s.attack([u.id], site.id) == "", "The same order is legal until the site is seen")
+	var copy := Save.restore(bytes_to_var(var_to_bytes(Save.capture(g))))
+	_check(copy != null, "Restore a march towards an absent building")
+	if copy:
+		g.events.clear()
+		g.update(10)
+		copy.update(10)
+		_check(g.events == copy.events and Save.capture(g) == Save.capture(copy), "Replay 600 ticks in fog")
+	for i in 100:
+		g.update(0.5)
+		if u.order.type != "attack":
+			break
+	_check(u.order.type == "guard" and u.order.pos == site.pos and not s.scouted.has(site.id),
+			"Guard an empty site only after confirming the loss")
+
+	g = Game.new({"rival_size": "small"})
+	s = g.rival
+	var ai: Commander = s.commander
+	var st := ai.state
+	var gun := g.spawn(s, "siege", st.plan.apron)
+	g.refresh(s, true)
+	g.player.declare_war()
+	st.wave = [gun.id]
+	st.initial = 1
+	st.target = g.player.hq
+	s.scouted[st.target] = g.find(st.target).duplicate(true)
+	g.update(2)
+	_check(gun.moving and gun.order.target == st.target, "Reissue a stalled column member's order")
