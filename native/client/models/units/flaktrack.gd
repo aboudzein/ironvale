@@ -1,6 +1,9 @@
 extends RefCounted
 ## Flak Track: a light tracked hull with a small open mount, whose two barrels point
 ## at the sky. An ordinary vehicle of three parts, so ranks.gd drives it like a Tank.
+const Emblem = preload("res://client/models/emblem.gd")
+## The sign it carries, so that a test can hold it against what it shoots at.
+const SIGN := &"aircraft"
 const Forge = preload("res://client/models/forge.gd")
 const Gear = preload("res://client/models/running_gear.gd")
 const Vehicles = preload("res://client/models/vehicles.gd")
@@ -86,15 +89,16 @@ class Kit extends Vehicles:
 			lamp(Vector3(NOSE + 0.004, BED + 0.012, s * 0.094), 0.013)
 			box(Vector3(NOSE - 0.030, BED + 0.006, s * 0.160), Vector3(0.052, 0.022, 0.036), shade, 0.004)
 		box(Vector3(NOSE - 0.002, BED - 0.006, 0), Vector3(0.016, 0.014, 0.250), SOOT, 0.003)
-		_hatch(Vector3(0.140, BED + 0.107, -0.050), 0.030, 0)
-		_marks(Vector3(0.158, BED + 0.1085, 0.062), Basis.IDENTITY, 0.95)
+		# The sign of all air defense covers the roof, its jet flying the way one drives.
+		Emblem.aircraft(self, Transform3D(Basis(Y, -PI * 0.5), Vector3((CAB + NOSE - 0.082) * 0.5, BED + 0.107, -0.046)), 0.071)
+		_marks(Vector3(0.126, BED + 0.1085, 0.078), Basis.IDENTITY, 0.95)
 		whip(Vector3(0.094, BED + 0.100, 0.108), 0.16)
 		if rank == 3:
 			# The third mark finds its targets by itself.
-			drum(Vector3(0.198, BED + 0.112, 0.0), 0.014, 0.018, SOOT, 8)
-			_move(Motion.SPIN, 1.6, Vector2(0.198, 0.0))
-			box(Vector3(0.198, BED + 0.136, 0.0), Vector3(0.012, 0.030, 0.088), coat, 0.004)
-			box(Vector3(0.205, BED + 0.136, 0.0), Vector3(0.003, 0.022, 0.078), SOOT)
+			drum(Vector3(0.198, BED + 0.112, 0.074), 0.014, 0.018, SOOT, 8)
+			_move(Motion.SPIN, 1.6, Vector2(0.198, 0.074))
+			box(Vector3(0.198, BED + 0.136, 0.074), Vector3(0.012, 0.030, 0.076), coat, 0.004)
+			box(Vector3(0.205, BED + 0.136, 0.074), Vector3(0.003, 0.022, 0.066), SOOT)
 			_still()
 
 

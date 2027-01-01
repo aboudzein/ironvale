@@ -1,0 +1,85 @@
+extends RefCounted
+## Signs that say what a weapon is for, painted large enough to read from above.
+## An aircraft inside a gun sight stands on everything that shoots at aircraft, and
+## on nothing else. A tank in profile stands on guns that only reach the ground.
+##
+## Every sign lies in the plane of `on`, whose Y looks out of the paint and whose -Z
+## is up. `kit` is the model being built, a building or a vehicle.
+##
+##   Emblem.aircraft(self, Transform3D(Basis.IDENTITY, roof), 0.07)
+##   Emblem.aircraft(self, Emblem.board(self, foot, 0.38, 0.38, accent), 0.16)
+
+## Yellow enough to be left alone by the Union, which paints over anything white.
+const CHALK := Color("f0e4b8", 0.93)
+const INK := Color("23262c", 0.93)
+## Layers of paint, far enough apart not to flicker at the far zoom.
+const COAT := 0.0022
+const SIDES := 24
+## Half a jet seen from above, its nose up. Each piece is convex, in parts of the radius.
+const JET: Array[Array] = [
+	[Vector2(0.0, 0.76), Vector2(0.085, 0.56), Vector2(0.13, 0.28), Vector2(0.13, -0.46), Vector2(0.07, -0.66), Vector2(0.0, -0.66)],
+	[Vector2(0.10, 0.30), Vector2(0.70, -0.16), Vector2(0.70, -0.36), Vector2(0.10, -0.20)],
+	[Vector2(0.06, -0.36), Vector2(0.36, -0.58), Vector2(0.36, -0.74), Vector2(0.06, -0.64)],
+]
+## A whole tank from the side, its gun to the right.
+const TANK: Array[Array] = [
+	[Vector2(-0.86, -0.10), Vector2(-0.94, -0.26), Vector2(-0.72, -0.56), Vector2(0.60, -0.56), Vector2(0.84, -0.26), Vector2(0.78, -0.10)],
+	[Vector2(-0.80, -0.04), Vector2(0.80, -0.04), Vector2(0.62, 0.14), Vector2(-0.76, 0.14)],
+	[Vector2(-0.50, 0.14), Vector2(0.26, 0.14), Vector2(0.16, 0.50), Vector2(-0.38, 0.50)],
+	[Vector2(0.18, 0.24), Vector2(1.04, 0.30), Vector2(1.04, 0.44), Vector2(0.18, 0.40)],
+]
+
+
+static func aircraft(kit, on: Transform3D, r: float) -> void:
+	_disc(kit, on, r * 1.02, INK, 1)
+	for i in SIDES:
+		var a := Vector2.from_angle(i * TAU / SIDES)
+		var b := Vector2.from_angle((i + 1) * TAU / SIDES)
+		_shape(kit, on, r, [a, b, b * 0.84, a * 0.84], CHALK, 2)
+	# Four marks of the sight reach in from the ring. They stop short of the jet.
+	for i in 4:
+		var way := Vector2.from_angle((i + 0.5) * PI * 0.5)
+		var side := way.orthogonal() * 0.055
+		_shape(kit, on, r, [way * 0.86 + side, way * 0.86 - side, way * 0.64 - side, way * 0.64 + side], CHALK, 2)
+	for piece in JET:
+		for s: float in [-1.0, 1.0]:
+			_shape(kit, on, r * 0.98, piece.map(func(p: Vector2) -> Vector2: return Vector2(p.x * s, p.y + 0.02)), CHALK, 3 if piece != JET[0] else 4)
+
+
+static func tank(kit, on: Transform3D, r: float) -> void:
+	for piece in TANK:
+		_shape(kit, on, r, piece, CHALK, 2)
+	# Wheels show dark in the tracks.
+	for i in 5:
+		_disc(kit, on.translated_local(Vector3((-0.60 + i * 0.27) * r, 0, 0.35 * r)), r * 0.085, INK, 3)
+
+
+## A plate that leans toward whoever looks at the base, on a low plinth. `foot` is the
+## middle of its lower edge, and the sign goes where the returned transform says.
+static func board(kit, foot: Vector3, wide: float, high: float, frame: Color, turn := Basis.IDENTITY, lean := 0.76) -> Transform3D:
+	var slope := turn * Basis(Vector3.RIGHT, lean)
+	var middle := foot + slope * Vector3(0, 0, -high * 0.5)
+	kit.box(middle, Vector3(wide, 0.026, high), frame, 0.012, slope)
+	kit.box(middle + slope.y * 0.014, Vector3(wide - 0.030, 0.006, high - 0.030), INK, 0.010, slope)
+	# Two struts carry it from behind.
+	for s: float in [-1.0, 1.0]:
+		var top := foot + slope * Vector3(s * wide * 0.34, -0.012, -high * 0.86)
+		kit.bar(Vector3(top.x, 0.0, top.z) + turn * Vector3(0, foot.y, -0.01), top, 0.024, INK)
+	return Transform3D(slope, middle + slope.y * 0.017)
+
+
+static func _disc(kit, on: Transform3D, r: float, color: Color, coat: int) -> void:
+	var ring := []
+	for i in SIDES if r > 0.03 else 10:
+		ring.append(Vector2.from_angle(i * TAU / (SIDES if r > 0.03 else 10)))
+	_shape(kit, on, r, ring, color, coat)
+
+
+static func _shape(kit, on: Transform3D, r: float, outline: Array, color: Color, coat: int) -> void:
+	var points := PackedVector3Array()
+	for p: Vector2 in outline:
+		points.append(on * Vector3(p.x * r, coat * COAT, -p.y * r))
+	# _face() looks along the normal of (c - a) x (b - a).
+	if (points[2] - points[0]).cross(points[1] - points[0]).dot(on.basis.y) < 0.0:
+		points.reverse()
+	kit._face(points, color)
