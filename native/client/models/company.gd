@@ -27,6 +27,9 @@ const TELL := """	vec4 gait = texelFetch(table, ivec2(4, line), 0);
 static var _table: Table
 static var _armies := {}
 static var _coats := {}
+# One shader for all materials that only differ in their numbers. Each shader object is
+# compiled by itself, even if another one says the same.
+static var _shaders := {}
 static var _dressings := {}
 
 var _army: Army
@@ -91,9 +94,12 @@ static func shared(paint: ShaderMaterial) -> ShaderMaterial:
 			if not row.begins_with("instance uniform"):
 				kept.append(row)
 		var twin: ShaderMaterial = paint.duplicate()
-		twin.shader = Shader.new()
-		twin.shader.code = "\n".join(kept).replace("void vertex() {\n",
+		var code := "\n".join(kept).replace("void vertex() {\n",
 			"uniform sampler2D table : filter_nearest, repeat_disable;\n\nvoid vertex() {\n" + PLACE + (TELL if "gait" in paint.shader.code else ""))
+		if not _shaders.has(code):
+			_shaders[code] = Shader.new()
+			_shaders[code].code = code
+		twin.shader = _shaders[code]
 		twin.set_shader_parameter(&"table", _table.texture)
 		_coats[paint] = twin
 	return _coats[paint]

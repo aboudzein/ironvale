@@ -39,6 +39,7 @@ void vertex() {
 	panel = texelFetch(shapes, at + ivec2(4, 0), 0);
 """
 
+static var _shader: Shader
 var _paint: ShaderMaterial
 var _image: Image
 var _shapes: ImageTexture
@@ -169,7 +170,10 @@ func _prepare(enamel: ShaderMaterial) -> void:
 	_image = Image.create_empty(CORNERS * TEXELS, PATCHES, false, Image.FORMAT_RGBAF)
 	_shapes = ImageTexture.create_from_image(_image)
 	_paint = enamel.duplicate()
-	_paint.shader = Shader.new()
-	_paint.shader.code = enamel.shader.code.replace("void vertex() {\n	panel = CUSTOM0;\n", READS)
+	# The next match has its own shapes, and the same shader.
+	if _shader == null:
+		_shader = Shader.new()
+		_shader.code = enamel.shader.code.replace("void vertex() {\n	panel = CUSTOM0;\n", READS)
+	_paint.shader = _shader
 	_paint.set_shader_parameter("shapes", _shapes)
 	material_override = _paint
