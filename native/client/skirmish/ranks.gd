@@ -372,7 +372,7 @@ func _visit(actor: Actor, unit: Dictionary, clock: float, dt: float) -> void:
 	if unit.inside:
 		_duck(actor, unit, clock)
 		return
-	if not Eyes.see(_game, unit):
+	if not actor.own and not Eyes.see(_game, unit):
 		_dismiss(actor)
 		_actors.erase(unit.id)
 		_moved_on = true
