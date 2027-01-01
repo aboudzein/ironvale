@@ -37,7 +37,6 @@ const SKIP_FOOT := Vector3(-0.50, 0.17, 0.40)
 const SKIP_HEAD := Vector3(-0.02, 1.27, -0.12)
 
 static var _palette := {}
-static var _repainted := {}
 
 
 func _init(level := 1) -> void:
@@ -121,7 +120,8 @@ static func _is_team(color: Color) -> bool:
 static func repaint(mesh: ArrayMesh) -> ArrayMesh:
 	if mesh.surface_get_material(0) != _material:
 		return mesh
-	if not _repainted.has(mesh):
+	# Let the source own its finish so temporary meshes can both disappear.
+	if not mesh.has_meta(&"_union_finish"):
 		var arrays := mesh.surface_get_arrays(0)
 		var colors: PackedColorArray = arrays[Mesh.ARRAY_COLOR]
 		var coats: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV2]
@@ -148,8 +148,8 @@ static func repaint(mesh: ArrayMesh) -> ArrayMesh:
 		copy.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {},
 			Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
 		copy.surface_set_material(0, _material)
-		_repainted[mesh] = copy
-	return _repainted[mesh]
+		mesh.set_meta(&"_union_finish", copy)
+	return mesh.get_meta(&"_union_finish")
 
 
 ## Union insignia on any flat surface. Up is local -Z.

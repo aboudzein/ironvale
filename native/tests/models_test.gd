@@ -93,7 +93,23 @@ func _harvester(tier: int) -> void:
 	other.free()
 
 
+func _repaint() -> void:
+	const Forge = preload("res://client/models/forge.gd")
+	const Union = preload("res://client/models/cinder_forge.gd")
+	var piece := Forge.new(Union.CRIMSON)
+	piece.box(Vector3.ZERO, Vector3.ONE, Color.WHITE)
+	var stock := piece.finish()
+	var painted := Union.repaint(stock)
+	_check(painted != stock and Union.repaint(stock) == painted, "Reuse the Union finish on a shared mesh")
+	var original: WeakRef = weakref(stock)
+	var copy: WeakRef = weakref(painted)
+	stock = null
+	painted = null
+	_check(not original.get_ref() and not copy.get_ref(), "Repainting must not keep a temporary mesh or its copy alive")
+
+
 func _initialize() -> void:
+	_repaint()
 	for tier in range(1, 4):
 		_harvester(tier)
 		for kind in ["radar", "shield", "barrage", "gatling", "mortar"]:
