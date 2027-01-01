@@ -1,4 +1,5 @@
 extends "res://tests/skirmish_sea_test.gd"
+const Stage = preload("res://tests/support/stage.gd")
 const P := Vector2(2060, 2160)
 
 
@@ -14,6 +15,8 @@ func _initialize() -> void:
 	_priority()
 	_beach()
 	_blackout()
+	_approach()
+	_spotter()
 	print("Sea combat: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
 
@@ -268,3 +271,55 @@ func _priority() -> void:
 	s.declare_war()
 	check(rig.armor == "ship" and not s.attack([guns[1].id], rig.id) and s.in_reach(guns[1].id) == rig.id,
 			"A designated rig remains a valid hull target")
+
+
+func _approach() -> void:
+	for far in [660, 1200]:
+		for inland in [60, 160]:
+			var stage := Stage.new("kestrel-sound")
+			var shore := Terrain.shore(Terrain.START[0])
+			stage.middle = shore.pos
+			var axis: Vector2 = shore.normal / Terrain.GROUND
+			stage.put("player", "hq", 0, 4200)
+			stage.put("rival", "hq", 0, -900)
+			var site := stage.put("rival", "power", -axis.x * inland, -axis.y * inland)
+			var ship := stage.unit("player", "frigate", axis.x * far, axis.y * far)
+			stage.open(true)
+			var g := stage.game
+			g.player.intel.remember(g.player, site)
+			check(not g.player.detected(site.pos) and not g.player.attack([ship.id], site.id), "Order a lone frigate")
+			g.update(12)
+			check(site.hp < site.max_hp and not ship.moving and not ship.why and g.player.in_reach(ship.id) == site.id,
+					"Spot a site %d inland from %d offshore" % [inland, far])
+
+
+func _spotter() -> void:
+	var g := Game.new({"seed": 2, "commander": false})
+	var s := g.rival
+	s.researched.append("barrels")
+	var hq := g.find(g.player.hq)
+	var shore := Terrain.shore(hq.pos)
+	var ship := g.spawn(s, "frigate", shore.pos + shore.normal * 1200 / Terrain.GROUND)
+	g.refresh(s, true)
+	s.intel.remember(s, hq)
+	s.declare_war()
+	check(not s.attack([ship.id], hq.id), "Designate a distant headquarters")
+	g.update(4)
+	var copy := Save.restore(Save.capture(g))
+	check(ship.moving and copy != null, "Save a frigate closing for sight")
+	if not copy:
+		return
+	g.update(16)
+	copy.update(16)
+	check(not ship.moving and ship.why == Game.Movement.SPOTTER and s.in_reach(ship.id) != hq.id
+			and hq.hp == hq.max_hp and Save.capture(copy) == Save.capture(g), "Wait at the bank and explain the missing spotter")
+	var scout := g.spawn(s, "scout", hq.pos + Vector2.UP * 420)
+	g.refresh(s, true)
+	g.events.clear()
+	g.update(4.1)
+	check(not ship.why and s.in_reach(ship.id) == hq.id and g.events.any(func(e): return e.type == "shot" and e.id == ship.id and e.target == hq.id),
+			"A scout ashore starts the bombardment without another attack order")
+	g.remove(scout)
+	g.refresh(s, true)
+	g.update(1)
+	check(ship.why == Game.Movement.SPOTTER and s.in_reach(ship.id) != hq.id, "Explain a lost spotter again")

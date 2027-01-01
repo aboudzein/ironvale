@@ -202,8 +202,11 @@ static func far(u: Dictionary) -> bool:
 static func reach(c, u: Dictionary) -> String:
 	if not far(u):
 		return ""
-	var target: Dictionary = c.target(c.side.in_reach(u.id))
-	return Rulebook.name(target.kind) if target.has("kind") else ""
+	var id: int = c.side.in_reach(u.id)
+	if not id:
+		return ""
+	var target: Dictionary = c.target(id)
+	return Rulebook.name(target.kind) if target.has("kind") else "Radar contact"
 
 
 static func _target(c, r: Rect2, u: Dictionary) -> void:

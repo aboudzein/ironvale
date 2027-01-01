@@ -513,20 +513,30 @@ func open_sea(pos: Vector2) -> bool:
 
 # A gun can reach across the beach even when its target is on a different
 # grid. Pick one reachable firing position before asking AStar for a route.
-func firing_path(origin: Vector2, goal: Vector2, reach: float) -> Array:
-	if Terrain.distance(origin, goal) <= reach:
-		return [origin]
-	var direction := ((origin - goal) * Terrain.GROUND).normalized()
-	var near := goal + direction * reach / Terrain.GROUND
-	if _open(near) and _visible(origin, near):
-		return [near]
+func firing_path(origin: Vector2, goal: Vector2, reach: float, close_in := false) -> Array:
+	if not close_in:
+		if Terrain.distance(origin, goal) <= reach:
+			return [origin]
+		var direction := ((origin - goal) * Terrain.GROUND).normalized()
+		var near := goal + direction * reach / Terrain.GROUND
+		if _open(near) and _visible(origin, near):
+			return [near]
+	elif not Terrain.water(goal):
+		# A frigate without a spotter can go right up to the bank.
+		# The nearest point often falls between navigation cells.
+		var bank := Terrain.shore(goal)
+		var edge: Vector2 = bank.pos + bank.normal * (_radius + 0.5) / Terrain.GROUND
+		if Terrain.distance(edge, goal) <= reach and _open(edge):
+			var coast := route(origin, edge)
+			if coast:
+				return coast
 	var first := super._anchor(origin)
 	if first == INVALID:
 		return []
 	var center := Vector2i(goal / CELL)
 	var extent := ceili(reach / CELL.x) + 1
-	var best := INF
-	var point := Vector2.INF
+	var best := Terrain.distance(origin, goal) if close_in else INF
+	var point := origin if close_in and best <= reach else Vector2.INF
 	for y in range(maxi(0, center.y - extent), mini(_bounds.size.y, center.y + extent + 1)):
 		for x in range(maxi(0, center.x - extent), mini(_bounds.size.x, center.x + extent + 1)):
 			var cell := Vector2i(x, y)
@@ -535,7 +545,7 @@ func firing_path(origin: Vector2, goal: Vector2, reach: float) -> Array:
 			var p := _grid.get_point_position(cell)
 			if Terrain.distance(p, goal) > reach:
 				continue
-			var d := Terrain.distance(p, origin)
+			var d := Terrain.distance(p, goal if close_in else origin)
 			if d < best and _regions.connected(_grid, first, cell):
 				point = p
 				best = d

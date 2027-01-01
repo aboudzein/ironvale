@@ -6,6 +6,7 @@ const Terrain = preload("res://game/terrain.gd")
 const Rules = preload("res://game/rules.gd")
 const UNREACHABLE := "Cannot reach that target"
 const LEASH := 250.0
+const SPOTTER := "Needs somebody who sees the target"
 
 
 static func follow(u: Dictionary, path: Array) -> void:
@@ -94,7 +95,7 @@ static func order(g, side, ids: Array, type: String, pos: Vector2, target := 0, 
 		u.post = u.destination if u.moving else u.pos
 		u.order = {"type": type, "target": target, "pos": u.pos if type == "hold" else pos}
 		if u.layer == "sea":
-			u.why = ""
+			u.why = plan.get("why", "")
 			if type == "patrol":
 				u.order.pos = u.post
 				u.order.to = plan.to
@@ -147,6 +148,17 @@ static func assault(g, u: Dictionary, target: Dictionary, planners := {}, groupe
 	var reach: float = u.range - 2.0
 	if u.layer == "sea" or target.get("armor") == "ship":
 		var firing: Routes = g.planner(u.owner, u.radius, 0, u.layer == "sea")
+		if u.kind == "frigate" and not g.side(u.owner).detected(target.pos):
+			# Stop on the first visible tick. Aim beyond the target's fog
+			# cell so that a rounded sight boundary cannot strand the ship.
+			var near := firing.firing_path(u.pos, target.pos, u.sight - 40)
+			if not near:
+				near = firing.firing_path(u.pos, target.pos, reach, true)
+			if not near:
+				return {}
+			if near.back().is_equal_approx(u.pos):
+				return {"path": [], "breach": 0, "why": SPOTTER}
+			return {"path": near, "breach": 0}
 		var leg := firing.firing_path(u.pos, target.pos, reach)
 		if not leg:
 			return {}
@@ -189,10 +201,15 @@ static func step(g, u: Dictionary, breaches: Dictionary) -> void:
 			var post: Vector2 = u.order.pos
 			stop(u)
 			order(g, side, [u.id], "guard", post)
-		elif invalid or _replan(g, u, target, changed):
+		elif u.kind == "frigate" and Terrain.distance(u.pos, target.pos) <= u.range and side.detected(target.pos):
+			if u.moving:
+				follow(u, [])
+			u.order.pos = target.pos
+			u.why = ""
+		elif invalid or _replan(g, u, target, changed) or (u.kind == "frigate" and not u.moving and (not u.why or changed)):
 			var plan := assault(g, u, target, breaches)
 			if u.layer == "sea":
-				u.why = "" if plan else "Out of reach from the water"
+				u.why = plan.get("why", "") if plan else "Out of reach from the water"
 			u.order.pos = target.pos
 			u.breach = plan.get("breach", 0)
 			follow(u, plan.get("path", []))

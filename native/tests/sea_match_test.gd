@@ -26,7 +26,8 @@ class Fleet extends Scripted:
 				if b.kind == "hq":
 					goal = b.id
 		if goal and not returned and s.vanguard:
-			returned = not s.move([s.vanguard], home)
+			# Keep the original land scout ashore to direct naval fire.
+			returned = not s.guard([s.vanguard], objective + Vector2.UP * 675 / Terrain.GROUND)
 		var yard := {}
 		var lab := {}
 		for b in s.buildings:
@@ -35,13 +36,6 @@ class Fleet extends Scripted:
 			elif b.kind == "lab":
 				lab = b
 		if not s.builders_used:
-			# The returning scout charted a radar site covering the
-			# headquarters. Long-range fire needs a current contact.
-			if goal and not s.detected(objective) and s.credits >= Buildings.price("radar"):
-				for i in 32:
-					var p := objective + Vector2.from_angle(TAU * i / 32) * 1750 / Terrain.GROUND
-					if not s.place("radar", p):
-						return
 			if plan:
 				_build(s, home)
 			elif not yard:
