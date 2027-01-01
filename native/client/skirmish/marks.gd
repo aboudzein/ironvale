@@ -18,6 +18,7 @@ extends Node2D
 ##   intent     what a right click would do here: move, attack, guard, mend, repair,
 ##              capture, enter, rally, or "" when it would do nothing
 ##   hint       a line of help for the current mode, or ""
+##   aim        "hack" while a target is being chosen for    hack    {"hacker": its id, "op": what it will do}
 const Arsenal = preload("res://client/models/arsenal.gd")
 const Camera = preload("res://client/input/camera.gd")
 const Combat = preload("res://game/combat.gd")
@@ -49,6 +50,9 @@ const NOWHERE := Vector2(-1, -1)
 ## close from here on.
 const INTRUDER := Color("ff4a35")
 const CLOSE := 0.66
+const FAR := "Out of reach"
+## Targets asked about on one frame, once all of them have an answer.
+const ASKED := 8
 
 var _game
 var _camera: Camera
@@ -61,12 +65,16 @@ var _pings: Array[Dictionary] = []
 var _notes: Array[Dictionary] = []
 # Where the next sign over a building in somebody's hands goes, by its id.
 var _tops := {}
+# The answers to "can this be hacked", for one hacker and one operation.
+var _answers := {}
+var _question := []
+var _turn := 0
 
 
 static func blank() -> Dictionary:
 	return {"selected": [], "hover": 0, "pointer": NOWHERE, "marquee": Rect2(), "placing": "", "angle": 0.0,
 		"from": NOWHERE, "valid": false, "issue": "", "targeting": false, "planning": false, "rallying": false,
-		"intent": "", "hint": ""}
+		"intent": "", "hint": "", "aim": ""}
 
 
 func setup(game, camera: Camera, field) -> void:
@@ -111,6 +119,7 @@ func present(view: Dictionary, events: Array, clock: float) -> void:
 					_note(event.pos, "+%d" % event.amount if event.way == "sell" else "+%d alloy" % event.alloy, GOLD if event.way == "sell" else GREEN)
 	_pings = _pings.filter(func(ping: Dictionary) -> bool: return clock - ping.start < PING)
 	_notes = _notes.filter(func(note: Dictionary) -> bool: return clock - note.start < 1.5)
+	_ask()
 	queue_redraw()
 
 
@@ -133,6 +142,7 @@ func _draw() -> void:
 	for note in _notes:
 		Effects._label(self, _camera.to_screen(note.pos, 0.4), (_clock - note.start) / 1.5, note.text, note.tint)
 	if open:
+		_finder()
 		_placement()
 	_alerts()
 	var box: Rect2 = _view.marquee
@@ -542,6 +552,64 @@ func _guest(guest, own: bool, at: Vector2, size: float) -> void:
 	var sign: String = guest.op if (inside or own) and guest.op != "" else "breach"
 	var ink := Color(tint, 1.0 if inside else 0.72) if own or not inside else Color("2a0805")
 	Glyphs.stroke(self, sign, at, r * 0.62, ink)
+
+
+## Every building the operation in hand works on, as far as the player knows of it.
+func _finder() -> void:
+	if _question.is_empty():
+		return
+	var plan: Dictionary = _view.hack
+	var hacker := {}
+	for own: Dictionary in _game.player.hackers:
+		if own.id == plan.hacker:
+			hacker = own
+	if not hacker.is_empty():
+		var seat: Dictionary = _game.find(hacker.unit if hacker.unit else hacker.seat)
+		if not seat.is_empty():
+			_ring(_spot(seat), seat.hack_reach if hacker.unit else seat.stats.reach, CYAN, 0.0, true)
+	for id: int in _answers:
+		var issue: String = _answers[id]
+		var record := _record(id)
+		var held: bool = _view.hover == id
+		if record.is_empty() or (issue not in ["", FAR] and not held):
+			continue
+		var at := _camera.to_screen(record.pos, _roof(record) + 0.1)
+		if not _on_field(at, 120.0):
+			continue
+		if issue == "":
+			_brackets(record, Color.WHITE if held else CYAN, true)
+			Glyphs.badge(self, plan.op, at - Vector2(0, (52.0 if held else 17.0) + 2.5 * sin(_clock * 4.0)), 26.0 if held else 22.0, Color.WHITE if held else CYAN)
+		else:
+			_brackets(record, Color(MUTED, 0.45), false)
+			if held:
+				_plate(at - Vector2(0, 40), issue, AMBER)
+
+
+## The rules say what can be done. A new question is put for every building at once.
+## After that a few are asked again on each frame, because reach and reports change.
+func _ask() -> void:
+	var plan: Variant = _view.get("hack")
+	if _view.get("aim", "") != "hack" or not plan is Dictionary or plan.is_empty():
+		_answers.clear()
+		_question = []
+		return
+	var question := [plan.hacker, plan.op]
+	var known: Array = _game.scouted.keys()
+	var all: bool = question != _question
+	if all:
+		_question = question
+		_answers.clear()
+	for id: int in _answers.keys():
+		if not _game.scouted.has(id):
+			_answers.erase(id)
+	for id: int in known:
+		if all or not _answers.has(id):
+			_answers[id] = _game.player.hackable(plan.hacker, plan.op, id)
+	if all:
+		return
+	for i in mini(ASKED, known.size()):
+		_turn = (_turn + 1) % known.size()
+		_answers[known[_turn]] = _game.player.hackable(plan.hacker, plan.op, known[_turn])
 
 
 ## Classic health bar in notches. It flashes white on a hit.
