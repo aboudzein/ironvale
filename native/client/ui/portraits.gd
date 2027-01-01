@@ -119,10 +119,8 @@ func _pose(subject: Array) -> Node3D:
 	if turret and not model.has_meta("file"):
 		turret.rotation.y = PI
 	elif model.has_meta("file"):
-		Library.animate(model, 1.0, POSE)
-		var file: GDScript = model.get_meta("file")
-		if file.has_method("portrait"):
-			file.portrait(model)
+		# A building that hides what it is for has a pose of its own, called CARD.
+		Library.animate(model, 1.0, POSE.merged(model.get_meta("file").get_script_constant_map().get("CARD", {}), true))
 	return model
 
 

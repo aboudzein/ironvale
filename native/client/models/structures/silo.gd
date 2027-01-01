@@ -21,6 +21,8 @@ const HEIGHT := [0.56, 0.58, 1.40]
 ## The Union's flag stands on the landward corner, away from the lamps and the arm.
 const MAST := [Vector3(0.610, 0.10, -0.590), 1.00, Vector2(0.42, 0.25)]
 const CONTACT := 0.98
+## Its pose on a card, where shut doors would say nothing.
+const CARD := {"working": true, "progress": 1.0, "doors": 1.0, "rise": 0.86}
 const LOOSE := ["Missile", "Lift", "Arm"]
 const GROUND := 0.124
 ## Where the tail of the missile stands when it is ready.
@@ -136,11 +138,6 @@ static func animate(model: Node3D, time: float, state: Dictionary) -> void:
 ## Without power the fans stand, and no lamp is waiting to come on.
 static func rests(state: Dictionary) -> bool:
 	return not state.get("working", false) and state.get("doors", 0.0) <= 0.0
-
-
-## A card shows what it is all about.
-static func portrait(model: Node3D) -> void:
-	animate(model, 0.1, {"working": true, "progress": 1.0, "doors": 1.0, "rise": 0.86})
 
 
 static func _vent(s: float) -> Vector3:
@@ -330,7 +327,7 @@ func _lift() -> void:
 		# Clamps that hold it by the skirt, between its fins.
 		var turn := Basis(Y, i * TAU / 4)
 		box(turn.z * 0.122 + Y * 0.024, Vector3(0.040, 0.052, 0.036), HAZARD, 0.006, turn)
-	tube(Y * -0.90, Y * -0.03, 0.070, STEEL, 12)
+	tube(Y * -0.300, Y * -0.030, 0.070, STEEL, 12)
 
 
 ## Bright above and dark below.
