@@ -1,0 +1,55 @@
+extends SceneTree
+const Game = preload("res://game/skirmish/skirmish.gd")
+const Fog = preload("res://game/skirmish/fog.gd")
+const Commander = preload("res://game/skirmish/commander/commander.gd")
+var passed := 0
+var failed := 0
+
+
+func _check(ok: bool, label: String) -> void:
+	if ok:
+		passed += 1
+	else:
+		failed += 1
+		push_error(label)
+
+
+func _initialize() -> void:
+	_announcements()
+	print("Union signals: %d passed, %d failed" % [passed, failed])
+	quit(1 if failed else 0)
+
+
+func _announcements() -> void:
+	for i in 20:
+		var g := Game.new({"seed": i, "rival_size": "small", "style": Commander.STYLES[i % 3]})
+		var s := g.rival
+		var ai: Commander = s.commander
+		_check(ai.next_attack().is_empty(), "No target under fog")
+		var b: Dictionary = g.player.buildings[i % 5]
+		Fog.remember(s, b)
+		for j in 2 + i % 4:
+			g.spawn(s, "siege", ai.state.plan.apron)
+		g.spawn(s, "tank", ai.state.plan.apron)
+		g.spawn(s, "engineer", ai.state.plan.apron)
+		ai._field(g, s)
+		var reading := ai.next_attack()
+		g.player.declare_war()
+		ai._field(g, s)
+		while ai.state.messengers:
+			ai._dispatch(s)
+		var sent := s.units.filter(func(u): return u.order.type == "attack" and u.order.target == b.id)
+		_check(sent.size() == 4 + i % 4 and reading == {"size": sent.size(), "target": b.id,
+			"pos": b.pos, "in": -1}, "Announced force matches dispatched orders %d" % i)
+		reading["in"] = 0
+		_check(ai.next_attack() == reading, "Attack underway")
+		if i == 0:
+			s.scouted.erase(b.id)
+			var other: Dictionary = g.player.buildings[3]
+			Fog.remember(s, other)
+			ai._field(g, s)
+			_check(ai.next_attack() == {"size": sent.size(), "target": other.id, "pos": other.pos, "in": 0}
+					and ai.state.messengers.all(func(order): return order.target == other.id), "Publish the changed orders immediately")
+			s.scouted.clear()
+			ai._field(g, s)
+			_check(ai.next_attack().is_empty(), "Withdraw the reading with the column")

@@ -35,6 +35,7 @@ suites=(
   skirmish_releases
   skirmish_slots
   union
+  union_signals
   spacing
   vision
   targeting

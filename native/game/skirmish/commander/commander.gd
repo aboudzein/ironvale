@@ -46,6 +46,10 @@ func restore(data: Dictionary) -> bool:
 	if not plan.get("regrouped", false) is bool or not data.get("hook", false) is bool \
 			or not plan.get("switched", false) is bool or not data.get("guarded", false) is bool:
 		return false
+	if not data.get("expected", 0) is int or data.get("expected", 0) < 0:
+		return false
+	if data.has("aim") and (not data.aim is Vector2 or not Terrain.inside(data.aim)):
+		return false
 	if not data.get("cut_off", false) is bool:
 		return false
 	if plan.has("battery") and (not plan.battery is Vector2 or not Terrain.inside(plan.battery)):
@@ -95,7 +99,12 @@ func intent() -> String:
 
 
 func next_attack() -> Dictionary:
-	return {"size": state.wave.size() if state.wave else state.need + state.escort, "target": state.target}
+	if not state.target or not state.has("aim") or (not state.wave and not state.get("expected")):
+		return {}
+	# The truce, production and refits have no fixed end. Once dispatched,
+	# count the actual column, including changes made during the march.
+	return {"size": state.wave.size() if state.wave else state.expected,
+		"target": state.target, "pos": state.aim, "in": 0 if state.wave else -1}
 
 
 func prepare(g, s) -> void:
@@ -348,6 +357,7 @@ func _target(s, strength: int) -> int:
 
 
 func _field(g, s) -> void:
+	state.expected = 0
 	var hq: Dictionary = g.find(s.hq)
 	var available := []
 	var siege := []
@@ -431,6 +441,8 @@ func _field(g, s) -> void:
 	if not state.target:
 		state.reason = "Scout likely headquarters sites"
 		return
+	state.aim = s.scouted[state.target].pos
+	state.expected = maxi(state.need, siege.size()) + state.escort
 	state.reason = "Gather siege vehicles to break " + (state.counter if state.counter else "the perimeter")
 	if late:
 		state.reason = "Reserve crew and upgrade siege vehicles for a two-sided assault"
@@ -442,6 +454,7 @@ func _field(g, s) -> void:
 			return
 	if Siege.committed(s, state):
 		s.orders.change("auto/retreat/0")
+	state.expected = 0
 	state.wave = siege
 	state.cause = ""
 	state.last_positions.clear()
@@ -507,10 +520,16 @@ func _approach(g, s, target: Vector2) -> Vector2:
 
 func _fight(g, s, scouts: Array) -> void:
 	if not s.scouted.has(state.target):
+		state.messengers = state.messengers.filter(func(order):
+			return not order.ids.any(func(id): return id in state.wave))
+		state.erase("wings")
+		state.commit = 0
 		state.forming = false
 		state.target = _target(s, state.wave.size())
 		if state.target:
 			_send(state.wave, state.target, s.scouted[state.target].pos)
+	if state.target:
+		state.aim = s.scouted[state.target].pos
 	var battered: bool = state.wave.size() * 3 < state.initial
 	if state.target and s.scouted[state.target].hp < 1200:
 		battered = false
