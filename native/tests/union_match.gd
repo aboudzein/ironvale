@@ -210,6 +210,7 @@ func _geometry(g: Game) -> void:
 		print("BASE ", s.id, " ", home, " open=", open, " ore=", roundi(Terrain.distance(g.find(t.home).pos, t.ore)),
 			" haul=", roundi(Routes.length_from(t.dock, t.rig.path)), " approach=", roundi(Routes.length_from(apron, path)))
 
+
 func _wait_us(sched: FileAccess) -> int:
 	if not sched:
 		return 0

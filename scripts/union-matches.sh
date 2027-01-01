@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Single match: scripts/union-matches.sh highland-reach medium 3 shadow rush
 # No arguments: ten ranked games per map plus three player openings per size.
+# For a fresh comparison keep the original pairing order and vary only seeds.
+# FIRST_SEED=21 RANKED_ONLY=1 TIMING=1 scripts/union-matches.sh
+# SWAP=1 RANKED_ONLY=1 scripts/union-matches.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
 if [[ $# -gt 0 ]]; then
@@ -19,23 +22,29 @@ styles=(armor air shadow)
 opponents=(air shadow air shadow armor armor shadow armor armor air)
 matches=()
 for map in highland-reach twin-lakes foundry-plains; do
-  for seed in {1..10}; do
-    union=${styles[$(((seed-1)%3))]}
-    opponent=${opponents[$((seed-1))]}
+  for round in {1..10}; do
+    seed=$((${FIRST_SEED:-1} + round - 1))
+    union=${styles[$(((round-1)%3))]}
+    opponent=${opponents[$((round-1))]}
     size=medium
-    if ((seed % 2 == 0)); then size=large; fi
+    if ((round % 2 == 0)); then size=large; fi
     matches+=("$map $size $seed $union $opponent")
   done
 done
-for size in small medium large; do
-  for opening in idle rush builder; do
-    matches+=("highland-reach $size 42 armor $opening")
+if [[ ${RANKED_ONLY:-0} != 1 ]]; then
+  for size in small medium large; do
+    for opening in idle rush builder; do
+      matches+=("highland-reach $size 42 armor $opening")
+    done
   done
-done
+fi
 export logs
 printf '%s\n' "${matches[@]}" | xargs -P "${JOBS:-4}" -n 5 bash -c '
   file="$logs/$1-$2-$3-$4-$5.log"
-  scripts/union-matches.sh "$@" > "$file" 2>&1
+  flags=()
+  if [[ ${TIMING:-0} == 1 ]]; then flags+=(time); fi
+  if [[ ${SWAP:-0} == 1 ]]; then flags+=(swap); fi
+  scripts/union-matches.sh "$@" "${flags[@]}" > "$file" 2>&1
   result=$?
   grep "^RESULT" "$file" || result=1
   if grep -q "ERROR:" "$file"; then result=1; fi
