@@ -367,8 +367,11 @@ func _geometry(g: Game) -> void:
 				var offset := Vector2(x, y) * 100
 				if offset.length() <= 700 and not Terrain.blocked(home + offset / Terrain.GROUND, 82):
 					open += 1
-		var t: Dictionary = s.trucks[0]
 		var path := routes.route(apron, foe.pos)
+		if not s.trucks:
+			print("BASE ", s.id, " ", home, " open=", open, " approach=", roundi(Routes.length_from(apron, path)))
+			continue
+		var t: Dictionary = s.trucks[0]
 		print("BASE ", s.id, " ", home, " open=", open, " ore=", roundi(Terrain.distance(g.find(t.home).pos, t.ore)),
 			" haul=", roundi(Routes.length_from(t.dock, t.rig.path)), " approach=", roundi(Routes.length_from(apron, path)))
 
