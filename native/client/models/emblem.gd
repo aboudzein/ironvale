@@ -1,7 +1,8 @@
 extends RefCounted
 ## Signs that say what a weapon is for, painted large enough to read from above.
 ## An aircraft inside a gun sight stands on everything that shoots at aircraft, and
-## on nothing else. A tank in profile stands on guns that only reach the ground.
+## on nothing else. A tank in profile stands on guns that only reach the ground, and a
+## ship on those that hit nothing but ships. An anchor marks the harbor.
 ##
 ## Every sign lies in the plane of `on`, whose Y looks out of the paint and whose -Z
 ## is up. `kit` is the model being built, a building or a vehicle.
@@ -30,6 +31,18 @@ const TANK: Array[Array] = [
 ]
 
 
+## A warship in profile, its bow to the right: hull, bridge, funnel, mast and gun.
+const SHIP: Array[Array] = [
+	[Vector2(-0.88, -0.02), Vector2(-0.74, -0.34), Vector2(0.66, -0.34), Vector2(0.98, 0.06)],
+	[Vector2(-0.34, -0.03), Vector2(0.28, 0.01), Vector2(0.20, 0.28), Vector2(-0.28, 0.28)],
+	[Vector2(-0.14, 0.28), Vector2(0.10, 0.28), Vector2(0.05, 0.46), Vector2(-0.10, 0.46)],
+	[Vector2(-0.045, 0.44), Vector2(0.035, 0.44), Vector2(0.025, 0.80), Vector2(-0.035, 0.80)],
+	[Vector2(-0.64, -0.03), Vector2(-0.44, -0.03), Vector2(-0.46, 0.18), Vector2(-0.62, 0.18)],
+	[Vector2(0.38, 0.00), Vector2(0.60, 0.02), Vector2(0.56, 0.16), Vector2(0.40, 0.16)],
+	[Vector2(0.50, 0.08), Vector2(0.88, 0.20), Vector2(0.86, 0.27), Vector2(0.48, 0.16)],
+]
+
+
 static func aircraft(kit, on: Transform3D, r: float) -> void:
 	_disc(kit, on, r * 1.02, INK, 1)
 	for i in SIDES:
@@ -52,6 +65,32 @@ static func tank(kit, on: Transform3D, r: float) -> void:
 	# Wheels show dark in the tracks.
 	for i in 5:
 		_disc(kit, on.translated_local(Vector3((-0.60 + i * 0.27) * r, 0, 0.35 * r)), r * 0.085, INK, 3)
+
+
+static func ship(kit, on: Transform3D, r: float) -> void:
+	for piece in SHIP:
+		_shape(kit, on, r, piece, CHALK, 2)
+	# Three waves under the keel.
+	for i in 3:
+		var x := (i - 1) * 0.56
+		for s: float in [-1.0, 1.0]:
+			_shape(kit, on, r, [Vector2(x + s * 0.30, -0.42), Vector2(x + s * 0.30, -0.52), Vector2(x, -0.62), Vector2(x, -0.52)], CHALK, 2)
+
+
+## An anchor, for whatever belongs to the harbor. It has no plate of its own.
+static func anchor(kit, on: Transform3D, r: float) -> void:
+	_shape(kit, on, r, [Vector2(-0.075, 0.52), Vector2(0.075, 0.52), Vector2(0.085, -0.74), Vector2(-0.085, -0.74)], CHALK, 2)
+	_shape(kit, on, r, [Vector2(-0.38, 0.40), Vector2(0.38, 0.40), Vector2(0.38, 0.26), Vector2(-0.38, 0.26)], CHALK, 3)
+	for i in 10:
+		var a := Vector2.from_angle(i * TAU / 10)
+		var b := Vector2.from_angle((i + 1) * TAU / 10)
+		_shape(kit, on, r, [a * 0.20 + Vector2(0, 0.70), b * 0.20 + Vector2(0, 0.70), b * 0.09 + Vector2(0, 0.70), a * 0.09 + Vector2(0, 0.70)], CHALK, 2)
+	for i in 8:
+		var a := Vector2.from_angle(PI * 1.06 + i * PI * 0.11)
+		var b := Vector2.from_angle(PI * 1.06 + (i + 1) * PI * 0.11)
+		_shape(kit, on, r, [a * 0.78, b * 0.78, b * 0.60, a * 0.60], CHALK, 3)
+	for s: float in [-1.0, 1.0]:
+		_shape(kit, on, r, [Vector2(s * 0.44, -0.06), Vector2(s * 0.94, -0.24), Vector2(s * 0.74, 0.26)], CHALK, 4)
 
 
 ## A plate that leans toward whoever looks at the base, on a low plinth. `foot` is the
