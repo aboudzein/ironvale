@@ -1,4 +1,5 @@
 extends RefCounted
+const Income = preload("income.gd")
 const MODES := ["hold", "sell", "buy", "auto"]
 
 
@@ -25,3 +26,29 @@ static func provision(g, b: Dictionary) -> void:
 		g.fleet._sync(t)
 		g.register(s, t, g.trucks, s.trucks)
 		b.freight.append(t.id)
+
+
+# Debit at loading, pay only at the delivery point. The manifest keeps
+# the agreed price even if the Terminal upgrades while a truck is away.
+static func load_goods(g, t: Dictionary, way: String) -> Dictionary:
+	var b: Dictionary = g.find(t.home)
+	var s = g.side(t.owner)
+	if way == "sell" and s.alloy >= b.stats.lot:
+		s.alloy -= b.stats.lot
+	elif way == "buy" and s.credits >= b.stats.buy:
+		s.credits -= b.stats.buy
+		s.flows.bought += b.stats.buy
+	else:
+		return {}
+	return {"id": b.id, "way": way, "amount": b.stats[way], "alloy": b.stats.lot}
+
+
+static func deliver(g, t: Dictionary, manifest: Dictionary) -> void:
+	var s = g.side(t.owner)
+	var data := manifest.duplicate()
+	data.pos = t.pos
+	if data.way == "sell":
+		s.flows.sold += data.amount
+		Income.pay(g, s, "trade", data.amount, 0, data)
+	else:
+		Income.pay(g, s, "trade", 0, data.alloy, data)

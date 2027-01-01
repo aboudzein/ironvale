@@ -16,6 +16,6 @@ static func pay(g, side, type: String, credits: int, alloy: int, data: Dictionar
 	side.per_minute = side.earned - side.history.front()
 	side.credits += credits
 	side.alloy += alloy
-	data.amount = credits
-	data.alloy = alloy
+	# A trade receipt also names the goods already paid at dispatch.
+	data.merge({"amount": credits, "alloy": alloy})
 	g.event(side, type, data)

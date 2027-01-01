@@ -2,6 +2,7 @@ extends SceneTree
 const Game = preload("res://game/skirmish/skirmish.gd")
 const Save = preload("res://game/skirmish/save.gd")
 const Terrain = preload("res://game/terrain.gd")
+const Trade = preload("res://game/skirmish/jobs/trade.gd")
 const Weapon = preload("res://game/skirmish/jobs/weapon.gd")
 const AT := Vector2(8000, 3700)
 var passed := 0
@@ -63,6 +64,21 @@ func _specialties() -> void:
 	var raw := Save.capture(g)
 	var copy := Save.restore(raw)
 	check(raw.version == 3 and copy != null and Save.capture(copy) == raw, "Save the project, trucks and orders")
+	var t := g.find(dock.freight[0])
+	var metal := s.alloy
+	var bank := s.credits
+	var sale := Trade.load_goods(g, t, "sell")
+	check(s.alloy == metal - 10 and s.credits == bank, "Debit alloy at dispatch")
+	Trade.deliver(g, t, sale)
+	check(s.flows.sold == 120 and s.credits == bank + 120, "Pay at the market")
+	var purchase := Trade.load_goods(g, t, "buy")
+	check(s.flows.bought == 160 and s.credits == bank - 40 and s.alloy == metal - 10, "Pay before collection")
+	Trade.deliver(g, t, purchase)
+	check(s.alloy == metal and g.events.back().type == "trade" and g.events.back().id == dock.id
+			and g.events.back().way == "buy" and g.events.back().amount == 160 and g.events.back().alloy == 10, "Delivery receipt")
+	Weapon.hit(g, t, t.hp, g.rival.hq)
+	Weapon.resolve(g)
+	check(dock.freight.size() == 1 and g.events.any(func(e): return e.type == "truck_lost" and e.kind == "freight"), "Lost freight")
 	var before := s.credits
 	check(s.abandon(lab.id) == "" and s.credits == before + 850 and not lab.project, "Refund only unfinished research")
 	if copy:
