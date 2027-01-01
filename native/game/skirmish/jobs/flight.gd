@@ -259,7 +259,7 @@ static func _engage(g, u: Dictionary, t: Dictionary, goal: Vector2) -> void:
 	if u.order.type in ["move", "guard"]:
 		at = goal + ((at - goal) * Terrain.GROUND).limit_length(Movement.LEASH) / Terrain.GROUND
 	_toward(g, u, at)
-	if t.armor == "air" or u.cooldown > 1e-9 or Terrain.distance(u.pos, t.pos) > u.range or not g.side(u.owner).sees(t.pos):
+	if t.armor == "air" or t.get("hidden", false) or u.cooldown > 1e-9 or Terrain.distance(u.pos, t.pos) > u.range or not g.side(u.owner).sees(t.pos):
 		return
 	u.aim = u.pos.angle_to_point(t.pos)
 	u.cooldown = u.interval

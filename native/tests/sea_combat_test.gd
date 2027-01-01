@@ -1,0 +1,211 @@
+extends "res://tests/skirmish_sea_test.gd"
+const P := Vector2(2060, 2160)
+
+
+func _initialize() -> void:
+	Terrain.use_map(Terrain.decode(Bay.data))
+	for owner in ["player", "rival"]:
+		_torpedo(owner)
+		_sonar(owner)
+		_battery(owner)
+		_air(owner)
+		_hackers(owner)
+	_beach()
+	_blackout()
+	print("Sea combat: %d passed, %d failed" % [passed, failed])
+	quit(1 if failed else 0)
+
+
+func _torpedo(owner: String) -> void:
+	var g := _bay()
+	var s := g.side(owner)
+	var foe := g.enemy(owner)
+	var sub := g.spawn(s, "submarine", P + Vector2(240, 0))
+	var rig := g.structure(foe, "offshore", P)
+	for team in g.sides:
+		g.refresh(team, true)
+	g._observe()
+	s.declare_war()
+	check(not s.attack([sub.id], rig.id), "Designate rig")
+	g.update(Game.TICK)
+	check(g.shots.size() == 1 and g.shots[0].pos == sub.pos and g.shots[0].flight == 1.0
+			and rig.hp == rig.max_hp and sub.shown == 360 and not sub.hidden, "A first shot leaves a visible trail and reveals its source")
+	g.update(0.5)
+	if not g.shots:
+		return
+	check(g.shots[0].pos == P + Vector2(120, 0), "Torpedo halfway")
+	var raw := Save.capture(g)
+	var copy := Save.restore(raw)
+	check(copy != null and raw == Save.capture(copy), "Save torpedo and assigned attack")
+	if not copy:
+		return
+	g.events.clear()
+	g.update(0.5)
+	copy.update(0.5)
+	check(g.events == copy.events and Save.capture(g) == Save.capture(copy)
+			and not g.shots and rig.hp == rig.max_hp - 160, "Saved torpedo hits on exactly tick 61")
+	var miss := Save.restore(raw)
+	Weapon.hit(miss, miss.find(rig.id), rig.max_hp, sub.id)
+	Weapon.resolve(miss)
+	var empty := Save.restore(Save.capture(miss))
+	check(empty != null, "A lost target is still a valid shot")
+	if empty:
+		empty.update(1)
+		check(not empty.shots, "A shot cannot retarget a replacement")
+	Weapon.hit(g, rig, rig.hp, sub.id)
+	Weapon.resolve(g)
+	g.update(5)
+	check(sub.hidden and not sub.shown and sub not in s.field_records, "Dive six seconds after the last shot")
+
+
+func _sonar(owner: String) -> void:
+	var g := _bay()
+	var s := g.side(owner)
+	var foe := g.enemy(owner)
+	var firing := g.spawn(s, "submarine", P)
+	var sub := g.spawn(foe, "submarine", P + Vector2(220, 0))
+	var boat := g.spawn(s, "boat", sub.pos + Vector2(350, 0))
+	var drone := g.spawn(s, "drone", sub.pos)
+	for team in g.sides:
+		g.refresh(team, true)
+	Game.Sea.scan(g, foe)
+	check(sub.heard and s.shows(sub) and sub in foe.field_records, "Patrol Boat hears at 350")
+	s.declare_war()
+	check(not s.attack([firing.id], sub.id), "Order torpedo at a heard submarine")
+	Weapon._fire(g, firing, sub, firing, true)
+	sub.cooldown = sub.interval # Keep it from revealing itself again by returning fire.
+	boat.pos.x += 1
+	Game.Sea.scan(g, foe)
+	check(sub.hidden and foe.shows(sub) and not s.shows(sub) and sub not in foe.field_records
+			and s.sees(sub.pos) and drone.sight > 0 and not s.contacts().any(func(c): return c.pos == sub.pos), "No sight, radar or drone contact after diving")
+	Weapon._impact(g, {"side": s.id, "id": firing.id, "target": sub.id, "weapon": "siege", "damage": 120, "splash": 120, "to": sub.pos})
+	check(sub.hp == sub.max_hp, "Splash misses hidden submarine")
+	g.remove(drone)
+	g.refresh(s, true)
+	var copy := Save.restore(Save.capture(g))
+	check(copy != null, "Save a dive during an attack")
+	if copy:
+		copy.update(1.1)
+		check(copy.find(sub.id).hp == sub.max_hp and not copy.shots and copy.find(firing.id).order.type != "attack",
+				"Never follow the submerged target on restore")
+
+
+func _battery(owner: String) -> void:
+	var g := _bay()
+	var s := g.side(owner)
+	var foe := g.enemy(owner)
+	var b := g.structure(s, "coastal", Vector2(1600, 2750))
+	var sub := g.spawn(foe, "submarine", b.pos + Vector2(600, 0))
+	for team in g.sides:
+		g.refresh(team, true)
+	g.update(Game.TICK)
+	check(sub.hidden, "A single barrel has no sonar at level 1")
+	b.raising = 2
+	g.finish_site(b)
+	g.update(Game.TICK)
+	check(sub.heard and not sub.hidden, "Battery hears at 600")
+	s.switch(b.id)
+	g.update(Game.TICK)
+	check(sub.hidden, "Switched off sonar")
+	s.switch(b.id)
+	b.raising = 3
+	g.finish_site(b)
+	s.declare_war()
+	g.update(Game.TICK)
+	check(sub.hp == 196 and b.second == Game.Sea.FOLLOW_UP, "First barrel")
+	var copy := Save.restore(Save.capture(g))
+	check(copy != null, "Save a pending second barrel")
+	if copy:
+		copy.update(14 * Game.TICK)
+		check(copy.find(sub.id).hp == 196, "Space shots a quarter of a second apart")
+		copy.update(Game.TICK)
+		check(copy.find(sub.id).hp == 42 and copy.find(b.id).cooldown > 4.7, "Second barrel keeps first reload deadline")
+	s.switch(b.id)
+	s.switch(b.id)
+	g.update(0.5)
+	check(sub.hp == 196 and not b.second, "Shutdown interrupts a pair")
+
+
+func _beach() -> void:
+	var g := _bay()
+	var a := g.spawn(g.player, "submarine", Vector2(2260, 1850))
+	var b := g.spawn(g.rival, "lander", Vector2(2920, 1850))
+	Weapon._fire(g, a, b, a, true)
+	var shot: Dictionary = g.shots.front()
+	while Game.Sea.advance(g, shot):
+		check(Terrain.afloat(shot.pos, 1), "Torpedo stays in the water")
+	check(shot.pos.x < 2420 and shot.left > 0 and b.hp == b.max_hp, "Island stops the torpedo")
+
+
+func _air(owner: String) -> void:
+	var g := _bay()
+	var s := g.side(owner)
+	var foe := g.enemy(owner)
+	var boat := g.spawn(foe, "boat", P)
+	var sub := g.spawn(foe, "submarine", P + Vector2(40, 0))
+	var gun := g.spawn(s, "gunship", P)
+	var jet := g.spawn(s, "jet", P)
+	var flak := g.structure(foe, "flak", P - Vector2(345, 0))
+	var sky := g.structure(foe, "skyguard", P - Vector2(405, 0))
+	for team in g.sides:
+		g.refresh(team, true)
+	Game.Flight._engage(g, gun, boat, P)
+	check(boat.hp == 268, "Gunship fires on a ship")
+	Weapon._impact(g, {"side": s.id, "weapon": "bomb", "damage": 100, "splash": 55, "id": jet.id, "to": P})
+	check(boat.hp == 168 and sub.hp == 350, "Bomb hits only the surface")
+	for b in [flak, sky]:
+		var t := Weapon._choose(g, b, b.stats, false)
+		check(t in [gun, jet], "Anti-air fire over water " + b.kind)
+
+
+func _hackers(owner: String) -> void:
+	var g := _bay()
+	var s := g.side(owner)
+	var foe := g.enemy(owner)
+	var bureau := g.structure(s, "bureau", Vector2(1370, 2810))
+	var yard := g.structure(foe, "shipyard", WEST)
+	var gun := g.structure(foe, "coastal", Vector2(1610, 2400))
+	var rig := g.structure(foe, "offshore", P)
+	bureau.raising = 2
+	g.finish_site(bureau)
+	for team in g.sides:
+		g.refresh(team, true)
+	for b in [yard, gun, rig]:
+		s.intel.remember(s, b)
+		check(not s.recruit(bureau.id), "Hire hacker")
+	s.declare_war()
+	if s.hackers.size() < 3:
+		return
+	for i in 3:
+		var b: Dictionary = [yard, gun, rig][i]
+		var op: String = ["lock", "takeover", "siphon"][i]
+		var h: int = s.hackers[i].id
+		for other in ["blackout", "takeover", "lock", "siphon", "open", "investigate"]:
+			check((not s.hackable(h, other, b.id)) == (other in [op, "investigate"]), "%s on %s" % [other, b.kind])
+		check(not s.hack(h, op, b.id), "Start " + op)
+	g.update(20)
+	check(foe.train(yard.id, "boat") == "Locked by hackers" and g.weapon_owner(gun) == s.id and s.flows.siphoned == 60,
+			"Lock a Shipyard, take its coastal gun, siphon rig income")
+
+
+func _blackout() -> void:
+	var g := Game.new({"commander": false})
+	var victim := g.player
+	var s := g.rival
+	var plant: Dictionary = victim.buildings.filter(func(b): return b.kind == "power")[0]
+	var yard := g.structure(victim, "shipyard", WEST)
+	var bureau := g.structure(s, "bureau", Vector2(1220, 2800))
+	g.structure(s, "power", Vector2(950, 2920))
+	for side in g.sides:
+		g.refresh(side, true)
+	s.intel.remember(s, plant)
+	s.declare_war()
+	check(yard.working and not victim.train(yard.id, "boat"), "Begin launch with power")
+	check(not s.recruit(bureau.id) and not s.hack(s.hackers.back().id, "blackout", plant.id), "Attack the supply")
+	g.update(12)
+	var progress: float = yard.progress[0]
+	g.update(1)
+	check(not yard.working and yard.progress[0] == progress and yard.why == "Low power", "A blackout halts the slip")
+	s.unhack(s.hackers.back().id)
+	g.update(1)
+	check(yard.working and yard.progress[0] > progress, "Power restores the slip")

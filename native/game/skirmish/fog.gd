@@ -119,6 +119,8 @@ static func remember(side, b: Dictionary, remote := false) -> void:
 	var copy := b.duplicate()
 	for key in ["queue", "progress", "garrison", "links", "finished", "freight"]:
 		copy[key] = b[key].duplicate()
+	if b.has("second"):
+		copy.second = 0
 	if b.has("dock"):
 		copy.dock = []
 	if b.has("pads"):

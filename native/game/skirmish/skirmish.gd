@@ -198,6 +198,8 @@ func structure(s: Faction, kind: String, pos: Vector2, angle := 0.0, ready := tr
 		"breaches": [], "spell": {}, "applied": [], "project": "", "research": 0.0, "finished": [],
 		"trade": "hold", "freight": [], "replacements": 0,
 	}
+	if stats.has("barrels"):
+		b.second = 0
 	if b.jobs.has("dock"):
 		b.dock = []
 	if b.jobs.has("pads"):

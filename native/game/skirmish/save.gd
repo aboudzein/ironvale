@@ -198,6 +198,8 @@ static func _site(g: Game, side, row: Dictionary, ignore := 0) -> Dictionary:
 	var b := g.structure(side, row.kind, row.pos, row.angle, false)
 	if not row.has("replacements"):
 		row.replacements = 0
+	if b.has("second"):
+		row.get_or_add("second", 0)
 	var keys := BUILDING + Air.site_keys(b) + Game.Sea.site_keys(b)
 	if row.size() != keys.size() or not Check.fields(row, b, keys):
 		return {}
@@ -453,6 +455,8 @@ static func _remembered(b: Dictionary, template: Dictionary) -> bool:
 		if b.has(key):
 			return false
 	b.jobs = spec.jobs
+	if spec.jobs.get("weapon", {}).has("barrels"):
+		b.get_or_add("second", 0)
 	if not b.has("replacements"):
 		b.replacements = 0
 	var observed: Variant = b.get("applied", [])

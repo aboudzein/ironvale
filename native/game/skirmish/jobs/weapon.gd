@@ -133,7 +133,8 @@ static func _fire(g, u: Dictionary, t: Dictionary, stats: Dictionary, mobile: bo
 		elif u.kind == "rocket":
 			look = "launcher"
 	if stats.weapon == "torpedo":
-		g.Sea.reveal(g, u)
+		g.Sea.launch(g, u, t)
+		return
 	if stats.weapon == "flak":
 		Air.fire(g, u, t, stats, committed)
 		return
@@ -177,6 +178,10 @@ static func step(g) -> void:
 	var remaining := []
 	var committed := {}
 	for shot in g.shots:
+		if shot.weapon == "torpedo":
+			if g.Sea.advance(g, shot):
+				remaining.append(shot)
+			continue
 		if shot.has("homing"):
 			if Air.advance(g, shot, committed):
 				remaining.append(shot)
@@ -198,6 +203,17 @@ static func step(g) -> void:
 			continue
 		var previous: float = u.cooldown
 		u.cooldown = maxf(0, previous - g.TICK)
+		if not mobile and u.get("second", 0):
+			u.second -= 1
+			if u.second == 0:
+				# Check power, fire control and eligible hulls again. The
+				# first barrel started this cycle's five-second reload.
+				var next := _choose(g, u, u.stats, false)
+				if next:
+					var remaining_time: float = u.cooldown
+					_fire(g, u, next, u.stats, false)
+					u.cooldown = remaining_time
+			continue
 		if u.cooldown > 1e-10:
 			continue
 		var stats: Dictionary = u if mobile else u.stats
@@ -212,6 +228,8 @@ static func step(g) -> void:
 		var t := _choose(g, u, stats, mobile, committed)
 		if t:
 			_fire(g, u, t, stats, mobile, committed)
+			if not mobile and stats.get("barrels", 1) == 2:
+				u.second = g.Sea.FOLLOW_UP
 			# A 0.375 second burst interval is 22.5 ticks. Carry the
 			# fraction between consecutive shots, never across idle time.
 			if u.has("bursts") and previous > 1e-10:

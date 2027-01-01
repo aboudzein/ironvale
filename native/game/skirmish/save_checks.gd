@@ -1,5 +1,6 @@
 extends RefCounted
 ## Validate a detached candidate before it can become the active match.
+const Sea = preload("jobs/sea.gd")
 const Terrain = preload("res://game/terrain.gd")
 const Buildings = preload("res://game/catalogs/structures.gd")
 const Units = preload("res://game/catalogs/units.gd")
@@ -55,6 +56,8 @@ static func fields(row: Dictionary, template: Dictionary, keys: Array) -> bool:
 
 
 static func building(row: Dictionary, b: Dictionary) -> bool:
+	if b.stats.has("barrels") and not integer(row.get("second"), 0, Sea.FOLLOW_UP if b.stats.barrels == 2 else 0):
+		return false
 	if b.jobs.has("dock") and not ids(row.get("dock"), 2147483647):
 		return false
 	if not Research.valid_lab(row, b) or row.trade not in Trade.MODES:
@@ -194,6 +197,13 @@ static func transients(g, data: Dictionary) -> bool:
 				or shot.get("side") not in OWNERS or not number(shot.get("flight"), 0, 2) \
 				or not shot.get("structure_kind") is String or shot.get("weapon") not in Damage.TABLE:
 			return false
+		if shot.weapon == "torpedo" or shot.get("kind") == "torpedo":
+			if shot.get("kind") != "torpedo" or shot.weapon != "torpedo" or shot.structure_kind != "submarine" \
+					or shot.has("homing") or not point(shot.get("pos")) or not Terrain.afloat(shot.pos, 1.0) \
+					or not integer(shot.get("left"), 1, Sea.ENDURANCE) or not shot.get("tracking") is bool \
+					or shot.get("damage") != Units.spec("submarine").damage or shot.get("splash") != 0.0:
+				return false
+			continue
 		if shot.has("homing") or shot.get("kind") == "skyguard":
 			if shot.get("kind") != "skyguard" or shot.structure_kind != "skyguard" or shot.weapon != "flak" \
 					or not integer(shot.get("homing"), 1) or shot.homing != shot.target or not point(shot.get("pos")) \

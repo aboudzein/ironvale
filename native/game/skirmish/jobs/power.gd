@@ -52,6 +52,8 @@ static func refresh(game, side) -> void:
 	side.tax = 0
 	for b in side.buildings:
 		b.working = b.ready and b.on and b.powered and not b.spell.has("blackout")
+		if not b.working and b.has("second"):
+			b.second = 0
 		b.why = reason(b, side)
 		if b.working:
 			side.builders_total = mini(3, side.builders_total + b.stats.get("builders", 0))
