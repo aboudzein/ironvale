@@ -403,8 +403,9 @@ func _field(g, s) -> void:
 	state.escort = defenders.size() - (1 if not commit_guard and s.vanguard in defenders else 0)
 	var forward := Siege.forward(s, state)
 	# Once the guard has cleared a long approach, do not sit on a full
-	# battery for the entire repair. Abort the counterattack on contact.
-	var counterattack: bool = forward and g.time >= Siege.REINFORCE and not state.danger \
+	# battery for the entire repair. Leave lone operators to the guard.
+	var threatened: bool = not state.danger.is_empty() and state.danger.get("kind") != "operator"
+	var counterattack: bool = forward and g.time >= Siege.REINFORCE and not threatened \
 			and hq.hp * 4 >= hq.max_hp and (siege.size() >= full_column or state.wave)
 	if g.phase == "combat" and hq.hp * 2 < hq.max_hp and not counterattack:
 		state.reason = "Recall every column to protect headquarters"

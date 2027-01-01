@@ -543,6 +543,9 @@ func _counterattack() -> void:
 	g.refresh(s, true)
 	ai._field(g, s)
 	_check(st.wave.size() >= 7, "Counterattack with a full battery while headquarters repairs")
-	st.danger = {"pos": hq.pos}
+	st.danger = {"pos": hq.pos, "kind": "operator"}
+	ai._field(g, s)
+	_check(not st.wave.is_empty(), "A lone operator cannot turn an entire counterattack around")
+	st.danger = {"pos": hq.pos, "kind": "tank"}
 	ai._field(g, s)
 	_check(not st.wave and st.reason.begins_with("Recall"), "Recall the counterattack when the guard sees a threat")
