@@ -20,6 +20,8 @@ func _check(ok: bool, label: String) -> void:
 
 func _initialize() -> void:
 	_announcements()
+	_rollout()
+	_replan()
 	_plans()
 	_projects()
 	_breach()
@@ -84,6 +86,74 @@ func _announcements() -> void:
 			s.scouted.clear()
 			ai._field(g, s)
 			_check(g.player.reading(spy).attack.is_empty(), "Withdraw the reading with the column")
+
+
+# Reproduce the production boundary in the normal tick loop. The final
+# vehicle rolls out between the reading and launch. A new escort does too.
+func _rollout() -> void:
+	for size in ["medium", "large"]:
+		var g := Game.new({"rival_size": size, "style": "armor", "seed": 101})
+		var s := g.rival
+		var ai: Commander = s.commander
+		var factory: Dictionary = s.buildings[4]
+		factory.level = 3
+		s.credits = 750
+		_check(s.train(factory.id, "siege") == "", "Pay for the last siege vehicle")
+		var strength: int = ai.state.need
+		for i in strength - 1:
+			g.spawn(s, "siege", ai.state.plan.apron)
+		Fog.remember(s, g.find(g.player.hq))
+		Fog.remember(s, g.player.buildings[4])
+		g.player.declare_war()
+		g.update(5)
+		_check(ai.next_attack().is_empty(), "No orders until the last vehicle is due")
+		g.update(1)
+		var plan := ai.next_attack()
+		_check(plan.get("in") == 20 and plan.get("target") == g.player.hq and plan.get("size") == strength,
+				"Score headquarters for the whole column while the factory is running")
+		g.update(10)
+		var copy := Commander.new()
+		var data := ai.snapshot()
+		_check(copy.restore(data) and copy.next_attack().get("in") == 10, "Resume a half-finished countdown")
+		var bad := data.duplicate(true)
+		bad.countdown = -1
+		_check(not copy.restore(bad), "Reject invalid departure time")
+		data.erase("countdown")
+		var old := Commander.new()
+		_check(old.restore(data) and old.next_attack().is_empty(), "Do not publish a guess from an older save")
+		s.commander = copy
+		var extra := g.spawn(s, "tank", ai.state.plan.apron)
+		g.update(10)
+		_check(not factory.queue and copy.state.wave.size() == plan.get("size")
+				and copy.state.target == plan.get("target") and extra.id not in copy.state.wave,
+				"Match the twenty-second reading after rollout and reload on " + size)
+
+
+func _replan() -> void:
+	var g := Game.new({"rival_size": "small"})
+	var s := g.rival
+	var ai: Commander = s.commander
+	var hq := g.find(g.player.hq)
+	Fog.remember(s, hq)
+	for i in 2:
+		g.spawn(s, "siege", ai.state.plan.apron)
+	var tank := g.spawn(s, "tank", ai.state.plan.apron)
+	g.player.declare_war()
+	ai._field(g, s)
+	var first := ai.next_attack()
+	g.remove(tank)
+	g.tick += 60
+	ai._field(g, s)
+	var revised := ai.next_attack()
+	_check(first.get("size") == 4 and revised.get("size") == 3 and revised.get("in") == 20,
+			"Replace the reading as soon as an escort is lost")
+	for i in 19:
+		g.tick += 60
+		ai._field(g, s)
+	_check(not ai.state.wave and ai.next_attack().get("in") == 1, "Cancel the original departure")
+	g.tick += 60
+	ai._field(g, s)
+	_check(ai.state.wave.size() == 3 and ai.state.target == hq.id, "Leave twenty seconds after the revision")
 
 
 func _plans() -> void:
