@@ -14,14 +14,15 @@ const BUMPS = preload("res://client/terrain/textures/ground_normal.webp")
 const MACRO = preload("res://client/terrain/textures/macro.webp")
 const RIPPLE = preload("res://client/terrain/textures/ripple.webp")
 const SPRAYS = preload("res://client/terrain/textures/foliage.webp")
-const LITTLE := ["Grass", "Sward", "Sedge", "Shale"]
+# Too low to throw a shadow anyone would miss.
+const LITTLE := ["Grass", "Sward", "Sedge", "Shale", "Deadfall"]
 # Horizontal reach from a root to the outer leaves, measured before scaling.
 const SPREAD := {"Pine": 0.29, "Shrub": 0.44, "Deadfall": 0.52,
 	"Grass": 0.06, "Sward": 0.06, "Sedge": 0.09, "Shale": 0.52}
 
 ## Triangles that are worth a draw call of their own. A small graphics chip would
 ## rather have more calls than triangles nobody sees.
-static var _worth := 3000.0 if Detail.light else 14000.0
+static var _worth := 3000.0 if Detail.light else 18000.0
 
 static var _revision := -1
 static var _ground: ArrayMesh
