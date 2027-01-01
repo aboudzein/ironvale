@@ -28,6 +28,7 @@ func _initialize() -> void:
 		_chain(owner)
 		_interrupt(owner)
 		_bureau(owner)
+		_blackout_save(owner)
 		_headquarters(owner)
 	print("Skirmish intrusions: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
@@ -273,3 +274,25 @@ func _bureau(owner: String) -> void:
 				Weapon.resolve(g)
 		check(not f.factory.spell and not f.plant.spell and s.crew_used == (2 if action == "off" else 0)
 				and not v.hackers, "Free every target on Bureau " + action)
+
+
+func _blackout_save(owner: String) -> void:
+	var f := _field(owner)
+	var g: Game = f.g
+	var s = f.s
+	for b in f.victim.buildings:
+		if b.kind == "power" and b.id != f.plant.id:
+			f.victim.switch(b.id)
+	g.structure(f.victim, "factory", CENTER + Vector2(490, 200))
+	g.refresh(f.victim, true)
+	var first := _seat(f)
+	var second := _seat(f)
+	s.declare_war()
+	check(f.factory.powered and s.hack(first, "blackout", f.plant.id) == "", "Last spare plant")
+	g.update(12)
+	check(not f.factory.powered and s.hack(second, "lock", f.factory.id) == "", "Break into a dark factory under fog")
+	g.update(0.5)
+	var raw := Save.capture(g)
+	var copy := Save.restore(raw)
+	check(copy != null and Save.capture(copy) == raw and copy.side(owner).due(second) == s.due(second),
+			"Restore blackout before checking the second break-in")

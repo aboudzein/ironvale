@@ -416,9 +416,9 @@ static func _remembered(b: Dictionary, template: Dictionary) -> bool:
 	return b.style == ("vale" if b.owner == "player" else "cinder") and Check.building(b, b)
 
 
-# A saved route may legitimately run through an enemy gate. Seed just
-# those passages before path validation. Check.hackers later validates
-# the source, scouting, range, break-in and trace of every connection.
+# Restore access before checking paths and blackouts before computing
+# power. Otherwise a break-in begun in the dark can appear to lose power
+# during loading. Check.hackers validates every connection afterwards.
 static func _passages(g: Game, d: Dictionary) -> bool:
 	for side in g.sides:
 		if not d[side.id].get("hackers") is Array:
@@ -426,13 +426,15 @@ static func _passages(g: Game, d: Dictionary) -> bool:
 		for h in d[side.id].hackers:
 			if not h is Dictionary:
 				return false
-			if h.get("op") != "open" or h.get("state") != "connected":
+			if h.get("op") not in ["open", "blackout"] or h.get("state") != "connected":
 				continue
 			if not Check.integer(h.get("target"), 1) or not Check.integer(h.get("id"), 1):
 				return false
-			var gate := g.find(h.target)
-			if gate.get("kind") != "gate" or not gate.working or gate.owner == side.id:
+			var site := g.find(h.target)
+			if not site or site.owner == side.id or not site.ready or not site.on:
 				return false
-			gate.spell.open = h.id
-			g.intrusions[gate.id] = gate
+			if h.op == "open" and (site.kind != "gate" or not site.working):
+				return false
+			site.spell[h.op] = h.id
+			g.intrusions[site.id] = site
 	return true
