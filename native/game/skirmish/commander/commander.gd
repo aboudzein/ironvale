@@ -560,10 +560,11 @@ func _field(g, s) -> void:
 		state.replied = target.id
 	state.commit = 0
 	state.erase("wings")
-	# Two small batteries following the same road can trade volleys
-	# in the centre for the rest of the match. After repeated attempts
-	# leave armor on the direct route and bring lighter columns around.
-	var flank: bool = state.limit == 8 and state.style != "armor" and state.sortie >= 3 and g.time >= 1080
+	# Lighter columns turn aside after repeated losses on the same
+	# road. Even armor should go around a recalled guard late in the
+	# match when scouts report a headquarters below half health.
+	var recalled: bool = g.time >= Siege.MOBILIZE and target.hp * 2 < target.max_hp
+	var flank: bool = state.limit == 8 and state.sortie >= 3 and g.time >= 1080 and (state.style != "armor" or recalled)
 	state.forming = (state.limit > 8 or flank) and target.kind == "hq"
 	if late and target.kind == "hq":
 		Siege.assemble(g, s, state, _send)
