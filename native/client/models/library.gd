@@ -44,6 +44,17 @@ static func knows(kind: String) -> bool:
 	return HEIGHT.has(kind) or _file(STRUCTURES, kind) != null
 
 
+## How a building stands on the field, as rotation.y, from the `angle` of its record.
+## Most ignore it and turn a little to the camera. Walls and gates follow their line, and
+## what its file calls SHORE looks out to sea along its +X, wherever the coast runs.
+static func heading(kind: String, angle: float) -> float:
+	kind = sprites.get(kind, kind)
+	var file := _file(STRUCTURES, kind)
+	if kind in ROWS or (file and file.get_script_constant_map().has("SHORE")):
+		return -angle
+	return Arsenal.YAW
+
+
 ## A building of either side. Files describe their parts in the building's own
 ## frame, with positive Z at the front, and the whole model turns to the camera.
 ## Walls and gates turn with their line instead, so their owner sets the angle.
