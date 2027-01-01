@@ -125,6 +125,8 @@ func _prune() -> void:
 			disarm()
 	elif view.aim != "" and _eligible(view.aim).is_empty():
 		disarm()
+	if view.targeting and side.strike_ready() != "":
+		disarm()
 	if view.rallying and not _preview_orders and not _own(_single()):
 		disarm()
 
@@ -814,8 +816,9 @@ func _patrol_issue(pos: Vector2) -> String:
 
 func click(pos: Vector2, repeat: bool, double := false, map_size := Vector2.ZERO) -> void:
 	var aim: String = view.aim
+	var strike: bool = view.targeting
 	_prune()
-	if aim != view.aim:
+	if aim != view.aim or strike != view.targeting:
 		return
 	if map_target():
 		_connect(pos, repeat, map_size)
@@ -875,10 +878,9 @@ func _sites(key: String) -> void:
 
 
 func _strike(console) -> void:
-	var arm: bool = not view.targeting
 	disarm()
 	if _report(side.strike_ready()):
-		view.targeting = arm
+		view.targeting = true
 		return
 	# The player can go straight to a new field even while it is being built.
 	var field: int = console.producer("airfield")
@@ -895,7 +897,11 @@ func _strike(console) -> void:
 
 
 func action(key: String, console) -> bool:
+	var cancel_strike: bool = key == "primary" and view.targeting
 	_prune()
+	if cancel_strike:
+		disarm()
+		return true
 	_dismissal = null
 	var what := key.get_slice("/", 0)
 	var arg := key.get_slice("/", 1) if "/" in key else ""
