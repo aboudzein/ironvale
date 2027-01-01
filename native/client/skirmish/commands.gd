@@ -433,14 +433,15 @@ func _context(b: Dictionary, pos: Vector2) -> String:
 		return "board"
 	if b.get("layer") == "ground" and b.has("order") and _landing_craft():
 		return "board"
-	if b.kind == "airfield" and _eligible("home"):
+	var jobs: Dictionary = b.get("jobs", {})
+	if jobs.has("pads") and _eligible("home"):
 		return "home"
-	if (b.kind == "depot" or b.has("dock")) and _eligible("repair", b):
+	if (jobs.has("mend") or b.has("dock")) and _eligible("repair", b):
 		return "repair"
 	if b.hp < b.max_hp and not b.has("rig") and b.get("layer", "ground") == "ground" \
 			and b.get("ready", true) and b.armor != "soldier" and _eligible("mend"):
 		return "mend"
-	if b.kind == "bunker" and _eligible("enter"):
+	if jobs.has("garrison") and _eligible("enter"):
 		return "enter"
 	return "move"
 
@@ -790,7 +791,7 @@ func _target(pos: Vector2, map_size: Vector2) -> int:
 func _can_mark() -> bool:
 	return view.army.any(func(id): return game.find(id).kind == "jet") or view.sites.any(func(id):
 		var b: Dictionary = game.find(id)
-		return b.kind == "airfield" and b.owner == side.id)
+		return b.owner == side.id and b.jobs.has("pads"))
 
 
 func _has_job(job: String) -> bool:
@@ -1090,7 +1091,7 @@ func _strike(console) -> void:
 	var field: int = console.producer("airfield")
 	if not field:
 		for b in side.buildings:
-			if b.kind == "airfield":
+			if b.jobs.has("pads"):
 				field = b.id
 				break
 	if field:

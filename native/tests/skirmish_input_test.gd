@@ -32,6 +32,12 @@ class Console:
 	func act(_key: String) -> bool:
 		return false
 
+	func producer(_kind: String) -> int:
+		return 0
+
+	func show_card(kind: String) -> void:
+		card = "build/" + kind
+
 	func place_of(_key: String) -> Vector2:
 		return Terrain.START[0] + Vector2(800, 0)
 
@@ -88,6 +94,7 @@ func _initialize() -> void:
 		for turns in [0, 1, -2]:
 			_play(size, turns)
 	_cards()
+	_pack_orders()
 	print("Skirmish input: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
 
@@ -175,6 +182,60 @@ func _play(size: Vector2, turns: int) -> void:
 	_press(KEY_8)
 	_click(camera.to_screen(h + Vector2(255, 0)))
 	_check(s.forts.size() == 9 and s.forts.back().kind == "gate", "Gate follows wall after a camera turn")
+
+
+func _pack_orders() -> void:
+	const Manifest = preload("res://kernel/manifest.gd")
+	const Sky = preload("res://client/skirmish/sky.gd")
+	var path := ProjectSettings.globalize_path("res://").path_join("../examples/relief/extension.json")
+	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(path))
+	for kind in ["airfield", "depot", "bunker"]:
+		var entry := Buildings.spec(kind).duplicate(true)
+		entry.merge({"id": kind, "model": kind, "color": "63efbd"})
+		data.buildings.append(entry)
+	var pack := Manifest.parse(JSON.stringify(data))
+	_check(not pack.has("error"), "Support buildings in Frontline Relief: " + pack.get("error", ""))
+	if pack.has("error"):
+		return
+	var previous := Buildings.use_packs(pack.structures)
+	var center := Vector2(8000, 3700)
+	for test in [["airfield", "drone", "home"], ["depot", "tank", "repair"], ["bunker", "rifle", "enter"]]:
+		game = Game.new({"commander": false})
+		camera = Camera.new()
+		camera.center = center
+		hud = Console.new()
+		hud.edge = camera.field_rect().end.x
+		orders = Commands.new(game, camera)
+		var s := game.player
+		var site := game.structure(s, "relief." + test[0], center)
+		var unit := game.spawn(s, test[1], center - Vector2(260, 0))
+		var hospital := game.structure(s, "relief.hospital", center + Vector2(320, 0))
+		game.structure(s, "power", center + Vector2(0, 320))
+		game.refresh(s, true)
+		if test[2] == "home":
+			game.Pads.bind(unit, site, 0)
+		if test[2] == "repair":
+			unit.hp -= 70
+		_click(Sky.to_screen(camera, unit) if test[2] == "home" else camera.to_screen(unit.pos))
+		orders.track(hospital.pos)
+		_check(orders.view.intent == "move", "The hospital's Depot model grants no vehicle repair job")
+		orders.track(site.pos)
+		_check(orders.view.intent == test[2], "Preview " + test[2] + " at " + site.kind)
+		_click(camera.to_screen(site.pos), MOUSE_BUTTON_RIGHT)
+		match test[2]:
+			"home":
+				_check(unit.order.type == "home", "Return aircraft to pack pads")
+				s.declare_war()
+				_press(KEY_SPACE)
+				_check(orders.view.sites == [site.id], "Find pack pads when a strike lacks jets")
+				_press(KEY_PERIOD)
+				_check(orders.view.aim == "mark", "Mark targets from pack pads")
+			"repair":
+				_check(unit.retreating and unit.order.target == site.id, "Send a damaged tank to a pack repair bay")
+			"enter":
+				game.update(3)
+				_check(unit.inside == site.id, "Garrison a pack building")
+	Buildings.use_packs(previous)
 
 
 func _cards() -> void:
