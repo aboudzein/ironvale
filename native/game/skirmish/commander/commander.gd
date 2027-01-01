@@ -43,7 +43,8 @@ func restore(data: Dictionary) -> bool:
 		return false
 	if plan.has("threat") and (not plan.threat is Vector2 or not Terrain.inside(plan.threat)):
 		return false
-	if not plan.get("regrouped", false) is bool or not data.get("hook", false) is bool:
+	if not plan.get("regrouped", false) is bool or not data.get("hook", false) is bool \
+			or not plan.get("switched", false) is bool or not data.get("guarded", false) is bool:
 		return false
 	if plan.has("battery") and (not plan.battery is Vector2 or not Terrain.inside(plan.battery)):
 		return false
@@ -398,6 +399,8 @@ func _field(g, s) -> void:
 		_send(state.raid, 0, state.plan.apron)
 		state.raid.clear()
 	if state.initial:
+		if forward and Siege.switch_flank(s, state):
+			_send(siege, 0, state.plan.battery)
 		state.failed = true
 		state.initial = 0
 		state.rest = g.tick + 1800

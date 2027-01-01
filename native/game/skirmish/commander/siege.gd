@@ -42,13 +42,30 @@ static func forward(s, state: Dictionary) -> bool:
 	return s.game.time >= 1680 and not state.plan.has("threat") and active(s, state)
 
 
-static func staging(plan: Dictionary, hq: Vector2) -> Vector2:
+static func staging(plan: Dictionary, hq: Vector2, opposite := false) -> Vector2:
 	var rear: Vector2 = ((plan.apron - hq) * Terrain.GROUND).normalized()
 	for turn in [-1.15, -0.9, -1.45, -0.65, -0.4]:
-		var p := hq + rear.rotated(turn) * 1300 / Terrain.GROUND
+		var p := hq + rear.rotated(-turn if opposite else turn) * 1300 / Terrain.GROUND
 		if not Terrain.blocked(p, 140):
 			return p
 	return plan.apron
+
+
+# The recalled guard has seen the approach. A replacement column
+# that must cross open ground needs a fresh assembly point, too.
+static func switch_flank(s, state: Dictionary) -> bool:
+	var plan: Dictionary = state.plan
+	if not state.get("guarded") or s.game.time >= REINFORCE or plan.get("switched"):
+		return false
+	var hq: Dictionary = s.scouted[state.goal]
+	if hq.hp * 2 >= hq.max_hp or Terrain.distance(hq.pos, plan.sites[0].pos) <= LONG_APPROACH:
+		return false
+	var post := staging(plan, hq.pos, true)
+	if post == plan.apron:
+		return false
+	plan.battery = post
+	plan.switched = true
+	return true
 
 
 # Once the forward column has fallen in a short lane, both sides may
@@ -113,11 +130,12 @@ static func strength(s, state: Dictionary, ready: int) -> int:
 		wanted = 8 if state.limit == 22 else 6
 		if s.game.time >= REINFORCE:
 			wanted -= 2
-			var hq: Dictionary = s.scouted[state.goal]
-			if hq.hp * 4 < hq.max_hp:
-				wanted = 2
 	elif s.game.time >= 1980:
 		wanted -= 2
+	if s.game.time >= REINFORCE and active(s, state):
+		var hq: Dictionary = s.scouted[state.goal]
+		if hq.hp * 4 < hq.max_hp:
+			wanted = 2
 	if s.crew_total - s.crew_used < 3 and not s.buildings.any(func(b): return "siege" in b.queue) \
 			and not s.units.any(func(u): return u.kind == "siege" and u.refitting):
 		wanted = mini(wanted, maxi(4, ready))
@@ -160,13 +178,27 @@ static func assemble(g, s, state: Dictionary, send: Callable) -> void:
 	var wings := []
 	var rear_assault: bool = g.time >= MOBILIZE and forward(s, state) and _wide_front(s, state)
 	var target: Dictionary = s.scouted[state.goal]
+	if g.time >= MOBILIZE:
+		state.guarded = target.hp * 2 < target.max_hp
+		# Only capture can take us above the planned base size.
+		# Use it to split the defense instead of circling the base.
+		if s.size > state.limit and not state.guarded:
+			rear_assault = false
+		# Skip the long detour past a recalled guard when only a
+		# few hits are needed. Forward armor already turns straight in.
+		if g.time >= REINFORCE and target.hp * 4 < target.max_hp \
+				and (reserve(s, state) or state.style != "armor"):
+			state.forming = false
+			state.reason = "Finish the exposed headquarters"
+			_focus(state, target, send)
+			return
 	var wounded: bool = target.hp * 2 < target.max_hp and state.wave.size() > 3
 	var distance := 850
 	var angles := [-2.64, -2.3, -1.95]
 	if wounded:
 		# Armor turns straight in. Lighter columns need room to pass
 		# the recalled defenders before turning back to strike.
-		if state.style == "armor":
+		if state.style == "armor" and not state.plan.get("switched"):
 			distance = 940
 			angles = [-2.3, -2.64, -1.95]
 		elif Terrain.distance(target.pos, state.plan.sites[0].pos) > LONG_APPROACH:
@@ -183,10 +215,10 @@ static func assemble(g, s, state: Dictionary, send: Callable) -> void:
 				post = p
 				break
 		if rear_assault:
-			# The field battery is already on our left. Swing wider on
-			# that side to fire from behind the guns covering the road.
+			# Swing wide on the same side as the field battery.
 			for angle in angles:
-				var deep: Vector2 = hq + back.rotated(angle + 0.31 * signum) * distance / Terrain.GROUND
+				var turn: float = -angle if state.plan.get("switched") else angle
+				var deep: Vector2 = hq + back.rotated(turn + 0.31 * signum) * distance / Terrain.GROUND
 				if not Terrain.blocked(deep, 92):
 					post = deep
 					break
@@ -266,7 +298,8 @@ static func _focus(state: Dictionary, hq: Dictionary, send: Callable) -> void:
 
 
 static func _pass_guard(g, state: Dictionary, hq: Dictionary, send: Callable) -> bool:
-	if hq.hp * 2 >= hq.max_hp or (state.style == "armor" and state.initial > 3):
+	var direct: bool = state.style == "armor" and state.initial > 3 and not state.plan.get("switched")
+	if hq.hp * 2 >= hq.max_hp or direct:
 		return false
 	var rear: Vector2 = ((hq.pos - state.plan.apron) * Terrain.GROUND).normalized()
 	var distance := 670

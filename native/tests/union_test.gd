@@ -36,6 +36,7 @@ func _initialize() -> void:
 	_standoff()
 	_services()
 	_lost_target()
+	_change_flank()
 	print("Union command: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
 
@@ -296,6 +297,10 @@ func _lakeside() -> void:
 		_check(Siege.strength(g.player, st, 4) >= 7, "Save for a fresh headquarters after two losses")
 		g.player.scouted[st.goal].hp = 1200
 		_check(Siege.strength(g.player, st, 4) == 4, "Finish a wounded headquarters without waiting")
+		g.time = Siege.REINFORCE
+		g.tick = Siege.REINFORCE * 60
+		st.launched = g.tick - 1800
+		_check(Siege.strength(g.player, st, 2) == 2, "Release the reserve against a nearly ruined HQ")
 
 
 func _standoff() -> void:
@@ -355,6 +360,24 @@ func _standoff() -> void:
 	st.messengers.clear()
 	ai._fight(g, s, [])
 	_check(not st.wave and not st.messengers, "Prepare reinforcements without calling the last two guns home")
+	st.wave = s.units.slice(0, 6).map(func(u): return u.id)
+	st.initial = st.wave.size()
+	st.target = st.goal
+	s.size = st.limit + 1
+	var target: Dictionary = s.scouted[st.goal]
+	target.hp = target.max_hp
+	Siege.assemble(g, s, st, ai._send)
+	_check(st.get("hook", false) and st.wings[0].ids.size() > st.wings[1].ids.size(),
+			"Exploit a captured foothold to split the enemy guard")
+	s.size = st.limit
+	st.messengers.clear()
+	st.style = "shadow"
+	st.forming = true
+	st.erase("wings")
+	target.hp = target.max_hp / 6
+	Siege.assemble(g, s, st, ai._send)
+	_check(not st.forming and st.messengers.size() == st.wave.size() and st.messengers.all(
+			func(order): return order.target == st.goal), "Skip the long detour for the last salvos")
 
 
 func _lost_target() -> void:
@@ -399,3 +422,35 @@ func _lost_target() -> void:
 	s.scouted[st.target] = g.find(st.target).duplicate(true)
 	g.update(2)
 	_check(gun.moving and gun.order.target == st.target, "Reissue a stalled column member's order")
+
+
+func _change_flank() -> void:
+	Terrain.use_map(Terrain.decode(preload("res://maps/highland-reach.json").data))
+	var g := Game.new({"rival_size": "medium", "style": "armor"})
+	var s := g.rival
+	var ai: Commander = s.commander
+	var st := ai.state
+	g.player.declare_war()
+	g.time = Siege.MOBILIZE
+	g.tick = Siege.MOBILIZE * 60
+	st.goal = g.player.hq
+	var target: Dictionary = g.find(st.goal).duplicate(true)
+	s.scouted = {st.goal: target}
+	target.hp = target.max_hp / 3
+	st.plan.erase("threat")
+	st.sortie = 3
+	for i in 10:
+		g.spawn(s, "siege", st.plan.apron)
+	g.refresh(s, true)
+	ai._field(g, s)
+	_check(st.wave and st.plan.has("battery"), "Send the battery past a recalled guard")
+	var post: Vector2 = st.plan.battery
+	st.wave.clear()
+	ai._field(g, s)
+	_check(st.plan.battery != post and st.plan.battery != st.plan.apron,
+			"Replace a lost column on the opposite approach")
+	var copy := Commander.new()
+	_check(copy.restore(ai.snapshot()) and copy.snapshot() == ai.snapshot(), "Save the new approach")
+	var bad := ai.snapshot()
+	bad.plan.switched = 1
+	_check(not copy.restore(bad), "Reject malformed flank orders")
