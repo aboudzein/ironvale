@@ -7,8 +7,10 @@ extends Node3D
 ## The owner describes each building as a lot: id, pos, radius, kind, style
 ## ("vale" or "cinder"), paved (0 to 1, how much of the yard has been poured),
 ## and optionally guns, doors, dock and bare. A bare lot is only cleared, as
-## ground under a wall is. Call present() every frame. Nothing is
-## rebuilt until a lot changes.
+## ground under a wall is. Call present() when something may have changed, with the
+## road each truck of the player keeps, and advance() on every frame. One building
+## is poured, cleared and connected over a few frames, so that a collapse in the
+## middle of a battle never holds up the picture.
 const Terrain = preload("res://game/terrain.gd")
 const Camera = preload("res://client/input/camera.gd")
 const Arsenal = preload("res://client/models/arsenal.gd")
@@ -16,7 +18,7 @@ const Cinder = preload("res://client/models/cinder.gd")
 const CinderForge = preload("res://client/models/cinder_forge.gd")
 const Forge = preload("res://client/models/forge.gd")
 const Props = preload("res://client/models/props.gd")
-const Streets = preload("res://client/terrain/streets.gd")
+const Roads = preload("roads.gd")
 const APRON = preload("res://client/skirmish/apron.gdshader")
 # Mask cells per metre. Filtering rounds the corners between them.
 const DETAIL := 8.0
@@ -27,6 +29,9 @@ const STEPS := 8
 # A vehicle's centre stays this far outside a footprint, so equipment just
 # inside the circle is never driven over.
 const INSET := 0.88
+## How much to do on one frame, in rough tenths of a millisecond.
+const SHARE := 22
+const STAMP := 18
 
 var _mask: Image
 var _texture: ImageTexture
@@ -39,10 +44,14 @@ var _union := PackedFloat32Array()
 var _stamped := {}
 var _dirty := Rect2i()
 var _slabs := {}
-var _streets := Streets.new()
+var _streets := Roads.new()
 var _props := {}
-var _layout := 0
-var _road_key := []
+var _lots := {}
+# Lots to pour or lift, and lots whose equipment has to be placed again.
+var _pouring := {}
+var _moving := {}
+# The equipment of each lot, as [[style, kind], transform].
+var _pieces := {}
 
 
 func setup(cover: Array) -> void:
@@ -62,31 +71,99 @@ func preview(pos := Vector2.INF, radius := 0.0) -> void:
 	_streets.preview(pos, radius)
 
 
-func present(lots: Array, trucks: Dictionary = {}) -> void:
+## `at_once` finishes the whole job, for a map that is being loaded.
+func present(lots: Array, trucks: Dictionary = {}, at_once := true) -> void:
 	var seen := {}
-	var changed := false
 	for lot: Dictionary in lots:
 		seen[lot.id] = true
-		# Pour in steps. A continuous fade would upload the mask every frame.
-		var poured := 0.0 if lot.get("bare", false) else roundf(clampf(lot.get("paved", 1.0), 0.0, 1.0) * STEPS) / STEPS
-		var key := [lot.pos, lot.radius, poured, lot.style]
-		if _stamped.has(lot.id):
-			if _stamped[lot.id].key == key:
-				continue
-			_stamp(_stamped[lot.id].lot, -_stamped[lot.id].key[2])
-		_stamp(lot, poured)
-		_stamped[lot.id] = {"key": key, "lot": lot.duplicate()}
-		changed = true
-	for id in _stamped.keys():
+		if _lots.get(lot.id) != lot:
+			_lots[lot.id] = lot.duplicate()
+			_pouring[lot.id] = true
+	for id in _lots.keys():
 		if not seen.has(id):
-			_stamp(_stamped[id].lot, -_stamped[id].key[2])
-			_stamped.erase(id)
-			changed = true
-	if changed:
+			_lots.erase(id)
+			_pouring[id] = true
+	for home in trucks:
+		_streets.haul(home, [home] + (trucks[home].path as Array))
+	for home in _streets.haulers():
+		if not trucks.has(home):
+			_streets.haul(home, [])
+	advance(at_once)
+
+
+## Nothing is left to do.
+func settled() -> bool:
+	return _pouring.is_empty() and _moving.is_empty() and not _streets.busy()
+
+
+func advance(at_once := false) -> void:
+	var spent := 0
+	var poured := false
+	while at_once or spent < SHARE:
+		if not _pouring.is_empty() and (at_once or spent == 0):
+			var id: Variant = _pouring.keys()[0]
+			_pouring.erase(id)
+			if _settle(id):
+				poured = true
+				spent += STAMP
+			spent += 1
+		elif _streets.busy():
+			spent += _streets.step()
+		elif not _moving.is_empty() and _pouring.is_empty():
+			var id: Variant = _moving.keys()[0]
+			_moving.erase(id)
+			_equip(id)
+			spent += 2
+			if _moving.is_empty():
+				_stock_up()
+				spent += 4
+		else:
+			break
+	if poured:
 		_upload()
-		_lay(lots)
-		_equip(lots)
-	_connect(lots, trucks)
+		_lay(_lots.values())
+
+
+## Bring the ground under one lot in line with how it looks now. True when that
+## took new concrete.
+func _settle(id: Variant) -> bool:
+	var lot: Dictionary = _lots.get(id, {})
+	var old: Dictionary = _stamped.get(id, {})
+	# It came and went while it waited for its turn.
+	if lot.is_empty() and old.is_empty():
+		return false
+	# Pour in steps. A continuous fade would upload the mask every frame.
+	var poured := 0.0
+	var key := []
+	if not lot.is_empty():
+		poured = 0.0 if lot.get("bare", false) else roundf(clampf(lot.get("paved", 1.0), 0.0, 1.0) * STEPS) / STEPS
+		key = [lot.pos, lot.radius, poured, lot.style]
+	var paves: bool = old.get("key", []) != key
+	if paves:
+		if not old.is_empty():
+			_stamp(old.lot, -old.key[2])
+			_stamped.erase(id)
+		if not lot.is_empty():
+			_stamp(lot, poured)
+			_stamped[id] = {"key": key, "lot": lot.duplicate()}
+	# A site is cleared and connected once half of its yard is there.
+	var stands: bool = not lot.is_empty() and lot.get("paved", 1.0) >= 0.5
+	var road := [lot.pos, lot.radius, lot.get("guns", false), lot.get("bare", false)] if stands else []
+	if old.get("road", []) != road:
+		if stands:
+			_streets.add(lot)
+		else:
+			_streets.remove(id)
+	if _stamped.has(id):
+		_stamped[id].road = road
+	# Its equipment, and that of any neighbour whose walls it crowds.
+	_moving[id] = true
+	var at: Vector2 = lot.pos if not lot.is_empty() else old.lot.pos
+	var reach: float = (lot.radius if not lot.is_empty() else old.lot.radius) + 32.0
+	for other: Variant in _lots:
+		if Terrain.distance(_lots[other].pos, at) < reach + _lots[other].radius:
+			_moving[other] = true
+	return paves
 
 
 # The yard ---------------------------------------------------------------------
@@ -196,44 +273,6 @@ func _slab(style: String) -> MeshInstance3D:
 	return slab
 
 
-# Roads ------------------------------------------------------------------------
-
-func _connect(lots: Array, trucks: Dictionary) -> void:
-	var sites := []
-	var key := []
-	for lot: Dictionary in lots:
-		if lot.get("paved", 1.0) < 0.5:
-			continue
-		if lot.get("bare", false):
-			key.append(lot.id)
-			continue
-		# The street planner links its own five kinds. A district is any of them.
-		sites.append({"pos": lot.pos, "radius": lot.radius + 14.0, "sprite": "gun" if lot.get("guns", false) else "hq"})
-		key.append(lot.id)
-	for home in trucks:
-		key.append([home, trucks[home].path])
-	if key == _road_key:
-		return
-	_road_key = key
-	_streets.rebuild(sites, true, trucks)
-	# Nothing grows through the yard. Streets only clears the footprints, so clear
-	# the apron around each lot and the joined ground between close neighbours.
-	for i in lots.size():
-		var at := Camera.ground(lots[i].pos)
-		var reach: float = lots[i].radius / Camera.UNITS
-		if lots[i].get("bare", false):
-			_streets._clear_segment(at, at, 0.34)
-			continue
-		_streets._clear_segment(at, at, reach + (0.24 if lots[i].get("guns", false) else 0.48))
-		for j in i:
-			if lots[j].get("bare", false):
-				continue
-			var other := Camera.ground(lots[j].pos)
-			var span: float = reach + lots[j].radius / Camera.UNITS
-			if at.distance_to(other) < span + 1.15:
-				_streets._clear_segment(at, other, minf(reach, span - reach) * 0.9)
-
-
 # Equipment --------------------------------------------------------------------
 
 static func _pick(id: int, salt: int) -> float:
@@ -244,29 +283,38 @@ static func _pick(id: int, salt: int) -> float:
 
 ## Two to four pieces against the sides and back of every finished building. The
 ## choice follows the building's id, so it never changes between frames or saves.
-func _equip(lots: Array) -> void:
-	var places := {}
-	for lot: Dictionary in lots:
-		if lot.get("paved", 1.0) < 1.0 or lot.get("guns", false) or lot.get("bare", false):
+func _equip(id: Variant) -> void:
+	_pieces.erase(id)
+	var lot: Dictionary = _lots.get(id, {})
+	if lot.is_empty() or lot.get("paved", 1.0) < 1.0 or lot.get("guns", false) or lot.get("bare", false):
+		return
+	var at := Camera.ground(lot.pos)
+	var radius: float = lot.radius / Camera.UNITS
+	var near := _lots.values().filter(func(other: Dictionary) -> bool:
+		return Terrain.distance(other.pos, lot.pos) < lot.radius + other.radius + 32.0)
+	var places := []
+	for i in 2 + int(_pick(lot.id, 1) * 3.0):
+		# Sides and back only. The front belongs to doors and traffic.
+		var side: float = [PI * 0.5, -PI * 0.5, PI, PI * 0.78][i]
+		var spread := (_pick(lot.id, 10 + i) - 0.5) * 0.62
+		var angle := side + spread + Arsenal.YAW
+		var spot := at + Vector3(sin(angle), 0, cos(angle)) * radius * INSET
+		if _crowded(lot, spot, near):
 			continue
-		var at := Camera.ground(lot.pos)
-		var radius: float = lot.radius / Camera.UNITS
-		var count := 2 + int(_pick(lot.id, 1) * 3.0)
-		for i in count:
-			# Sides and back only. The front belongs to doors and traffic.
-			var side: float = [PI * 0.5, -PI * 0.5, PI, PI * 0.78][i]
-			var spread := (_pick(lot.id, 10 + i) - 0.5) * 0.62
-			var angle := side + spread + Arsenal.YAW
-			var outward := Vector3(sin(angle), 0, cos(angle))
-			var spot := at + outward * radius * INSET
-			if _crowded(lot, spot, lots):
-				continue
-			var kind: String = Props.KINDS[int(_pick(lot.id, 20 + i) * Props.KINDS.size())]
-			var face := Basis(Vector3.UP, side + Arsenal.YAW + (_pick(lot.id, 30 + i) - 0.5) * 0.22)
-			var key := [lot.style, kind]
-			if not places.has(key):
-				places[key] = []
-			places[key].append(Transform3D(face, spot))
+		var kind: String = Props.KINDS[int(_pick(lot.id, 20 + i) * Props.KINDS.size())]
+		var face := Basis(Vector3.UP, side + Arsenal.YAW + (_pick(lot.id, 30 + i) - 0.5) * 0.22)
+		places.append([[lot.style, kind], Transform3D(face, spot)])
+	_pieces[id] = places
+
+
+## Hand every piece to the shared draw call of its kind.
+func _stock_up() -> void:
+	var places := {}
+	for id: Variant in _pieces:
+		for piece: Array in _pieces[id]:
+			if not places.has(piece[0]):
+				places[piece[0]] = []
+			places[piece[0]].append(piece[1])
 	for key in _props.keys():
 		if not places.has(key):
 			_props[key].multimesh.instance_count = 0
@@ -274,7 +322,8 @@ func _equip(lots: Array) -> void:
 		if not _props.has(key):
 			_props[key] = _stock(key[0], key[1])
 		var batch: MultiMesh = _props[key].multimesh
-		batch.instance_count = places[key].size()
+		if batch.instance_count != places[key].size():
+			batch.instance_count = places[key].size()
 		for i in places[key].size():
 			batch.set_instance_transform(i, places[key][i])
 

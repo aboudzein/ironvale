@@ -187,6 +187,7 @@ func _land() -> void:
 		_cargo[i].visible = i not in _game.claimed and _game.intel.known(Terrain.SUPPLIES[i])
 	# Trucks pick a new road now and then. Buildings change the ground at once.
 	if not estate.surveyed and _frame % 20:
+		grounds.advance()
 		return
 	# Only the player's own roads are cleared. Others would give their ore away.
 	_haulers.clear()
@@ -194,4 +195,4 @@ func _land() -> void:
 		var home: Dictionary = _game.find(truck.home)
 		if truck.owner == "player" and not home.is_empty() and Terrain.inside(truck.dock):
 			_haulers[home.pos] = {"path": Estate.route(truck)}
-	grounds.present(estate.lots, _haulers)
+	grounds.present(estate.lots, _haulers, _frame == 1)

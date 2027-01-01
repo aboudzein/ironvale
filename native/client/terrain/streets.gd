@@ -242,7 +242,8 @@ func _route(buildings: Array, start: Vector2, goal: Vector2, span: float, curren
 	return current[key]
 
 
-func _ribbon(tool: SurfaceTool, route: Array[Vector2], height: float) -> void:
+## The middle of the road, with its corners taken off.
+static func _bevel(route: Array, height: float) -> PackedVector3Array:
 	var points := PackedVector3Array([Camera.ground(route[0], height)])
 	for i in range(1, route.size() - 1):
 		var corner := Camera.ground(route[i], height)
@@ -256,6 +257,11 @@ func _ribbon(tool: SurfaceTool, route: Array[Vector2], height: float) -> void:
 			var t := j / 3.0
 			points.append(left.lerp(corner, t).lerp(corner.lerp(right, t), t))
 	points.append(Camera.ground(route.back(), height))
+	return points
+
+
+func _ribbon(tool: SurfaceTool, route: Array[Vector2], height: float) -> void:
+	var points := _bevel(route, height)
 	var distance := 0.0
 	var previous := Vector3.ZERO
 	for i in points.size():

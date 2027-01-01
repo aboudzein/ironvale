@@ -69,6 +69,18 @@ func _initialize() -> void:
 	_check(not grounds._slabs.cinder.visible, "An empty side kept its slab")
 	_check(_pieces(grounds).filter(func(row): return row[1] > 0) == pieces.filter(func(row): return row[1] > 0), "Equipment changed after a building left")
 
+	# In play the work is spread over frames. These are gone before their turn comes.
+	grounds.present(busy, {}, false)
+	_check(not grounds.settled(), "Three new lots were all poured on one frame")
+	grounds.present(base, {}, false)
+	var frames := 0
+	while not grounds.settled() and frames < 200:
+		grounds.advance()
+		frames += 1
+	_check(grounds.settled(), "The ground never came to rest")
+	_check(grounds._stamped.size() == base.size(), "A building that was gone before its turn left a yard")
+	_check(_pieces(grounds).filter(func(row): return row[1] > 0) == pieces.filter(func(row): return row[1] > 0), "Passing buildings changed the equipment")
+
 	# A site pours its yard as it rises, and a quiet base uploads nothing.
 	var site := _lot(6, Vector2(1400, 1500), 80.0, {"paved": 0.25})
 	grounds.present(base + [site])
