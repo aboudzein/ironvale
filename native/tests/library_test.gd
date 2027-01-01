@@ -13,7 +13,8 @@ const STATES := [{}, {"working": true}, {"working": false}, {"working": true, "b
 	{"working": true, "shot_age": 0.05, "garrison": 2, "open": 1.0, "links": [Vector2(0.52, 0), Vector2(-0.52, 0)]},
 	{"working": true, "hackers": 3, "project": "armor", "progress": 0.4}, {"working": false, "hackers": 3, "project": "grid"},
 	{"working": true, "pads": ["ready", "arming", "away", "", "arming", "ready"], "armed": [1.0, 0.4, 0.0, 0.0, 0.8, 1.0], "door": 0.5},
-	{"working": true, "rounds": 2, "shot_age": 0.2}, {"working": true, "rounds": 0, "reload": 0.6}]
+	{"working": true, "rounds": 2, "shot_age": 0.2}, {"working": true, "rounds": 0, "reload": 0.6},
+	{"working": true, "busy": "lander", "progress": 0.4, "open": 0.7}, {"working": true, "busy": "boat", "progress": 0.95}]
 var _passed := 0
 var _failed := 0
 
@@ -385,12 +386,14 @@ func _rails() -> void:
 		model.free()
 
 
-# Whatever shoots at nothing but aircraft carries their sign, and nothing else does.
+# Whatever shoots at nothing but aircraft carries their sign, and nothing else does. The
+# same goes for guns that only reach ships.
 func _signs() -> void:
 	for id in _files("structures"):
 		var sign: StringName = load("res://client/models/structures/%s.gd" % id).get_script_constant_map().get("SIGN", &"")
 		var aims: Array = Structures.stats(id, 1).get("aims", [])
 		_check((sign == &"aircraft") == (aims == ["air"]), "The %s carries the wrong sign for what it shoots at" % id)
+		_check((sign == &"ship") == (aims == ["hull"]), "The %s carries the wrong sign for what it shoots at" % id)
 	for id in _files("units"):
 		var sign: StringName = load("res://client/models/units/%s.gd" % id).get_script_constant_map().get("SIGN", &"")
 		_check((sign == &"aircraft") == (Units.stats(id, 1).get("aims", []) == ["air"]), "The %s carries the wrong sign for what it shoots at" % id)
