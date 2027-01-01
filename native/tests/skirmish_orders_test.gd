@@ -53,6 +53,8 @@ func _initialize() -> void:
 	Weapon.hit(g, s.buildings.back(), 5000, g.rival.hq)
 	Weapon.resolve(g)
 	check(o.plans.size() == 1 and o.report().marked[0].why.contains("Yard"), "Remember lost sites")
+	check(o.change("auto/bunkers") == "" and o.report().bunkers, "Console bunker switch")
+	check(o.report().sites.barracks == {"count": 1, "ready": 1}, "Console level progress")
 	var state := o.snapshot()
 	o.report()
 	check(state == o.snapshot() and o.change("auto/unknown") != "", "Read-only report")

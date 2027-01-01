@@ -50,6 +50,8 @@ func change(command: String) -> String:
 	if action == "toggle":
 		action = "enabled" if key == "" else key
 		key = ""
+	if action == "bunkers":
+		action = "fill"
 	if action in FLAGS and key in ["", "on", "off"]:
 		set(action, not get(action) if key == "" else key == "on")
 	elif action == "undo":
@@ -221,12 +223,14 @@ func _counts() -> Dictionary:
 		active[kind] = 0
 		queued[kind] = 0
 	for kind in levels:
-		sites[kind] = 0
+		sites[kind] = {"count": 0, "ready": 0}
 	for u in side.units:
 		if active.has(u.kind):
 			active[u.kind] += 1
 	for b in side.buildings:
-		sites[b.kind] += 1
+		sites[b.kind].count += 1
+		if b.ready and b.level >= levels[b.kind]:
+			sites[b.kind].ready += 1
 		for kind in b.queue:
 			queued[kind] += 1
 	return {"active": active, "queued": queued, "sites": sites}
@@ -309,6 +313,7 @@ func report() -> Dictionary:
 		reason = "Standing orders paused"
 	result.reason = reason
 	result.why = reason
+	result.bunkers = fill
 	result.marked = result.plans
 	for site in result.marked:
 		site.why = _issue(site)
