@@ -23,7 +23,8 @@ extends RefCounted
 ## aim      where its guns look from the bow, in radians like rotation.y
 ## tool     0 to 1. A Landing Craft lets its ramp down, a Frigate raises its tubes
 ## kick     1 at the shot, back to 0 in about a fifth of a second. Patrol Boat only
-## risen    0 under water, 0.5 with its tower out, 1 on the surface. Submarine only
+## risen    0 under water, 0.5 with its tower out, 1 on the surface. Submarine only. One
+##          that is lost comes up first: let it reach 1 in the first tenth of `sunk`
 ## hold     who stands in a Landing Craft, from hold(). 0 for any other ship
 ##
 ## Every pose follows from the arguments alone. The water has to be drawn before ships
@@ -120,7 +121,8 @@ static func lie(kind: String, speed: float, turn: float, health: float, sunk: fl
 		roll += sway * (sin(time * 1.1) + 0.5 * sin(time * 1.73 + 1.0))
 		nose += sway * 0.35 * sin(time * 0.9 + 0.6)
 		drop = -0.005 * swell * sin(time * 1.3)
-	if health < SINKING:
+	# A submarine keeps its trim, or its shape under water would cut through the surface.
+	if health < SINKING and not look.dives:
 		roll += 0.09
 		nose += 0.025
 		drop += 0.014
@@ -180,11 +182,13 @@ static func create(kind: String, team: Color, style := "vale") -> Node3D:
 static func pose(model: Node3D, state: Dictionary, time: float) -> void:
 	var kind: String = model.get_meta(&"kind")
 	var health: float = state.get("health", 1.0)
-	var now := motion(kind, state.get("aim", 0.0), state.get("open", 0.0), state.get("kick", 0.0), state.get("risen", 1.0), hold(state.get("carry", [])), health)
+	var sunk: float = state.get("sunk", 0.0)
+	var risen := maxf(state.get("risen", 1.0), minf(sunk * 10.0, 1.0))
+	var now := motion(kind, state.get("aim", 0.0), state.get("open", 0.0), state.get("kick", 0.0), risen, hold(state.get("carry", [])), health)
 	if state.get("built", 1.0) < 1.0:
 		now.r = 100.0 + 100.0 * state.built
 	var body: MeshInstance3D = model.get_node(^"Body")
-	body.transform = lie(kind, state.get("speed", 0.0), state.get("turn", 0.0), health, state.get("sunk", 0.0), state.get("swell", 0.0), time)
+	body.transform = lie(kind, state.get("speed", 0.0), state.get("turn", 0.0), health, sunk, state.get("swell", 0.0), time)
 	body.set_instance_shader_parameter(&"travel", now.r)
 	body.set_instance_shader_parameter(&"recoil", now.g)
 	body.set_instance_shader_parameter(&"pace", now.b)

@@ -8,7 +8,7 @@ const CONTACT := 0.0
 const LENGTH := 0.90
 const BEAM := 0.42
 ## Its highest point above the water.
-const TALL := 0.34
+const TALL := 0.35
 ## Top speed in metres a second. At that speed it leans HEEL radians in a turn of TURN
 ## radians a second, outward or for a fast boat inward, and lifts its bow by LIFT.
 const TOP := 1.3

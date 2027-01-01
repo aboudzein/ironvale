@@ -107,7 +107,7 @@ func finish_afloat(look: GDScript) -> ArrayMesh:
 	var plan := look.get_script_constant_map()
 	if plan.get("DRAUGHT", 0.0) > 0.0:
 		_top_first()
-	var light := accent.srgb_to_linear() * 0.9
+	var light := accent.srgb_to_linear() * 1.6
 	return finish_aloft(PackedVector3Array(), plan.get("RACK", Vector2.ZERO), 0.0,
 		{"draught": plan.get("DRAUGHT", 0.0), "keel": Vector2(-look.LENGTH * 0.5 - 0.02, look.LENGTH * 0.5 + 0.02),
 			"owner": Vector3(light.r, light.g, light.b)})

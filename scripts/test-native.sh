@@ -61,6 +61,7 @@ suites=(
   fort
   freight_veil
   air_models
+  sea_models
   grounds
   city
   large_city
