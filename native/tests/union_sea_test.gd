@@ -1,6 +1,7 @@
 extends "res://tests/skirmish_sea_test.gd"
 const Commander = preload("res://game/skirmish/commander/commander.gd")
 const Navy = preload("res://game/skirmish/commander/navy.gd")
+const Ports = preload("res://game/skirmish/commander/ports.gd")
 const Fog = preload("res://game/skirmish/fog.gd")
 const Sound = preload("res://maps/kestrel-sound.json")
 
@@ -11,6 +12,7 @@ func _initialize() -> void:
 	_ports()
 	_warnings()
 	_submerging()
+	_battery()
 	_union_crossing()
 	print("Union sea: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
@@ -101,6 +103,23 @@ func _submerging() -> void:
 	contact.hidden = true
 	Navy.step(s, ai.state)
 	check(not ai.next_attack() and hull.order.type != "attack", "Lose the target as soon as it dives")
+
+
+func _battery() -> void:
+	Terrain.use_map(Terrain.decode(Bay.data))
+	var g := _bay()
+	var s = g.rival
+	var dock := g.structure(s, "shipyard", EAST, PI)
+	dock.raising = 3
+	g.finish_site(dock)
+	var gun := g.structure(g.player, "coastal", WEST - Vector2.RIGHT * 120)
+	g.refresh(g.player, true)
+	g.refresh(s, true)
+	Fog.remember(s, gun)
+	s.lost.submarine = 1
+	var plan := {"sea": {"shipyard": EAST, "sighted": true}, "limit": 14, "goal": 0}
+	Ports.train(s, {"shipyard": [dock]}, {"boat": 1}, plan)
+	check(dock.queue == ["frigate"], "Shell a known battery before buying another submarine")
 
 
 func _union_crossing() -> void:
