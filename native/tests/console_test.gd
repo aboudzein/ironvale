@@ -1355,6 +1355,11 @@ func _ships() -> void:
 	hud.view.army = _ids(_own(g))
 	await _drawn()
 	_check(_says("SHIPS") and _says("2 CAN’T SAIL"), "A fleet counts who stays")
+	for u in _own(g):
+		if u.get("why", ""):
+			u.order.type = "attack"
+	await _drawn()
+	_check(_says("2 CAN’T FIRE") and not _says("SAIL"), "And who is there but has nothing to shoot at")
 	for height in [720, 900]:
 		g = StandIn.new("sea")
 		c = _open(g, height)

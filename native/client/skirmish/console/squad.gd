@@ -287,6 +287,9 @@ static func stuck(units: Array) -> String:
 	if held.is_empty():
 		return ""
 	var word := "FLY" if held.all(Wing.flies) else ("SAIL" if held.all(Fleet.sails) else "GO")
+	# Ships that wait behind the firing line or for a spotter got there well enough.
+	if word == "SAIL" and held.all(func(u): return u.order.type == "attack"):
+		word = "FIRE"
 	return "%d CAN’T %s" % [held.size(), word]
 
 
