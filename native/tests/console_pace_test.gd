@@ -98,6 +98,7 @@ func _run() -> void:
 	await _intruder_left()
 	await _lost_reading()
 	await _signals_on_radar()
+	await _sold_field()
 	await _bomb_load()
 	await _fuel()
 	await _hidden_pursuit()
@@ -1532,3 +1533,21 @@ func _bomb_load() -> void:
 	g.update(0.25)
 	await _frames(AFTER)
 	_check(_says("panel", "Coming home") and _says("panel", "EMPTY"), "After six bombs it returns empty")
+
+
+func _sold_field() -> void:
+	var stage := Stage.new("highland-reach")
+	stage.put("player", "hq", -900, 0)
+	stage.put("rival", "hq", 4200, 0)
+	var field := stage.put("player", "airfield", 0, 0)
+	var drone := stage.based(field, "drone", 0, Vector2(500, 0))
+	stage.open(true)
+	await _open(stage.game)
+	orders.action("site/%d" % field.id, hud.console)
+	await _frames(AFTER)
+	var key := "pad/%d" % drone.id
+	var point := _region(key).get_center()
+	_check(hud.hit(point) == key, "A pad can select a drone away from home")
+	_check(stage.game.player.sell(field.id) == "" and drone.home == 0, "Sell while the drone is away")
+	orders.track(AWAY)
+	_check(hud.hit(point) == "block", "An Airfield that was sold still offers its pad")

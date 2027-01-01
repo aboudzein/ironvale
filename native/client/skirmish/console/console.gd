@@ -662,7 +662,7 @@ func still(key: String) -> String:
 			return _reports.has(each.id) and each.op == "investigate" and each.state == "connected")
 		"refit", "hold", "guard", "enter", "mend", "capture": there = h.view.army.any(_ours)
 		"patrol", "land": there = h.view.army.any(func(unit): return _ours(unit) and Wing.flies(game.find(unit)))
-		"pad": there = _ours(id)
+		"pad": there = _ours(id) and game.find(id).home in h.view.sites
 		"mark":
 			there = h.view.sites.any(func(site): return _ours(site) and game.find(site).kind == "airfield") \
 				or h.view.army.any(func(unit): return _ours(unit) and game.find(unit).kind == "jet")
