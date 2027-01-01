@@ -1,0 +1,326 @@
+extends SceneTree
+## Every kind of building and unit, at every level, of either side and in every state,
+## is drawn and carries the marks a commander needs. A new kind is in this test as soon
+## as it is in the catalogs.
+const Camera = preload("res://client/input/camera.gd")
+const Field = preload("res://client/skirmish/field.gd")
+const Ledger = preload("res://tests/support/ledger.gd")
+const Marks = preload("res://client/skirmish/marks.gd")
+const Stage = preload("res://tests/support/stage.gd")
+const Structures = preload("res://game/catalogs/structures.gd")
+const Terrain = preload("res://game/terrain.gd")
+const Units = preload("res://game/catalogs/units.gd")
+const OPEN := Vector2(2140, 1450)
+const TICK := 1.0 / 60.0
+var _passed := 0
+var _failed := 0
+var _ledger := Ledger.new()
+
+
+func _check(ok: bool, message: String) -> void:
+	if ok:
+		_passed += 1
+	else:
+		_failed += 1
+		push_error(message)
+
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+
+func _run() -> void:
+	for level in [1, 2, 3]:
+		for owner: String in ["player", "rival"]:
+			_buildings(owner, level)
+			_units(owner, level)
+			await process_frame
+	for owner: String in ["player", "rival"]:
+		_aircraft(owner)
+	_guns()
+	_plans()
+	await process_frame
+	print("Marks: %d passed, %d failed" % [_passed, _failed])
+	quit(1 if _failed else 0)
+
+
+func _raise(stage: Stage) -> Field:
+	var camera := Camera.new()
+	camera.size = Vector2(1600, 900)
+	camera.center = stage.middle
+	camera.zoom = 0.6
+	var field := Field.new()
+	root.add_child(field)
+	field.setup(stage.game, camera)
+	field.marks._brush = _ledger
+	return field
+
+
+func _play(stage: Stage, field: Field, seconds: float, view := Marks.blank()) -> void:
+	for i in roundi(seconds / TICK):
+		stage.game.update(TICK)
+		var events: Array = stage.game.events.duplicate()
+		stage.game.events.clear()
+		field.present(view, events, TICK)
+
+
+## The marks as they would be drawn now, with these selected and this under the mouse.
+func _picture(field: Field, selected := [], hover := 0, more := {}) -> void:
+	var view := Marks.blank()
+	view.selected = selected
+	view.hover = hover
+	view.merge(more, true)
+	field.marks.present(view, [], field.clock)
+	_ledger.clear()
+	field.marks._look()
+	field.marks._picture()
+
+
+## Set some fields of a record, look, and put them back.
+func _with(field: Field, record: Dictionary, change: Dictionary, test: Callable) -> void:
+	var was := {}
+	for key: String in change:
+		was[key] = record[key]
+	record.merge(change, true)
+	_picture(field)
+	test.call()
+	record.merge(was, true)
+
+
+func _foe(owner: String) -> String:
+	return "rival" if owner == "player" else "player"
+
+
+## Somebody of the player's who sees everything.
+func _light(stage: Stage) -> void:
+	for x in [-800, 0, 800]:
+		for y in [-550, 0, 550]:
+			stage.unit("player", "scout", x + 20, y + 140, {"sight": 1500.0})
+
+
+# Buildings --------------------------------------------------------------------
+
+func _buildings(owner: String, level: int) -> void:
+	var stage := Stage.new("highland-reach", OPEN)
+	var kinds := Structures.ids()
+	var all := []
+	for i in kinds.size():
+		all.append(stage.put(owner, kinds[i], -880 + (i % 7) * 290, -560 + (i / 7) * 290, level))
+	_light(stage)
+	stage.open()
+	var field := _raise(stage)
+	field._camera.zoom = 0.42
+	_play(stage, field, TICK * 3)
+	var own := owner == "player"
+	var tint: Color = Marks.CYAN if own else Marks.RED
+	for b: Dictionary in all:
+		var label := "%s %d of the %s" % [b.kind, level, owner]
+		var fort: bool = b.kind in Marks.FORTS
+		var foot := field._camera.to_screen(b.pos)
+		var top := field._camera.to_screen(b.pos, field.marks._roof(b))
+		var reach: float = (b.radius + 60.0) * field._camera.zoom
+		var actor = field.estate.find(b.id)
+		_check(actor != null and (actor.node.visible or (actor.stall != null and actor.stall.inside)), label + " isn't drawn")
+		_picture(field)
+		_check(not _ledger.rows.any(func(row: Dictionary) -> bool: return row.key is Vector3 and row.at.distance_to(top) < 20.0), label + " has a bar although it is whole")
+		_picture(field, [b.id])
+		_check(_ledger.has(foot, reach, tint, "line"), label + " has no corners when it is selected")
+		_check(_bar(top, b, own), label + " has no health when it is selected")
+		_picture(field, [], b.id)
+		_check(_ledger.has(foot, reach, tint, "line"), label + " has no corners under the mouse")
+		_check(_ledger.says(("" if own else "UNION ") + Structures.spec(b.kind).name.to_upper()), label + " has no name under the mouse")
+		field.marks._hurt[b.id] = field.clock
+		for health: float in [0.9, 0.5, 0.2]:
+			_with(field, b, {"hp": roundi(b.max_hp * health)}, func() -> void:
+				_check(_bar(top, b, own), "%s has no bar at %d%% health" % [label, health * 100]))
+		field.marks._hurt.erase(b.id)
+		if not own:
+			continue
+		_with(field, b, {"mending": true, "hp": b.max_hp - 5}, func() -> void:
+			_check(_ledger.badge(top, 90.0, "mend"), label + " doesn't say that it is repaired"))
+		if fort:
+			continue
+		_with(field, b, {"raising": mini(level + 1, 3), "work": 0.5}, func() -> void:
+			_check(_ledger.has(top, 70.0, Marks.GOLD, "rect"), label + " doesn't show how far its work is"))
+		_with(field, b, {"on": false}, func() -> void:
+			_check(_ledger.badge(top, 90.0, "off"), label + " doesn't say that it is switched off"))
+		_with(field, b, {"powered": false}, func() -> void:
+			_check(_ledger.badge(top, 90.0, "power"), label + " doesn't say that it has no power"))
+		_with(field, b, {"why": "Something", "powered": true}, func() -> void:
+			_check(_ledger.badge(top, 90.0, "blocked"), label + " doesn't say that it stands still"))
+		if b.jobs.has("produce"):
+			_with(field, b, {"queue": [b.jobs.produce.units[0]], "progress": [0.5]}, func() -> void:
+				_check(_ledger.has(top, 70.0, Marks.CYAN, "rect"), label + " doesn't show how far its unit is"))
+	field.free()
+
+
+func _bar(top: Vector2, record: Dictionary, own: bool) -> bool:
+	var share: float = float(record.hp) / record.max_hp
+	var tint: Color = (Marks.GREEN if share > 0.66 else (Marks.AMBER if share > 0.33 else Marks.RED)) if own \
+		else (Color("ff8a72") if share > 0.33 else Color("ff5340"))
+	return _ledger.rows.any(func(row: Dictionary) -> bool:
+		# It flashes white for a moment after a hit.
+		return row.key is Vector3 and row.at.distance_to(top) < 75.0 and row.tint.r >= tint.r - 0.01 and row.tint.g >= tint.g - 0.01 and row.tint.b >= tint.b - 0.01)
+
+
+# Units ------------------------------------------------------------------------
+
+func _units(owner: String, level: int) -> void:
+	var stage := Stage.new("highland-reach", OPEN)
+	stage.put("player", "hq", -1700, 900)
+	var all := []
+	var ids: Array = Units.ids().filter(func(id: String) -> bool: return owner == "player" or id != "vanguard")
+	for i in ids.size():
+		var u := stage.unit(owner, ids[i], -560 + (i % 5) * 260, -330 + (i / 5) * 240)
+		u.level = level
+		all.append(u)
+	_light(stage)
+	stage.open()
+	var field := _raise(stage)
+	_play(stage, field, TICK * 3)
+	var own := owner == "player"
+	var tint: Color = Marks.CYAN if own else Marks.RED
+	for u: Dictionary in all:
+		var label := "%s %d of the %s" % [u.kind, level, owner]
+		var air: bool = u.layer == "air"
+		var actor = field.wing.find(u.id) if air else field.ranks.find(u.id)
+		_check(actor != null and ((actor.stall != null and actor.stall.inside) or (not air and actor.node != null and actor.node.visible)), label + " isn't drawn")
+		if actor == null:
+			continue
+		_check((field.ranks.find(u.id) != null) != (field.wing.find(u.id) != null), label + " is drawn twice")
+		var foot := field._camera.to_screen(actor.spot)
+		var top: Vector2 = field.marks._above(u)
+		_picture(field, [u.id])
+		_check(_ledger.has(foot, 45.0, tint), label + " has no ring when it is selected")
+		_check(_bar(top, u, own), label + " has no health when it is selected")
+		if air:
+			_check(_ledger.has((foot + top) * 0.5, 60.0, tint, "line"), label + " has no line down to its ring")
+		_picture(field, [], u.id)
+		_check(_ledger.has(foot, 45.0, tint), label + " has no ring under the mouse")
+		_check(_ledger.says(("" if own else "UNION ") + Units.spec(u.kind).name.to_upper()), label + " has no name under the mouse")
+		for health: float in [0.9, 0.5, 0.2]:
+			_with(field, u, {"hp": maxi(1, roundi(u.max_hp * health))}, func() -> void:
+				_check(_bar(top, u, own), "%s has no bar at %d%% health" % [label, health * 100]))
+		if air or not own:
+			continue
+		_with(field, u, {"refitting": true, "refit_progress": 0.5}, func() -> void:
+			_check(_ledger.has(top, 70.0, Marks.GOLD, "rect"), label + " doesn't show how far its refit is"))
+		_with(field, u, {"mending": true}, func() -> void:
+			_check(_ledger.badge(top, 70.0, "mend"), label + " doesn't say that it is repaired"))
+		_with(field, u, {"retreating": true}, func() -> void:
+			_check(_ledger.badge(top, 70.0, "retreat"), label + " doesn't say that it retreats"))
+	field.free()
+
+
+# Aircraft ---------------------------------------------------------------------
+
+## Each kind in each state of flight, above its own ring and with what it needs to say.
+func _aircraft(owner: String) -> void:
+	var stage := Stage.new("highland-reach", OPEN)
+	var own := owner == "player"
+	stage.put("player", "hq", -1700, 900)
+	stage.put("rival", "hq", 1700, 900)
+	stage.put(owner, "power", 620, 300, 3)
+	stage.put(owner, "power", 620, 100, 3)
+	var all := []
+	for i in 3:
+		var kind: String = ["drone", "jet", "gunship"][i]
+		var home := stage.put(owner, "airfield", -480 + i * 420, 0, 3)
+		all.append([stage.based(home, kind, 0), "parked"])
+		all.append([stage.based(home, kind, 1, Vector2.INF, {"flight": "rolling", "pos": stage.game.Pads.door(home)}), "rolling"])
+		all.append([stage.based(home, kind, 2, Vector2(-480 + i * 420, -330)), "flying"])
+		var lands := stage.based(home, kind, 3, Vector2.ZERO, {"flight": "landing", "height": 0.7})
+		lands.pos = stage.game.Pads.spot(home, 3)
+		all.append([lands, "landing"])
+	_light(stage)
+	for row: Array in all:
+		row[0].order = {"type": "hold", "target": 0, "pos": row[0].pos}
+		if row[1] == "flying":
+			row[0].order.type = "guard"
+	stage.open(true)
+	var field := _raise(stage)
+	_play(stage, field, TICK * 4)
+	var tint: Color = Marks.CYAN if own else Marks.RED
+	for row: Array in all:
+		var u: Dictionary = row[0]
+		var label := "A %s %s of the %s" % [row[1], u.kind, owner]
+		_check(u.flight == row[1], "%s is %s" % [label, u.flight])
+		var craft = field.wing.find(u.id)
+		_check(craft != null and craft.stall.inside, label + " isn't drawn")
+		if craft == null:
+			continue
+		var high: bool = craft.at.y > 1.0
+		_check(high == (row[1] in ["flying", "landing"]), "%s is drawn %.2f m up" % [label, craft.at.y])
+		var shade: Transform3D = craft.stall.poses[1]
+		_check(Vector2(shade.origin.x - craft.at.x, shade.origin.z - craft.at.z).length() < 0.001 and shade.origin.y < 0.2, label + " has no shadow below it")
+		var top: Vector2 = field.marks._above(u)
+		_picture(field, [u.id])
+		_check(_ledger.has(field._camera.to_screen(craft.spot), 3.0, tint, "circle"), label + " has no ring on the ground")
+		if own and u.kind != "drone":
+			_check(_ledger.has(top, 50.0, Marks.GOLD, "rect"), label + " doesn't show its arms")
+		if not own:
+			continue
+		_with(field, u, {"left": 1800, "flight": "circling"}, func() -> void:
+			_check(_ledger.says("30"), label + " doesn't say how long its fuel lasts"))
+		_with(field, u, {"order": {"type": "patrol", "target": 0, "pos": stage.middle, "to": stage.middle + Vector2(300, 100)}, "flight": "flying"}, func() -> void:
+			_picture(field, [u.id])
+			_check(_ledger.has(field._camera.to_screen(stage.middle + Vector2(150, 50)), 4.0, Marks.CYAN, "path"), label + " doesn't show its patrol"))
+		if u.kind == "jet":
+			_with(field, u, {"run": {"from": stage.middle - Vector2(500, 0), "to": stage.middle, "dropped": 0}}, func() -> void:
+				_picture(field, [u.id])
+				_check(_ledger.has(field._camera.to_screen(stage.middle), 4.0, Marks.RED, "fill"), label + " doesn't show where its bombs fall"))
+	field.free()
+
+
+# Ranges -----------------------------------------------------------------------
+
+## Whoever selects or places a gun sees how far it shoots, and whether it can shoot up.
+func _guns() -> void:
+	var stage := Stage.new("highland-reach", OPEN)
+	var guns := []
+	var rows: Array = Structures.ids().filter(func(id: String) -> bool: return Structures.spec(id).jobs.has("weapon"))
+	for i in rows.size():
+		guns.append(stage.put("player", rows[i], -700 + (i % 5) * 320, -300 + (i / 5) * 320))
+	for i in 8:
+		stage.put("player", "power", -700 + i * 200, 520, 3)
+	_light(stage)
+	stage.open()
+	var field := _raise(stage)
+	_play(stage, field, TICK * 2)
+	for gun: Dictionary in guns:
+		var aims: Array = gun.stats.aims
+		var tint: Color = Marks.LIME if aims == ["air"] else Marks.CYAN
+		var at := field._camera.to_screen(gun.pos)
+		_picture(field, [gun.id])
+		var wide: float = gun.stats.range * field._camera.zoom
+		var rings := _ledger.rows.filter(func(row: Dictionary) -> bool: return row.what in ["circle", "arc"] and absf(row.box.size.x * 0.5 - wide) < 2.0)
+		_check(rings.any(func(row: Dictionary) -> bool: return row.at.distance_to(at) < 2.0 and Color(row.tint, 1.0).is_equal_approx(tint)),
+			"Selecting a %s doesn't show how far it shoots" % gun.kind)
+		_picture(field, [], 0, {"placing": gun.kind, "pointer": stage.middle + Vector2(0, 250), "valid": true})
+		var line := "Only hits aircraft" if aims == ["air"] else ("Hits ground and aircraft" if "air" in aims else "Can't hit aircraft")
+		_check(_ledger.says(line), "Placing a %s doesn't say what it can hit" % gun.kind)
+		_check(_ledger.has(field._camera.to_screen(stage.middle + Vector2(0, 250)), 2.0, tint if aims == ["air"] or "air" in aims else Marks.CYAN), "Placing a %s shows no range" % gun.kind)
+	field.free()
+
+
+## Points and targets for aircraft while they are being chosen.
+func _plans() -> void:
+	var stage := Stage.new("highland-reach", OPEN)
+	var target := stage.put("rival", "power", 300, 0)
+	_light(stage)
+	stage.open()
+	var field := _raise(stage)
+	_play(stage, field, TICK * 2)
+	var first := stage.middle + Vector2(-400, 100)
+	var second := stage.middle + Vector2(200, 200)
+	_picture(field, [], 0, {"aim": "patrol", "pointer": second})
+	_check(_ledger.has(field._camera.to_screen(second), 2.0, Marks.CYAN), "The first point of a patrol has no ring")
+	_picture(field, [], 0, {"aim": "patrol", "patrol": first, "pointer": second})
+	_check(_ledger.has(field._camera.to_screen((first + second) * 0.5), 3.0, Marks.CYAN, "path"), "A patrol has no line while it is chosen")
+	stage.game.player.mark(target.id)
+	_picture(field, [], 0, {"aim": "mark", "pointer": second})
+	_check(_ledger.badge(field.marks._above(target), 70.0, "mark"), "A building marked for jets has no sign")
+	stage.game.player.watch_over(second)
+	_picture(field, [], 0, {"aim": "mark", "pointer": first})
+	_check(_ledger.badge(field._camera.to_screen(second), 40.0, "investigate"), "The place a drone watches has no sign")
+	field.free()

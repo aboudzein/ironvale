@@ -19,6 +19,9 @@ extends Node2D
 ##              capture, enter, rally, or "" when it would do nothing
 ##   hint       a line of help for the current mode, or ""
 ##   aim        "hack" while a target is being chosen for    hack    {"hacker": its id, "op": what it will do}
+##              "patrol" while its points are being chosen   patrol  the first of them, or (-1, -1)
+##              "mark" while buildings are marked for jets
+const Aloft = preload("sky.gd")
 const Arsenal = preload("res://client/models/arsenal.gd")
 const Brush = preload("brush.gd")
 const Camera = preload("res://client/input/camera.gd")
@@ -41,11 +44,19 @@ const RED := Color("ff6c59")
 const MUTED := Color("aebcc4")
 const DARK := Color("101b24dc")
 const VIOLET := Color("b39bff")
-const TINTS := {"move": CYAN, "attack": RED, "guard": GREEN, "mend": GREEN, "repair": GREEN, "capture": GOLD, "enter": GOLD, "rally": GOLD, "hold": CYAN}
+## What reaches into the sky, and only there.
+const LIME := Color("c8f56a")
+const TINTS := {"move": CYAN, "attack": RED, "guard": GREEN, "mend": GREEN, "repair": GREEN, "capture": GOLD, "enter": GOLD, "rally": GOLD, "hold": CYAN,
+	"patrol": CYAN, "home": GREEN, "strike": RED, "mark": RED}
 const FORTS := ["wall", "gate"]
 const SQUADS := ["rifle", "rocket", "engineer", "operator"]
 ## A unit keeps its bar this long after the last hit.
 const SORE := 5.0
+## Ticks an aircraft without a pad has, and from when on its clock hurries.
+const FUEL := 3600.0
+const LAST := 900
+## A bombing pass, half as long and half as wide as it hits, in map units.
+const LANE := Vector2(135, 55)
 const PING := 3.2
 const NOWHERE := Vector2(-1, -1)
 ## Hackers: cyan for the player's own, red for somebody else's. A trace counts as
@@ -83,7 +94,7 @@ var _turn := 0
 static func blank() -> Dictionary:
 	return {"selected": [], "hover": 0, "pointer": NOWHERE, "marquee": Rect2(), "placing": "", "angle": 0.0,
 		"from": NOWHERE, "valid": false, "issue": "", "targeting": false, "planning": false, "rallying": false,
-		"intent": "", "hint": "", "aim": ""}
+		"intent": "", "hint": "", "aim": "", "patrol": NOWHERE}
 
 
 func setup(game, camera: Camera, field) -> void:
@@ -155,6 +166,7 @@ func _picture() -> void:
 		_contacts()
 		_blueprints()
 		_choices()
+		_passes()
 		_standing()
 		if not _field.signals.holds.is_empty():
 			_guests()
@@ -162,6 +174,7 @@ func _picture() -> void:
 		Effects._label(_brush, _camera.to_screen(note.pos, 0.4), (_clock - note.start) / 1.5, note.text, note.tint)
 	if open:
 		_finder()
+		_briefing()
 		_placement()
 	_alerts()
 	var box: Rect2 = _view.marquee
@@ -181,10 +194,23 @@ func _record(id: int) -> Dictionary:
 ## Where something is drawn this frame, which is between two ticks for a unit.
 func _spot(record: Dictionary) -> Vector2:
 	if not record.has("ready"):
-		var actor = _field.ranks.find(record.id)
+		var actor = _field.wing.find(record.id) if record.has("height") else _field.ranks.find(record.id)
 		if actor:
 			return actor.spot
 	return record.pos
+
+
+## The point of the screen above something, where its bar and its signs go.
+func _above(record: Dictionary, more := 0.0) -> Vector2:
+	if record.has("height"):
+		return _camera.to_screen(_spot(record), _lifted(record) + 0.26 + more)
+	return _camera.to_screen(_spot(record), _roof(record) + more)
+
+
+## How high an aircraft is drawn, in metres.
+func _lifted(record: Dictionary) -> float:
+	var craft = _field.wing.find(record.id)
+	return craft.at.y if craft else Aloft.lift(record)
 
 
 func _shown(record: Dictionary) -> bool:
@@ -196,7 +222,7 @@ func _roof(record: Dictionary) -> float:
 		if not _roofs.has(record.kind):
 			_roofs[record.kind] = [1, 2, 3].map(func(level: int) -> float: return Library.height(record.kind, level))
 		return _roofs[record.kind][maxi(1, record.level) - 1]
-	return 0.34 if record.get("kind", "") in SQUADS else (0.62 if record.has("home") else 0.50)
+	return 0.34 if record.get("kind", "") in SQUADS else (0.62 if record.has("rig") else 0.50)
 
 
 ## Read the camera once, for everything that only has to know whether it is in view.
@@ -255,7 +281,9 @@ func _corners(pos: Vector2, half: Vector2, turn: float, tint: Color, strong: boo
 func _brackets(record: Dictionary, tint: Color, strong: bool) -> void:
 	if not _window.has_point(_sight * record.pos):
 		return
-	if not record.has("ready"):
+	if record.has("height"):
+		_tether(record, tint, strong)
+	elif not record.has("ready"):
 		var radius: float = 34.0 if record.get("kind", "") in SQUADS else (58.0 if record.get("kind", "") == "siege" else 50.0)
 		var r := maxf(radius * _camera.zoom, 9.0)
 		_brush.figure([r, strong], _camera.to_screen(_spot(record)), tint, func() -> void:
@@ -268,6 +296,23 @@ func _brackets(record: Dictionary, tint: Color, strong: bool) -> void:
 		_corners(record.pos, Vector2(82 if record.kind == "gate" else 30, 24), -record.angle, tint, strong)
 	else:
 		_corners(record.pos, Vector2.ONE * (record.radius + 6.0), Arsenal.YAW, tint, strong)
+
+
+## An aircraft stands over a ring on the ground, at the end of a thin line. That is
+## where it is on the map, whatever it is drawn in front of.
+func _tether(record: Dictionary, tint: Color, strong: bool) -> void:
+	var foot := _camera.to_screen(_spot(record))
+	var r := maxf(42.0 * _camera.zoom, 8.0)
+	_brush.figure([r, strong, &"tether"], foot, tint, func() -> void:
+		_brush.draw_set_transform(Vector2.ZERO, 0, Vector2(1, Terrain.ASPECT))
+		_brush.draw_circle(Vector2.ZERO, r, DARK, false, 4.5 if strong else 3.0, true)
+		_brush.draw_circle(Vector2.ZERO, r, Brush.INK, false, 2.2 if strong else 1.3, true))
+	var rise := _lifted(record) - 0.10
+	if rise < 0.3:
+		return
+	var belly := _camera.to_screen(_spot(record), rise)
+	_brush.draw_line(foot, belly, Color(DARK, 0.7), 3.0, true)
+	_brush.draw_line(foot, belly, Color(tint, 0.9 if strong else 0.6), 1.2, true)
 
 
 func _badge(kind: String, at: Vector2, size: float, tint: Color) -> void:
@@ -300,10 +345,10 @@ func _choices() -> void:
 func _reach(record: Dictionary) -> void:
 	var at := _spot(record)
 	if record.has("order"):
-		_ring(at, record.get("range", 0.0), CYAN, 0.05)
+		_ring(at, record.get("range", 0.0), _sky(record), 0.05)
 		_ring(at, record.get("hack_reach", 0.0), CYAN, 0.0, true)
 		return
-	if record.has("home"):
+	if record.has("rig"):
 		return
 	var stats: Dictionary = record.stats
 	var live: bool = record.working
@@ -315,7 +360,7 @@ func _reach(record: Dictionary) -> void:
 		_ring(at, stats.reach, CYAN if live else RED, 0.0, true)
 	if stats.get("range", 0) > 0:
 		var wide: bool = record.kind == "radar"
-		_ring(at, stats.range, CYAN if live else RED, 0.0 if wide else 0.06, wide or record.kind == "shield")
+		_ring(at, stats.range, _sky(stats) if live else RED, 0.0 if wide else 0.06, wide or record.kind == "shield")
 	if stats.get("minimum", 0) > 0:
 		_ring(at, stats.minimum, RED, 0.05)
 	if record.kind == "bunker" and not record.garrison.is_empty():
@@ -333,6 +378,11 @@ func _reach(record: Dictionary) -> void:
 		_ring(truck.ore, 73, GOLD)
 
 
+## Anti-air has a colour of its own, so nobody takes it for cover against tanks.
+static func _sky(stats: Dictionary) -> Color:
+	return LIME if stats.get("aims", ["ground"]) == ["air"] else CYAN
+
+
 func _path(start: Vector2, end: Vector2, tint: Color, alpha: float) -> void:
 	_brush.draw_dashed_line(start, end, Color(DARK, alpha * 0.8), 4.0, 9, true, true)
 	_brush.draw_dashed_line(start, end, Color(tint, alpha), 1.9, 9, true, true)
@@ -347,6 +397,9 @@ func _orders(units: Array) -> void:
 	for unit: Dictionary in units:
 		middle += _spot(unit) / units.size()
 	for unit: Dictionary in units:
+		if unit.has("height"):
+			_flight(unit, many, ends)
+			continue
 		var type: String = unit.order.type
 		var target := _record(unit.order.target)
 		if type == "hold" or (not unit.moving and target.is_empty()):
@@ -380,7 +433,66 @@ func _orders(units: Array) -> void:
 		else:
 			var beat := 4.0 + 3.0 * sin(_clock * 5.0)
 			_brackets(target, tint, true)
-			_badge(key[0], _camera.to_screen(target.pos, _roof(target)) - Vector2(0, 34 + beat * 0.5), 24.0, tint)
+			_badge(key[0], _above(target) - Vector2(0, 34 + beat * 0.5), 24.0, tint)
+
+
+## Aircraft fly straight, so one line is enough. They turn on their way round a place,
+## so the line leads to what they were told and not to where they steer.
+func _flight(unit: Dictionary, many: bool, ends: Dictionary) -> void:
+	var type: String = unit.order.type
+	if unit.flight in ["parked", "rolling", "landing"] and type in ["hold", "home"]:
+		return
+	var tint: Color = TINTS.get(type, CYAN)
+	var target := _record(unit.order.target)
+	var goal: Vector2 = target.pos if not target.is_empty() and _shown(target) else unit.order.pos
+	var start := _camera.to_screen(_spot(unit))
+	if type == "patrol":
+		var key := [type, unit.order.pos, unit.order.to]
+		if not ends.has(key):
+			ends[key] = [unit.order.pos, tint, {}]
+			_beat(unit.order.pos, unit.order.to, tint)
+		return
+	if type in ["hold", "home"]:
+		var craft = _field.wing.find(unit.id)
+		if craft and craft.berth.is_finite() and not many:
+			_path(start, _camera.to_screen(craft.berth), GREEN, 0.7)
+		return
+	if not many:
+		_path(start, _camera.to_screen(goal), tint, 0.6)
+	var key := [type, unit.order.target if not target.is_empty() else unit.order.pos]
+	if not ends.has(key):
+		ends[key] = [goal, tint, target]
+
+
+## A patrol, with an arrow on either end of its line.
+func _beat(from: Vector2, to: Vector2, tint: Color) -> void:
+	var a := _camera.to_screen(from)
+	var b := _camera.to_screen(to)
+	_path(a, b, tint, 0.85)
+	for end: Array in [[a, b], [b, a]]:
+		Ink.ellipse(_brush, end[0], 9.0, Terrain.ASPECT, DARK, 4.5)
+		Ink.ellipse(_brush, end[0], 9.0, Terrain.ASPECT, tint, 2.0)
+	_badge("patrol", b - Vector2(0, 26), 20.0, tint)
+
+
+## Where the bombs of each jet on its pass will fall. It flies on whatever happens
+## to its target, so this is a promise.
+func _passes() -> void:
+	for unit: Dictionary in _game.player.aircraft:
+		if not unit.run.is_empty() and (unit.order.type == "strike" or _attention(unit)):
+			_lane(unit.run.from, unit.run.to, RED)
+
+
+func _lane(from: Vector2, to: Vector2, tint: Color) -> void:
+	var ahead: Vector2 = ((to - from) * Terrain.GROUND).normalized()
+	var across := ahead.orthogonal()
+	var box := PackedVector2Array()
+	for corner: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
+		box.append(_camera.to_screen(to + (ahead * corner.x * LANE.x + across * corner.y * LANE.y) / Terrain.GROUND))
+	_brush.draw_colored_polygon(box, Color(tint, 0.14))
+	box.append(box[0])
+	_brush.draw_polyline(box, Color(DARK, 0.8), 4.0, true)
+	_brush.draw_polyline(box, tint, 1.6, true)
 
 
 func _rally(record: Dictionary) -> void:
@@ -528,12 +640,11 @@ static func _trouble(record: Dictionary, crewed: Array) -> String:
 func _mobile(record: Dictionary) -> void:
 	# Most of an army is whole and idle, and has nothing over it.
 	if record.hp == record.max_hp and not _attention(record) and not record.get("refitting", false) \
-			and not record.get("mending", false) and not record.get("retreating", false):
+			and not record.get("mending", false) and not record.get("retreating", false) and not record.get("left", 0):
 		return
 	if not _window.has_point(_sight * record.pos):
 		return
-	var at := _spot(record)
-	var top := _camera.to_screen(at, _roof(record) + 0.05)
+	var top := _above(record, 0.05)
 	if not _on_field(top):
 		return
 	var focus := _attention(record)
@@ -549,10 +660,18 @@ func _mobile(record: Dictionary) -> void:
 	if record.get("refitting", false):
 		_progress(Vector2(top.x, y), wide, record.refit_progress, GOLD)
 		y -= 9.0
-	if record.has("home") and focus and record.cargo > 0.0:
+	if record.has("arms") and own and focus and record.kind != "drone":
+		# A jet has bombs or none. On its pad they come back while it is armed.
+		var craft = _field.wing.find(record.id)
+		_progress(Vector2(top.x, y), wide, craft.arms if craft else record.arms, GOLD)
+		y -= 9.0
+	if record.get("left", 0) > 0 and own:
+		_dial(Vector2(top.x, y - 13), record.left)
+		y -= 32.0
+	if record.has("rig") and focus and record.cargo > 0.0:
 		_progress(Vector2(top.x, y), wide, record.cargo, GOLD)
 		y -= 9.0
-	if own and (record.get("mending", false) or record.get("retreating", false)):
+	if own and not record.has("height") and (record.get("mending", false) or record.get("retreating", false)):
 		var size := clampf(22.0 * sqrt(_camera.zoom), 14.0, 22.0)
 		_badge("mend" if record.mending else "retreat", Vector2(top.x, y - size * 0.5 - 1), size, GREEN if record.mending else AMBER)
 		y -= size + 4.0
@@ -683,6 +802,20 @@ func _bar(at: Vector2, width: float, share: float, own: bool, sore: float) -> vo
 			_brush.draw_rect(Rect2(roundf(r.size.x * i / notches), 0, 1, 4), Color("0b121899")))
 
 
+## What is left of the minute an aircraft has without a pad.
+func _dial(at: Vector2, left: int) -> void:
+	at = at.round()
+	var r := clampf(13.0 * sqrt(_camera.zoom), 10.0, 15.0)
+	var late := left < LAST
+	var tint := RED if late else AMBER
+	if late:
+		tint = tint.lerp(Color.WHITE, (0.5 + 0.5 * sin(_clock * 9.0)) * 0.5)
+	_brush.draw_circle(at, r + 2.5, DARK, true, -1, true)
+	_brush.draw_arc(at, r, 0, TAU, 30, Color(tint, 0.28), 2.6, true)
+	_brush.draw_arc(at, r, -PI * 0.5, -PI * 0.5 + TAU * clampf(left / FUEL, 0.0, 1.0), 30, tint, 3.0, true)
+	_brush.draw_string(FONT, at + Vector2(-r, 5), str(ceili(left / 60.0)), HORIZONTAL_ALIGNMENT_CENTER, r * 2.0, 15, Color.WHITE)
+
+
 func _progress(at: Vector2, width: float, share: float, tint: Color) -> void:
 	var r := Rect2((at - Vector2(width * 0.5, 4)).round(), Vector2(roundf(width), 3))
 	var full := roundf(r.size.x * clampf(share, 0.0, 1.0))
@@ -729,7 +862,7 @@ func _name(record: Dictionary, at: Vector2, note: String) -> void:
 	var title := "Freight Truck" if record.kind == "freight" else "Ore Truck"
 	if record.has("ready"):
 		title = Structures.spec(record.kind).name
-	elif not record.has("home"):
+	elif not record.has("rig"):
 		title = Units.spec(record.kind).name
 	if record.owner != "player":
 		title = "Union " + title
@@ -815,7 +948,7 @@ func _placement() -> void:
 		_plate(_camera.to_screen(pos) + Vector2(0, 34), "Scout this area first", RED)
 		return
 	if stats.get("range", 0) > 0:
-		_ring(pos, stats.range, tint, 0.0 if spec.jobs.has("radar") else 0.06)
+		_ring(pos, stats.range, (_sky(stats) if _view.valid else RED) if stats.has("aims") else tint, 0.0 if spec.jobs.has("radar") else 0.06)
 	if stats.get("minimum", 0) > 0:
 		_ring(pos, stats.minimum, RED, 0.04)
 	if stats.get("cover", 0) > 0:
@@ -837,6 +970,12 @@ func _placement() -> void:
 		foot.y -= 4
 	if _view.valid:
 		_price(foot, title, price)
+		if spec.jobs.has("weapon") and not fort:
+			var aims: Array = stats.get("aims", ["ground"])
+			if "air" in aims:
+				_plate(foot + Vector2(0, 27), "Only hits aircraft" if aims == ["air"] else "Hits ground and aircraft", LIME if aims == ["air"] else CYAN)
+			else:
+				_plate(foot + Vector2(0, 27), "Can't hit aircraft", MUTED)
 	else:
 		_plate(foot, _view.issue if _view.issue != "" else "Can't build here", RED, 16)
 
@@ -853,6 +992,38 @@ func _price(at: Vector2, title: String, price: int) -> void:
 	_brush.draw_circle(coin, 5, GOLD, true, -1, true)
 	_brush.draw_circle(coin, 2.6, Color("a87718"), false, 1.2, true)
 	_brush.draw_string(FONT, r.position + Vector2(left + 33, 18), sum, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, GOLD if affordable else RED)
+
+
+## Points and targets for aircraft, while the player is choosing them.
+func _briefing() -> void:
+	var aim: String = _view.get("aim", "")
+	var pos: Vector2 = _view.pointer
+	if aim == "patrol" and Terrain.inside(pos):
+		var first: Vector2 = _view.get("patrol", NOWHERE)
+		if first != NOWHERE:
+			_beat(first, pos, CYAN)
+		else:
+			var at := _camera.to_screen(pos)
+			Ink.ellipse(_brush, at, 9.0, Terrain.ASPECT, DARK, 4.5)
+			Ink.ellipse(_brush, at, 9.0, Terrain.ASPECT, CYAN, 2.0)
+	var pilots: bool = _view.selected.any(func(id: int) -> bool: return _game.find(id).has("height") and _game.find(id).owner == "player")
+	if aim != "mark" and not pilots:
+		return
+	var orders: Object = _game.player.orders
+	for i in orders.marks.size():
+		var target := _record(orders.marks[i])
+		if target.is_empty():
+			continue
+		var at := _camera.to_screen(target.pos, _roof(target) + 0.1) - Vector2(0, 46)
+		if _on_field(at):
+			_badge("mark", at, 24.0, RED)
+			_plate(at + Vector2(23, 0), str(i + 1), RED)
+	if Terrain.inside(orders.watch_at):
+		var at := _camera.to_screen(orders.watch_at)
+		if _on_field(at):
+			Ink.ellipse(_brush, at, 13.0, Terrain.ASPECT, DARK, 4.5)
+			Ink.ellipse(_brush, at, 13.0, Terrain.ASPECT, CYAN, 2.0)
+			_badge("investigate", at - Vector2(0, 26), 22.0, CYAN)
 
 
 func _pointer() -> void:

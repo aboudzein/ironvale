@@ -79,6 +79,22 @@ static func stroke(c, kind: String, at: Vector2, r: float, tint: Color) -> void:
 			c.draw_polyline(_points(at, r, [[0.05, -0.9], [0.9, -0.9], [0.9, 0.9], [0.05, 0.9]]), tint, wide, true)
 			c.draw_line(at + Vector2(-1.0, 0) * r, at + Vector2(0.30, 0) * r, tint, wide, true)
 			c.draw_polyline(_points(at, r, [[-0.14, -0.46], [0.34, 0.0], [-0.14, 0.46]]), tint, wide, true)
+		"patrol":
+			# There and back again.
+			for side: int in [-1, 1]:
+				var y := side * 0.40
+				c.draw_line(at + Vector2(-0.86, y) * r, at + Vector2(0.86, y) * r, tint, wide, true)
+				c.draw_polyline(_points(at, r, [[side * 0.42, y - 0.40], [side * 0.90, y], [side * 0.42, y + 0.40]]), tint, wide, true)
+		"home":
+			# Down onto a pad.
+			c.draw_line(at - Vector2(0, 1.0) * r, at + Vector2(0, 0.30) * r, tint, wide, true)
+			c.draw_polyline(_points(at, r, [[-0.50, -0.14], [0.0, 0.38], [0.50, -0.14]]), tint, wide, true)
+			c.draw_line(at + Vector2(-0.86, 0.86) * r, at + Vector2(0.86, 0.86) * r, tint, wide * 1.1, true)
+		"strike", "mark":
+			# A bomb, nose down.
+			_fill(c, at, r, tint, [[0.0, 1.05], [-0.42, 0.52], [-0.42, -0.14], [0.42, -0.14], [0.42, 0.52]])
+			c.draw_polyline(_points(at, r, [[-0.52, -0.92], [0.0, -0.42], [0.52, -0.92]]), tint, wide, true)
+			c.draw_line(at - Vector2(0, 0.95) * r, at - Vector2(0, 0.1) * r, tint, wide, true)
 		"retreat":
 			c.draw_polyline(_points(at, r, [[0.1, -0.8], [-0.7, 0.0], [0.1, 0.8]]), tint, wide, true)
 			c.draw_line(at + Vector2(-0.7, 0) * r, at + Vector2(0.95, 0) * r, tint, wide, true)
