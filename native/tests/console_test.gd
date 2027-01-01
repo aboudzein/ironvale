@@ -1193,7 +1193,7 @@ func _real_signals() -> void:
 	_check(_says("Click a Power Plant") and _says("12 s to break in") == false and hud.view.site_issue != "", "The panel should say what is wrong with a target")
 	hud.orders.track(plant.pos)
 	await _drawn()
-	_check(_says("Cut a plant’s power. 12 s to break in, then 20 s until you are traced.") and hud.view.site_issue == "", "The panel should say what a click will do")
+	_check(_says("Cut a plant’s power. At least 12 s to break in, then up to 20 s inside.") and hud.view.site_issue == "", "The panel should say what a click will do")
 	_clean("A real target")
 	hud.orders.click(plant.pos, false)
 	_check(side.hackers[0].state == "breaking" and side.hackers[0].target == plant.id, "A click should break in")

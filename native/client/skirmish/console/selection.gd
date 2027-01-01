@@ -28,7 +28,7 @@ static func face(c) -> Array:
 	var view: Dictionary = c.h.view
 	var list := [Stock.face(c), view.placing, view.planning, view.rallying, view.targeting, view.get("aim", ""),
 		view.get("site_issue", ""), view.valid, c.h.camera.inspecting, c.side.get("rate"),
-		c.brief().get("plans", 0) if view.planning else 0, c.missing(view.placing) if view.placing != "" else [], view.get("hack", {}).hash(), c.side.boost("ghost") if view.get("aim", "") == "hack" else 0.0]
+		c.brief().get("plans", 0) if view.planning else 0, c.missing(view.placing) if view.placing != "" else [], view.get("hack", {}).hash(), Hacks.safe(c, view.hack.op) if view.get("aim", "") == "hack" else 0.0]
 	for b: Dictionary in c.picked:
 		list.append([b.hash(), c.game.sees(b.pos)] if c.picked.size() == 1 else [b.id, b.hp, b.level, b.raising, b.ready, b.on, b.mending])
 	var units: Array = c.squad()
@@ -530,7 +530,7 @@ static func _break_in(c, r: Rect2, order: Dictionary) -> void:
 	var issue: String = h.view.get("site_issue", "")
 	var note := issue
 	if issue == "":
-		note = "%s. %s to break in, then %s until you are traced." % [Hacks.effect(order.op), Rulebook.seconds(rules.break_in), Rulebook.seconds(Hacks.safe(c, order.op))]
+		note = "%s. At least %s to break in, then up to %s inside." % [Hacks.effect(order.op), Rulebook.seconds(rules.break_in), Rulebook.seconds(Hacks.safe(c, order.op))]
 	_asking(h, r, ask, note, h.RED if issue != "" else h.MUTED, "ESC CANCELS")
 
 

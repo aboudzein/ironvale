@@ -90,9 +90,10 @@ static func operation(op: String) -> String:
 	return str(Rulebook.Operations.spec(op).get("name", op)).to_upper()
 
 
-## Seconds inside a building until the trace is full, with what the Lab has found.
+## The most time left on this trace. Enemy defenses can shorten it.
 static func safe(c, op: String) -> float:
-	return Rulebook.Operations.spec(op).trace / c.side.boost("ghost")
+	var remaining: float = 1.0 - c.hacker().get("trace", 0.0)
+	return ceili(remaining * Rulebook.Operations.spec(op).trace / c.side.boost("ghost") - 1e-8)
 
 
 static func article(title: String) -> String:
@@ -197,7 +198,7 @@ static func draw(c, r: Rect2) -> void:
 		elif not each.is_empty():
 			title = "%s HAS TO STAND STILL" % callsign(c, each.id) if each.unit else "OPERATIONS FOR %s" % callsign(c, each.id)
 		Sidebar.caption(h, title, r.position.x+2, y + 7.5, h.GOLD if each.get("unit", 0) else h.MUTED, -1, Sidebar.LEFT, 11)
-		Sidebar.caption(h, "TRACED AFTER", r.position.x, y + 7.5, h.MUTED, r.size.x-4, Sidebar.RIGHT, 11)
+		Sidebar.caption(h, "MAX TIME INSIDE", r.position.x, y + 7.5, h.MUTED, r.size.x-4, Sidebar.RIGHT, 11)
 		y += m.head
 	var ops: Array = Rulebook.Operations.ids()
 	var size := Vector2((r.size.x + m.gap) / m.columns - m.gap, m.cell)

@@ -284,7 +284,7 @@ static func _operation(c, op: String) -> void:
 	var rules: Dictionary = Rulebook.Operations.spec(op)
 	var blocks := []
 	if rules.trace > 0:
-		blocks.append(["row", [["BREAKS IN", Rulebook.seconds(rules.break_in), h.WHITE], ["TRACED AFTER", Rulebook.seconds(Hacks.safe(c, op)), h.GOLD]]])
+		blocks.append(["row", [["MIN TO ENTER", Rulebook.seconds(rules.break_in), h.WHITE], ["MAX INSIDE", Rulebook.seconds(Hacks.safe(c, op)), h.GOLD]]])
 	blocks.append(["text", rules.text])
 	blocks.append(["level", "ON", "Your own base" if rules.break_in <= 0 else ("Any building you have scouted" if rules.on.is_empty() else Rulebook.prey(op).left(1).to_upper() + Rulebook.prey(op).substr(1)), "", h.CYAN])
 	if rules.trace > 0:
