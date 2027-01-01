@@ -410,6 +410,12 @@ func _wall_job() -> void:
 	g.update(1)
 	var c := _open(g)
 	hud.orders.click(end, false)
+	var other: Vector2 = side.forts[2].pos
+	hud.orders.click(other, true)
+	await _drawn()
+	_check(c.picked.size() == 2 and c.picked.all(func(b): return not b.ready), "Select two unfinished wall sections")
+	_check(_says("WORK IN PROGRESS") and not _says("ALL INTACT") and "switch" not in _keys(), "Unfinished sections are neither fully upgraded nor intact")
+	hud.orders.click(other, true)
 	await _drawn()
 	var before := side.credits
 	hud.orders.action("halt", c)

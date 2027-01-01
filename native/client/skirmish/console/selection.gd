@@ -561,11 +561,14 @@ static func _group(c, r: Rect2) -> void:
 		demand += Rulebook.structures.stats(b.kind, b.level+1).power - b.stats.power
 	var row := Rect2(x, bottom, w, m.row)
 	if able.is_empty():
-		Bezel.command(c, "upgrade", row, "ALL AT THE HIGHEST LEVEL", "", -1, false, true)
+		var busy := mine.any(func(b): return not b.ready or b.raising)
+		Bezel.command(c, "upgrade", row, "WORK IN PROGRESS" if busy else "ALL AT THE HIGHEST LEVEL", "", -1, false, true)
 	else:
 		Bezel.command(c, "upgrade", row, "UPGRADE %d" % able.size() if able.size() == mine.size() else "UPGRADE %d OF %d" % [able.size(), mine.size()], "U", cost, c.side.credits >= cost, false, demand)
 	if not m.short:
 		var hurt := mine.filter(func(b): return b.ready and b.hp < b.max_hp).size()
+		var incomplete := mine.any(func(b): return not b.ready)
+		var can_switch := mine.any(func(b): return b.ready and b.id != c.side.hq)
 		var half := (w - 4) * 0.5
-		_word_button(c, "repair", Rect2(x, bottom + m.row + m.gap, half, m.row), "REPAIR %d" % hurt if hurt > 0 else "ALL INTACT", mine[0].merged({"mending": false}, true), hurt == 0)
-		_word_button(c, "switch", Rect2(x + half + 4, bottom + m.row + m.gap, half, m.row), "SWITCH", mine[0], false)
+		_word_button(c, "repair", Rect2(x, bottom + m.row + m.gap, half, m.row), "REPAIR %d" % hurt if hurt > 0 else ("NO REPAIRS" if incomplete else "ALL INTACT"), mine[0].merged({"mending": false}, true), hurt == 0)
+		_word_button(c, "switch", Rect2(x + half + 4, bottom + m.row + m.gap, half, m.row), "SWITCH", mine[0], not can_switch)
