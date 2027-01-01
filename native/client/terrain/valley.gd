@@ -15,14 +15,13 @@ const MACRO = preload("res://client/terrain/textures/macro.webp")
 const RIPPLE = preload("res://client/terrain/textures/ripple.webp")
 const SPRAYS = preload("res://client/terrain/textures/foliage.webp")
 const LITTLE := ["Grass", "Sward", "Sedge", "Shale"]
-## Everything but the big trees is light enough to draw in tiles this many times the
-## size. Seen from afar that saves a third of the land's draw calls, for some tufts
-## and stones beyond the edge of a closer view.
-const TREES := "Pine"
-const WIDE := 2.0
 # Horizontal reach from a root to the outer leaves, measured before scaling.
 const SPREAD := {"Pine": 0.29, "Shrub": 0.44, "Deadfall": 0.52,
 	"Grass": 0.06, "Sward": 0.06, "Sedge": 0.09, "Shale": 0.52}
+
+## Triangles that are worth a draw call of their own. A small graphics chip would
+## rather have more calls than triangles nobody sees.
+static var _worth := 3000.0 if Detail.light else 14000.0
 
 static var _revision := -1
 static var _ground: ArrayMesh
@@ -129,7 +128,7 @@ func _generate() -> void:
 	for i in 2:
 		meshes["Shale%d" % i] = Scenery.new(622 + i).rock(stone, 1)
 	# Keep the number of batches in check at continental scale.
-	var tile_size := clampf(relief.region.length() * 0.106, 5.5, 10.5)
+	var finest := clampf(relief.region.length() * 0.106, 5.5, 10.5)
 	for type: String in _placements:
 		if type == "Station":
 			# Each scene draws its own posts, so this only keeps what they need.
@@ -140,8 +139,10 @@ func _generate() -> void:
 			continue
 		var spread: float = SPREAD.get(type.rstrip("0123456789"), 0.0)
 		# Godot culls MultiMeshes as a unit. Regional groups avoid drawing the
-		# whole forest in the closer tactical view.
-		var size := tile_size * (1.0 if type.begins_with(TREES) else WIDE)
+		# whole forest in the closer tactical view. What grows thinly or has few
+		# triangles comes in larger tiles, because there the call costs the most.
+		var thin: float = _triangles(meshes[type]) * _placements[type].size() * finest * finest / (relief.region.x * relief.region.y)
+		var size := finest * clampf(sqrt(_worth / maxf(thin, 1.0)), 1.0, 5.0)
 		var tiles := {}
 		for item in _placements[type]:
 			var p: Vector3 = item[0].origin
@@ -162,6 +163,13 @@ func _generate() -> void:
 				batch.set_meta("roots", roots)
 			_batches[type].append(batch)
 	_placements.clear()
+
+
+static func _triangles(mesh: ArrayMesh) -> int:
+	var count := 0
+	for i in mesh.get_surface_count():
+		count += (mesh.surface_get_array_index_len(i) if mesh.surface_get_format(i) & Mesh.ARRAY_FORMAT_INDEX else mesh.surface_get_array_len(i)) / 3
+	return count
 
 
 ## Every place is a pose and a tint. Lookouts also keep who holds them.
