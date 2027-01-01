@@ -594,22 +594,26 @@ func _run(clock: float) -> void:
 		if shot.kind != "torpedo":
 			continue
 		while next < _runners.size() and not is_same(_runners[next].shot, shot):
+			# An earlier torpedo can enter sight without ending this one.
+			if _game.shots.has(_runners[next].shot):
+				break
 			_reach(_runners[next], clock)
 			_runners.remove_at(next)
+		var tracked := next < _runners.size() and is_same(_runners[next].shot, shot)
 		if not _game.sees(shot.pos):
-			if next < _runners.size():
+			if tracked:
 				cut(_runners[next].trail, clock)
 				_runners.remove_at(next)
 			continue
 		var at := Camera.ground(shot.pos, Armada.WATER + 0.01)
-		if next == _runners.size():
+		if not tracked:
 			var fresh := Runner.new()
 			fresh.shot = shot
 			fresh.at = at
 			fresh.yaw = -((shot.to - shot.pos) * Terrain.GROUND as Vector2).angle()
 			fresh.trail = foam(at, fresh.yaw, clock, 0.035, 0.035, true, 1.9)
 			fresh.trail.tint = Color("f4fbfd")
-			_runners.append(fresh)
+			_runners.insert(next, fresh)
 		var runner := _runners[next]
 		if at.distance_to(runner.at) > 0.001:
 			runner.yaw = -Vector2(at.x - runner.at.x, at.z - runner.at.z).angle()

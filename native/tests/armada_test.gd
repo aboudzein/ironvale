@@ -31,7 +31,7 @@ func _initialize() -> void:
 
 
 func _run() -> void:
-	for test: Callable in [_kinds, _sail, _sink, _secret, _secret_launch, _dive, _hold, _still, _shore, _slip, _battery, _plots, _wakes, _torpedo, _ramp, _fleet]:
+	for test: Callable in [_kinds, _sail, _sink, _secret, _secret_launch, _dive, _hold, _still, _shore, _slip, _battery, _plots, _wakes, _torpedo, _trails, _ramp, _fleet]:
 		test.call()
 		await process_frame
 	print("Armada: %d passed, %d failed" % [_passed, _failed])
@@ -483,4 +483,32 @@ func _secret_launch() -> void:
 	g.event(g.player, "launched", g.describe(boat))
 	_play(stage, field, TICK)
 	_check(field.fire.count() > 0 or field.estate.wear.air.count() > 0, "A launch in sight needs its splash")
+	field.free()
+
+
+## A torpedo in fog may precede one in sight. Keep the latter's trail as
+## the first enters and leaves sight, even when both are still running.
+func _trails() -> void:
+	var stage := _sea()
+	stage.unit("player", "frigate", -200, 0)
+	stage.open()
+	var field := _raise(stage)
+	var g := stage.game
+	var fog: Vector2 = Terrain.DEPOSITS.front()
+	var first := {"kind": "torpedo", "pos": fog, "to": fog + Vector2(100, 0), "target": 0, "flight": 1.0}
+	var last := {"kind": "torpedo", "pos": SEA, "to": SEA + Vector2(100, 0), "target": 0, "flight": 1.0}
+	_check(not g.sees(fog) and g.sees(SEA), "Only the second torpedo should be visible")
+	g.shots.append(first)
+	g.shots.append(last)
+	field.fire.present([], TICK)
+	var runner = field.fire._runners.back()
+	var records := _picture(field)
+	field.fire.present([], TICK * 2)
+	_check(field.fire._runners.back() == runner and records == _picture(field), "A hidden torpedo restarts a visible trail")
+	first.pos = SEA + Vector2(20, 0)
+	field.fire.present([], TICK * 3)
+	_check(field.fire._runners.size() == 2 and field.fire._runners.back() == runner, "An earlier torpedo breaks the trail as it enters sight")
+	first.pos = fog
+	field.fire.present([], TICK * 4)
+	_check(field.fire._runners.size() == 1 and field.fire._runners.back() == runner, "Leave the second trail alone on losing sight of the first")
 	field.free()
