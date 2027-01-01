@@ -5,12 +5,12 @@ extends RefCounted
 ##
 ##   facing  turns the building's own frame, front along +Z, into the model's
 ##   half    half the footprint in that frame, metres
-##   top     the highest wall, without flags and masts
+##   top     the highest wall, without flags, masts and a file's LOOSE parts
 ##   fires   where flames sit when it burns, worst last
 ##   roofs   finished height over a grid of `across` by `deep` posts
 const Arsenal = preload("res://client/models/arsenal.gd")
 const Coat = preload("res://client/models/coat.gd")
-const PITCH := 0.36
+const PITCH := 0.28
 const INSET := 0.86
 static var _known := {}
 
@@ -28,8 +28,9 @@ static func of(model: Node3D, kind: String, level: int, style: String, radius: f
 
 static func _walls(model: Node3D) -> Array:
 	var walls := []
+	var free := Coat.loose(model)
 	for part in model.get_children():
-		if part is MeshInstance3D and part.visible and part.mesh and String(part.name) not in Coat.LOOSE:
+		if part is MeshInstance3D and part.visible and part.mesh and not Coat.is_loose(part, free):
 			if part.mesh.get_surface_count() > 0 and part.mesh.surface_get_material(0) == Coat.stock():
 				walls.append(part)
 	return walls

@@ -9,6 +9,8 @@ extends "res://client/models/machinery.gd"
 const HEIGHT := [0.74, 0.92, 1.10]
 ## The Union's flag stands at the back, past the end of the block.
 const MAST := [Vector3(0.665, 0.10, -0.555), 0.98, Vector2(0.42, 0.25)]
+## Gone from a building site and a ruin.
+const LOOSE := ["Squad", "StepA", "StepB"]
 const GROUND := 0.124
 const RENDERED := Color("b3a98f", 0.96)
 const DADO := Color("7b7362", 0.96)

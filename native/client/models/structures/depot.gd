@@ -12,6 +12,8 @@ extends "res://client/models/machinery.gd"
 const HEIGHT := [0.70, 0.86, 1.00]
 ## The Union's flag stands behind the fuel store, clear of the crane runway.
 const MAST := [Vector3(0.745, 0.10, -0.655), 1.06, Vector2(0.42, 0.25)]
+## Gone from a building site and a ruin.
+const LOOSE := ["Turret", "Hook", "Cable", "Trolley"]
 const GROUND := 0.124
 const APRON := Color("6d6b66", 0.96)
 const ORANGE := Color("c4662c")

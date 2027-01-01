@@ -16,6 +16,9 @@ extends RefCounted
 ##
 ## Parts whose look is not enamel, such as flags and slag, are listed as extras.
 ## They hide through their render layers, because animation owns `visible`.
+##
+## A model file names its own in `const LOOSE := ["Squad", "Hook*"]`: soldiers,
+## cargo, hooks, anything that would not stand in a shell or lie on a ruin.
 const Forge = preload("res://client/models/forge.gd")
 const SURFACE = preload("res://client/models/worn.gdshaderinc")
 enum { NEW, OLD, WORKS }
@@ -74,28 +77,38 @@ var _bare := false
 
 func _init(model: Node3D, roof := 1.3, rust := false, block := 7.5, all := false) -> void:
 	_body = Vector4(roof, block, 0.0, 1.0 if rust else 0.0)
-	_gather(model, all)
+	_gather(model, all, loose(model))
 	for part in shells:
 		part.material_override = worn(part.mesh.surface_get_material(0))
 		part.set_instance_shader_parameter("body", _body)
 
 
+## Names of a model's loose parts, with * for any ending.
+static func loose(model: Node3D) -> Array:
+	var file: GDScript = model.get_meta("file") if model.has_meta("file") else null
+	return LOOSE + (file.get_script_constant_map().get("LOOSE", []) if file else [])
+
+
+static func is_loose(part: Node, free: Array) -> bool:
+	var label := String(part.name)
+	return free.any(func(pattern: String) -> bool: return label.match(pattern))
+
+
 # A vehicle on the assembly line keeps its bare metal, and the ground shadow is
 # not part of the building.
-func _gather(node: Node, all: bool) -> void:
+func _gather(node: Node, all: bool, free: Array) -> void:
 	for child in node.get_children():
 		if child.name in SKIP:
 			continue
 		if child is MeshInstance3D and child.mesh:
-			var loose := String(child.name) in LOOSE
 			var finish: Material = child.mesh.surface_get_material(0) if child.mesh.get_surface_count() else null
 			if not child.material_override and (finish == stock() or (all and worn(finish) != null)):
 				shells.append(child)
-				if loose:
+				if is_loose(child, free):
 					extras.append(child)
 			else:
 				extras.append(child)
-		_gather(child, all)
+		_gather(child, all, free)
 
 
 func wear(soot: float, fall := 0.0, dark := 0.0, embers := 0.0) -> void:

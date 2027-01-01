@@ -8,6 +8,8 @@ const HAZARD := Color("d2a12d")
 const IRON := Color("55504e", 0.99)
 const ROD := Color("7c4a33", 0.99)
 const LIFT := 0.27
+## Nothing lower than this needs a column.
+const STOREY := 0.16
 static var _shelf := {}
 
 var steel := ALLOY
@@ -100,7 +102,7 @@ func frame(half: Vector2, across: int, deep: int, roofs: Array) -> void:
 	for i in across:
 		for k in deep:
 			var tall: float = roofs[i * deep + k]
-			if tall < 0.16:
+			if tall < STOREY:
 				continue
 			var foot: Vector3 = at.call(i, k)
 			box(foot + Y * tall * 0.5, Vector3(0.016, tall, 0.046), steel)
@@ -113,7 +115,7 @@ func frame(half: Vector2, across: int, deep: int, roofs: Array) -> void:
 					continue
 				var far: float = roofs[i2 * deep + k2]
 				var low := minf(tall, far)
-				if low < 0.16:
+				if low < STOREY:
 					continue
 				var other: Vector3 = at.call(i2, k2)
 				var floors := maxi(1, roundi(low / LIFT))

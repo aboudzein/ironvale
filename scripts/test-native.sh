@@ -57,6 +57,7 @@ suites=(
   assault
   faction_save
   rival_presentation
+  wear
   client
   skirmish_client
 )

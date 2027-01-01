@@ -66,7 +66,8 @@ func setup(air: Air, seen: Dictionary, coat: Coat, before: Coat, rust: bool, lig
 		_prop("earth", "earth", [_half])
 		_prop("formwork", "formwork", [_half * 0.96])
 		_prop("slab", "slab", [_half * 0.95])
-		if not seen.roofs.is_empty():
+		# An open yard has nothing tall enough for columns.
+		if seen.roofs.any(func(tall: float) -> bool: return tall >= Kit.STOREY):
 			_steel = _works("frame", [seen.half * 0.86, seen.across, seen.deep, seen.roofs])
 	_rig = _works("scaffold", [_half, ceilf(seen.top * 5.0) / 5.0])
 	_prop("mast", "crane_mast", [_mast]).position = Vector3(-_half.x - 0.02, 0, -_half.y - 0.02)

@@ -8,6 +8,8 @@ extends "res://client/models/machinery.gd"
 const HEIGHT := [0.92, 1.16, 1.24]
 ## The Union's flag stands in the back corner, clear of both cranes and the hall.
 const MAST := [Vector3(0.755, 0.10, -0.66), 1.02, Vector2(0.42, 0.25)]
+## Gone from a building site and a ruin.
+const LOOSE := ["Panel*", "Hook*", "Cable*", "Trolley*"]
 const GROUND := 0.124
 ## Kept just warm enough that the Union repaint does not read it as insignia.
 const CASTING := Color("b8b09c", 0.93)

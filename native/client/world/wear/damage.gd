@@ -48,6 +48,9 @@ func _init(air: Air, seen: Dictionary, at: Transform3D, radius: float) -> void:
 	if _places.is_empty():
 		_places.append(Vector3(seen.half.x * 0.25, seen.top * 0.80, 0.0))
 		_most = 1
+	if _places.size() > 3:
+		# Keep the first and the worst.
+		_places = [_places[0], _places[_places.size() / 2], _places[-1]]
 	while _places.size() < 3:
 		_places.append(_places[-1] * Vector3(-0.6, 0.9, 0.6))
 

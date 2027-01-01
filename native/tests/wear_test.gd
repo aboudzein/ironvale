@@ -7,18 +7,23 @@ const Coat = preload("res://client/models/coat.gd")
 const Wear = preload("res://client/world/wear/wear.gd")
 const WallStandIn = preload("res://tests/wall_stand_in.gd")
 const DT := 1.0 / 60.0
-const RADII := {"hq": 117.0, "factory": 94.0, "cannon": 58.0, "power": 68.0, "wall": 30.0, "foundry": 80.0}
+const RADII := {"hq": 117.0, "factory": 94.0, "cannon": 58.0, "power": 68.0, "wall": 30.0, "foundry": 80.0,
+	"yard": 92.0, "barracks": 82.0, "depot": 90.0}
 
 
 ## A building nobody has heard of, known only by its model file.
 class Foundry:
 	extends RefCounted
 	const HEIGHT := [0.6, 0.8, 1.0]
+	const LOOSE := ["Hook*"]
 
 	static func parts(level: int, team: Color) -> Array:
 		var hall = preload("res://client/models/forge.gd").new(team, level)
 		hall.box(Vector3(0, HEIGHT[level - 1] * 0.5, 0), Vector3(1.0, HEIGHT[level - 1], 0.8), team, 0.03)
-		return [{"name": "Body", "mesh": hall.finish(), "pos": Vector3.ZERO, "yaw": 0.0}]
+		var hook = preload("res://client/models/forge.gd").new(team, level)
+		hook.box(Vector3(0, 3.0, 0), Vector3.ONE * 0.1, Color("646a6e"))
+		return [{"name": "Body", "mesh": hall.finish(), "pos": Vector3.ZERO, "yaw": 0.0},
+			{"name": "Hook1", "mesh": hook.finish(), "pos": Vector3.ZERO, "yaw": 0.0}]
 
 	static func animate(_model: Node3D, _time: float, _state: Dictionary) -> void:
 		pass
@@ -50,7 +55,7 @@ func _run() -> void:
 	var before := _nodes()
 	for style in ["vale", "cinder"]:
 		_healthy(style)
-		for kind in ["factory", "cannon", "foundry", "wall"]:
+		for kind in ["factory", "cannon", "foundry", "depot", "wall"]:
 			_stages(kind, style)
 			_loading(kind, style)
 			_collapse(kind, style)
@@ -58,6 +63,10 @@ func _run() -> void:
 		_thresholds(style)
 		_power(style)
 		_wrecks(style)
+	for kind in ["yard", "barracks"]:
+		_stages(kind, "vale")
+		_collapse(kind, "cinder")
+	_loose()
 	_half_built()
 	_sight()
 	_pause()
@@ -327,6 +336,22 @@ func _collapse(kind: String, style: String) -> void:
 	_check(wear._ruins[s.id][0]._coat._body.z == 1.0, kind + " rubble should have worn away by the end")
 	wear.present(110.0)
 	_check(wear.census() == {"worn": 0, "ruins": 0, "wrecks": 0, "puffs": 0, "nodes": 4}, "%s leaves %s behind" % [kind, wear.census()])
+	wear.free()
+
+
+## A model file's loose parts stay off a site and a ruin, and off its height.
+func _loose() -> void:
+	var wear := _world()
+	var s := _structure("foundry", "vale", {"ready": false, "raising": 1, "work": 0.7})
+	var model := _model(s)
+	_show(wear, s, model, 5.0)
+	var hook: MeshInstance3D = model.get_node("Hook1")
+	_check(hook.layers == 0 and wear._records[s.id].seen.top < 1.0, "A loose hook hangs over a building site")
+	s.merge({"ready": true, "raising": 0, "work": 1.0}, true)
+	_show(wear, s, model, 5.1)
+	_check(hook.layers == 1, "A finished building lost its hook")
+	wear.ruin(s.merged({"at": 5.2}), 7.0, model)
+	_check(hook.layers == 0, "A loose hook hangs over a ruin")
 	wear.free()
 
 
