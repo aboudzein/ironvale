@@ -4,6 +4,8 @@
 # For a fresh comparison keep the original pairing order and vary only seeds.
 # FIRST_SEED=41 ROUNDS=20 RANKED_ONLY=1 TIMING=1 scripts/union-matches.sh
 # SWAP=1 RANKED_ONLY=1 scripts/union-matches.sh
+# HACK_PAIRS=1 FIRST_SEED=91 scripts/union-matches.sh
+# SHADOW_OPENINGS=1 scripts/union-matches.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
 if [[ $# -gt 0 ]]; then
@@ -21,28 +23,55 @@ echo "Match logs in $logs"
 styles=(armor air shadow)
 opponents=(air shadow air shadow armor armor shadow armor armor air)
 matches=()
-for map in highland-reach twin-lakes foundry-plains; do
-  for ((round=0; round<${ROUNDS:-10}; round++)); do
-    seed=$((${FIRST_SEED:-1} + round))
-    # Repeat the same ten pairings for each new block of seeds.
-    pairing=$((round % 10))
-    union=${styles[$((pairing%3))]}
-    opponent=${opponents[$pairing]}
+maps=(highland-reach twin-lakes foundry-plains)
+if [[ ${HACK_PAIRS:-0} == 1 ]]; then
+  for ((round=0; round<10; round++)); do
+    seed=$((${FIRST_SEED:-91} + round))
     size=medium
-    if ((pairing % 2 == 1)); then size=large; fi
-    matches+=("$map $size $seed $union $opponent")
+    if ((round / 2 % 2)); then size=large; fi
+    style=${styles[$((round%2))]}
+    matches+=("${maps[$((round%3))]} $size $seed $style $style")
   done
-  if [[ ${RANKED_ONLY:-0} != 1 ]]; then
-    for size in small medium large; do
-      for opening in idle rush builder; do
-        matches+=("$map $size 42 armor $opening")
-      done
+elif [[ ${SHADOW_OPENINGS:-0} == 1 ]]; then
+  for map in "${maps[@]}"; do
+    for opening in idle rush builder; do
+      matches+=("$map small 42 shadow $opening")
     done
-  fi
-done
+  done
+else
+  for map in "${maps[@]}"; do
+    for ((round=0; round<${ROUNDS:-10}; round++)); do
+      seed=$((${FIRST_SEED:-1} + round))
+      # Repeat the same ten pairings for each new block of seeds.
+      pairing=$((round % 10))
+      union=${styles[$((pairing%3))]}
+      opponent=${opponents[$pairing]}
+      size=medium
+      if ((pairing % 2 == 1)); then size=large; fi
+      matches+=("$map $size $seed $union $opponent")
+    done
+    if [[ ${RANKED_ONLY:-0} != 1 ]]; then
+      for size in small medium large; do
+        for opening in idle rush builder; do
+          matches+=("$map $size 42 armor $opening")
+        done
+      done
+    fi
+  done
+fi
 export logs
 printf '%s\n' "${matches[@]}" | xargs -P "${JOBS:-4}" -n 5 bash -c '
   file="$logs/$1-$2-$3-$4-$5.log"
+  if [[ ${HACK_PAIRS:-0} == 1 ]]; then
+    status=0
+    for hacker in rival-hacks player-hacks; do
+      pair="${file%.log}-$hacker.log"
+      scripts/union-matches.sh "$@" "$hacker" > "$pair" 2>&1 || status=1
+      grep "^RESULT" "$pair" || status=1
+      if grep -q "ERROR:" "$pair"; then status=1; fi
+    done
+    exit "$status"
+  fi
   flags=()
   if [[ ${TIMING:-0} == 1 || ${DECISIONS:-0} == 1 ]]; then flags+=(time); fi
   if [[ ${DECISIONS:-0} == 1 ]]; then flags+=(decisions); fi

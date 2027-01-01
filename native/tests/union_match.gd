@@ -1,5 +1,6 @@
 extends SceneTree
 ## Headless, command-only sparring. See scripts/union-matches.sh.
+const Signals = preload("res://game/skirmish/commander/signals.gd")
 const Veil = preload("res://game/skirmish/jobs/veil.gd")
 const Base = preload("res://game/skirmish/commander/base.gd")
 const Routes = preload("res://game/skirmish/routes.gd")
@@ -11,6 +12,22 @@ var previous := {}
 var attacks := {}
 var rush := false
 var covered := {}
+
+
+# Hold style, seed, budget and the two opening inventories fixed.
+# A side without hackers can still unplug a breached building.
+class Paired extends Commander:
+	var using_hackers: bool
+
+	func _init(style: String, size: String, enabled: bool) -> void:
+		super(style, size)
+		using_hackers = enabled
+
+	func _offensive(_g) -> bool:
+		return using_hackers
+
+	func _guard(s) -> void:
+		Signals.guard(s, state, using_hackers)
 
 
 class Timed:
@@ -59,8 +76,14 @@ func _initialize() -> void:
 			quit(2)
 			return
 	_geometry(g)
+	var paired := "rival-hacks" in args or "player-hacks" in args
+	if paired:
+		g.rival.commander = Paired.new(style, size, "rival-hacks" in args)
+		g.rival.commander.prepare(g, g.rival)
 	g.rival.commander = Timed.new(g.rival.commander)
-	if player in Commander.STYLES:
+	if paired:
+		g.player.commander = Timed.new(Paired.new(player, size, "player-hacks" in args))
+	elif player in Commander.STYLES:
 		g.player.commander = Timed.new(Commander.new(player, size))
 	elif player == "builder":
 		g.player.commander = Timed.new(Commander.new("armor", "medium"))
