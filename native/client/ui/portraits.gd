@@ -1,13 +1,28 @@
 extends Node
 ## Render each visible build card once with its actual model and extension paint.
+## The wave modes prepare a page of cards at a time. A Skirmish asks for any
+## building or unit by id, and its picture appears a frame or two later.
 const Arsenal = preload("res://client/models/arsenal.gd")
+const Library = preload("res://client/models/library.gd")
 const SIZE := Vector2i(192, 144)
+## Models that the library still builds without a file of their own.
+const VEHICLES := ["scout", "tank", "siege", "vanguard"]
+## Building a mesh for the first time takes a moment. Two a frame stays smooth.
+const PER_FRAME := 2
+## A picture shows the thing at work: squads stand, walls join their neighbours.
+const POSE := {"working": true, "work": 1.0, "links": [Vector2(0.52, 0), Vector2(-0.52, 0)], "open": 0.0, "garrison": 0, "shot_age": 100.0}
+const STANCE := {"alive": 5, "doing": "stand", "walked": 0.0, "speed": 0.0, "aim": 0.0, "shot_age": 100.0, "phase": 0.0}
 var _icons := {}
+var _wanted := []
+
+
+func _ready() -> void:
+	set_process(false)
 
 
 func prepare(kinds: Array, catalog: Dictionary) -> void:
 	for key in _icons.keys():
-		if key != "vanguard" and not key.begins_with("unit/") and (key not in kinds or _icons[key].color != catalog[key].color):
+		if key != "vanguard" and not key.contains("/") and (key not in kinds or _icons[key].color != catalog[key].color):
 			_icons[key].viewport.free()
 			_icons.erase(key)
 	for key in kinds:
@@ -47,6 +62,55 @@ func get_vehicle(kind: String, level: int) -> Texture2D:
 	return get_icon(key)
 
 
+# --- Any building or unit by id ----------------------------------------------------
+
+## Null while the picture is on its way, and for a kind without a model yet.
+func building(kind: String, level := 1, style := "vale") -> Texture2D:
+	if not Library.HEIGHT.has(kind) and not ResourceLoader.exists(Library.STRUCTURES % kind):
+		return null
+	return _picture(["structure", kind, level, style])
+
+
+func soldier(kind: String, level := 1, style := "vale") -> Texture2D:
+	if kind not in VEHICLES and not ResourceLoader.exists(Library.UNITS % kind):
+		return null
+	return _picture(["squad", kind, level, style])
+
+
+func _picture(subject: Array) -> Texture2D:
+	var key := "%s/%s/%d/%s" % subject
+	if _icons.has(key):
+		return get_icon(key)
+	if subject not in _wanted:
+		_wanted.append(subject)
+		set_process(true)
+	return null
+
+
+func _process(_dt: float) -> void:
+	for i in mini(PER_FRAME, _wanted.size()):
+		var subject: Array = _wanted.pop_front()
+		_render("%s/%s/%d/%s" % subject, "", _pose(subject))
+	set_process(not _wanted.is_empty())
+
+
+func _pose(subject: Array) -> Node3D:
+	if subject[0] == "squad":
+		var unit := Library.unit(subject[1], subject[2], subject[3])
+		unit.rotation.y = PI
+		if unit.has_meta("file"):
+			unit.rotation.y = 0.35
+			Library.animate_unit(unit, STANCE, 1.0, 0.0)
+		return unit
+	var model := Library.structure(subject[1], subject[2], subject[3])
+	var turret := model.get_node_or_null("Turret")
+	if turret and not model.has_meta("file"):
+		turret.rotation.y = PI
+	elif model.has_meta("file"):
+		Library.animate(model, 1.0, POSE)
+	return model
+
+
 func _render(key: String, color: String, model: Node3D) -> void:
 	var port := SubViewport.new()
 	port.size = SIZE
@@ -66,15 +130,35 @@ func _render(key: String, color: String, model: Node3D) -> void:
 	lens.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	lens.environment.ambient_light_color = Color("dce9ff")
 	lens.environment.ambient_light_energy = 0.73
-	var axes := Basis(Vector3.UP, 0.55 if key != "power" else -0.32) * Basis(Vector3.RIGHT, -0.50)
-	var bounds := AABB()
-	for part: MeshInstance3D in model.get_children():
-		var local := axes.inverse() * model.transform.basis
-		var transform_to_view := Transform3D(local, Vector3.ZERO) * part.transform
-		# Fit the actual silhouette, including projecting gun barrels and antennae.
-		for point in part.mesh.get_faces():
-			bounds = bounds.expand(transform_to_view * point)
+	# The cooling towers hide each other from the usual side.
+	var axes := Basis(Vector3.UP, 0.55 if not key.trim_prefix("structure/").begins_with("power") else -0.32) * Basis(Vector3.RIGHT, -0.50)
+	var bounds := _silhouette(model, axes.inverse() * model.transform.basis)
 	lens.size = maxf(bounds.size.y, bounds.size.x * SIZE.y / SIZE.x) * 1.07
 	lens.transform = Transform3D(axes, axes * bounds.get_center() + axes.z * 6)
 	port.add_child(lens)
 	_icons[key] = {"viewport": port, "color": color}
+
+
+## Fit what is really there, including gun barrels, antennae and every soldier.
+static func _silhouette(model: Node3D, view: Basis) -> AABB:
+	var bounds := AABB()
+	for part in model.find_children("*", "GeometryInstance3D", true, false):
+		# A file may hide parts that only appear in use. They shouldn't shrink the rest.
+		if not part.visible and model.has_meta("file"):
+			continue
+		var local := Transform3D.IDENTITY
+		var node: Node = part
+		while node != model:
+			local = node.transform * local
+			node = node.get_parent()
+		local = Transform3D(view, Vector3.ZERO) * local
+		if part is MeshInstance3D and part.mesh:
+			for point in part.mesh.get_faces():
+				bounds = bounds.expand(local * point)
+		elif part is MultiMeshInstance3D and part.multimesh:
+			var box: AABB = part.multimesh.mesh.get_aabb()
+			for i in part.multimesh.instance_count:
+				var at: Transform3D = local * part.multimesh.get_instance_transform(i)
+				for corner in 8:
+					bounds = bounds.expand(at * box.get_endpoint(corner))
+	return bounds
