@@ -1,7 +1,7 @@
 extends RefCounted
 ## Fires three rockets, prioritizing heavy vehicles.
 const SPEC := {
-	"name": "Rocket Rack", "tab": "defense", "order": 50,
+	"name": "Rocket Rack", "short": "Rockets", "tab": "defense", "order": 50,
 	"price": 650, "power": 25, "radius": 65.0, "sight": 620.0,
 	"class": "defense", "needs": ["radar"],
 	"text": "Fires three rockets, prioritizing heavy vehicles.",

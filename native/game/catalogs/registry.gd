@@ -19,6 +19,8 @@ static func discover(folder: String, validate: Callable) -> Dictionary:
 
 
 static func valid(data: Dictionary) -> bool:
+	if data.has("short") and (not data.short is String or data.short.strip_edges().is_empty()):
+		return false
 	return data.get("name") is String and not data.name.is_empty() and data.get("order") is int \
 			and data.get("text") is String and data.get("price") is int and data.price >= 0 \
 			and data.get("radius", 0) > 0 and data.get("sight", -1) >= 0

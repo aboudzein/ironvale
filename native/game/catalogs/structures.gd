@@ -36,6 +36,7 @@ static func use_packs(extras: Dictionary) -> Dictionary:
 		var source: Dictionary = catalog[id]
 		var rule := PackWeapon.new()
 		var entry := spec(source.sprite).duplicate(true)
+		entry.erase("short")
 		entry.merge({"name": source.name, "price": source.cost, "power": source.power,
 			"text": source.description, "sprite": source.sprite, "order": 100 + _scripts.size()}, true)
 		var gun: Dictionary = entry.jobs.weapon

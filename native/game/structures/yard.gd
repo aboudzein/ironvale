@@ -1,7 +1,7 @@
 extends RefCounted
 ## Adds a construction crew, up to three in total.
 const SPEC := {
-	"name": "Engineering Yard", "tab": "city", "order": 40,
+	"name": "Engineering Yard", "short": "Yard", "tab": "city", "order": 40,
 	"price": 1000, "power": 15, "radius": 92.0, "sight": 450.0,
 	"class": "city", "needs": ["refinery"],
 	"text": "Adds a construction crew, up to three in total.",

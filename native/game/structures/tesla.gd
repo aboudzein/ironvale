@@ -1,7 +1,7 @@
 extends RefCounted
 ## Shocks and slows up to three targets.
 const SPEC := {
-	"name": "Tesla Coil", "tab": "defense", "order": 40,
+	"name": "Tesla Coil", "short": "Tesla", "tab": "defense", "order": 40,
 	"price": 700, "power": 30, "radius": 53.0, "sight": 450.0,
 	"class": "defense", "needs": ["radar"],
 	"text": "Shocks and slows up to three targets.",

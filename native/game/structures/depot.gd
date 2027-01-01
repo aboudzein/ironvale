@@ -1,7 +1,7 @@
 extends RefCounted
 ## Repairs vehicles and nearby buildings.
 const SPEC := {
-	"name": "Repair Depot", "tab": "city", "order": 50,
+	"name": "Repair Depot", "short": "Depot", "tab": "city", "order": 50,
 	"price": 800, "power": 15, "radius": 90.0, "sight": 450.0,
 	"class": "city", "needs": ["factory"],
 	"text": "Repairs vehicles and nearby buildings.",

@@ -1,5 +1,6 @@
 extends SceneTree
 
+const Registry = preload("res://game/catalogs/registry.gd")
 const Buildings = preload("res://game/catalogs/structures.gd")
 const Units = preload("res://game/catalogs/units.gd")
 const Damage = preload("res://game/skirmish/damage.gd")
@@ -17,6 +18,10 @@ func _check(ok: bool, label: String) -> void:
 
 func _initialize() -> void:
 	_check(Buildings.ids().size() == 19 and Units.ids().size() == 7, "Rules missing")
+	var yard := Buildings.spec("yard").duplicate()
+	_check(yard.short != yard.name and Registry.valid(yard), "Compact card name")
+	yard.short = 14
+	_check(not Registry.valid(yard), "Malformed card name")
 	for id in Buildings.ids():
 		var s := Buildings.spec(id)
 		_check(id in Buildings.ids(s.tab) and Buildings.valid(s), id)

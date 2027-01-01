@@ -1,7 +1,7 @@
 extends RefCounted
 ## Prioritizes scouts and shreds infantry.
 const SPEC := {
-	"name": "Rotary Gun", "tab": "defense", "order": 20,
+	"name": "Rotary Gun", "short": "Rotary", "tab": "defense", "order": 20,
 	"price": 250, "power": 10, "radius": 58.0, "sight": 450.0,
 	"class": "defense", "needs": [],
 	"text": "Prioritizes scouts and shreds infantry.",

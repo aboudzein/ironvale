@@ -1,7 +1,7 @@
 extends RefCounted
 ## Hits groups at long range.
 const SPEC := {
-	"name": "Missiles", "tab": "defense", "order": 30,
+	"name": "Missiles", "short": "Missiles", "tab": "defense", "order": 30,
 	"price": 500, "power": 20, "radius": 59.0, "sight": 540.0,
 	"class": "defense", "needs": ["radar"],
 	"text": "Hits groups at long range.",

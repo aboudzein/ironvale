@@ -1,7 +1,7 @@
 extends RefCounted
 ## Supplies electricity to the base.
 const SPEC := {
-	"name": "Power Plant", "tab": "city", "order": 10,
+	"name": "Power Plant", "short": "Power", "tab": "city", "order": 10,
 	"price": 300, "power": -60, "radius": 68.0, "sight": 450.0,
 	"class": "city", "needs": [],
 	"text": "Supplies electricity to the base.",
