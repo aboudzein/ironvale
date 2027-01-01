@@ -41,6 +41,10 @@ const Veil = preload("veil.gd")
 const Wing = preload("wing.gd")
 const Wire = preload("wire.gd")
 const TICK := 1.0 / 60.0
+## Seconds without any movement before something else is rehearsed, and between two
+## of them.
+const CALM := 0.8
+const SPACED := 2.5
 
 var lens := Camera3D.new()
 var shroud := Shroud.new()
@@ -56,8 +60,6 @@ var wire := Wire.new()
 var grip := Grip.new()
 var veil := Veil.new()
 var clock := 0.0
-## A field without land, light and fog, for rehearsal.gd.
-var bare := false
 var _game
 var _camera: Camera
 var _terrain := Valley.new()
@@ -74,6 +76,11 @@ var _survey_land: Valley
 var _survey_cover: Streets
 var _survey_revision := -1
 var _rehearsal: Rehearsal
+var _rehearsed := 0
+# Where the camera and the pointer were, and since when nothing has happened.
+var _resting := []
+var _calm := 0.0
+var _waited := 0.0
 var _curtain: Curtain
 # Building models that no match has needed yet are still to be made.
 var _shelf := false
@@ -92,16 +99,13 @@ func setup(game, camera: Camera) -> void:
 	_camera = camera
 	_stamp = game.time
 	clock = game.time
-	if not bare:
-		Daylight.shine(self)
+	Daylight.shine(self)
 	lens.projection = Camera3D.PROJECTION_ORTHOGONAL
 	lens.keep_aspect = Camera3D.KEEP_HEIGHT
 	_camera.apply_to(lens)
 	add_child(lens)
 	lens.make_current()
-	if not bare:
-		add_child(_terrain)
-	for layer: Node in [grounds, estate, ranks, wing, fire, crowd, grip, veil, _ghost]:
+	for layer: Node in [_terrain, grounds, estate, ranks, wing, fire, crowd, grip, veil, _ghost]:
 		add_child(layer)
 	grounds.setup(_terrain.ground_cover)
 	estate.signals = signals
@@ -122,18 +126,10 @@ func setup(game, camera: Camera) -> void:
 	fire.setup(game)
 	_ghost.setup(game, grounds)
 	_cargo.assign(_crates(self))
-	if not bare:
-		add_child(shroud)
+	add_child(shroud)
 	add_child(wire)
 	add_child(marks)
 	marks.setup(game, camera, self)
-
-
-func _notification(what: int) -> void:
-	if what == NOTIFICATION_PREDELETE and bare:
-		# These never joined the scene, so nobody else lets go of them.
-		_terrain.free()
-		shroud.free()
 
 
 static func _crates(land: Node3D) -> Array:
@@ -162,24 +158,17 @@ func warm() -> bool:
 		_curtain = Curtain.new()
 		_curtain.camera = _camera
 		add_child(_curtain)
-		if not Rehearsal.played:
-			_reveal(false)
-			_rehearsal = Rehearsal.new(get_script().new())
+		if Rehearsal.needed():
+			_rehearsal = Rehearsal.new()
 			add_child(_rehearsal)
-			# Its marks are drawn on the same canvas, so the curtain has to come last.
-			move_child(_curtain, -1)
+			_rehearsed = Rehearsal.done
+		if Rehearsal.needed(true):
+			# The menus may have done a part of it already. This bar is about the rest.
 			_curtain.share = 0.0
 			return true
-	if _rehearsal:
-		_curtain.share = _rehearsal.progress()
+	if _rehearsal and _rehearsal.step(true):
+		_curtain.share = float(Rehearsal.done - _rehearsed) / (Rehearsal.EARLY.size() - _rehearsed)
 		_curtain.queue_redraw()
-		if _rehearsal.play():
-			return true
-		_rehearsal.free()
-		_rehearsal = null
-		_reveal(true)
-		lens.make_current()
-		# The match itself is drawn behind the curtain as well before it opens.
 		return true
 	if _curtain.last > 0:
 		_curtain.last -= 1
@@ -188,6 +177,22 @@ func warm() -> bool:
 	_curtain = null
 	_shelf = true
 	return false
+
+
+## What a match shows later on is rehearsed in moments when nothing moves on the screen,
+## one thing at a time. Each may hold up a single picture.
+func _wait_for_calm(view: Dictionary, events: Array) -> void:
+	var resting := [_camera.center, _camera.zoom, _camera.yaw, view.pointer, view.selected.size(), view.placing]
+	var fighting: bool = events.any(func(event: Dictionary) -> bool: return event.type in ["shot", "hit", "destroy", "collapse"])
+	_calm = 0.0 if fighting or resting != _resting else _calm + get_process_delta_time()
+	_resting = resting
+	_waited += get_process_delta_time()
+	if _calm < CALM or _waited < SPACED:
+		return
+	_waited = 0.0
+	if not _rehearsal.step():
+		_rehearsal.free()
+		_rehearsal = null
 
 
 ## Covers the battlefield while it is being prepared. The sidebar lies over it.
@@ -239,8 +244,10 @@ func _reveal(on: bool) -> void:
 
 
 func present(view: Dictionary, events: Array, dt: float) -> void:
-	if _rehearsal:
+	if _curtain and Rehearsal.needed(true):
 		return
+	if _rehearsal and _curtain == null:
+		_wait_for_calm(view, events)
 	if _planning:
 		_planning = false
 		_survey_land.free()
@@ -273,8 +280,7 @@ func present(view: Dictionary, events: Array, dt: float) -> void:
 	crowd.present(estate, clock)
 	_land()
 	_ghost.present(view)
-	if not bare:
-		shroud.present(_game.intel, _camera)
+	shroud.present(_game.intel, _camera)
 	wire.present(signals, estate, ranks, _camera, clock)
 	marks.present(view, events, clock)
 

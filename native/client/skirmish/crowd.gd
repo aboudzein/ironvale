@@ -253,6 +253,13 @@ static func _clear(from: Vector2, to: Vector2, places: Array) -> bool:
 	return true
 
 
+## One of them, for rehearsal.gd.
+func sample() -> void:
+	var pool := _pool(Folk.HAND, false)
+	pool.write(pool.take(1), Vector3(0.0, NEVER, 0.5), Vector3(5.0, 1.0, 0.0), Vector3(1.0, 0, 0), Vector3.ZERO, Color.WHITE, Color(1, 0, 0, Folk.HAND))
+	pool.flush()
+
+
 ## People about, for tests and timings.
 func count() -> int:
 	return _walkers.size()

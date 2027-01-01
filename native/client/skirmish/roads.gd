@@ -303,9 +303,15 @@ func _pave() -> void:
 			_laid[pair] = _lay(_roads[pair].path, layer)
 		points.append_array(_laid[pair].points)
 		marks.append_array(_laid[pair].marks)
-	if points.is_empty():
-		_surface.mesh = null
-		return
+	_surface.mesh = null if points.is_empty() else _sheet(points, marks)
+
+
+## A short piece of road, for rehearsal.gd.
+func sample() -> void:
+	_surface.mesh = _sheet(PackedVector3Array([Vector3.ZERO, Vector3.BACK, Vector3.ONE]), PackedVector2Array([Vector2.ZERO, Vector2.DOWN, Vector2.ONE]))
+
+
+static func _sheet(points: PackedVector3Array, marks: PackedVector2Array) -> ArrayMesh:
 	var normals := PackedVector3Array()
 	normals.resize(points.size())
 	normals.fill(Vector3.UP)
@@ -316,7 +322,7 @@ func _pave() -> void:
 	arrays[Mesh.ARRAY_TEX_UV] = marks
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	_surface.mesh = mesh
+	return mesh
 
 
 func _lay(path: Array, layer: int) -> Dictionary:

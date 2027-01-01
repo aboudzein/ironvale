@@ -32,6 +32,7 @@ func _initialize() -> void:
 
 func _run() -> void:
 	Terrain.use_map(Terrain.decode(load("res://maps/highland-reach.json").data))
+	await _menus()
 	await _rehearse()
 	await _battle()
 	await _again()
@@ -50,8 +51,29 @@ func _raise(game, zoom := 0.97, center := Vector2.INF) -> Field:
 	return field
 
 
+## In a menu it waits for the pointer to rest, and never takes two steps in a row.
+func _menus() -> void:
+	Rehearsal.done = 0
+	var rehearsal := Rehearsal.new()
+	root.add_child(rehearsal)
+	for i in 120:
+		rehearsal.idle(TICK, Vector2(i, 0))
+	_check(Rehearsal.done == 0, "The menus stutter while the pointer moves")
+	var last := -99
+	var close := false
+	for i in 120:
+		var before := Rehearsal.done
+		rehearsal.idle(TICK, Vector2.ZERO)
+		if Rehearsal.done > before:
+			close = close or i - last < 10
+			last = i
+		await process_frame
+	_check(Rehearsal.done >= 5 and Rehearsal.done <= 8 and not close, "%d steps in two quiet seconds" % Rehearsal.done)
+	rehearsal.free()
+
+
 func _rehearse() -> void:
-	Rehearsal.played = false
+	Rehearsal.done = 0
 	var game := Skirmish.new({"seed": 3})
 	var before := [game.tick, game.units.size(), game.structures.size(), game.rng.state, game.player.credits]
 	var field := _raise(game)
@@ -64,20 +86,42 @@ func _rehearse() -> void:
 		bar = field._curtain.share
 		field.present(Marks.blank(), [], TICK)
 		_known.merge(Looks.of(field))
-		covered = covered and field._curtain != null and field._curtain.visible and field.get_child(-1) == field._curtain
+		covered = covered and field._curtain != null and field._curtain.visible
 		frames += 1
 		await process_frame
 		if frames > 400:
 			break
 	_check(covered, "The rehearsal can be seen")
 	_check(fills and bar == 1.0, "The bar doesn't fill once from empty to full, it ends at %.2f" % bar)
-	_check(frames > 10 and frames < 90, "The rehearsal takes %d frames" % frames)
+	_check(frames > 10 and frames < 20, "The rehearsal takes %d frames" % frames)
 	_check(before == [game.tick, game.units.size(), game.structures.size(), game.rng.state, game.player.credits], "The rehearsal changed the match")
+	_check(Rehearsal.done == Rehearsal.EARLY.size(), "The curtain opens after %d steps" % Rehearsal.done)
+	_later(field)
 	_check(field._rehearsal == null and field._curtain == null and field.estate.visible and field.lens.current, "The curtain never opens")
 	field.present(Marks.blank(), [], TICK)
-	_check(field.estate.actors().size() > 0 and not field.estate.actors().any(func(actor) -> bool: return game.find(actor.id).is_empty()), "Something of the rehearsal is left on the field")
+	_check(field.estate.actors().size() > 0, "The match isn't on the field")
 	field.free()
 	await process_frame
+
+
+## The rest comes in quiet moments of the match, and only then.
+func _later(field: Field) -> void:
+	var view := Marks.blank()
+	var steps := 0
+	for i in 9000:
+		view.pointer = Vector2(i, 0) if i < 400 else Vector2.ZERO
+		field.present(view, [], 0.0)
+		# A moment of a real frame, whatever this machine makes of it.
+		field._calm += TICK
+		field._waited += TICK
+		if i == 399:
+			_check(Rehearsal.done == Rehearsal.EARLY.size(), "Something was rehearsed while the pointer moved")
+		if field._rehearsal == null:
+			break
+		if Rehearsal.done > Rehearsal.EARLY.size() + steps:
+			steps += 1
+			_known.merge(Looks.of(field))
+	_check(not Rehearsal.needed() and steps == Rehearsal.LATE.size(), "%d of %d later steps were taken" % [steps, Rehearsal.LATE.size()])
 
 
 ## Everything in the catalogs, on both sides, in every trouble a match has for it.
@@ -120,7 +164,6 @@ func _battle() -> void:
 	stage.explore("player")
 	stage.open(true)
 	var field := _raise(stage.game, 0.35, stage.middle)
-	_check(not field.warm() or Rehearsal.played, "A second match is rehearsed again")
 	while field.warm():
 		pass
 	var missing := {}

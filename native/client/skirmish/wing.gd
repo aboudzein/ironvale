@@ -126,7 +126,7 @@ var visited := 0
 var _game
 var _camera: Camera
 var _pens := {}
-var _shades := {}
+static var _shades := {}
 var _crafts := {}
 var _roster: Array[Craft] = []
 var _falling: Array[Craft] = []
@@ -247,7 +247,7 @@ func _enlist(unit: Dictionary) -> Craft:
 func _drawn(kind: String, style: String) -> Array[Herd.Pen]:
 	var key := [kind, style]
 	if not _pens.has(key):
-		_pens[key] = [herd.pen_for(Aircraft.mesh(kind, _team(style), style), false), herd.pen_for(_shade(kind), false)] as Array[Herd.Pen]
+		_pens[key] = [herd.pen_for(Aircraft.mesh(kind, _team(style), style), false), herd.pen_for(shade(kind), false)] as Array[Herd.Pen]
 	return _pens[key]
 
 
@@ -255,7 +255,8 @@ static func _team(style: String) -> Color:
 	return Forge.BLUE if style == "vale" else Forge.CRIMSON
 
 
-func _shade(kind: String) -> Mesh:
+## The patch on the ground below one kind of aircraft.
+static func shade(kind: String) -> Mesh:
 	if not _shades.has(kind):
 		var patch := PlaneMesh.new()
 		patch.size = Vector2.ONE * SPAN.get(kind, 0.36) * 4.0

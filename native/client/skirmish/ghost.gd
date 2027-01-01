@@ -26,6 +26,15 @@ func setup(game, grounds) -> void:
 		_paints.append(paint)
 
 
+## A joined building and one in parts, for rehearsal.gd.
+func sample() -> void:
+	for kind: String in ["power", "gatling"]:
+		var model := Library.structure(kind)
+		add_child(model)
+		_models.append(model)
+		_paint(model, true)
+
+
 ## Where the sections of a dragged wall would stand.
 static func line(game, view: Dictionary) -> Array:
 	if not view.get("wall", []).is_empty():
@@ -63,8 +72,6 @@ func _stand(kind: String, spots: Array, angle: float, valid: bool) -> void:
 		_kind = kind
 	while _models.size() < spots.size():
 		var model := Library.structure(kind)
-		for part: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
-			part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_models.append(model)
 		add_child(model)
 	for i in spots.size():
@@ -74,8 +81,13 @@ func _stand(kind: String, spots: Array, angle: float, valid: bool) -> void:
 			_join(model, spots, i, angle)
 		if not model.has_meta("valid") or model.get_meta("valid") != valid:
 			model.set_meta("valid", valid)
-			for part: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
-				part.material_override = _paints[int(valid)]
+			_paint(model, valid)
+
+
+func _paint(model: Node3D, valid: bool) -> void:
+	for part: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
+		part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		part.material_override = _paints[int(valid)]
 
 
 func _join(model: Node3D, spots: Array, i: int, angle: float) -> void:

@@ -80,6 +80,22 @@ func find(id: int) -> Grip:
 	return _grips.get(id)
 
 
+## The outline around a model, and one of each light, for rehearsal.gd.
+func sample(model: Node3D) -> void:
+	for part: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
+		if _solid(part):
+			var joined := part.name == &"Whole"
+			var mask := _coat(MASK, joined, 1)
+			mask.next_pass = _coat(EDGE, joined, 2)
+			part.material_overlay = mask
+
+
+func sample_lights() -> void:
+	var grip := Grip.new()
+	_lamp(grip, Vector3.ZERO, 0.3, MINE, 1.0, 0.0)
+	_ring(grip, Vector3.ZERO, 1.0, MINE)
+
+
 func _hold(hold, actor, clock: float) -> void:
 	var grip: Grip = _grips.get(hold.id)
 	if grip == null or grip.model != actor.node or grip.spells != hold.spells or grip.own != hold.own:

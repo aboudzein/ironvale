@@ -652,6 +652,19 @@ func _shield(event: Dictionary, clock: float) -> void:
 		_line(BEAM, emitter, at + (emitter - at).normalized() * size * 0.9, clock, 0.1, 0.42, 0.030, Color("57c8ff"), 0.25)
 
 
+## One row of one kind, for rehearsal.gd.
+func sample(what: String) -> void:
+	match what:
+		"tracers": _line(TRAIL, Vector3.ZERO, Vector3.ONE, 0.0, 1.0, 2.0, 0.1, Color.WHITE)
+		"rounds": _body(Vector3.ZERO, Vector3.ONE, 0.0, 1.0, 0.1, 0.2, 0.0)
+		"scars": _burn(Vector3.ZERO, 0.0, 0.5, 1.0)
+		"shield": _shells.write(_shells.take(1), Vector3(0.0, 0.75, 1.0), Vector3.UP, Vector3.ZERO, Vector3.ZERO, Color.WHITE, Color(0, 0, 0, 0))
+	for paint in _paints:
+		paint.set_shader_parameter("clock", 0.3)
+	for pool: Pool in [_lines, _bodies, _shells, _marks]:
+		pool.flush()
+
+
 ## Rows in use, for tests and timings.
 func count() -> int:
 	return _lines.busy() + _bodies.busy() + _shells.busy()

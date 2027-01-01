@@ -70,6 +70,18 @@ func setup(cover: Array) -> void:
 	_streets.index_cover(cover)
 
 
+## A slab, a road and a crate without a base around them, for rehearsal.gd.
+func sample() -> void:
+	_cells = Vector2i(8, 8)
+	_mask = Image.create_empty(8, 8, false, Image.FORMAT_RGBA8)
+	_texture = ImageTexture.create_from_image(_mask)
+	add_child(_streets)
+	add_child(_stores)
+	_slab("vale")
+	_streets.sample()
+	_stores.show_all(_stores.piece("vale", Props.KINDS[0], Transform3D.IDENTITY), AABB(Vector3.ZERO, Vector3.ONE))
+
+
 ## Show a clearing under a building that is being placed.
 func preview(pos := Vector2.INF, radius := 0.0) -> void:
 	_streets.preview(pos, radius)

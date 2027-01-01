@@ -1,259 +1,363 @@
-extends Node3D
-## Draws everything a battle can ever show, once, before the battle. The graphics chip
-## compiles a shader the first time something with it is drawn, and that can take longer
-## than ten frames. So it has to happen behind the picture that covers the loading.
+extends SubViewport
+## Draws everything a battle can ever show, once, before it is needed. The graphics chip
+## compiles a shader the first time something with it is drawn, and on some machines
+## that takes longer than ten frames. macOS forgets all of it when the program ends.
 ##
-## This is a small match of its own on the same map, played by the same field: every
-## building and unit of both sides is put up, damaged, hacked, repaired and blown up in
-## a few dozen frames. Nothing here lists a shader. Whoever adds a building or a unit
-## has it in here already. Anything new that is drawn by other means needs an act, and
-## rehearsal_test.gd says so.
+## Each step puts up one thing, built by the same code that builds it for the field, in
+## a small picture of its own that nobody sees. It needs no match and no map. So most of
+## it can happen while the player looks at the title or chooses a site:
 ##
-##   var rehearsal := Rehearsal.new(field)      an empty field of its own to play on
+##   var rehearsal := Rehearsal.new()
 ##   add_child(rehearsal)
-##   while rehearsal.play(): ...      once a frame
-##   rehearsal.progress()             0 to 1
+##   rehearsal.idle(dt, pointer)      once a frame in a menu. It waits for a quiet moment
 ##
-## What has been compiled stays for as long as the program runs, so the next match, a
-## loaded game and another map only need it if `played` is false.
-const Camera = preload("res://client/input/camera.gd")
-const Fog = preload("res://game/skirmish/fog.gd")
-const Marks = preload("marks.gd")
-const Skirmish = preload("res://game/skirmish/skirmish.gd")
-const Structures = preload("res://game/catalogs/structures.gd")
-const Terrain = preload("res://game/terrain.gd")
-const Units = preload("res://game/catalogs/units.gd")
-const STEP := 1.0 / 20.0
-## The stage in map units, around the middle of the map, and the places on it.
-const ZOOM := 0.42
-const CELL := Vector2(185, 165)
-const COLUMNS := 14
-## Buildings that go up on one frame.
-const BATCH := 3
-## Without a screen nothing is ever compiled.
-static var played := DisplayServer.get_name() == "headless"
+## field.gd does what is left of EARLY behind its curtain, and the rest of it in quiet
+## moments of the match:
+##
+##   while rehearsal.step(true): ...  once a frame
+##
+## Godot compiles four programs for every shader object before it compiles the ones it
+## really wants, and those four know every kind of light. So the number of shaders is
+## what costs. Share one wherever only the numbers differ.
+##
+## Anything new that is drawn needs a step here. rehearsal_test.gd plays a long battle,
+## and names what nobody rehearsed.
+const Air = preload("res://client/world/wear/air.gd")
+const Aircraft = preload("res://client/models/aircraft.gd")
+const Coat = preload("res://client/models/coat.gd")
+const Crowd = preload("crowd.gd")
+const Daylight = preload("res://client/world/daylight.gd")
+const Details = preload("res://client/world/details.gd")
+const Fire = preload("fire.gd")
+const Forge = preload("res://client/models/forge.gd")
+const Freighter = preload("res://client/models/freighter.gd")
+const Ghost = preload("ghost.gd")
+const Grip = preload("grip.gd")
+const Grounds = preload("grounds.gd")
+const Harvester = preload("res://client/models/harvester.gd")
+const Herd = preload("herd.gd")
+const Installation = preload("res://client/world/installation.gd")
+const Library = preload("res://client/models/library.gd")
+const Ruin = preload("res://client/world/wear/ruin.gd")
+const Tracks = preload("tracks.gd")
+const Veil = preload("veil.gd")
+const Wear = preload("res://client/world/wear/wear.gd")
+const Wing = preload("wing.gd")
+const Wire = preload("wire.gd")
+const Workshop = preload("res://client/world/workshop.gd")
+## What a match shows within its first seconds: the outpost, the truck, and the first
+## building the player chooses and puts up.
+const EARLY := ["hall", "gun", "rows", "vehicle", "truck", "ore", "yard", "people", "air", "tracks", "ghost", "site"]
+## Everything else, in the order a match is likely to come to it.
+const LATE := ["squad", "upgrade", "tracers", "rounds", "scars", "shield", "union", "line", "sparks", "screens", "aircraft", "shade", "refit", "wreck", "truck_wreck", "scorch", "grip", "edge", "glow", "wire", "veil"]
+## Seconds the pointer has to rest before a step, and between two of them.
+const RESTS := 0.35
+const APART := 0.25
 
-var _field
-var _game: Skirmish
-var _acts: Array[Callable] = []
-var _next := 0
-var _places := 0
-var _view := {}
-var _seats := {}
+## How many steps are done, for as long as the program runs. Without a screen nothing
+## is ever compiled.
+static var done := EARLY.size() + LATE.size() if DisplayServer.get_name() == "headless" else 0
+var _stage: Node3D
+var _flat: Node2D
+var _pointer := Vector2.INF
+var _still := 0.0
 
 
-func _init(field: Node3D) -> void:
-	_field = field
+## Is anything left, or anything that a match can't start without?
+static func needed(early := false) -> bool:
+	return done < EARLY.size() + (0 if early else LATE.size())
 
 
 func _ready() -> void:
-	_game = Skirmish.new({"seed": 5, "commander": false})
-	for list: Array in [_game.units, _game.structures]:
-		for record: Dictionary in list.duplicate():
-			if _game.find(record.id):
-				_game.remove(record)
-	_game.events.clear()
-	var camera := Camera.new()
-	camera.size = get_viewport().get_visible_rect().size
-	camera.center = Terrain.WORLD * 0.5
-	camera.zoom = ZOOM * minf(camera.size.y / 900.0, camera.size.x / 1600.0)
-	_field.bare = true
-	add_child(_field)
-	_field.setup(_game, camera)
-	_view = Marks.blank()
-	_cast()
+	size = Vector2i(128, 128)
+	own_world_3d = true
+	render_target_update_mode = SubViewport.UPDATE_DISABLED
+	# The chip also tells pictures apart by how smooth their edges are.
+	msaa_3d = get_tree().root.msaa_3d
+	var day := Node3D.new()
+	add_child(day)
+	Daylight.shine(day)
+	var lens := Camera3D.new()
+	lens.projection = Camera3D.PROJECTION_ORTHOGONAL
+	lens.size = 12.0
+	lens.position = Vector3(0, 20, 20)
+	lens.rotation.x = -PI * 0.25
+	lens.far = 60.0
+	add_child(lens)
+	lens.make_current()
 
 
-func progress() -> float:
-	return float(_next) / _acts.size()
-
-
-## One act, and one frame of what comes of it. False when it is over.
-func play() -> bool:
-	if _next >= _acts.size():
-		played = true
+## Put up the next thing. It is drawn with this frame, and taken down by the next call.
+## False when nothing is left.
+func step(early := false) -> bool:
+	_clear()
+	if not needed(early):
+		render_target_update_mode = SubViewport.UPDATE_DISABLED
 		return false
-	_acts[_next].call()
-	_next += 1
-	_game.update(STEP)
-	var events: Array = _game.events.duplicate()
-	_game.events.clear()
-	_field.present(_view, events, STEP)
+	_stage = Node3D.new()
+	add_child(_stage)
+	_flat = Node2D.new()
+	add_child(_flat)
+	call("_" + (EARLY + LATE)[done])
+	render_target_update_mode = SubViewport.UPDATE_ONCE
+	done += 1
 	return true
 
 
-func _wait(frames: int) -> void:
-	for i in frames:
-		_acts.append(func() -> void: pass)
+## Call it on every frame while there is time. A step takes up to a tenth of a second,
+## so none is taken while the pointer moves, and never two in a row.
+func idle(dt: float, pointer: Vector2) -> void:
+	_still = _still + minf(dt, 0.1) if pointer == _pointer else 0.0
+	_pointer = pointer
+	if _still >= RESTS and (needed() or _stage):
+		step()
+		_still = RESTS - APART
 
 
-# The stage --------------------------------------------------------------------
-
-func _spot() -> Vector2:
-	var at := Vector2((_places % COLUMNS) - (COLUMNS - 1) * 0.5, (_places / COLUMNS) - 5.0)
-	_places += 1
-	return Terrain.WORLD * 0.5 + at * CELL
-
-
-func _put(owner: String, kind: String, level := 1) -> Dictionary:
-	var b := _game.structure(_game.side(owner), kind, _spot())
-	for next in range(2, level + 1):
-		b.raising = next
-		_game.finish_site(b)
-	return b
+func _clear() -> void:
+	if _stage:
+		_stage.free()
+		_flat.free()
+		_stage = null
+		_flat = null
 
 
-func _unit(owner: String, kind: String) -> Dictionary:
-	return _game.spawn(_game.side(owner), kind, _spot())
+# What there is ----------------------------------------------------------------
+
+func _put(model: Node3D, x := 0.0, z := 0.0) -> Node3D:
+	model.position = Vector3(x, 0, z)
+	_stage.add_child(model)
+	return model
 
 
-func _settle() -> void:
-	for side in _game.sides:
-		_game.Power.refresh(_game, side)
-	for side in _game.sides:
-		_game.refresh(side, true)
-	_game.fleet.discover(_game)
+## The same meshes in the field's shared rows.
+func _herd(model: Node3D, shadow := true) -> void:
+	var herd := Herd.new()
+	_stage.add_child(herd)
+	var pens: Array[Herd.Pen] = []
+	for part in model.get_children():
+		if part is MeshInstance3D:
+			pens.append(herd.pen_for(part.mesh, shadow and part.name != &"Contact"))
+	herd.enter(Herd.Stall.new(pens))
+	herd.finish(1.0)
+	model.free()
 
 
-# The acts ---------------------------------------------------------------------
-
-func _cast() -> void:
-	_acts.append(_open)
-	var kinds := Structures.ids().filter(func(id: String) -> bool: return id != "hq")
-	for owner: String in ["player", "rival"]:
-		for i in range(0, kinds.size(), BATCH):
-			_acts.append(_build.bind(owner, kinds.slice(i, i + BATCH)))
-	_acts.append(_enlist)
-	for share: float in [0.15, 0.5, 0.9]:
-		_acts.append(_work.bind(share))
-	_acts.append(_build_on)
-	_wait(2)
-	_acts.append(_hurt)
-	_acts.append(_hack)
-	_wait(2)
-	for valid: bool in [true, false]:
-		_acts.append(_plan.bind(valid))
-	_acts.append(_fight)
-	_wait(3)
-	_acts.append(_sink)
-	_acts.append(_fall)
-	# The field makes a wreck or two on each frame, and aircraft take a moment to land.
-	_wait(16)
+func _hall() -> void:
+	var model := _put(Library.structure("power"))
+	Details.ground(model, 0.7, "hq")
+	Library.animate(model, 1.0, {"working": true})
 
 
-func _open() -> void:
-	for owner: String in ["player", "rival"]:
-		_put(owner, "hq", 3)
-		for i in 5:
-			_put(owner, "power", 3)
-	var eyes := _unit("player", "scout")
-	eyes.sight = 5000.0
-	_settle()
+func _gun() -> void:
+	_put(Library.structure("gatling"))
 
 
-func _build(owner: String, kinds: Array) -> void:
-	for kind: String in kinds:
-		var b := _put(owner, kind, 3)
-		if b.jobs.has("hack"):
-			_seats[owner] = b
-	_settle()
+func _rows() -> void:
+	_herd(Library.structure("wall"))
 
 
-func _enlist() -> void:
-	for owner: String in ["player", "rival"]:
-		for kind: String in Units.ids():
-			if kind != "vanguard":
-				_unit(owner, kind)
-	_settle()
+func _vehicle() -> void:
+	var model := Library.unit("tank")
+	Details.ground(model, 0.4, "vehicle")
+	_herd(model)
 
 
-## Every hall has something on its line.
-func _work(share: float) -> void:
-	for b: Dictionary in _game.structures:
-		if b.jobs.has("produce"):
-			b.queue = [b.jobs.produce.units[0]]
-			b.progress[0] = share
+func _truck() -> void:
+	Details.ground(_put(Harvester.create(1)), 0.43, "vehicle")
 
 
-## Sites and upgrades half way, trucks with their load, repairs, refits, and an army on
-## the move.
-func _build_on() -> void:
-	for owner: String in ["player", "rival"]:
-		for kind: String in ["power", "cannon", "wall"]:
-			var side = _game.side(owner)
-			var site := _game.structure(side, kind, _spot(), 0.0, false)
-			site.work = 0.55
-			side.projects.append([site.id])
-			var old := _put(owner, kind)
-			old.raising = 2
-			old.work = 0.5
-			side.projects.append([old.id])
-		var fixed := _unit(owner, "tank")
-		fixed.refitting = true
-		fixed.refit_progress = 0.5
-		_unit(owner, "siege").mending = true
-		var army: Array = _game.side(owner).units.filter(func(u: Dictionary) -> bool: return u.layer == "ground" and not u.refitting)
-		for u: Dictionary in army:
-			u.merge({"moving": true, "path": [u.pos + CELL], "destination": u.pos + CELL}, true)
-	for truck: Dictionary in _game.trucks:
-		truck.pos = _spot()
-		truck.rig.cargo = 1.0
-	_settle()
+func _ore() -> void:
+	var model := _put(Harvester.create(1))
+	Harvester.animate(model, 0.0, 0.0, "return", 0.0, 1.0, 1.0)
 
 
-func _hurt() -> void:
-	for b: Dictionary in _game.structures:
-		if b.kind != "hq":
-			b.hp = maxi(1, roundi(b.max_hp * [0.6, 0.25][b.id % 2]))
-	for u: Dictionary in _game.units:
-		if u.layer == "air":
-			u.hp = roundi(u.max_hp * 0.25)
+func _yard() -> void:
+	var grounds := Grounds.new()
+	_stage.add_child(grounds)
+	grounds.sample()
 
 
-## Every operation, on either side.
-func _hack() -> void:
-	var targets := {"investigate": "barracks", "blackout": "power", "lock": "factory", "takeover": "cannon", "open": "gate", "siphon": "refinery"}
-	for owner: String in ["player", "rival"]:
-		var side = _game.side(owner)
-		var foe = _game.enemy(owner)
-		for op: String in targets:
-			var b: Dictionary = foe.buildings.filter(func(each: Dictionary) -> bool: return each.kind == targets[op] and each.ready)[0]
-			Fog.remember(side, b)
-			_game.Hack.create(_game, side, _seats[owner].id, 0)
-			side.hackers[-1].merge({"op": op, "target": b.id, "state": "connected", "work": 1.0}, true)
-	_game.Hack.sync(_game)
+func _people() -> void:
+	var crowd := Crowd.new()
+	_stage.add_child(crowd)
+	crowd.sample()
 
 
-## A building under the pointer, where it fits and where it doesn't.
-func _plan(valid: bool) -> void:
-	_view.merge({"placing": "tesla" if valid else "power", "pointer": _spot(), "valid": valid}, true)
+func _union() -> void:
+	Library.animate(_put(Library.structure("hq", 1, "cinder")), 1.0, {"working": true})
 
 
-func _fight() -> void:
-	_view.placing = ""
-	_game.phase = "combat"
-	var gun: Dictionary = _game.player.buildings[1]
-	var prey: Dictionary = _game.rival.buildings[1]
-	for kind: String in ["tank", "missile", "mortar", "tesla"]:
-		_game.Weapon._shot(_game, gun, kind, gun.pos, prey, 0.1)
-	_game.event(_game.player, "shield", {"id": gun.id, "pos": gun.pos, "from": prey.pos, "amount": 1})
+func _air() -> void:
+	var air := Air.new()
+	_stage.add_child(air)
+	air.plume("flame", Vector3.ZERO, -INF)
+	air.plume("smoke", Vector3.ZERO, -INF)
+	air.throw(Vector3.ZERO, 0.0, 3, 1.0, Color.GRAY, 1.0)
+	air.advance(0.5)
 
 
-## Aircraft that are shot down low are on the ground before the curtain opens.
-func _sink() -> void:
-	for u: Dictionary in _game.units:
-		if u.layer == "air":
-			# On open ground, because on a roof it leaves no wreck.
-			u.merge({"height": 0.0, "speed": 0.0, "pos": _spot()}, true)
+## A building as the field has it, for everything wear.gd does to one.
+static func _record(kind: String, more := {}) -> Dictionary:
+	var record := {"id": 1, "kind": kind, "level": 1, "radius": 90.0 if kind == "power" else 30.0, "hp": 50, "max_hp": 100, "ready": true, "work": 1.0,
+		"raising": 0, "on": true, "powered": true, "mending": false, "style": "vale"}
+	record.merge(more, true)
+	return record
 
 
-## One of everything comes down.
-func _fall() -> void:
-	for owner: String in ["player", "rival"]:
-		var gone := {}
-		for record: Dictionary in _game.side(owner).trucks + _game.side(owner).buildings + _game.side(owner).units:
-			if record.kind != "hq" and not gone.has(record.kind):
-				gone[record.kind] = true
-				record.hp = 0
-				_game.dead.append(record)
-	_game.Weapon.resolve(_game)
+func _wear(record: Dictionary) -> void:
+	var wear := Wear.new()
+	_stage.add_child(wear)
+	var model := _put(Library.structure(record.kind))
+	wear.building(record, model, 1.0, {"links": [], "open": 0.0})
+	wear.present(1.0)
+
+
+func _site() -> void:
+	_wear(_record("power", {"ready": false, "raising": 1, "work": 0.55}))
+
+
+func _upgrade() -> void:
+	_wear(_record("wall", {"raising": 2, "work": 0.5}))
+	_wear(_record("gatling", {"hp": 20, "mending": true}))
+
+
+func _tracers() -> void:
+	_shoot("tracers")
+
+
+func _rounds() -> void:
+	_shoot("rounds")
+
+
+func _scars() -> void:
+	_shoot("scars")
+
+
+func _shield() -> void:
+	_shoot("shield")
+
+
+func _shoot(what: String) -> void:
+	var fire := Fire.new()
+	_stage.add_child(fire)
+	fire.setup(null)
+	fire.sample(what)
+
+
+func _tracks() -> void:
+	var tracks := Tracks.new()
+	_stage.add_child(tracks)
+	for i in 4:
+		tracks.begin(0.1)
+		tracks.drive(1, "tank", Vector2(i * 20.0, 0), true, 0.1)
+		tracks.finish()
+
+
+func _ghost() -> void:
+	var ghost := Ghost.new()
+	_stage.add_child(ghost)
+	ghost.setup(null, null)
+	ghost.sample()
+
+
+func _squad() -> void:
+	var squad := _put(Library.unit("rifle"))
+	Library.animate_unit(squad, {"doing": "walk", "alive": 5, "walked": 1.0, "speed": 1.0, "phase": 0.0}, 1.0, 0.1)
+
+
+func _sparks() -> void:
+	_spark(_put(Library.structure("yard", 3)))
+
+
+## Welders flicker. Here they all burn.
+func _spark(model: Node3D) -> void:
+	Library.animate(model, 1.0, {"working": true, "busy": "tank", "progress": 0.5})
+	for part in model.get_children():
+		if part.name.begins_with("Arc") or part.name.begins_with("Sparks"):
+			part.visible = true
+
+
+func _line() -> void:
+	_spark(_put(Library.structure("factory")))
+	# Whole again, as it stands on the line for its last moments.
+	_put(Library.unit("tank"))
+
+
+func _screens() -> void:
+	Library.animate(_put(Library.structure("bureau")), 1.0, {"working": true, "hackers": 1})
+
+
+func _aircraft() -> void:
+	_herd(Aircraft.create("jet", Forge.BLUE), false)
+
+
+func _shade() -> void:
+	var patch := MeshInstance3D.new()
+	patch.mesh = Wing.shade("jet")
+	var holder := Node3D.new()
+	holder.add_child(patch)
+	_herd(holder, false)
+
+
+func _refit() -> void:
+	var old := _put(Library.unit("tank"))
+	var next := Library.unit("tank", 2)
+	var rig := Installation.new()
+	old.add_child(next)
+	old.add_child(rig)
+	rig.setup(next, old, Workshop.SIZES.tank, 0)
+	rig.advance(0.5, 1.02)
+
+
+func _burnt(hull: Node3D) -> void:
+	_stage.add_child(hull)
+	Coat.new(hull, 1.3, false, 7.5, true).wear(1.0, 0.0, 1.0, 0.5)
+	var gear := hull.get_node_or_null("Gear") as GeometryInstance3D
+	if gear:
+		# A wreck lies on the ground its tracks could shade.
+		gear.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
+func _wreck() -> void:
+	_burnt(Library.unit("tank"))
+
+
+func _truck_wreck() -> void:
+	_burnt(Freighter.create(Forge.BLUE))
+
+
+func _scorch() -> void:
+	var mark := Ruin.scorch(Vector2.ONE)
+	mark.mark = Color(0.5, 0, 0)
+	_stage.add_child(mark)
+
+
+func _grip() -> void:
+	var grip := Grip.new()
+	_stage.add_child(grip)
+	grip.sample(_put(Library.structure("power")))
+
+
+func _edge() -> void:
+	var grip := Grip.new()
+	_stage.add_child(grip)
+	grip.sample(_put(Library.structure("gate")))
+
+
+func _glow() -> void:
+	var grip := Grip.new()
+	_stage.add_child(grip)
+	grip.sample_lights()
+
+
+func _wire() -> void:
+	var wire := Wire.new()
+	_flat.add_child(wire)
+	wire._take()
+
+
+func _veil() -> void:
+	var veil := Veil.new()
+	_stage.add_child(veil)
+	veil.present([{"id": 1, "pos": Vector2.ZERO, "stats": {"cover": 300.0}}], 2.0)
