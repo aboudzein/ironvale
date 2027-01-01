@@ -5,8 +5,8 @@ extends "res://client/models/machinery.gd"
 ## done it slides down, levels out and floats.
 ##
 ## The origin is the point on the coast, and +X looks out to sea. The owner of the field
-## turns the whole model, so there is no back that anyone would not see. All walls and
-## piles go far below the ground, so it stands on any beach. WATER, DECK_TOP, SLIP and
+## turns the whole model, so there is no back that anyone would not see. Walls and piles go
+## down below the surface, so it stands on any beach. WATER, DECK_TOP, SLIP and
 ## AFLOAT are heights and places that terrain, ships and rules share. They are written
 ## down in the contract.
 ##
@@ -20,15 +20,19 @@ const HEIGHT := [0.86, 1.14, 1.34]
 const MAST := [Vector3(-0.90, 0.10, -0.42), 1.00, Vector2(0.42, 0.25)]
 ## It paves its own ground, and half of that is water.
 const CONTACT := 0.0
+## The part of its plot that is land, as x and z. Only there can anyone dig, pour a slab or
+## leave rubble.
+const PLOT := Rect2(-1.01, -0.50, 1.04, 1.00)
 const LOOSE := ["Section", "Gantry*", "Trolley*", "Cable*", "Hook*", "Arc", "Sparks", "Tender", "Jib"]
 const DECK_TOP := 0.124
 ## It stands on the coast, and the coast alone turns it. See Library.heading().
 const SHORE := true
 ## The surface of every lake and sea.
 const WATER := -0.085
-const FLOOR := -1.10
+## Nothing shows below the water, which is opaque. This is deep enough for any wave.
+const FLOOR := -0.30
 ## How far the slip reaches into the sea by level.
-const REACH := [0.86, 0.98, 1.10]
+const REACH := [0.86, 0.96, 1.06]
 ## The slip starts here, in the mouth of the hall, and falls this much on every metre.
 const HEAD := Vector2(-0.46, 0.112)
 const FALL := 0.235
@@ -105,8 +109,15 @@ static func berth(kind: String, level: int, progress: float) -> Transform3D:
 	var start := minf(HEAD.x + 0.03 + long * 0.5, REACH[level - 1] - long * 0.5 + 0.06)
 	# It starts slowly, runs, and is braked by the water.
 	var x := lerpf(start, AFLOAT, smoothstep(LAUNCH, 1.0, progress))
-	var lift := smoothstep(start, REACH[level - 1] + 0.12, x)
-	return Transform3D(Basis(Vector3.BACK, -atan(FALL) * (1.0 - lift)), Vector3(x, lerpf(slip(x) + 0.022 + keel(kind), WATER, lift), 0))
+	var deep := keel(kind) + 0.022
+	# Once its middle swims the bow comes up, and the stern rides down the rest of the slip.
+	var swims := HEAD.x + (HEAD.y + deep - WATER) / FALL
+	var tilt := atan(FALL) * (1.0 - smoothstep(swims, maxf(swims + 0.1, AFLOAT - 0.15), x))
+	var y := maxf(WATER, slip(x) + deep if tilt >= atan(FALL) else WATER)
+	var stern := x - long * 0.5
+	if tilt < atan(FALL) and stern < REACH[level - 1]:
+		y = maxf(y, slip(stern) + deep - long * 0.5 * sin(tilt))
+	return Transform3D(Basis(Vector3.BACK, -tilt), Vector3(x, y, 0))
 
 
 ## How deep the hull of a kind goes below its waterline.
@@ -234,7 +245,7 @@ static func fires(level: int) -> Array[Vector3]:
 
 func _yard() -> void:
 	# The quay leaves a slot for the slip. Its walls go down to where no beach can show.
-	_quay(-1.04, -0.44, -0.56, 0.56, 0.20)
+	_quay(-1.01, -0.44, -0.50, 0.50, 0.26)
 	for s: float in [-1.0, 1.0]:
 		_quay(-0.50, 0.03, minf(s * SLOT, s * 0.56), maxf(s * SLOT, s * 0.56), 0.02)
 		box(Vector3(0.022, 0.118, s * 0.42), Vector3(0.030, 0.018, 0.26), CRANE, 0.004)
@@ -249,7 +260,7 @@ func _yard() -> void:
 func _quay(x0: float, x1: float, z0: float, z1: float, cut: float) -> void:
 	var middle := Vector3((x0 + x1) * 0.5, 0, (z0 + z1) * 0.5)
 	var size := Vector3(x1 - x0, 0, z1 - z0)
-	box(middle + Y * -0.265, size + Y * 0.67, PLINTH, cut)
+	box(middle + Y * ((FLOOR + 0.07) * 0.5), size + Y * (0.07 - FLOOR), PLINTH, cut)
 	box(middle + Y * 0.088, size + Vector3(-0.012, 0.050, -0.012), PRECAST, cut)
 	box(middle + Y * 0.110, size + Vector3(-0.060, 0.028, -0.060), TARMAC, cut * 0.9)
 
@@ -436,7 +447,7 @@ func _stores() -> void:
 		bar(at, at + Y * 0.090, 0.012, OXIDE)
 		bar(at + Y * 0.085, at + Vector3(-0.055, 0.120, 0), 0.012, OXIDE)
 	for i in 1 + rank:
-		var at := Vector3(-0.480 - i * 0.085, g + 0.042, 0.485 - maxf(0.0, i - 2) * 0.02)
+		var at := Vector3(-0.480 - i * 0.080, g + 0.042, 0.450 - maxf(0.0, i - 2) * 0.02)
 		drum(at, 0.032, 0.084, accent if i % 2 == 0 else PLATE, 12)
 		drum(at + Y * 0.044, 0.026, 0.006, SOOT, 12)
 	# A great spare anchor leans on the quay.
@@ -446,8 +457,8 @@ func _stores() -> void:
 	bar(foot, foot + turn * Vector3(0, 0.02, -0.11), 0.018, SOOT)
 	# Coiled hawsers.
 	for i in 2:
-		drum(Vector3(-0.56 - i * 0.10, g + 0.014, -0.480), 0.038, 0.028, TIMBER, 12)
-		drum(Vector3(-0.56 - i * 0.10, g + 0.030, -0.480), 0.018, 0.006, SOOT, 10)
+		drum(Vector3(-0.56 - i * 0.10, g + 0.014, -0.440), 0.038, 0.028, TIMBER, 12)
+		drum(Vector3(-0.56 - i * 0.10, g + 0.030, -0.440), 0.018, 0.006, SOOT, 10)
 
 
 # Afloat ---------------------------------------------------------------------------------------

@@ -38,9 +38,9 @@ const SINKS := 1.6
 ## Where the sign stands: the side that faces the player, whatever the gun does.
 const FRONT := 0.47
 ## The ear stands at the back, beside the ring, and does not turn with the gun.
-const EAR := Vector3(-0.440, 0.0, -0.440)
+const EAR := Vector3(-0.428, 0.0, -0.428)
 ## And the rangefinder on the other side.
-const TOWER := Vector3(0.465, 0.0, -0.465)
+const TOWER := Vector3(0.438, 0.0, -0.438)
 const SHELL := Color("9c978a", 0.96)
 const SEAWORN := Color("7d8076", 0.96)
 const BORE := Color("50585d", 0.98)
@@ -164,16 +164,15 @@ func _tripod(at: Vector3, turn: Basis) -> void:
 func _ear() -> void:
 	var look := Basis(Y, -PI * 0.25 + 0.22 - 0.35)
 	var lean := look * Basis(Z, 0.16)
-	box(EAR + Y * 0.050, Vector3(0.300, 0.100, 0.560), SEAWORN, 0.040, look)
+	box(EAR + Y * 0.050, Vector3(0.190, 0.100, 0.440), SEAWORN, 0.030, look)
 	var wall := Transform3D(lean, EAR + Y * 0.420)
 	# Straight below, with shoulders cut off above, like a tombstone for submarines.
-	box(wall * (Y * -0.120), Vector3(0.130, 0.440, 0.520), SHELL, 0.012, lean)
-	box(wall * (Y * 0.160), Vector3(0.130, 0.130, 0.470), SHELL, 0.012, lean)
-	box(wall * (Y * 0.255), Vector3(0.130, 0.080, 0.350), SHELL, 0.012, lean)
+	box(wall * (Y * -0.120), Vector3(0.100, 0.440, 0.500), SHELL, 0.012, lean)
+	box(wall * (Y * 0.160), Vector3(0.100, 0.130, 0.450), SHELL, 0.012, lean)
+	box(wall * (Y * 0.255), Vector3(0.100, 0.080, 0.340), SHELL, 0.012, lean)
 	for s: float in [-1.0, 1.0]:
-		box(wall * Vector3(-0.100, -0.150, s * 0.180), Vector3(0.130, 0.360, 0.040), SEAWORN, 0.010, lean * Basis(Z, -0.25))
-		box(wall * Vector3(0.067, -0.290, s * 0.190), Vector3(0.006, 0.080, 0.100), paint, 0, lean)
-	var mouth := wall * Transform3D(Basis.IDENTITY, Vector3(0.0, 0.040, 0))
+		box(wall * Vector3(0.052, -0.290, s * 0.190), Vector3(0.006, 0.080, 0.100), paint, 0, lean)
+	var mouth := wall * Transform3D(Basis.IDENTITY, Vector3(-0.015, 0.040, 0))
 	for i in 5:
 		var tone := SHELL.lightened(0.10) if i == 0 else SHELL.darkened(0.16 * i)
 		tube(mouth * (X * (0.060 + i * 0.0016)), mouth * (X * (0.0676 + i * 0.0016)), [0.222, 0.200, 0.152, 0.104, 0.056][i], tone, 22)
@@ -184,7 +183,7 @@ func _ear() -> void:
 ## Two eyes far apart measure how far away a ship is. The third level has it.
 func _rangefinder() -> void:
 	var look := Basis(Y, -PI * 0.25 - 0.25)
-	drum(TOWER + Y * 0.070, 0.120, 0.140, SEAWORN, 10, 0.104)
+	drum(TOWER + Y * 0.070, 0.104, 0.140, SEAWORN, 10, 0.096)
 	for i in 3:
 		var turn := Basis(Y, i * TAU / 3)
 		bar(TOWER + turn.x * 0.090 + Y * 0.120, TOWER + turn.x * 0.040 + Y * 0.820, 0.022, trim)

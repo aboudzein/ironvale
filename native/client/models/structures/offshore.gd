@@ -5,16 +5,17 @@ extends "res://client/models/machinery.gd"
 ## flame is left. Each level puts another deck on top, and the last one a helipad.
 ##
 ## The origin lies over the deposit at the height of the land, like that of every other
-## building. WATER is below it, and the legs go down far enough for any sea.
+## building. WATER is below it, and the legs end under the surface, where nobody can see.
 
 const HEIGHT := [1.02, 1.24, 1.46]
 ## The Union's flag stands on the corner away from the flare.
 const MAST := [Vector3(-0.40, 0.43, 0.38), 0.62, Vector2(0.38, 0.23)]
-## Water has no ground to shade.
+## Water has no ground to shade, and none to dig, pave or leave rubble on.
 const CONTACT := 0.0
+const PLOT := Rect2()
 const LOOSE := ["Flame*", "Beam*", "Rod*", "Pilot"]
 const WATER := -0.085
-const FLOOR := -1.10
+const FLOOR := -0.30
 ## The working deck, and how far each further one lies above the last.
 const DECK_Y := 0.420
 const STOREY := 0.220
@@ -92,7 +93,7 @@ func _rig() -> void:
 		for z: float in [-1.0, 1.0]:
 			# The legs spread a little toward the sea floor.
 			var top := Vector3(x * 0.385, DECK_Y - 0.02, z * 0.315)
-			var foot := Vector3(x * 0.500, FLOOR, z * 0.420)
+			var foot := Vector3(x * 0.440, FLOOR, z * 0.365)
 			var wet := top.lerp(foot, (top.y - WATER - 0.03) / (top.y - FLOOR))
 			tube(top, wet, 0.052, RIGGING, 12)
 			tube(wet, foot, 0.056, WEED, 12)
