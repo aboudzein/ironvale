@@ -92,6 +92,11 @@ func _settle(c) -> void:
 		y += size.y + GAP
 
 
+## All of the left edge that the rows and their buttons take.
+func place() -> Rect2:
+	return Rect2(0, TOP - 4, 422, (_rows.back().end.y if not _rows.is_empty() else TOP) - TOP + 12)
+
+
 func clock() -> float:
 	return _clock
 

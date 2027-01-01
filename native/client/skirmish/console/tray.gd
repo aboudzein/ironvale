@@ -51,6 +51,11 @@ static func height(c) -> float:
 	return rows + card + (6.0 if card > 0 and rows > 0 else 0.0)
 
 
+static func place(c) -> Rect2:
+	var tall := height(c)
+	return Rect2(0, c.h.size.y - 14 - tall - 4, LEFT + WIDE + 4, tall + 12)
+
+
 static func face(c) -> Array:
 	var list := [c.h.menu, c.farewells.hash(), c.readings().size()]
 	for each: Dictionary in busy(c):

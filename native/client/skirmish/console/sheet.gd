@@ -25,6 +25,9 @@ var hints := []
 var over := Rect2()
 ## How often it has been drawn, for tests and the benchmark.
 var drawn := 0
+## The picture that keeps it, or null for a part that goes straight to the screen.
+var picture
+var _blank := true
 
 var game:
 	get: return hud.game
@@ -58,6 +61,7 @@ func _init() -> void:
 func _draw() -> void:
 	regions.clear()
 	hints.clear()
+	_blank = true
 	# Controls behind an open menu stay dark under the pointer.
 	pointer = hud.pointer if hud.menu == "" else NOWHERE
 	console.h = self
@@ -65,6 +69,14 @@ func _draw() -> void:
 	console.h = hud
 	over = under(pointer)
 	drawn += 1
+	if picture:
+		picture.reveal(not _blank)
+
+
+## Every part with something to show writes a word, and an empty one doesn't.
+func label(text: String, x: float, y: float, px := 20, color := WHITE, w := -1.0, align := HORIZONTAL_ALIGNMENT_LEFT, font: Font = DISPLAY) -> void:
+	_blank = false
+	super(text, x, y, px, color, w, align, font)
 
 
 ## The button at a point, or nothing.

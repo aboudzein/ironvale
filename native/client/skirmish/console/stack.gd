@@ -34,6 +34,7 @@ const Dock = preload("res://client/skirmish/console/dock.gd")
 const Hacks = preload("res://client/skirmish/console/hacks.gd")
 const Tray = preload("res://client/skirmish/console/tray.gd")
 const Radar = preload("res://client/ui/radar.gd")
+const Picture = preload("res://client/skirmish/console/picture.gd")
 ## The enemy is counted once in this many frames. The base is looked over half as
 ## often, because the events tell when a building comes or goes.
 const LOOK := 6
@@ -52,6 +53,7 @@ var _canvas: GDScript
 var _at := {}
 var _frame := 0
 var _whole := true
+var _again := false
 var _asked := false
 var _stirred := false
 # Arrows are given out anew whenever this changes.
@@ -78,25 +80,25 @@ func _init(console, hud, canvas: GDScript) -> void:
 	show_behind_parent = true
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var c = console
-	_part("frame", 12, 7, HAND, func(): c.chassis(_at), func(): return [hud.muted, c.game.outposts.size()])
+	_part("frame", 12, 7, HAND, func(): c.chassis(_at), func(): return [hud.muted, c.game.outposts.size()], func(): return Rect2(hud.size.x - hud.WIDTH - 8, 0, hud.WIDTH + 8, hud.size.y))
 	_part("land", 1, 0, 0, func(): Scope.land(c, _at.map), func(): return hud.fog_texture)
 	_part("sight", 1, 0, 0, func(): Scope.sight(c, _at.map), _lens)
-	_part("bases", 12, 5, 0, func(): Scope.bases(c, _at.map))
-	_part("forces", LOOK, LOOK - 2, 0, func(): Scope.forces(c, _at.map))
-	_part("rings", 2, 0, 0, func(): Scope.rings(c, _at.map), func(): return Scope.pulse(c))
-	_part("stock", LOOK, 0, BASE, func(): Stock.draw(c, _at.stock), func(): return Stock.face(c))
-	_part("tabs", LOOK, 1, BASE | HAND, func(): Cards.tabs(c, _at.tabs), func(): return Cards.tabs_face(c))
-	_part("cards", 12, 11, BASE | HAND, func(): c.deck(_at), func(): return c.deck_face(_at))
-	_part("clocks", 3, 0, BASE | HAND, func(): c.clocks(_at), func(): return Cards.clocks_face(c))
-	_part("bench", 4, 3, BASE | HAND, func(): c.bench(_at), func(): return c.bench_face(_at))
-	_part("muster", LOOK, 3, HAND | DETAIL, func(): Muster.draw(c, _at.jump))
-	_part("panel", 3, 1, BASE | HAND | DETAIL, func(): Selection.draw(c, _at.panel), func(): return Selection.face(c))
-	_part("strip", 30, 1, 0, func(): c.strip(_at.orders), func(): return hash(c.brief(true)))
-	_part("dock", LOOK, 5, BASE | HAND, func(): Dock.draw(c, _at.dock), func(): return Dock.face(c))
+	_part("bases", 12, 5, 0, func(): Scope.bases(c, _at.map), Callable(), _around("map"))
+	_part("forces", LOOK, LOOK - 2, 0, func(): Scope.forces(c, _at.map), Callable(), _around("map"))
+	_part("rings", 2, 0, 0, func(): Scope.rings(c, _at.map), func(): return Scope.pulse(c), _around("map"))
+	_part("stock", LOOK, 0, BASE, func(): Stock.draw(c, _at.stock), func(): return Stock.face(c), _around("stock"))
+	_part("tabs", LOOK, 1, BASE | HAND, func(): Cards.tabs(c, _at.tabs), func(): return Cards.tabs_face(c), _around("tabs"))
+	_part("cards", 12, 11, BASE | HAND, func(): c.deck(_at), func(): return c.deck_face(_at), _around("deck"))
 	_part("goal", 1, 0, 0, func(): Scope.objective(c), func(): return _lens() if Scope.hidden(c) else 0)
-	_part("tray", 4, 1, BASE | HAND, func(): Tray.draw(c), func(): return Tray.face(c))
-	_part("reading", 12, 8, BASE | HAND, func(): Tray.reading(c), _intercepts)
-	_part("alerts", 1, 0, 0, func(): c.alerts.draw(c), func(): return c.alerts.face(c))
+	_part("clocks", 3, 0, BASE | HAND, func(): c.clocks(_at), func(): return Cards.clocks_face(c), _around("deck"), true)
+	_part("bench", 4, 3, BASE | HAND, func(): c.bench(_at), func(): return c.bench_face(_at), _around("deck"), true)
+	_part("muster", LOOK, 3, HAND | DETAIL, func(): Muster.draw(c, _at.jump), Callable(), _around("jump"))
+	_part("panel", 3, 1, BASE | HAND | DETAIL, func(): Selection.draw(c, _at.panel), func(): return Selection.face(c), _around("panel"))
+	_part("strip", 30, 1, 0, func(): c.strip(_at.orders), func(): return hash(c.brief(true)), _around("orders"))
+	_part("dock", LOOK, 5, BASE | HAND, func(): Dock.draw(c, _at.dock), func(): return Dock.face(c), _around("dock"))
+	_part("tray", 4, 1, BASE | HAND, func(): Tray.draw(c), func(): return Tray.face(c), func(): return Tray.place(c), true)
+	_part("reading", 12, 8, BASE | HAND, func(): Tray.reading(c), _intercepts, func(): return Tray.place(c), true)
+	_part("alerts", 1, 0, 0, func(): c.alerts.draw(c), func(): return c.alerts.face(c), func(): return c.alerts.place(), true)
 	_part("markers", 1, 0, 0, _draw_arrows, _arrows_face)
 	_part("hint", 12, 6, BASE | HAND, func(): c.hint())
 	_part("notes", 1, 0, 0, _notes, func(): return hud.notices())
@@ -104,7 +106,14 @@ func _init(console, hud, canvas: GDScript) -> void:
 	_arrows = get_node("markers")
 
 
-func _part(title: String, every: int, turn: int, heeds: int, paint: Callable, face := Callable()) -> void:
+## Shadows and glows reach a little way out of the place a module has.
+func _around(key: String) -> Callable:
+	return func(): return _at[key].grow(20)
+
+
+## A part with a `place` is kept as a picture of it. The others go straight to the
+## screen: they follow the camera or the pointer, or the fog under them changes.
+func _part(title: String, every: int, turn: int, heeds: int, paint: Callable, face := Callable(), place := Callable(), sparse := false) -> void:
 	var sheet = _canvas.new()
 	sheet.name = title
 	sheet.hud = _hud
@@ -116,6 +125,9 @@ func _part(title: String, every: int, turn: int, heeds: int, paint: Callable, fa
 	sheet.face = face
 	add_child(sheet)
 	_parts.append(sheet)
+	if place.is_valid():
+		sheet.picture = Picture.new(sheet, place, sparse)
+		add_child(sheet.picture)
 
 
 ## Draw everything in the next frame, whether it changed or not.
@@ -148,7 +160,8 @@ func present() -> void:
 	var c = _console
 	_frame += 1
 	var menu: String = _hud.menu
-	var shape := hash([_hud.size, menu, _hud.sound_available, _hud._portraits.count()])
+	var scale: Vector2 = _hud.get_viewport().get_final_transform().get_scale()
+	var shape := hash([_hud.size, scale, menu, _hud.sound_available, _hud._portraits.count()])
 	var whole := _whole or not visible or shape != _shape
 	_whole = false
 	_shape = shape
@@ -186,6 +199,13 @@ func present() -> void:
 	var moved := pointer != _pointer
 	_pointer = pointer
 	var room := true
+	# A portrait is painted in the frame it is asked for, perhaps after the picture
+	# that shows it. Once more in the next one is enough.
+	if _again and not whole:
+		for sheet in _parts:
+			if sheet.picture:
+				sheet.picture.make(scale, _hud.size)
+	_again = whole
 	for sheet in _parts:
 		var must := whole
 		if moved:
@@ -210,6 +230,8 @@ func present() -> void:
 		if sheet.size != _hud.size:
 			sheet.size = _hud.size
 		sheet.queue_redraw()
+		if sheet.picture:
+			sheet.picture.make(scale, _hud.size)
 
 
 ## What the commander has in hand, whether the base knows it yet or not.
