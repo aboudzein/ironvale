@@ -1,0 +1,150 @@
+extends Node3D
+## What is left of a building for the 60 seconds the game keeps its ruin: the
+## fall, broken walls around a heap, smoke that thins out, and a fade into burnt
+## ground at the end. Everything is a pose of the ruin's age.
+##
+##   setup(air, entry, model, seen, coat, light, clock)   the ruin owns the model
+##   present(clock)
+##   release()                                            drops its smoke
+const Air = preload("air.gd")
+const Coat = preload("res://client/models/coat.gd")
+const Cinder = preload("res://client/models/cinder.gd")
+const Collapse = preload("collapse.gd")
+const Kit = preload("kit.gd")
+const MARK = preload("mark.gdshader")
+const LASTS := 60.0
+const FADES := 8.0
+## How long the remains keep burning and smoking.
+const BURNS := 16.0
+const SMOKES := 44.0
+static var _plane: PlaneMesh
+static var _scorch: ShaderMaterial
+
+var at := 0.0
+var _air: Air
+var _coat: Coat
+var _heap_coat: Coat
+var _model: Node3D
+var _heap: Node3D
+var _mark: MeshInstance3D
+var _contact: Node3D
+var _smoke: Array[Dictionary] = []
+var _radius := 1.0
+var _top := 1.0
+var _foot := 0.0
+var _from := Vector2.ZERO
+var _light := false
+var _last := -1.0
+
+
+## Burnt ground, shared with wrecks.
+static func scorch(size: Vector2) -> MeshInstance3D:
+	if not _plane:
+		_plane = PlaneMesh.new()
+		_plane.size = Vector2.ONE
+		_scorch = ShaderMaterial.new()
+		_scorch.shader = MARK
+		_scorch.set_shader_parameter("grain", Coat.stock().get_shader_parameter("grain"))
+		_scorch.render_priority = -1
+		_plane.material = _scorch
+	var mark := MeshInstance3D.new()
+	mark.name = "Scorch"
+	mark.mesh = _plane
+	mark.scale = Vector3(size.x, 1.0, size.y)
+	mark.position.y = 0.008
+	mark.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mark
+
+
+## The heap of a fallen footprint, on shared meshes.
+static func rubble(seen: Dictionary, radius: float, rust: bool, light: bool, variant: int) -> MeshInstance3D:
+	if rust and not light:
+		var clinker := Cinder.wreckage(maxf(0.4, snappedf(radius, 0.1)))
+		clinker.transform = Transform3D.IDENTITY
+		return clinker
+	var heap := MeshInstance3D.new()
+	var half := Vector2(seen.half * 0.96).snappedf(0.05).max(Vector2(0.16, 0.10))
+	heap.mesh = Kit.piece("heap", rust, [half, variant])
+	return heap
+
+
+func setup(air: Air, entry: Dictionary, model: Node3D, seen: Dictionary, coat: Coat, radius: float, light: bool, clock: float) -> void:
+	name = "Ruin"
+	_air = air
+	_model = model
+	_coat = coat
+	_radius = radius
+	_light = light
+	_top = seen.top
+	_foot = model.position.y
+	_from = Vector2(model.position.x, model.position.z)
+	at = entry.at
+	var rust: bool = entry.style == "cinder"
+	var place := Transform3D(model.transform.basis * seen.facing, model.position)
+	for loose in ["Workpiece", "ReceivingBay"]:
+		var extra := model.get_node_or_null(loose)
+		if extra:
+			extra.free()
+	_contact = model.get_node_or_null("Contact")
+	_heap = Node3D.new()
+	_heap.transform = place
+	add_child(_heap)
+	_heap.add_child(rubble(seen, radius, rust, light, int(entry.id) % 3))
+	# A tall building leaves a tall heap.
+	_heap.scale.y = clampf(_top * 1.1, 0.6, 1.4)
+	_heap_coat = Coat.new(_heap, 1.3, rust)
+	_heap_coat.wear(0.22)
+	var half_size: Vector2 = seen.half * (2.5 if light else 3.0)
+	_mark = scorch(half_size.max(Vector2.ONE * 0.7))
+	_mark.transform = Transform3D(place.basis, Vector3(place.origin.x, 0.008, place.origin.z)) * Transform3D(Basis.from_scale(_mark.scale), Vector3.ZERO)
+	add_child(_mark)
+	var seed := float(int(entry.id) % 97)
+	Collapse.blow(air, seen, place, radius, at, clock, seed, rust, light)
+	if not light:
+		var size := clampf(0.5 + radius * 0.55, 0.6, 1.15)
+		for i in 3:
+			var spot := place * Vector3(seen.half.x * [0.40, -0.48, 0.05][i], 0.12, seen.half.y * [0.30, -0.05, -0.50][i])
+			if clock < at + SMOKES:
+				_linger(air.plume("soot" if i == 0 else "ember", spot, at + 0.6 + i * 0.3, [0.8, 1.0, 1.0][i], size), at + SMOKES - i * 8.0)
+			if clock < at + BURNS and i < 2:
+				_linger(air.plume("flame", spot, at + 0.5, 0.65, size * 0.7), at + BURNS - i * 6.0)
+
+
+# The end is known from the start, so the smoke needs no further attention.
+func _linger(source: Dictionary, until: float) -> void:
+	_air.lasts(source, until)
+	_smoke.append(source)
+
+
+func present(clock: float) -> void:
+	var age := clock - at
+	var fall := Collapse.amount(age, _radius)
+	var gone := smoothstep(LASTS - FADES, LASTS - 0.5, age)
+	if fall >= 1.0 and gone <= 0.0 and _last == 1.0:
+		_coat.wear(1.0, 1.0, 1.0, _embers(age))
+		return
+	_last = fall if gone <= 0.0 else -1.0
+	# The first blast blackens it, then it drops into its own footprint.
+	_coat.wear(minf(1.0, 0.45 + age * 1.6), maxf(0.001, fall), minf(1.0, age * 4.0), _embers(age))
+	_coat.strip(fall > 0.06)
+	var drop := _top * 0.10 * fall * fall
+	var shake := sin(age * 46.0) * 0.012 * (1.0 - fall) * smoothstep(0.0, 0.08, age)
+	_model.position.y = _foot - drop
+	_model.position.x = _from.x + shake
+	_model.position.z = _from.y + shake * 0.6
+	_heap.position.y = lerpf(-0.45, 0.0, smoothstep(0.25, 0.9, fall)) - gone * (0.46 * _heap.scale.y)
+	_coat.fade(gone)
+	if _contact:
+		_contact.visible = fall < 0.6
+	_mark.set_instance_shader_parameter("strength", smoothstep(0.1, 0.9, fall) * (1.0 - smoothstep(LASTS - 3.0, LASTS, age)))
+
+
+func _embers(age: float) -> float:
+	# Stepped, because the walls only need telling when it shows.
+	return snappedf(1.0 - smoothstep(4.0, 30.0, age), 0.05)
+
+
+func release() -> void:
+	for source in _smoke:
+		_air.drop(source)
+	_smoke.clear()
