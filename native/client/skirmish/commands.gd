@@ -304,7 +304,7 @@ func _pick(pos: Vector2, append: bool, double: bool) -> void:
 		_selection(b.has("order"), [b.id], append, true)
 
 
-func _eligible(kind: String) -> Array:
+func _eligible(kind: String, layer := "") -> Array:
 	var ids := []
 	for id in view.army:
 		var u: Dictionary = game.find(id)
@@ -313,7 +313,10 @@ func _eligible(kind: String) -> Array:
 		match kind:
 			"attack":
 				# A drone follows the target without firing.
-				if not u.damage and not Aloft.flies(u): continue
+				if not u.damage:
+					if not Aloft.flies(u): continue
+				elif layer and layer not in u.aims:
+					continue
 			"home", "patrol":
 				if not Aloft.flies(u): continue
 			"enter":
@@ -386,15 +389,21 @@ func _retry_attack(ids: Array, target: int) -> int:
 	return blocked
 
 
-func _issue(kind: String, pos: Vector2, target: int) -> String:
-	var ids := _eligible(kind)
+func _issue(kind: String, pos: Vector2, hit := {}) -> String:
+	var target: int = hit.get("id", 0)
+	# Parked and rolling aircraft can be hit by ground weapons.
+	var layer := "air" if hit.get("armor") == "air" else "ground"
+	var ids := _eligible(kind, layer)
 	match kind:
 		"move": return side.move(ids, pos)
 		"guard": return side.guard(ids, pos)
 		"hold": return side.hold(ids)
 		"home": return side.home(ids)
 		"patrol": return side.patrol(ids, view.patrol, pos)
-		"attack": return _attack(ids, target)
+		"attack":
+			if target and ids.is_empty():
+				return "Select units that can attack this target"
+			return _attack(ids, target)
 		"enter": return side.enter(ids, target)
 		"capture": return side.capture(ids, target)
 		"mend": return side.mend(ids, target)
@@ -416,7 +425,7 @@ func _report(issue: String) -> bool:
 func move(pos: Vector2) -> void:
 	_prune()
 	var b := _hit(pos)
-	_report(_issue(_context(b), pos, b.get("id", 0)))
+	_report(_issue(_context(b), pos, b))
 
 
 func choose(kind: String) -> void:
@@ -795,7 +804,7 @@ func click(pos: Vector2, repeat: bool, double := false, map_size := Vector2.ZERO
 			return
 		if view.patrol == Rules.IDLE:
 			view.patrol = pos
-		elif _report(_issue("patrol", pos, 0)):
+		elif _report(_issue("patrol", pos)):
 			disarm()
 	elif _preview_orders:
 		track(pos)
@@ -814,7 +823,7 @@ func click(pos: Vector2, repeat: bool, double := false, map_size := Vector2.ZERO
 			_selection(false, [side.buildings.back().id])
 	elif aiming():
 		var b := _hit(pos)
-		if _report(_issue(_context(b), pos, b.get("id", 0))):
+		if _report(_issue(_context(b), pos, b)):
 			disarm()
 	else:
 		_pick(pos, repeat, double)
@@ -951,11 +960,11 @@ func action(key: String, console) -> bool:
 			view.rallying = true
 		"hold":
 			disarm()
-			_report(_issue("hold", Rules.IDLE, 0))
+			_report(_issue("hold", Rules.IDLE))
 		"land":
 			disarm()
 			if _eligible("home"):
-				_report(_issue("home", Rules.IDLE, 0))
+				_report(_issue("home", Rules.IDLE))
 			else:
 				_report("Select aircraft first")
 		"guard", "enter", "mend", "capture", "patrol":

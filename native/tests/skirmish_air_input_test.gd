@@ -10,6 +10,7 @@ func _initialize() -> void:
 	_picking()
 	_follow()
 	_orders()
+	_mixed_attack()
 	_marks()
 	_restore()
 	print("Skirmish air input: %d passed, %d failed" % [passed, failed])
@@ -154,6 +155,37 @@ func _orders() -> void:
 	_press(KEY_Z)
 	_press(KEY_COMMA)
 	_check(not orders.aiming() and tank.order.target == enemy.id, "Ground units cannot fly")
+
+
+func _mixed_attack() -> void:
+	_field()
+	var base := Vector2(8000, 3700)
+	camera.center = base
+	var s := game.player
+	var jet := game.spawn(s, "jet", base - Vector2(240, 0))
+	var drone := game.spawn(s, "drone", base - Vector2(120, 0))
+	var rocket := game.spawn(s, "rocket", base)
+	var flak := game.spawn(s, "flaktrack", base + Vector2(120, 0))
+	var tank := game.spawn(s, "tank", base + Vector2(240, 0))
+	var foe := game.spawn(game.rival, "drone", base + Vector2(0, 210))
+	foe.flight = "flying"
+	foe.height = 1.0
+	foe.armor = "air"
+	game.refresh(s, true)
+	s.declare_war()
+	for u in [jet, drone, rocket, flak, tank]:
+		_click(Aloft.to_screen(camera, u), MOUSE_BUTTON_LEFT, u != jet)
+	_check(orders.view.army.size() == 5, "Select weapons for both layers")
+	_click(Aloft.to_screen(camera, foe), MOUSE_BUTTON_RIGHT)
+	_check([rocket, flak, drone].all(func(u): return u.order.target == foe.id)
+			and not jet.order.target and not tank.order.target, "Attack a flying target with anti-air and a watching drone")
+	foe.flight = "parked"
+	foe.height = 0.0
+	foe.armor = "light"
+	s.hold([flak.id])
+	_click(Aloft.to_screen(camera, foe), MOUSE_BUTTON_RIGHT)
+	_check([jet, drone, rocket, tank].all(func(u): return u.order.target == foe.id)
+			and flak.order.type == "hold", "Attack a parked aircraft with ground weapons")
 
 
 class AirDesk extends Console:
