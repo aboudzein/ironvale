@@ -84,4 +84,10 @@ static func reason(b: Dictionary, side) -> String:
 		return "Switched off"
 	if not b.powered:
 		return "Low power"
+	# The narrow truck row has a shorter caption than the site details.
+	if b.jobs.has("trade") and b.wait:
+		for id in b.freight:
+			var truck: Dictionary = side.game.find(id)
+			if truck and truck.rig.state == "blocked" and truck.rig.scanned == 0:
+				return "Scout a way to the edge of the map"
 	return b.wait

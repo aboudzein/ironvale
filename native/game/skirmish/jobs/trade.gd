@@ -283,7 +283,7 @@ static func _plan(g, s, b: Dictionary, t: Dictionary) -> void:
 	if returning:
 		_block(r, b, s, "Road back to Terminal blocked")
 	else:
-		_block(r, b, s, "Scout a way to the edge of the map" if not points else "Road to the edge blocked")
+		_block(r, b, s, "Scout the map's edge" if not points else "Road to the edge blocked")
 
 
 static func _load(g, s, b: Dictionary, t: Dictionary, way: String) -> void:

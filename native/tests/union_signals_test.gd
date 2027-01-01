@@ -260,7 +260,7 @@ func _freight() -> void:
 	s.alloy = 60
 	Industry._services(s, {"danger": {}})
 	g.update(2)
-	_check(terminal.wait == "Scout a way to the edge of the map" and Industry.explore_trade_route(s, scout), "Send a scout when trucks lack a known market")
+	_check(terminal.wait == "Scout the map's edge" and Industry.explore_trade_route(s, scout), "Send a scout when trucks lack a known market")
 	g.update(50)
 	_check(s.flows.sold >= 120, "Freight reached the edge and paid for the alloy")
 
