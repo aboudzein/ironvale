@@ -166,6 +166,12 @@ static func transients(g, data: Dictionary) -> bool:
 				or shot.get("side") not in OWNERS or not number(shot.get("flight"), 0, 2) \
 				or not shot.get("structure_kind") is String or shot.get("weapon") not in Damage.TABLE:
 			return false
+		if shot.has("homing") or shot.get("kind") == "skyguard":
+			if shot.get("kind") != "skyguard" or shot.structure_kind != "skyguard" or shot.weapon != "flak" \
+					or not integer(shot.get("homing"), 1) or shot.homing != shot.target or not point(shot.get("pos")) \
+					or shot.get("damage") != 180 or shot.get("splash") != 0.0:
+				return false
+			continue
 		if shot.get("kind") == "bomb":
 			if shot.structure_kind != "jet" or shot.weapon != "bomb" or shot.get("damage") != 100 or shot.get("splash") != 55.0:
 				return false

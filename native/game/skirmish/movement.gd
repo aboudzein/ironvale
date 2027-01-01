@@ -53,6 +53,8 @@ static func order(g, side, ids: Array, type: String, pos: Vector2, target := 0) 
 			var u: Dictionary = selected[id]
 			if not u.damage:
 				return "Select armed units"
+			if ("air" if victim.armor == "air" else "ground") not in u.aims:
+				return "Weapon cannot target that layer"
 			routes[id] = assault(g, u, victim, planners, group.size() > 3)
 			if not routes[id]:
 				return UNREACHABLE
@@ -141,7 +143,7 @@ static func step(g, u: Dictionary, breaches: Dictionary) -> void:
 		if not target and not side.sees(u.order.pos):
 			# A mobile contact can disappear between observations.
 			target = {"id": u.order.target, "pos": u.order.pos}
-		if not target:
+		if not target or ("air" if target.get("armor") == "air" else "ground") not in u.aims:
 			var post: Vector2 = u.order.pos
 			stop(u)
 			order(g, side, [u.id], "guard", post)

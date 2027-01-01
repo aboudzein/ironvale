@@ -419,6 +419,7 @@ func _step() -> void:
 	fleet.advance(self)
 	for s in sides:
 		s.intel.advance()
+		Weapon.Air.listen(self, s, enemy(s.id))
 		if tick % Mend.PULSE == 0:
 			Mend.step(self, s)
 		for b in s.forts:

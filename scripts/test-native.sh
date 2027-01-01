@@ -24,6 +24,7 @@ suites=(
   architecture
   skirmish_catalogs
   skirmish_air
+  skirmish_anti_air
   skirmish_base
   skirmish_routes
   skirmish_industry

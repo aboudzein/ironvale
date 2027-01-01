@@ -24,6 +24,7 @@ func _initialize() -> void:
 		_read(owner)
 		_gate(owner)
 		_gun(owner)
+		_take_air_defense(owner)
 		_friendly_gun(owner)
 		_rocket(owner)
 		_chain(owner)
@@ -109,8 +110,10 @@ func _read(owner: String) -> void:
 		var attack: Dictionary = s.reading(h).attack
 		g.events.clear()
 		g.update(Game.TICK)
-		check(attack.size == g.events.filter(func(e): return e.type == "shot" and e.target == attack.target).size()
+		check(attack.by == "ground" and attack.size == g.events.filter(func(e): return e.type == "shot" and e.target == attack.target).size()
 				and attack.pos == f.bureau.pos and not s.reading(h).attack, "Announced squad arrives on target")
+	plan.plan = {"by": "air", "size": 2, "target": f.bureau.id, "pos": f.bureau.pos, "in": 60}
+	check(s.reading(h).attack.by == "air", "Air investigation preserves the means of attack")
 	check(s.unhack(h) == "" and not s.reading(h), "Close the reading on departure")
 
 
@@ -334,3 +337,18 @@ func _power_alert(owner: String) -> void:
 	g.update(9)
 	check(g.events.filter(func(e): return e.type == "alert" and e.kind == "breach" and e.id == f.factory.id).size() == 1,
 			"Announce the break-in when power returns")
+
+
+func _take_air_defense(owner: String) -> void:
+	for kind in ["flak", "skyguard"]:
+		var f := _field(owner)
+		var g: Game = f.g
+		var gun := g.structure(f.victim, kind, CENTER)
+		_turn(f, gun)
+		g.update(15)
+		var drone := g.spawn(f.victim, "drone", CENTER - Vector2(220, 0))
+		g.refresh(f.victim, true)
+		g.update(0.3)
+		check(g.weapon_owner(gun) == owner and drone.hp < drone.max_hp and g.events.any(
+			func(e): return e.type == "shot" and e.id == gun.id and e.side == owner and e.target == drone.id),
+			"Turn " + kind + " against the owner's aircraft")

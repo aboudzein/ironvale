@@ -20,7 +20,7 @@ func reset(side, samples := PackedVector2Array()) -> void:
 		var reach: float = b.stats.sight
 		if b.kind == "hq":
 			reach += 35.0 * (b.level - 1) + 295.0 * (Terrain.regional_scale() - 1.0)
-		elif b.jobs.has("weapon") and not b.stats.has("spot"):
+		elif b.jobs.has("weapon") and not b.stats.has("spot") and not b.stats.has("rounds"):
 			reach = maxf(reach, b.stats.range + 110)
 		stations[b.id] = Vector3(b.pos.x, b.pos.y, reach)
 	for i in side.outposts:

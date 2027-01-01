@@ -66,6 +66,7 @@ var field_records := []
 var field := Targets.new([])
 var sky := Targets.new([])
 var aircraft := []
+var quiet_until := 0
 var intel := Fog.new()
 var outposts := []
 var scouted := {}

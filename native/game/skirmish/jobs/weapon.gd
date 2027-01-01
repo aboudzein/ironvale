@@ -1,6 +1,7 @@
 extends RefCounted
 ## Hits use live health. Deaths leave the index after all shots on this
 ## tick, including ordnance whose launcher has already been destroyed.
+const Air = preload("anti_air.gd")
 const Terrain = preload("res://game/terrain.gd")
 const Damage = preload("../damage.gd")
 const Movement = preload("../movement.gd")
@@ -46,16 +47,31 @@ static func _impact(g, shot: Dictionary) -> void:
 		hit(g, t, Damage.amount(shot.weapon, t.armor, shot.damage * scale), shot.id, shot.side)
 
 
-static func _choose(g, u: Dictionary, stats: Dictionary, mobile: bool) -> Dictionary:
+static func _choose(g, u: Dictionary, stats: Dictionary, mobile: bool, committed := {}) -> Dictionary:
 	var owner: String = u.owner if mobile else g.weapon_owner(u)
 	var side = g.side(owner)
 	var foe = g.enemy(owner)
 	if mobile and u.order.type == "attack":
 		var focus: Dictionary = g.find(u.breach if u.breach else u.order.target)
-		if focus and focus.armor != "air" and focus.owner != u.owner and focus.hp > 0 and not focus.get("inside", 0) \
+		if focus and ("air" if focus.armor == "air" else "ground") in stats.aims and focus.owner != u.owner and focus.hp > 0 and not focus.get("inside", 0) \
 				and (focus.id == u.order.target or g.weapon_owner(focus) != owner) \
 				and Terrain.distance(u.pos, focus.pos) <= stats.range:
 			return focus
+	var sky: bool = "air" in stats.aims and not foe.aircraft.is_empty()
+	if stats.aims[0] == "air":
+		var aircraft := Air.choose(side, foe, u, stats, committed) if sky else {}
+		if aircraft or stats.aims.size() == 1:
+			return aircraft
+		sky = false
+	var grounded := _ground(g, side, foe, u, stats, mobile, owner)
+	if sky and (not grounded or grounded.armor == "building"):
+		var aircraft := Air.choose(side, foe, u, stats, committed)
+		if aircraft:
+			return aircraft
+	return grounded
+
+
+static func _ground(g, side, foe, u: Dictionary, stats: Dictionary, mobile: bool, owner: String) -> Dictionary:
 	var best := {}
 	var rank := -1
 	var priority: String = stats.get("priority", "")
@@ -89,10 +105,12 @@ static func _choose(g, u: Dictionary, stats: Dictionary, mobile: bool) -> Dictio
 static func _pursue(g, u: Dictionary, planners: Dictionary) -> void:
 	var range_limit: float = u.range + Movement.LEASH
 	var side = g.side(u.owner)
-	for t in g.enemy(u.owner).field.candidates(u.post, range_limit):
-		if t.hp > 0 and t.armor != "building" and Terrain.distance(u.post, t.pos) <= range_limit and side.sees(t.pos):
-			Movement.chase(g, u, t, planners)
-			return
+	for layer in u.aims:
+		var index = g.enemy(u.owner).sky if layer == "air" else g.enemy(u.owner).field
+		for t in index.candidates(u.post, range_limit):
+			if t.hp > 0 and t.armor != "building" and Terrain.distance(u.post, t.pos) <= range_limit and side.sees(t.pos):
+				Movement.chase(g, u, t, planners)
+				return
 	Movement.chase(g, u, {}, planners)
 
 
@@ -103,7 +121,7 @@ static func _shot(g, u: Dictionary, kind: String, origin: Vector2, target: Dicti
 	return data
 
 
-static func _fire(g, u: Dictionary, t: Dictionary, stats: Dictionary, mobile: bool) -> void:
+static func _fire(g, u: Dictionary, t: Dictionary, stats: Dictionary, mobile: bool, committed := {}) -> void:
 	u.cooldown = stats.interval
 	var look: String = stats.get("look", "tank")
 	if mobile:
@@ -112,6 +130,9 @@ static func _fire(g, u: Dictionary, t: Dictionary, stats: Dictionary, mobile: bo
 			look = "rifle"
 		elif u.kind == "rocket":
 			look = "launcher"
+	if stats.weapon == "flak":
+		Air.fire(g, u, t, stats, committed)
+		return
 	if stats.has("flight"):
 		for i in stats.get("salvo", 1):
 			var flight: float = stats.flight + i * Combat.SALVO_DELAY
@@ -123,7 +144,8 @@ static func _fire(g, u: Dictionary, t: Dictionary, stats: Dictionary, mobile: bo
 	hit(g, t, Damage.amount(stats.weapon, t.armor, stats.damage), u.id)
 	var foe = g.enemy(g.weapon_owner(u))
 	if stats.splash > 0:
-		for other in foe.field.candidates(t.pos, stats.splash):
+		var index = foe.sky if t.armor == "air" else foe.field
+		for other in index.candidates(t.pos, stats.splash):
 			if other.id != u.id and other.id != t.id and Terrain.distance(other.pos, t.pos) <= stats.splash:
 				hit(g, other, Damage.amount(stats.weapon, other.armor, stats.damage * 0.5), u.id)
 	if stats.weapon == "tesla":
@@ -149,7 +171,12 @@ static func _fire(g, u: Dictionary, t: Dictionary, stats: Dictionary, mobile: bo
 
 static func step(g) -> void:
 	var remaining := []
+	var committed := {}
 	for shot in g.shots:
+		if shot.has("homing"):
+			if Air.advance(g, shot, committed):
+				remaining.append(shot)
+			continue
 		shot.flight -= g.TICK
 		if shot.flight <= 1e-10:
 			_impact(g, shot)
@@ -169,17 +196,17 @@ static func step(g) -> void:
 		if u.cooldown > 1e-10:
 			continue
 		var stats: Dictionary = u if mobile else u.stats
-		if "ground" not in stats.aims:
-			continue
+		if stats.has("rounds") and not u.rounds:
+			u.rounds = stats.rounds
 		if mobile and u.inside:
 			var bunker: Dictionary = g.find(u.inside)
 			if not bunker.working or bunker.hp <= 0:
 				continue
 			stats = u.duplicate()
 			stats.range += bunker.stats.bonus
-		var t := _choose(g, u, stats, mobile)
+		var t := _choose(g, u, stats, mobile, committed)
 		if t:
-			_fire(g, u, t, stats, mobile)
+			_fire(g, u, t, stats, mobile, committed)
 		elif mobile and not u.inside and not u.moving and u.order.type in ["hold", "guard"] and (g.tick + u.id) % 15 == 0:
 			_pursue(g, u, planners[u.owner])
 	resolve(g)
