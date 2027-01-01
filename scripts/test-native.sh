@@ -22,6 +22,7 @@ run native --script res://tests/skirmish_match_test.gd -- "$PWD/examples/maps/fo
 # One suite to a line, so that two branches can each add theirs.
 suites=(
   architecture
+  coast
   skirmish_catalogs
   skirmish_air
   skirmish_anti_air

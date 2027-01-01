@@ -22,6 +22,9 @@ static var CAMPS: Array[Vector2]
 static var EDGES: Array[Vector4]
 static var LAKES: Array[int]
 static var ROADS: Array
+static var coastal := false
+static var DEPOSITS: Array[Vector2] = []
+static var _coast: Coast
 static var _columns := 0
 static var _shapes: Array[Vector4] = []
 static var _buckets: Array = []
@@ -49,6 +52,9 @@ static func use_map(data: Dictionary) -> void:
 	EDGES = data.edges
 	LAKES = data.lakes
 	ROADS = data.roads
+	coastal = data.has("sea")
+	_coast = Coast.new(data, GROUND) if coastal else null
+	DEPOSITS = data.deposits if coastal else _points([])
 	_prepare()
 	revision += 1
 
@@ -84,8 +90,25 @@ static func inside(pos: Vector2) -> bool:
 static func blocked(pos: Vector2, radius: float) -> bool:
 	if not inside(pos) or pos.x == WORLD.x or pos.y == WORLD.y:
 		return true
+	if coastal and not _coast.fits(pos, radius, false):
+		return true
 	var index := floori(pos.x / BUCKET) + _columns * floori(pos.y / BUCKET)
 	return intersects(pos, radius, WORLD, _buckets[index] if radius <= PADDING else _shapes)
+
+
+static func water(pos: Vector2) -> bool:
+	return coastal and inside(pos) and _coast.water(pos)
+
+
+static func afloat(pos: Vector2, radius: float) -> bool:
+	if not coastal or not inside(pos) or pos.x == WORLD.x or pos.y == WORLD.y or not _coast.fits(pos, radius, true):
+		return false
+	var index := floori(pos.x / BUCKET) + _columns * floori(pos.y / BUCKET)
+	return not intersects(pos, radius, WORLD, _buckets[index] if radius <= PADDING else _shapes)
+
+
+static func shore(pos: Vector2) -> Dictionary:
+	return _coast.shore(pos) if coastal and inside(pos) else {}
 
 
 static func ore_bonus(pos: Vector2) -> int:

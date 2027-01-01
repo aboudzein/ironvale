@@ -2,7 +2,8 @@ extends RefCounted
 ## Stateless map format shared by the catalog and simulation. Validation and
 ## geometry operate entirely on supplied values, without an active battlefield.
 const DEFAULT_PATH := "res://maps/twin-lakes.json"
-const API := 1
+const API := 2
+const Coast = preload("coast.gd")
 const DEFAULT_ID := "twin-lakes"
 const MAX_BYTES := 131072
 const LIMITS := {
@@ -57,6 +58,13 @@ static func decode(raw: Dictionary) -> Dictionary:
 		roads.append(_points(path))
 	roads.make_read_only()
 	item.roads = roads
+	if item.api == 2:
+		var sea := []
+		for outline: Array in raw.sea:
+			sea.append(_points(outline))
+		sea.make_read_only()
+		item.sea = sea
+		item.deposits = _points(raw.deposits)
 	return item
 
 
@@ -114,11 +122,13 @@ static func _point(row: Variant, world: Vector2, size := 2) -> bool:
 
 
 static func _validate(raw: Dictionary) -> String:
+	if not _number(raw.get("api"), 1, API) or raw.api != int(raw.api):
+		return "Unsupported map API, expected 1 or 2"
 	for key in raw:
+		if raw.api == 2 and key in ["sea", "deposits"]:
+			continue
 		if key not in LIMITS and key not in ["api", "id", "name", "world", "tank_start"]:
 			return "Unknown map field '%s'" % key
-	if not _number(raw.get("api"), API, API):
-		return "Unsupported map API, expected %d" % API
 	const LETTERS := "abcdefghijklmnopqrstuvwxyz"
 	if not raw.get("id") is String or raw.id.is_empty() or raw.id.length() > 40 or raw.id[0] not in LETTERS:
 		return "Invalid map id"
@@ -185,6 +195,21 @@ static func _validate(raw: Dictionary) -> String:
 			previous = p
 	if work > 120000000:
 		return "Shorten roads or divide long diagonals into smaller segments"
+	if raw.api == 2:
+		if not raw.get("sea") is Array or raw.sea.size() not in range(1, 5):
+			return "Expected 1 to 4 sea outlines"
+		for ring in raw.sea:
+			if not ring is Array or ring.size() < 3 or ring.size() > 400:
+				return "A sea outline needs 3 to 400 points"
+			for point in ring:
+				if not point is Array or point.size() != 2 or not _number(point[0], -400, world.x + 400) \
+						or not _number(point[1], -400, world.y + 400):
+					return "Invalid sea point, at most 400 outside the map"
+		if not raw.get("deposits") is Array or raw.deposits.size() > 32:
+			return "Expected 0 to 32 offshore deposits"
+		for point in raw.deposits:
+			if not _point(point, world):
+				return "Invalid offshore deposit"
 	return ""
 
 
@@ -225,4 +250,37 @@ static func _placement_error(map: Dictionary) -> String:
 				for hq in map.starts + [map.start[0]]:
 					if distance(p, hq) < 510:
 						return "Enemy approach too close to a starting HQ"
+	return _coast_error(map, shapes, sites, radii) if map.api == 2 else ""
+
+
+static func _coast_error(map: Dictionary, shapes: Array, sites: Array, radii: Array) -> String:
+	if not Coast.simple(map.sea):
+		return "Sea outlines must not cross, touch or double back"
+	var coast := Coast.new(map, GROUND)
+	for i in sites.size():
+		if not coast.fits(sites[i], radii[i], false):
+			return "Starting outpost meets the sea at index %d" % i
+	for key in ["fronts", "starts", "supplies", "ore", "camps"]:
+		for p in map[key]:
+			if not coast.fits(p, 117 if key == "starts" else 40, false):
+				return "Point in %s meets the sea" % key
+	for i in map.deposits.size():
+		var p: Vector2 = map.deposits[i]
+		if not coast.fits(p, 160, true):
+			return "Offshore deposits must be in the sea at least 160 from shore"
+		for j in i:
+			if distance(p, map.deposits[j]) < 400:
+				return "Offshore deposits must be at least 400 apart"
+	if not coast.shared(map.starts):
+		return "Two starts must be within 900 of the same sea"
+	var pair := []
+	var longest := 0.0
+	for a in map.starts:
+		for b in map.starts:
+			var d := distance(a, b)
+			if d > longest:
+				longest = d
+				pair = [a, b]
+	if not coast.connected(map.world, shapes, pair[0], pair[1]):
+		return "The two farthest starts need a route by land"
 	return ""
