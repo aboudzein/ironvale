@@ -81,7 +81,7 @@ Select a **Signals Bureau**, hire a hacker for 300 credits, pick an operation an
 
 | Operation | Works on | While connected | Found after |
 | --- | --- | --- | ---: |
-| Investigate | Any building | You see what it makes, their credits and power, and the next attack. Every 10 seconds another building of theirs appears on your map | 90 s |
+| Investigate | Any building | You see what it makes, their credits and power. You hear of every attack 20 seconds before it leaves: how big it is and where it goes. Every 10 seconds another building of theirs appears on your map | 90 s |
 | Siphon | Refinery, Freight Terminal | 60 credits move to you every 10 seconds | 45 s |
 | Blackout | Power Plant | It gives no power | 20 s |
 | Lock | Barracks, Vehicle Works, Signals Bureau | Nothing is made and nobody leaves | 30 s |
