@@ -97,12 +97,12 @@ Select a **Signals Bureau**, hire a hacker for 300 credits, pick an operation an
 
 Press **O** and the base looks after itself while you fight.
 
-![The standing orders page, with army targets, building levels, rules and the order of power cuts](.github/standing-orders.jpg)
+![The standing orders page, with army targets, building levels, hackers, research, rules and the order of power cuts](.github/standing-orders.jpg)
 
 - **Army targets.** Set how many of each unit you want. Losses are replaced until you have them again.
 - **Building levels.** Choose the level each kind of building should reach.
 - **Rules.** Rebuild losses, repair damage and fill Bunkers. Units below 40% health go home for repairs and then return to their post. You can move that limit or switch it off.
-- **Reserves.** Automatic spending leaves alone the credits and alloy you hold back. Replacing a lost truck is the one exception.
+- **Reserves.** Automatic spending leaves alone the credits and alloy you hold back. Replacing a lost ore truck is the one exception.
 - **Marked sites.** Press **L** to mark where future buildings go. Crews start on them when the money arrives.
 - **What goes dark first.** Put the groups in the order you can do without them.
 - **Hackers.** Keep one watching the rival and one on defense, cut their power when your attack arrives, and siphon when your bank runs low.
