@@ -8,8 +8,9 @@ extends SceneTree
 ##
 ##   scene    match, a real base under attack in the real battlefield, wires, the
 ##            same with hackers, a Lab and a Terminal on both sides, wings, the same
-##            with an Airfield and anti-air, or a scene of the stand-in: opening,
-##            base, blackout, poor, signals with hackers at work, air
+##            with an Airfield and anti-air, harbor, a base at Kestrel Sound with
+##            ships of every kind, or a scene of the stand-in: opening, base,
+##            blackout, poor, signals with hackers at work, air, sea
 ##   later    1 adds the buildings and units planned after 0.12, stand-in only
 ##   tab      city, military or defense      page    page of that tab
 ##   select   kind of the building or unit to select, `army` for every unit
@@ -49,15 +50,17 @@ func _shoot() -> void:
 	var field: Field
 	var camera := Camera.new()
 	camera.size = root.get_visible_rect().size
-	if _options.scene in ["match", "wires", "wings"]:
-		var stage := Stage.new(MAP, Vector2(2140, 1450))
+	if _options.scene in ["match", "wires", "wings", "harbor"]:
+		var stage := Stage.new(MAP, Vector2(2140, 1450)) if _options.scene != "harbor" else Stage.new("kestrel-sound", Vector2(5900, 1777))
 		_base(stage)
 		game = stage.game
 		if _options.scene == "wires":
 			_wires(stage)
 		elif _options.scene == "wings":
 			_wings(stage)
-		camera.center = stage.middle
+		elif _options.scene == "harbor":
+			_harbor(stage)
+		camera.center = stage.middle if _options.scene != "harbor" else Terrain.shore(Vector2(6550, 1777)).pos
 		field = Field.new()
 		root.add_child(field)
 		field.setup(game, camera)
@@ -160,6 +163,42 @@ func _wires(stage: Stage) -> void:
 	find.call("player", "lab").finished = ["armor"]
 	game.player.research(find.call("player", "lab").id, "ghost")
 	game.player.trade(find.call("player", "freight").id, "sell")
+
+
+## A yard with a hull on its slip and two ships at the quay, a rig, and a fleet.
+func _harbor(stage: Stage) -> void:
+	var game = stage.game
+	var edge: Dictionary = Terrain.shore(Vector2(6550, 1777))
+	var yard: Dictionary = game.structure(game.player, "shipyard", edge.pos, edge.normal.angle())
+	for level in [2, 3]:
+		yard.raising = level
+		game.finish_site(yard)
+	var deposit: Vector2 = Terrain.DEPOSITS[0]
+	for at in Terrain.DEPOSITS:
+		if at.distance_to(edge.pos) < deposit.distance_to(edge.pos):
+			deposit = at
+	game.structure(game.player, "offshore", deposit)
+	stage.put("player", "district", 400, -330, 3)
+	stage.put("player", "district", 560, -330, 3)
+	var out := func(kind: String, far: float, aside: float, more := {}) -> Dictionary:
+		var u: Dictionary = game.spawn(game.player, kind, edge.pos + edge.normal * far + edge.normal.orthogonal() * aside, edge.normal.angle())
+		u.merge(more, true)
+		return u
+	out.call("submarine", 420, -260)
+	out.call("frigate", 460, 40)
+	var craft: Dictionary = out.call("lander", 400, 300)
+	for kind in ["rifle", "rocket", "tank"]:
+		var u: Dictionary = game.spawn(game.player, kind, craft.pos)
+		u.inside = craft.id
+		craft.aboard.append(u.id)
+	var hurt := range(2).map(func(i): return out.call("boat", 300, 420 + i * 120, {"hp": 120}).id)
+	stage.put("player", "power", 560, -120, 3)
+	stage.open(true)
+	for id in hurt:
+		var refused: String = game.player.repair(id)
+		if refused != "":
+			print("Repair: ", refused)
+	yard.merge({"queue": ["submarine", "boat"], "progress": [0.4]}, true)
 
 
 ## Jets on their pads and at work, a Gunship, a drone, and one jet too many.
