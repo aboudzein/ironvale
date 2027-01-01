@@ -190,6 +190,12 @@ func _run() -> void:
 	_key(KEY_SPACE)
 	_check(app.orders.view.sites == [field.id], "Space goes to the Airfield while both jets are away")
 	var selected: int = field.pads[0]
+	_settle()
+	await _drawn()
+	var plane = app.world.wing.find(selected)
+	var at_plane := preload("res://client/skirmish/sky.gd").to_screen(app.camera, g.find(selected), plane.spot, plane.up)
+	_click(at_plane)
+	_check(app.orders.view.army == [selected], "Pick the jet where it is drawn on take-off")
 	app.action("pad/%d" % selected)
 	_settle()
 	_key(KEY_I)

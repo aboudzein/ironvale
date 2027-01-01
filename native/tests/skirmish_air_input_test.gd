@@ -25,11 +25,19 @@ func _field() -> void:
 	orders = Commands.new(game, camera)
 
 
+class DrawnWing:
+	var planes := {}
+
+	func find(id: int):
+		return planes.get(id)
+
+
 func _picking() -> void:
 	for kind in ["jet", "gunship", "drone"]:
 		_field()
 		var below := game.spawn(game.player, "tank", CENTER)
 		var surface := game.structure(game.player, "airfield", CENTER)
+		orders.wing = DrawnWing.new()
 		var v := orders.view
 		var craft := game.spawn(game.player, kind, CENTER)
 		var peer := game.spawn(game.player, kind, CENTER)
@@ -47,8 +55,20 @@ func _picking() -> void:
 					camera.center = CENTER
 					craft.pos = camera.to_world(camera.anchor() + camera.anchor() - Aloft.to_screen(camera, craft))
 					var at := Aloft.to_screen(camera, craft)
+					orders.wing.planes.clear()
+					if craft.height > 0 and craft.height < 1:
+						# Move the record beyond the pick radius along the ground
+						# or in height alone. Its wingman is drawn on screen too.
+						orders.wing.planes[craft.id] = {"spot": craft.pos, "up": craft.height}
+						if craft.flight == "landing":
+							craft.height = 0.0
+						else:
+							craft.pos = camera.to_world(camera.to_screen(craft.pos) + Vector2(140, 0) * zoom)
 					below.pos = camera.to_world(at)
 					peer.pos = camera.to_world(at + Vector2(400, 0) + camera.anchor() - Aloft.to_screen(camera, peer))
+					if orders.wing.planes:
+						orders.wing.planes[peer.id] = {"spot": peer.pos, "up": peer.height}
+						peer.pos = camera.to_world(at + Vector2(750, 0))
 					far.pos = camera.to_world(at + Vector2(0, -448))
 					var label := "%s %s, turn %d, zoom %.2f" % [kind, phase[0], turn, zoom]
 					orders.track(camera.to_world(at))
@@ -63,6 +83,7 @@ func _picking() -> void:
 					_check(v.army == [craft.id], "Box " + label)
 					orders.cancel()
 					craft.pos = CENTER
+					craft.height = phase[1]
 					peer.pos = CENTER
 
 

@@ -90,6 +90,8 @@ func _activate(next) -> void:
 	world.setup(game, camera)
 	if game is Mission:
 		orders.model_for_pick = world.model_for_pick
+	else:
+		orders.wing = world.wing
 	hud.size = camera.size
 	hud.setup(game, orders, camera, extensions)
 	hud.at_title = false

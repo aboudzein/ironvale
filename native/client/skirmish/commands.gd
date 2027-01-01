@@ -18,6 +18,7 @@ const LABEL := {
 signal message(text: String, bad: bool)
 var game
 var camera
+var wing
 var side
 var view := {
 	"selected": [], "army": [], "sites": [], "marquee": Rect2(), "hover": 0,
@@ -183,8 +184,17 @@ func group(number: int, save: bool, now := Time.get_ticks_msec()) -> void:
 		camera.focus(center / members.size())
 
 
+# Take-off and approach ease between the pad and the simulated position.
+# Use the last frame for input. A fresh match has no frame yet.
+func _screen(record: Dictionary) -> Vector2:
+	var craft = wing.find(record.id) if wing and Aloft.flies(record) else null
+	if craft:
+		return Aloft.to_screen(camera, record, craft.spot, craft.up)
+	return Aloft.to_screen(camera, record)
+
+
 func _center(record: Dictionary) -> Vector2:
-	return camera.to_world(Aloft.to_screen(camera, record)) if Aloft.flies(record) else record.pos
+	return camera.to_world(_screen(record)) if Aloft.flies(record) else record.pos
 
 
 # Keep cycling through the original group after showing one of its members.
@@ -224,7 +234,7 @@ func inspect() -> void:
 # outer slots. A roof click and a box edge use the same test at every yaw.
 func _score(rect: Rect2, b: Dictionary) -> float:
 	if Aloft.flies(b):
-		var at := Aloft.to_screen(camera, b)
+		var at := _screen(b)
 		var reach := maxf(5.0, b.radius * camera.zoom)
 		return at.distance_squared_to(at.clamp(rect.position, rect.end)) / (reach * reach)
 	var height := Library.height(b.kind, b.level) if b.has("ready") else 0.45
@@ -298,7 +308,7 @@ func _pick(pos: Vector2, append: bool, double: bool) -> void:
 		_truck = b.id
 	elif b.has("order") and double:
 		var units: Array = side.units.filter(func(u):
-			return not u.inside and u.kind == b.kind and camera.field_rect().has_point(Aloft.to_screen(camera, u)))
+			return not u.inside and u.kind == b.kind and camera.field_rect().has_point(_screen(u)))
 		_selection(true, units.map(func(u): return u.id), append)
 	else:
 		_selection(b.has("order"), [b.id], append, true)
@@ -355,7 +365,8 @@ func _context(b: Dictionary) -> String:
 		return "home"
 	if b.kind == "depot" and _eligible("repair"):
 		return "repair"
-	if b.hp < b.max_hp and not b.has("home") and b.get("ready", true) and b.armor != "soldier" and _eligible("mend"):
+	if b.hp < b.max_hp and not b.has("rig") and not Aloft.flies(b) \
+			and b.get("ready", true) and b.armor != "soldier" and _eligible("mend"):
 		return "mend"
 	if b.kind == "bunker" and _eligible("enter"):
 		return "enter"
