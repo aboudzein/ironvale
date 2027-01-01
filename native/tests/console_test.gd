@@ -1211,7 +1211,7 @@ func _sea(height: int) -> void:
 
 
 func _sea_hints() -> void:
-	for pair in [["shipyard", ["train/", "site/"], ["berth"]], ["lander", ["unload", "patrol"], []], ["coastal", [], ["aims/"]], ["offshore", ["upgrade"], []], ["", ["build/"], []]]:
+	for pair in [["shipyard", ["train/", "site/"], ["berth"]], ["lander", ["unload", "hold"], []], ["coastal", [], ["aims/"]], ["offshore", ["upgrade"], []], ["", ["build/"], []]]:
 		for height in [720, 900, 1200]:
 			var g := StandIn.new("sea")
 			var c := _open(g, height)
@@ -1520,7 +1520,7 @@ func _real_sea() -> void:
 	hud.view.sites = []
 	hud.view.army = [craft.id]
 	await _drawn()
-	_check(_says("LANDING CRAFT") and "unload" not in _keys() and "patrol" in _keys(), "A real craft starts empty")
+	_check(_says("LANDING CRAFT") and "unload" not in _keys() and "hold" in _keys() and "patrol" not in _keys(), "A real craft starts empty, and without a gun it patrols nowhere")
 	var squads := []
 	for i in 2:
 		squads.append(g.spawn(side, "rifle", west + Vector2(-260, 260 + i * 60)).id)
@@ -1774,6 +1774,8 @@ func _promise(kind: String, state: String) -> void:
 			if (key in ["refit", "land", "unload"]) == it.has("order") and not (key == "rally" and state == "site") and not keys.any(func(each): return each.get_slice("/", 0) == key):
 				_check(ask.call(key) != "", "%s, %s at %d could %s, and there is no button" % [kind, state, height, key])
 		_clean("%s, %s at %d" % [kind, state, height])
+		if it.has("order"):
+			_whole("%s, %s at %d" % [kind, state, height])
 
 
 ## New Game for every kind of map, mode, text and height. An imported map brings its
@@ -2498,7 +2500,14 @@ func _real_match() -> void:
 	for key in ["hold", "guard", "enter"]:
 		_check(key in _keys(), "A squad cannot " + key)
 	_check("mend" not in _keys() and "capture" not in _keys(), "Only engineers repair and capture")
-	_check(_says("150") and "refit" in _keys(), "A refit should show its price")
+	_check("refit" not in _keys() and g.player.refit_cost(squad.id).is_empty(), "The rules have no refit for a squad, so there is no button")
+	var hull: Dictionary = g.spawn(g.player, "tank", squad.pos + Vector2(160, 0))
+	hud.view.army = [hull.id]
+	await _drawn()
+	_check(_says(str(g.player.refit_cost(hull.id).credits)) and _says("REFIT TO MK 2") and "refit" in _keys(), "A refit should show its price")
+	g.remove(hull)
+	hud.view.army = [squad.id]
+	await _drawn()
 	var refusal: String = g.player.enter([squad.id], post.id)
 	_check(refusal == "", "The Bunker is closed: " + refusal)
 	for i in 60:

@@ -166,6 +166,8 @@ static func _order(c, r: Rect2, b: Dictionary, kind: String, slot: int, layers: 
 static func strength(u: Dictionary, spec: Dictionary) -> String:
 	if spec.get("sonar", 0) > 0:
 		return "Finds submarines within %d" % roundi(spec.sonar)
+	if spec.get("hack_reach", 0) > 0:
+		return "Hacks within %d while standing still" % roundi(spec.hack_reach)
 	return str(spec.text).trim_suffix(".")
 
 
