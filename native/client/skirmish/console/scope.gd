@@ -10,6 +10,9 @@ const PULSE := 1.4
 ## fade out over the last unit or so, as smooth lines do.
 const SITE := [[0.0, Color("0d1113")], [0.4, Color("0d1113")], [1.4, Radar.HOSTILE], [3.4, Radar.HOSTILE], [5.4, Color(Radar.HOSTILE, 0.0)]]
 const ECHO := [[2.0, Color("efb84a00")], [3.0, Color("efb84a")], [3.6, Color("efb84a")], [4.8, Color("efb84a00")]]
+## Outlines that point where somebody moves: an aircraft, and a ship.
+const DART := [Vector2(1, 0), Vector2(-0.75, 0.85), Vector2(-0.35, 0), Vector2(-0.75, -0.85)]
+const HULL := [Vector2(1.1, 0), Vector2(0.3, 0.5), Vector2(-0.95, 0.42), Vector2(-0.95, -0.42), Vector2(0.3, -0.5)]
 static var _dot: ImageTexture
 static var _shapes := {}
 
@@ -140,11 +143,13 @@ static func _forces(c, rect: Rect2, scale: Vector2) -> void:
 		if taken.has(spot):
 			continue
 		taken[spot] = true
-		if u.armor == "air" and (u.owner == game.player.id or c.sighted[u.id]):
+		if u.armor in ["air", "ship"] and (u.owner == game.player.id or c.sighted[u.id]):
 			var tint: Color = Radar.HOSTILE if u.owner != game.player.id else (h.GREEN if c.chosen.has(u.id) else h.CYAN)
-			if not wings.has(tint):
-				wings[tint] = []
-			wings[tint].append(Transform2D(u.angle, p))
+			# Only its owner sees a hidden submarine, and sees that it is one.
+			var key := [tint.darkened(0.45) if u.get("hidden", false) else tint, u.armor]
+			if not wings.has(key):
+				wings[key] = []
+			wings[key].append(Transform2D(u.angle, p))
 		elif u.owner == game.player.id:
 			_mark(h, p, 3.0, h.GREEN if c.chosen.has(u.id) else h.CYAN)
 		elif c.sighted[u.id]:
@@ -153,22 +158,24 @@ static func _forces(c, rect: Rect2, scale: Vector2) -> void:
 			# A sensor return does not identify the unit or reveal terrain.
 			echoes.append(p)
 	_scatter(h, echoes, 14, ECHO)
-	for tint: Color in wings:
-		_flight(h, wings[tint], tint)
+	for key: Array in wings:
+		_flight(h, wings[key], key[0], DART if key[1] == "air" else HULL)
 
 
-## Aircraft are arrowheads that point where they fly, all of one color in one call.
-static func _flight(h, at: Array, tint: Color) -> void:
+## Aircraft are arrowheads and ships are hulls. Both point where they go, and all of
+## one kind and color are one call.
+static func _flight(h, at: Array, tint: Color, shape: Array) -> void:
 	var points := PackedVector2Array()
 	var colors := PackedColorArray()
 	var indices := PackedInt32Array()
 	for size in [7.0, 5.2]:
 		for place: Transform2D in at:
 			var first := points.size()
-			for corner in [Vector2(1, 0), Vector2(-0.75, 0.85), Vector2(-0.35, 0), Vector2(-0.75, -0.85)]:
+			for corner: Vector2 in shape:
 				points.append(place * (corner * size))
 				colors.append(Color("06131c") if size > 6 else tint)
-			indices.append_array([first, first + 1, first + 2, first, first + 2, first + 3])
+			for i in range(1, shape.size() - 1):
+				indices.append_array([first, first + i, first + i + 1])
 	RenderingServer.canvas_item_add_triangle_array(h.get_canvas_item(), indices, points, colors)
 
 
