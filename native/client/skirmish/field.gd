@@ -10,6 +10,7 @@ extends Node3D
 ##   estate.gd   buildings, walls, ruins and the last seen Union base
 ##   ranks.gd    vehicles, squads and ore trucks
 ##   wing.gd     aircraft, drawn at the height sky.gd gives them
+##   armada.gd   ships, and who of them may be seen
 ##   fire.gd     everything that is shot, and where it lands
 ##   crowd.gd    people at work between the buildings
 ##   grounds.gd  concrete, roads and equipment that join a base
@@ -18,6 +19,7 @@ extends Node3D
 ##   grip.gd     what a hacker does to a building, on the building
 ##   veil.gd     the edge of what a Veil Tower hides
 ##   marks.gd    selection, health, orders and the building ghost's labels
+const Armada = preload("armada.gd")
 const Buildings = preload("res://game/catalogs/structures.gd")
 const Library = preload("res://client/models/library.gd")
 const Camera = preload("res://client/input/camera.gd")
@@ -51,6 +53,7 @@ var shroud := Shroud.new()
 var estate := Estate.new()
 var ranks := Ranks.new()
 var wing := Wing.new()
+var armada := Armada.new()
 var fire := Fire.new()
 var crowd := Crowd.new()
 var marks := Marks.new()
@@ -105,7 +108,7 @@ func setup(game, camera: Camera) -> void:
 	_camera.apply_to(lens)
 	add_child(lens)
 	lens.make_current()
-	for layer: Node in [_terrain, grounds, estate, ranks, wing, fire, crowd, grip, veil, _ghost]:
+	for layer: Node in [_terrain, grounds, estate, ranks, wing, armada, fire, crowd, grip, veil, _ghost]:
 		add_child(layer)
 	grounds.setup(_terrain.ground_cover)
 	estate.signals = signals
@@ -118,11 +121,16 @@ func setup(game, camera: Camera) -> void:
 	wing.ranks = ranks
 	wing.fire = fire
 	wing.setup(game, camera)
+	armada.wear = estate.wear
+	armada.ranks = ranks
+	armada.fire = fire
+	armada.setup(game, camera)
 	estate.patients = ranks.mending
 	fire.wear = estate.wear
 	fire.estate = estate
 	fire.ranks = ranks
 	fire.wing = wing
+	fire.armada = armada
 	fire.setup(game)
 	_ghost.setup(game, grounds)
 	_cargo.assign(_crates(self))
@@ -239,7 +247,7 @@ func survey(plan) -> void:
 
 
 func _reveal(on: bool) -> void:
-	for layer: Node in [_terrain, grounds, estate, ranks, wing, fire, crowd, grip, veil, shroud, wire, marks]:
+	for layer: Node in [_terrain, grounds, estate, ranks, wing, armada, fire, crowd, grip, veil, shroud, wire, marks]:
 		layer.visible = on
 
 
@@ -273,6 +281,7 @@ func present(view: Dictionary, events: Array, dt: float) -> void:
 	ranks.dishes = signals.dishes
 	ranks.present(events, clock, _game.time + _bank - TICK, dt)
 	wing.present(events, clock, dt)
+	armada.present(events, clock, dt)
 	fire.present(events, clock)
 	estate.settle(clock)
 	grip.present(signals, estate, clock)

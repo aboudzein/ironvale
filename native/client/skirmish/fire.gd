@@ -54,6 +54,7 @@ var wear
 var estate
 var ranks
 var wing
+var armada
 var _game
 var _lines := Pool.new()
 var _bodies := Pool.new()
@@ -267,6 +268,10 @@ func _shoot(event: Dictionary, clock: float, fresh := true) -> void:
 		gun = wing.find(event.id)
 		if gun:
 			from = wing.muzzle(gun, goal)
+		else:
+			gun = armada.find(event.id)
+			if gun:
+				from = armada.muzzle(gun, goal)
 	var to := _strike_point(target, from, goal)
 	var kind: String = event.kind
 	var shooter: String = gun.kind if gun else event.get("structure_kind", "")

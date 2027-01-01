@@ -13,6 +13,7 @@ extends Node3D
 const Aircraft = preload("res://client/models/aircraft.gd")
 const Aloft = preload("sky.gd")
 const Camera = preload("res://client/input/camera.gd")
+const Eyes = preload("eyes.gd")
 const Forge = preload("res://client/models/forge.gd")
 const Herd = preload("herd.gd")
 const Library = preload("res://client/models/library.gd")
@@ -179,7 +180,7 @@ func present(events: Array, clock: float, dt: float) -> void:
 	_most = SWING * dt
 	for craft in _roster:
 		if craft.steady and (_frame + craft.id) % SELDOM and not panned and clock < craft.due + LATE \
-				and (craft.own or not ranks.ticked or craft.seen == _game.sees(craft.unit.pos)):
+				and (craft.own or not ranks.ticked or craft.seen == Eyes.see(_game, craft.unit)):
 			_cruise(craft)
 			continue
 		if craft.still and not panned and not ranks.ticked:
@@ -238,7 +239,7 @@ func _enlist(unit: Dictionary) -> Craft:
 	craft.yaw = craft.heading
 	craft.at = Aloft.place(unit)
 	craft.phase = fposmod(unit.id * 0.618034, 1.0)
-	craft.seen = craft.own or _game.sees(unit.pos)
+	craft.seen = Eyes.see(_game, unit)
 	craft.stall = Herd.Stall.new(_drawn(craft.kind, craft.style))
 	return craft
 
@@ -306,7 +307,7 @@ func _fly(craft: Craft, panned: bool, clock: float, dt: float) -> void:
 		craft.high = unit.height
 		craft.heading = -unit.angle
 		craft.speed = minf(step / Camera.UNITS / span, 9.0)
-		craft.seen = craft.own or _game.sees(unit.pos)
+		craft.seen = Eyes.see(_game, unit)
 		if craft.still and not panned and craft.seen != craft.veiled and craft.after == unit.pos and craft.before == unit.pos \
 				and craft.high <= 0.0 and is_equal_approx(craft.arms, loaded(unit)) and unit.flight == "parked":
 			return

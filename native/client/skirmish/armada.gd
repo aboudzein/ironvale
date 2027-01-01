@@ -1,0 +1,341 @@
+extends Node3D
+## Every ship the player may know of, of both sides: at the quay, on its way, firing,
+## under water and going down. ranks.gd keeps what drives and wing.gd what flies. Like
+## both, ships have no nodes of their own. They are rows in shared draw calls.
+##
+## The simulation gives a place and a course. ships.gd knows how each kind rolls, leans
+## and sinks. Here are the steps between two ticks and a hull that turns slower than
+## its route does.
+##
+## **A submarine that nobody has found must not show.** It is in game.units, and its
+## place may well be in sight. So game.shows() is asked about every ship on every tick,
+## and about one that doesn't show nothing else is read, drawn or kept. What the player
+## saw dive goes down where it was last seen, and not where it is.
+##
+## The game forgets a ship on the tick it is lost. How it goes down belongs to the
+## picture alone.
+const Bores = preload("bores.gd")
+const Camera = preload("res://client/input/camera.gd")
+const Eyes = preload("eyes.gd")
+const Forge = preload("res://client/models/forge.gd")
+const Herd = preload("herd.gd")
+const Ships = preload("res://client/models/ships.gd")
+const Terrain = preload("res://game/terrain.gd")
+## The surface of every water, in metres.
+const WATER := -0.085
+## The quickest a hull is drawn turning, in radians a second. A long one takes longer.
+const SWING := {"boat": 2.6, "lander": 1.5, "submarine": 1.3, "frigate": 1.1}
+## Seconds from the surface to the bottom, and for a submarine to go under.
+const FOUNDERS := {"boat": 4.0, "lander": 5.0, "submarine": 4.5, "frigate": 7.0}
+const DIVES := 1.4
+## Seconds to let a ramp down, and how long it stays down after somebody used it.
+const RAMPS := 0.8
+const IDLES := 2.5
+## Seconds to raise the tubes, and how long they stay up after a shot.
+const RAISES := 1.1
+const READY := 9.0
+## Swell begins this far from the shore and is full here, in map units.
+const HARBOR := 130.0
+const OPEN := 420.0
+const ACROSS := 1.0 / Camera.UNITS
+const DOWN := 1.0 / (Camera.UNITS * Terrain.ASPECT)
+## One that just sails is looked at closely on one frame in so many.
+const SELDOM := 4
+
+
+class Vessel:
+	var id := 0
+	var unit: Dictionary
+	var kind := ""
+	var own := true
+	var style := ""
+	var stall: Herd.Stall
+	# Its last two ticks, and where it is drawn on the map and in metres.
+	var before := Vector2.ZERO
+	var after := Vector2.ZERO
+	var spot := Vector2.ZERO
+	var at := Vector3.ZERO
+	var yaw := 0.0
+	# Metres and radians a second, both smoothed.
+	var speed := 0.0
+	var turn := 0.0
+	var aim := 0.0
+	# Ramp or tubes, and how far a submarine is up.
+	var tool := 0.0
+	var risen := 1.0
+	var swell := 0.0
+	var health := 1.0
+	var cargo := 0
+	var phase := 0.0
+	var shot := -INF
+	var used := -INF
+	var volley := 0
+	var veiled := true
+	# Only for one that the game or the player has lost.
+	var since := -INF
+	var long := 1.0
+	var founders := false
+
+
+var herd := Herd.new()
+## Set by the field.
+var ranks
+var fire
+var wear
+## Ships that were posed this frame, for tests and timings.
+var visited := 0
+var _game
+var _camera: Camera
+var _pens := {}
+var _vessels := {}
+var _leaving: Array[Vessel] = []
+var _fleet: Array[Dictionary] = []
+var _strength := -1
+var _newest := 0
+var _frame := 0
+var _sight := Transform2D.IDENTITY
+var _window := Rect2()
+
+
+func setup(game, camera: Camera) -> void:
+	_game = game
+	_camera = camera
+	add_child(herd)
+
+
+static func sails(unit: Dictionary) -> bool:
+	return unit.get("layer", "ground") == "sea"
+
+
+## A ship as it is drawn, or null for anything else and for one that doesn't show.
+func find(id: int) -> Vessel:
+	return _vessels.get(id)
+
+
+func present(events: Array, clock: float, dt: float) -> void:
+	visited = 0
+	_frame += 1
+	for event: Dictionary in events:
+		match event.type:
+			"shot":
+				var gun: Vessel = _vessels.get(event.id)
+				if gun:
+					gun.shot = clock
+					gun.volley += 1
+			"boarded", "ashore":
+				var craft: Vessel = _vessels.get(event.craft)
+				if craft:
+					craft.used = clock
+			"destroy":
+				if _vessels.has(event.id):
+					_lose(event.id, clock)
+	if _game.units.size() != _strength or (_strength > 0 and _game.units[-1].id != _newest):
+		_muster()
+	if not _fleet.is_empty() or not _vessels.is_empty():
+		_look()
+		for unit in _fleet:
+			_follow(unit, clock, dt)
+	for i in range(_leaving.size() - 1, -1, -1):
+		if not _leave(_leaving[i], clock, dt):
+			herd.leave(_leaving[i].stall)
+			_leaving.remove_at(i)
+	herd.finish(clock)
+
+
+func _look() -> void:
+	var origin := _camera.to_screen(Vector2.ZERO)
+	_sight = Transform2D(_camera.to_screen(Vector2(1024, 0)) / 1024.0 - origin / 1024.0,
+		_camera.to_screen(Vector2(0, 1024)) / 1024.0 - origin / 1024.0, origin)
+	_window = _camera.field_rect().grow(110.0 * _camera.zoom + 40.0)
+
+
+## Who belongs to a navy changes only when somebody joins or leaves the match.
+func _muster() -> void:
+	_strength = _game.units.size()
+	_newest = _game.units[-1].id if _strength else 0
+	_fleet.clear()
+	var here := {}
+	for unit: Dictionary in _game.units:
+		if sails(unit):
+			_fleet.append(unit)
+			here[unit.id] = true
+	for id: int in _vessels.keys():
+		if not here.has(id):
+			herd.leave(_vessels[id].stall)
+			_vessels.erase(id)
+
+
+func _launch(unit: Dictionary) -> Vessel:
+	var ship := Vessel.new()
+	ship.id = unit.id
+	ship.unit = unit
+	ship.kind = unit.kind
+	ship.own = unit.owner == "player"
+	ship.style = "vale" if ship.own else "cinder"
+	ship.before = unit.pos
+	ship.after = unit.pos
+	ship.spot = unit.pos
+	ship.at = Vector3(unit.pos.x * ACROSS, WATER, unit.pos.y * DOWN)
+	ship.yaw = Bores.yaw(unit.angle)
+	ship.phase = fposmod(unit.id * 0.618034, 1.0) * 20.0
+	ship.risen = _depth(unit)
+	ship.swell = _swell(unit.pos)
+	ship.stall = Herd.Stall.new(_drawn(ship.kind, ship.style))
+	return ship
+
+
+func _drawn(kind: String, style: String) -> Array[Herd.Pen]:
+	var key := [kind, style]
+	if not _pens.has(key):
+		_pens[key] = [herd.pen_for(Ships.mesh(kind, Forge.BLUE if style == "vale" else Forge.CRIMSON, style), false)] as Array[Herd.Pen]
+	return _pens[key]
+
+
+# Afloat -----------------------------------------------------------------------
+
+func _follow(unit: Dictionary, clock: float, dt: float) -> void:
+	var ship: Vessel = _vessels.get(unit.id)
+	if ranks.ticked or ship == null:
+		# Nothing of a ship is touched before this has been asked.
+		if not Eyes.see(_game, unit):
+			if ship:
+				_vanish(ship, clock)
+			return
+		if ship == null:
+			ship = _launch(unit)
+			_vessels[unit.id] = ship
+		else:
+			# A loaded game or a sudden placement must not slide across the map.
+			ship.before = unit.pos if Terrain.distance(ship.after, unit.pos) > 90.0 else ship.after
+			ship.after = unit.pos
+	ship.spot = ship.before.lerp(ship.after, ranks.blend)
+	var was := ship.yaw
+	var most: float = SWING.get(ship.kind, 1.5) * dt
+	ship.yaw += clampf(angle_difference(ship.yaw, Bores.yaw(unit.angle)) * (1.0 - exp(-5.0 * dt)), -most, most)
+	ship.at.x = ship.spot.x * ACROSS
+	ship.at.z = ship.spot.y * DOWN
+	if dt > 0.0:
+		var ease := 1.0 - exp(-2.5 * dt)
+		ship.turn = lerpf(ship.turn, (ship.yaw - was) / dt, ease)
+		ship.speed = lerpf(ship.speed, unit.speed * ACROSS if unit.moving else 0.0, ease)
+	if (_frame + unit.id) % SELDOM == 0 or ship.veiled:
+		_tend(ship, unit)
+	if ship.veiled:
+		herd.leave(ship.stall)
+		return
+	_work(ship, unit, clock, dt)
+	_pose(ship, clock, 0.0)
+
+
+## What changes slowly, or can be a few frames late.
+func _tend(ship: Vessel, unit: Dictionary) -> void:
+	ship.veiled = not _window.has_point(_sight * ship.spot)
+	ship.health = float(unit.hp) / unit.max_hp
+	if not ship.veiled and unit.moving:
+		ship.swell = _swell(ship.spot)
+	if unit.has("aboard"):
+		ship.cargo = Ships.hold(unit.aboard.map(func(id: int) -> String: return _game.find(id).get("kind", "tank")))
+
+
+static func _swell(pos: Vector2) -> float:
+	var shore := Terrain.shore(pos)
+	return smoothstep(HARBOR, OPEN, shore.distance) if shore else 1.0
+
+
+## Under water, with the tower out, or on the surface.
+static func _depth(unit: Dictionary) -> float:
+	if not unit.has("hidden"):
+		return 1.0
+	return 0.0 if unit.hidden else 0.5
+
+
+## Guns, ramp, tubes and tanks.
+func _work(ship: Vessel, unit: Dictionary, clock: float, dt: float) -> void:
+	var age := clock - ship.shot
+	match ship.kind:
+		"lander":
+			var busy: bool = clock - ship.used < IDLES or (unit.order.type == "unload" and not unit.moving)
+			ship.tool = move_toward(ship.tool, float(busy), dt / RAMPS)
+		"frigate":
+			ship.tool = move_toward(ship.tool, float(age < READY or unit.order.type == "attack"), dt / RAISES)
+		"submarine":
+			ship.risen = move_toward(ship.risen, _depth(unit), dt / DIVES)
+	var bearing := Bores.yaw(unit.aim) - ship.yaw if age < READY else 0.0
+	ship.aim = lerp_angle(ship.aim, bearing, 1.0 - exp(-(14.0 if age < 0.4 else 3.0) * dt))
+
+
+func _pose(ship: Vessel, clock: float, sunk: float) -> void:
+	visited += 1
+	var time := clock + ship.phase
+	var kick := 1.0 - smoothstep(0.0, 0.2, clock - ship.shot)
+	ship.stall.poses[0] = place(ship, clock, sunk)
+	ship.stall.motion = Ships.motion(ship.kind, ship.aim, ship.tool, kick, ship.risen, ship.cargo, ship.health)
+	# The lamps and the radar go by the clock the field gives all rows.
+	herd.enter(ship.stall)
+
+
+## How it lies in the water, for everything that sits on it.
+func place(ship: Vessel, clock: float, sunk := 0.0) -> Transform3D:
+	return Transform3D(Basis(Vector3.UP, ship.yaw), ship.at) * Ships.lie(ship.kind, ship.speed, ship.turn, ship.health, sunk, ship.swell * ship.risen, clock + ship.phase)
+
+
+## Where a round leaves it.
+func muzzle(ship: Vessel, _to: Vector3) -> Vector3:
+	return place(ship, ranks.clock) * Ships.muzzle(ship.kind, ship.aim, ship.tool, ship.volley)
+
+
+# Gone -------------------------------------------------------------------------
+
+## Out of sight it is gone at once. One that dives in plain sight goes down right there.
+func _vanish(ship: Vessel, clock: float) -> void:
+	_vessels.erase(ship.id)
+	if ship.veiled or not ship.unit.get("hidden", false) or not _game.sees(ship.spot):
+		herd.leave(ship.stall)
+		return
+	ship.unit = {}
+	ship.since = clock
+	ship.long = DIVES
+	_leaving.append(ship)
+
+
+func _lose(id: int, clock: float) -> void:
+	var ship: Vessel = _vessels[id]
+	_vessels.erase(id)
+	if ship.veiled:
+		herd.leave(ship.stall)
+		return
+	ship.unit = {}
+	ship.founders = true
+	ship.since = clock
+	ship.long = FOUNDERS.get(ship.kind, 5.0)
+	_leaving.append(ship)
+	wear.air.burst("flash", ship.at + Vector3(0, 0.15, 0), clock, 1.0, ship.phase)
+	wear.air.burst("ball", ship.at + Vector3(0, 0.15, 0), clock, 0.7, ship.phase + 1.0, Color.TRANSPARENT, 0.7)
+	wear.air.burst("sparks", ship.at + Vector3(0, 0.15, 0), clock, 0.9, ship.phase + 2.0)
+
+
+func _leave(ship: Vessel, clock: float, dt: float) -> bool:
+	var u := (clock - ship.since) / ship.long
+	if u >= 1.0:
+		return false
+	ship.speed = maxf(0.0, ship.speed - dt * 0.5)
+	ship.at += Basis(Vector3.UP, ship.yaw).x * ship.speed * dt
+	ship.spot = Vector2(ship.at.x / ACROSS, ship.at.z / DOWN)
+	if ship.founders:
+		# A submarine that is lost comes up first.
+		ship.risen = move_toward(ship.risen, 1.0, dt * 10.0 / ship.long)
+		ship.health = minf(ship.health, 0.1)
+	else:
+		ship.risen = move_toward(ship.risen, 0.0, dt / DIVES)
+		if ship.risen <= 0.0:
+			return false
+	if _window.has_point(_sight * ship.spot):
+		_pose(ship, clock, u if ship.founders else 0.0)
+	else:
+		herd.leave(ship.stall)
+	return true
+
+
+## Ships on their way down, for tests.
+func leaving() -> int:
+	return _leaving.size()

@@ -22,6 +22,7 @@ extends Node2D
 ##              "patrol" while its points are being chosen   patrol  the first of them, or (-1, -1)
 ##              "mark" while buildings are marked for jets
 const Aloft = preload("sky.gd")
+const Armada = preload("armada.gd")
 const Arsenal = preload("res://client/models/arsenal.gd")
 const Brush = preload("brush.gd")
 const Camera = preload("res://client/input/camera.gd")
@@ -36,6 +37,7 @@ const Terrain = preload("res://game/terrain.gd")
 const Units = preload("res://game/catalogs/units.gd")
 const FONT = preload("res://assets/fonts/BarlowCondensed-Bold.ttf")
 const BODY = preload("res://assets/fonts/Barlow-SemiBold.ttf")
+const Eyes = preload("eyes.gd")
 const CYAN := Color("81eaff")
 const GOLD := Color("ffca54")
 const GREEN := Color("8df9a3")
@@ -190,7 +192,7 @@ func _picture() -> void:
 
 func _record(id: int) -> Dictionary:
 	var found: Dictionary = _game.find(id)
-	if found and (found.owner == "player" or not found.get("inside", 0) and _game.sees(found.pos)):
+	if found and (found.owner == "player" or Eyes.see(_game, found)):
 		return found
 	return _game.scouted.get(id, {})
 
@@ -198,7 +200,7 @@ func _record(id: int) -> Dictionary:
 ## Where something is drawn this frame, which is between two ticks for a unit.
 func _spot(record: Dictionary) -> Vector2:
 	if not record.has("ready"):
-		var actor = _field.wing.find(record.id) if record.has("height") else _field.ranks.find(record.id)
+		var actor = _field.wing.find(record.id) if record.has("height") else (_field.armada.find(record.id) if Armada.sails(record) else _field.ranks.find(record.id))
 		if actor:
 			return actor.spot
 	return record.pos
@@ -218,7 +220,7 @@ func _lifted(record: Dictionary) -> float:
 
 
 func _shown(record: Dictionary) -> bool:
-	return record.owner == "player" or _game.sees(record.pos) or _game.scouted.has(record.id)
+	return Eyes.see(_game, record) or _game.scouted.has(record.id)
 
 
 func _roof(record: Dictionary) -> float:
@@ -553,13 +555,13 @@ func _standing() -> void:
 	_tops.clear()
 	_dials.clear()
 	for record: Dictionary in _game.structures:
-		if record.owner == "player" or _game.sees(record.pos):
+		if Eyes.see(_game, record):
 			_building(record)
 	for record: Dictionary in _game.units:
-		if not record.inside and (record.owner == "player" or _game.sees(record.pos)):
+		if not record.inside and Eyes.see(_game, record):
 			_mobile(record)
 	for record: Dictionary in _game.trucks:
-		if Terrain.inside(record.pos) and (record.owner == "player" or _game.sees(record.pos)):
+		if Terrain.inside(record.pos) and Eyes.see(_game, record):
 			_mobile(record)
 	_clocks()
 	var hover := _record(_view.hover)
@@ -888,7 +890,8 @@ func _name(record: Dictionary, at: Vector2, note: String) -> void:
 
 func _contacts() -> void:
 	for record: Dictionary in _game.units:
-		if record.owner == "player" or record.inside or not _window.has_point(_sight * record.pos) or _game.sees(record.pos):
+		# Radar doesn't hear a submarine either.
+		if record.owner == "player" or record.inside or record.get("hidden", false) or not _window.has_point(_sight * record.pos) or _game.sees(record.pos):
 			continue
 		var at := _camera.to_screen(record.pos)
 		# A hacker's trail leads to an operator for a while, radar or not.

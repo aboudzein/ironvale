@@ -1,0 +1,11 @@
+extends RefCounted
+## Does the player have this unit, truck or building in front of them, so that the field
+## draws it as it stands? Everything that draws a record asks here.
+##
+## game.shows() knows what may be known at all. A hidden submarine is in plain sight and
+## must not show. It also says yes to a hacker who was traced and stands in the fog, and
+## that one gets a mark on the map but no picture.
+
+
+static func see(game, record: Dictionary) -> bool:
+	return record.owner == "player" or (game.shows(record) and game.sees(record.pos))

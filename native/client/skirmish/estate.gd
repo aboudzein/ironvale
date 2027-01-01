@@ -17,6 +17,7 @@ const Camera = preload("res://client/input/camera.gd")
 const Cinder = preload("res://client/models/cinder.gd")
 const CinderForge = preload("res://client/models/cinder_forge.gd")
 const Details = preload("res://client/world/details.gd")
+const Eyes = preload("eyes.gd")
 const Herd = preload("herd.gd")
 const Intake = preload("res://client/models/intake.gd")
 const Library = preload("res://client/models/library.gd")
@@ -344,7 +345,7 @@ func _uncovered() -> bool:
 		return true
 	for record: Dictionary in _game.rival.buildings:
 		var actor: Actor = _actors.get(record.id)
-		if _game.sees(record.pos) != (actor != null and actor.live):
+		if Eyes.see(_game, record) != (actor != null and actor.live):
 			return true
 	return false
 
@@ -388,7 +389,7 @@ func _recount(clock: float, dt: float) -> void:
 	_union = false
 	_roster.clear()
 	for record: Dictionary in _game.structures:
-		if record.owner == "player" or _game.sees(record.pos):
+		if Eyes.see(_game, record):
 			var actor: Actor = _actors.get(record.id)
 			if actor == null or not actor.live or actor.owner != record.owner:
 				if not _show(record, true, clock, dt):

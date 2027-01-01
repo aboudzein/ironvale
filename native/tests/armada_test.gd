@@ -1,0 +1,255 @@
+extends SceneTree
+## Ships on the field: they sail without a jump and turn like something heavy, go down
+## where they were lost, and a submarine that nobody has found shows nowhere, in no
+## layer, whatever else happens around it.
+const Armada = preload("res://client/skirmish/armada.gd")
+const Camera = preload("res://client/input/camera.gd")
+const Field = preload("res://client/skirmish/field.gd")
+const Ledger = preload("res://tests/support/ledger.gd")
+const Marks = preload("res://client/skirmish/marks.gd")
+const Ships = preload("res://client/models/ships.gd")
+const Stage = preload("res://tests/support/stage.gd")
+const Terrain = preload("res://game/terrain.gd")
+const SEA := Vector2(9300, 3800)
+const TICK := 1.0 / 60.0
+var _passed := 0
+var _failed := 0
+
+
+func _check(ok: bool, message: String) -> void:
+	if ok:
+		_passed += 1
+	else:
+		_failed += 1
+		push_error(message)
+
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+
+func _run() -> void:
+	for test: Callable in [_kinds, _sail, _sink, _secret, _dive, _hold, _still]:
+		test.call()
+		await process_frame
+	print("Armada: %d passed, %d failed" % [_passed, _failed])
+	quit(1 if _failed else 0)
+
+
+func _sea() -> Stage:
+	var stage := Stage.new("kestrel-sound", SEA)
+	stage.put("player", "hq", -5600, -2400)
+	stage.put("rival", "hq", -5600, 2400)
+	return stage
+
+
+func _raise(stage: Stage) -> Field:
+	var camera := Camera.new()
+	camera.size = Vector2(1600, 900)
+	camera.center = stage.middle
+	camera.zoom = 0.6
+	var field := Field.new()
+	root.add_child(field)
+	field.setup(stage.game, camera)
+	return field
+
+
+func _play(stage: Stage, field: Field, seconds: float, dt := TICK) -> Array:
+	var heard := []
+	for i in roundi(seconds / dt):
+		stage.game.update(dt)
+		var events: Array = stage.game.events.duplicate()
+		stage.game.events.clear()
+		field.present(Marks.blank(), events, dt)
+		heard.append_array(events)
+	return heard
+
+
+## All four of both sides, in one row each, and by nobody else.
+func _kinds() -> void:
+	var stage := _sea()
+	var all := []
+	for i in Ships.KINDS.size():
+		for owner: String in ["player", "rival"]:
+			all.append(stage.unit(owner, Ships.KINDS[i], -400 + i * 250, -120 if owner == "player" else 160))
+			if all[-1].has("hidden"):
+				all[-1].merge({"hidden": false, "shown": 360}, true)
+	stage.open()
+	var field := _raise(stage)
+	_play(stage, field, TICK * 3)
+	for unit: Dictionary in all:
+		var label := "The %s of the %s" % [unit.kind, unit.owner]
+		var ship = field.armada.find(unit.id)
+		_check(ship != null and ship.stall.inside, label + " isn't drawn")
+		_check(field.ranks.find(unit.id) == null and field.wing.find(unit.id) == null, label + " is drawn twice")
+		if ship:
+			_check(absf(ship.at.y - Armada.WATER) < 0.001, label + " doesn't float")
+	_check(field.armada.herd.count() == 8 and field.armada.herd.rows() == 8, "Eight ships take %d calls and %d rows" % [field.armada.herd.count(), field.armada.herd.rows()])
+	field.free()
+
+
+## There and back again, on a display that is faster than the game.
+func _sail() -> void:
+	for kind: String in Ships.KINDS:
+		var stage := _sea()
+		var unit := stage.unit("player", kind, 0, 0)
+		stage.open()
+		var field := _raise(stage)
+		_play(stage, field, 0.2)
+		_check(stage.game.player.move([unit.id], stage.middle + Vector2(300, -160)) == "", "The %s can't sail" % kind)
+		var ship = field.armada.find(unit.id)
+		var last: Vector3 = ship.at
+		var yaw: float = ship.yaw
+		var fastest := 0.0
+		var swing := 0.0
+		var dt := TICK / 1.5
+		for i in 900:
+			if i == 200:
+				stage.game.player.move([unit.id], stage.middle + Vector2(-300, 100))
+			_play(stage, field, dt, dt)
+			fastest = maxf(fastest, ship.at.distance_to(last) / dt)
+			swing = maxf(swing, absf(angle_difference(yaw, ship.yaw)) / dt)
+			last = ship.at
+			yaw = ship.yaw
+		var top: float = unit.speed / Camera.UNITS
+		_check(fastest > top * 0.9 and fastest < top * 1.1, "The %s sails at %.2f instead of %.2f" % [kind, fastest, top])
+		_check(swing > 0.2 and swing <= Armada.SWING[kind] + 0.01, "The %s turns %.1f radians a second" % [kind, swing])
+		field.free()
+
+
+func _sink() -> void:
+	for kind: String in Ships.KINDS:
+		var stage := _sea()
+		var unit := stage.unit("rival", kind, 100, 0)
+		if unit.has("hidden"):
+			unit.merge({"hidden": false, "shown": 360}, true)
+		stage.unit("player", "boat", -100, 0)
+		stage.open(true)
+		var field := _raise(stage)
+		_play(stage, field, 0.1)
+		var at: Vector3 = field.armada.find(unit.id).at
+		stage.game.Weapon.hit(stage.game, unit, 9999, 0)
+		stage.game.Weapon.resolve(stage.game)
+		_play(stage, field, TICK)
+		_check(field.armada.find(unit.id) == null and field.armada.leaving() == 1, "A %s is gone without a trace" % kind)
+		if field.armada.leaving() == 1:
+			var ship = field.armada._leaving[0]
+			_play(stage, field, ship.long * 0.9)
+			_check(ship.stall.inside and ship.stall.poses[0].origin.y < Armada.WATER - 0.05, "The %s doesn't go down" % kind)
+			_check(Vector2(ship.at.x - at.x, ship.at.z - at.z).length() < 1.0, "The %s goes down somewhere else" % kind)
+			_play(stage, field, ship.long * 0.2)
+			_check(field.armada.leaving() == 0 and not ship.stall.inside, "The %s never goes" % kind)
+		field.free()
+
+
+## Everything that is drawn, as numbers, without what the clock moves.
+func _picture(field: Field) -> Array:
+	var list := []
+	for layer in [field.ranks.herd, field.wing.herd, field.armada.herd, field.estate.herd]:
+		list.append([layer.count(), layer.rows()])
+	list.append([field.fire.count(), field.estate.wear.air.count(), field.armada.leaving(), field.wire.count(), field.grip.count()])
+	return list
+
+
+## A hidden submarine sails right past a boat of the player's. Nothing may differ from
+## the same sea without it: no row, no puff, no mark, no name under the mouse.
+func _secret() -> void:
+	var seen := []
+	var marks := []
+	for there: bool in [false, true]:
+		var stage := _sea()
+		var eyes := stage.unit("player", "frigate", -200, 0)
+		stage.unit("rival", "boat", 420, 200)
+		var unit := {}
+		if there:
+			unit = stage.unit("rival", "submarine", 60, 40)
+			stage.hurt(unit, 0.3)
+		stage.open()
+		var field := _raise(stage)
+		var ledger := Ledger.new()
+		field.marks._brush = ledger
+		if there:
+			stage.game.rival.move([unit.id], stage.middle + Vector2(60, -300))
+		var pictures := []
+		for i in 90:
+			_play(stage, field, TICK)
+			pictures.append(_picture(field))
+		if there:
+			_check(unit.hidden and stage.game.sees(unit.pos) and unit.moving, "The test needs a hidden submarine in plain sight")
+			_check(field.armada.find(unit.id) == null, "A hidden submarine has an actor")
+			_check(field.marks._spot(unit) == unit.pos, "")
+		seen.append(pictures)
+		for view: Dictionary in [{}, {"hover": unit.get("id", 0)}, {"selected": [unit.get("id", 0)]}]:
+			var all := Marks.blank()
+			all.merge(view, true)
+			field.marks.present(all, [], 5.0)
+			ledger.clear()
+			field.marks._look()
+			field.marks._picture()
+			marks.append(ledger.rows.map(func(row: Dictionary) -> Array: return [row.what, row.at.round(), row.text]))
+		_check(field.armada.find(eyes.id) != null, "The player's own ship is missing")
+		field.free()
+	_check(seen[0] == seen[1], "A hidden submarine changes the picture")
+	for i in 3:
+		_check(marks[i] == marks[i + 3], "A hidden submarine has a mark when it is %s" % ["left alone", "under the mouse", "selected"][i])
+
+
+## Its owner sees it under water. One that is found and lost again goes down where it was
+## last seen, and nothing follows it from there.
+func _dive() -> void:
+	var stage := _sea()
+	var own := stage.unit("player", "submarine", -200, 0)
+	var foe := stage.unit("rival", "submarine", 200, 0)
+	foe.merge({"hidden": false, "shown": 30}, true)
+	stage.open()
+	var field := _raise(stage)
+	_play(stage, field, 0.1)
+	_check(field.armada.find(own.id).risen == 0.0, "The player's own submarine isn't under water")
+	_check(field.armada.find(foe.id) != null and field.armada.find(foe.id).risen > 0.4, "A submarine that was found isn't drawn")
+	var last: Vector3 = field.armada.find(foe.id).at
+	_play(stage, field, 0.5)
+	_check(foe.hidden and field.armada.find(foe.id) == null and field.armada.leaving() == 1, "It didn't dive")
+	stage.game.rival.move([foe.id], stage.middle + Vector2(200, 400))
+	var ship = field.armada._leaving[0]
+	_check(ship.unit.is_empty(), "One that dives is still tied to its record")
+	_play(stage, field, 0.4)
+	_check(ship.at.distance_to(last) < 0.05 and ship.at.distance_to(Camera.ground(foe.pos, Armada.WATER)) > 0.1, "It gives away where it goes")
+	_play(stage, field, 2.0)
+	_check(field.armada.leaving() == 0 and not ship.stall.inside, "It stays on the surface")
+	field.free()
+
+
+## Who is on board can be seen, and the ramp goes down for them.
+func _hold() -> void:
+	var stage := _sea()
+	var craft := stage.unit("player", "lander", 0, 0)
+	stage.open()
+	var field := _raise(stage)
+	_play(stage, field, 0.2)
+	var ship = field.armada.find(craft.id)
+	_check(ship.cargo == 0 and ship.tool == 0.0, "An empty craft carries %d" % ship.cargo)
+	for kind: String in ["rifle", "tank"]:
+		var unit := stage.unit("player", kind, 0, 0, {"inside": craft.id})
+		craft.aboard.append(unit.id)
+	stage.game.event(stage.game.player, "boarded", {"craft": craft.id, "id": craft.aboard[1], "ids": craft.aboard, "pos": craft.pos})
+	_play(stage, field, 1.0)
+	_check(ship.cargo == Ships.hold(["rifle", "tank"]) and ship.tool == 1.0, "Two on board show as %d, with the ramp at %.1f" % [ship.cargo, ship.tool])
+	_play(stage, field, 4.0)
+	_check(ship.tool == 0.0, "The ramp stays down")
+	field.free()
+
+
+func _still() -> void:
+	var stage := _sea()
+	for i in 4:
+		stage.unit("player", Ships.KINDS[i], -300 + i * 200, 0)
+	stage.open()
+	var field := _raise(stage)
+	_play(stage, field, 0.5)
+	var poses := func() -> Array: return field.armada._vessels.values().map(func(ship) -> Array: return [ship.at, ship.stall.poses[0], ship.stall.motion])
+	var before: Array = poses.call()
+	for i in 10:
+		field._camera.center.x += 2.0
+		field.present(Marks.blank(), [], 0.0)
+	_check(poses.call() == before, "Ships move while the game is paused")
+	field.free()

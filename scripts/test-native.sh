@@ -88,6 +88,7 @@ suites=(
   sky
   marks
   wing
+  armada
   rehearsal
   client
   skirmish_client

@@ -13,12 +13,14 @@ extends Node3D
 ## is different. Moving, firing, being hit, mended, refitted or uncovered by the
 ## fog wakes it on that same frame.
 const Aloft = preload("sky.gd")
+const Armada = preload("armada.gd")
 const Arsenal = preload("res://client/models/arsenal.gd")
 const Bores = preload("bores.gd")
 const Camera = preload("res://client/input/camera.gd")
 const Coat = preload("res://client/models/coat.gd")
 const Detail = preload("res://client/terrain/detail.gd")
 const Details = preload("res://client/world/details.gd")
+const Eyes = preload("eyes.gd")
 const Freighter = preload("res://client/models/freighter.gd")
 const Harvester = preload("res://client/models/harvester.gd")
 const Forge = preload("res://client/models/forge.gd")
@@ -141,6 +143,7 @@ var mending: Array[Dictionary] = []
 ## Whether the game has moved on since the last frame, by how much, and how far
 ## along that step this frame is drawn. wing.gd draws by the same step.
 var ticked := false
+var clock := 0.0
 var span := 0.0
 var blend := 1.0
 var _game
@@ -218,7 +221,8 @@ func muzzle(actor: Actor, to: Vector3) -> Vector3:
 
 
 # `show_at` is the moment to draw, one tick behind the simulation.
-func present(events: Array, clock: float, show_at: float, dt: float) -> void:
+func present(events: Array, now: float, show_at: float, dt: float) -> void:
+	clock = now
 	_frame += 1
 	ticked = _game.time != _stamp
 	var from: float = _stamp if _stamp >= 0.0 else _game.time
@@ -263,7 +267,7 @@ func present(events: Array, clock: float, show_at: float, dt: float) -> void:
 		_enroll()
 	for actor in _roster:
 		var unit := actor.unit
-		if actor.asleep and not unit.moving and not unit.mending and (actor.own or not uncovered or _game.sees(unit.pos)) \
+		if actor.asleep and not unit.moving and not unit.mending and (actor.own or not uncovered or Eyes.see(_game, unit)) \
 				and (actor.plain or _quiet(actor, unit)):
 			if not panned or _window.has_point(_sight * actor.spot) != actor.veiled:
 				continue
@@ -271,7 +275,7 @@ func present(events: Array, clock: float, show_at: float, dt: float) -> void:
 	for unit in _absent:
 		if unit.inside:
 			continue
-		if unit.owner == "player" or ((unit.moving or uncovered or _fresh) and _game.sees(unit.pos)):
+		if unit.owner == "player" or ((unit.moving or uncovered or _fresh) and Eyes.see(_game, unit)):
 			var actor := _enlist(unit)
 			_actors[unit.id] = actor
 			_moved_on = true
@@ -283,7 +287,7 @@ func present(events: Array, clock: float, show_at: float, dt: float) -> void:
 		_moved_on = false
 		_sort()
 	for truck: Dictionary in _game.trucks:
-		if Terrain.inside(truck.pos) and (truck.owner == "player" or _game.sees(truck.pos)):
+		if Terrain.inside(truck.pos) and Eyes.see(_game, truck):
 			_haul(truck, clock, dt)
 	for id: int in _trucks.keys():
 		if _trucks[id].named != _frame:
@@ -332,7 +336,7 @@ func _sort() -> void:
 	for unit: Dictionary in _game.units:
 		# Ships have no turret to turn and no ground to stand on. They get a file of their
 		# own, as aircraft have.
-		if Aloft.flies(unit) or unit.get("layer", "ground") == "sea":
+		if Aloft.flies(unit) or Armada.sails(unit):
 			continue
 		var actor: Actor = _actors.get(unit.id)
 		if actor:
@@ -351,7 +355,7 @@ func _visit(actor: Actor, unit: Dictionary, clock: float, dt: float) -> void:
 	if unit.inside:
 		_duck(actor, unit, clock)
 		return
-	if not actor.own and not _game.sees(unit.pos):
+	if not Eyes.see(_game, unit):
 		_dismiss(actor)
 		_actors.erase(unit.id)
 		_moved_on = true
