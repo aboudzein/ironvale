@@ -12,6 +12,7 @@ func _initialize() -> void:
 	_air_losses()
 	_column()
 	_overlap()
+	_repeated_passes()
 	_inherited()
 	print("Union air: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
@@ -187,6 +188,37 @@ func _overlap() -> void:
 	Commander.Industry.step(s, st)
 	check(g.find(gun.id).is_empty() and s.buildings.any(func(b): return b.kind == "airfield"),
 		"Clear the entire footprint even with free lots left")
+
+
+func _repeated_passes() -> void:
+	var g := Game.new({"style": "armor", "rival_size": "medium"})
+	var s := g.rival
+	var ai: Commander = s.commander
+	var plant: Dictionary = s.buildings[1]
+	g.spawn(g.player, "jet", plant.pos)
+	g.spawn(g.player, "jet", plant.pos + Vector2(90, 0))
+	ai._observe(g, s)
+	plant.hp -= 100
+	ai._observe(g, s)
+	g.tick += 15
+	plant.hp -= 100
+	ai._observe(g, s)
+	check(not ai.state.air.has("protection"), "Several bombs can come from one pass")
+	check(ai.restore(ai.snapshot()), "Remember the first pass across a save")
+	g.tick += 1800
+	plant.hp -= 100
+	ai._observe(g, s)
+	check(ai.state.air.get("protection") == plant.pos, "Protect the repeatedly bombed site")
+	while ai.state.plan.pending:
+		Base.advance(ai.state.plan)
+	var guns: Array = ai.state.plan.sites.filter(func(b): return b.kind == "skyguard")
+	check(guns.size() == 2 and guns.any(func(b): return Terrain.distance(b.pos, plant.pos) < 800),
+		"Reserve an in-range battery within the building cap")
+	g.tick += 1800
+	plant.hp -= 100
+	ai._observe(g, s)
+	check(ai.state.plan.sites.size() <= 14 and not ai.state.plan.pending, "Do not add another battery on every hit")
+	check(ai.restore(ai.snapshot()), "Restore the protected lot and both batteries")
 
 
 func _inherited() -> void:
