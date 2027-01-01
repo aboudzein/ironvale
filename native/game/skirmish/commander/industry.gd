@@ -89,8 +89,12 @@ static func _build(s, state: Dictionary, by_kind: Dictionary, occupied: Dictiona
 	# New air sightings take precedence over optional upgrades. Use the
 	# barracks if we have one, otherwise a radar battery on a small lot.
 	var air: Dictionary = state.get("air", {})
-	if air.get("flak") and _expand(s, state, by_kind, occupied, spare, 0, ["flak", "skyguard"]):
-		return
+	if air.get("flak"):
+		var defense := ["flak", "skyguard"]
+		if not plans.any(func(site): return site.kind == "flak"):
+			defense.append("radar")
+		if _expand(s, state, by_kind, occupied, spare, 0, defense):
+			return
 	if air.get("field") and _expand(s, state, by_kind, occupied, spare, reserve, ["radar", "airfield"]):
 		return
 	if by_kind.has("airfield") and not by_kind.has("district") and _expand(s, state, by_kind, occupied, spare, reserve, ["district"]):
@@ -141,29 +145,63 @@ static func _expand(s, state: Dictionary, by_kind: Dictionary, occupied: Diction
 			continue
 		if site.kind == "veil" and not by_kind.has("bureau"):
 			continue
-		if site.pos in state.started or s.missing(site.kind) \
-				or _exposed(s, site):
+		if site.pos in state.started or s.missing(site.kind):
+			continue
+		var urgent: bool = site.kind in ["flak", "skyguard", "airfield"]
+		if _exposed(s, site) and (not urgent or not _resite(s, state, site)):
 			continue
 		if occupied.has(site.pos) and site.pos not in state.plan.retire:
 			continue
 		if Buildings.spec(site.kind).power > spare:
 			_power(s, plants)
 			return true
-		if s.credits < Buildings.price(site.kind) + reserve:
+		# A retired gun can overlap the edge of the runway even when
+		# their centres differ. Sell the obstruction before placement.
+		var overlap: bool = s.buildings.any(func(b): return b.pos in state.plan.retire and \
+				Terrain.distance(b.pos, site.pos) < b.radius + site.radius + 8)
+		var cost := Buildings.price(site.kind) + reserve
+		if s.credits < cost and not (urgent and site.kind != "airfield" and state.plan.retire):
 			return true
-		if s.size >= state.limit or occupied.has(site.pos):
-			if not _convert(s, state.plan, site):
+		if s.size >= state.limit or overlap or s.credits < cost:
+			if not _convert(s, state.plan, site, overlap):
 				continue
+		if s.credits < cost:
+			return true
+		if urgent and s.problem(site.kind, site.pos) in ["Site occupied", "Scout this area first", "Unit in the way"]:
+			_resite(s, state, site)
 		if _place(s, state, site):
 			return true
 	return false
 
 
-static func _convert(s, plan: Dictionary, site: Dictionary) -> bool:
+# An inherited outpost or an occupied shoreline can leave a reserved
+# battery exposed. Check a few nearby lots against the same public
+# placement rules as the player, keeping the factory exit clear.
+static func _resite(s, state: Dictionary, site: Dictionary) -> bool:
+	if s.credits < Buildings.price(site.kind):
+		return false
+	var home: Vector2 = state.plan.sites[0].pos
+	var others: Array = state.plan.sites.filter(func(b): return b.pos != site.pos)
+	var toward: Vector2 = state.plan.front * (-1 if site.kind == "airfield" else 1)
+	for distance in [300, 450, 600]:
+		for i in 12:
+			var turn := ceili(i * 0.5) * (-1 if i % 2 else 1)
+			var pos: Vector2 = home + toward.rotated(turn * TAU / 12) * distance / Terrain.GROUND
+			if Terrain.distance(pos, state.plan.apron) < site.radius + 95 or not Base.clear(pos, site.radius, others, 60):
+				continue
+			if not s.problem(site.kind, pos) and not _exposed(s, {"pos": pos}):
+				site.pos = pos
+				return true
+	return false
+
+
+static func _convert(s, plan: Dictionary, site: Dictionary, overlap := false) -> bool:
 	# A retired site may still be training or under construction.
 	var old := {}
 	for b in s.buildings:
 		if b.pos not in plan.retire:
+			continue
+		if overlap and Terrain.distance(site.pos, b.pos) >= site.radius + b.radius + 8:
 			continue
 		if not old or Terrain.distance(site.pos, b.pos) < Terrain.distance(site.pos, old.pos):
 			old = b
