@@ -30,6 +30,7 @@ func _initialize() -> void:
 	_column()
 	_checkpoint()
 	_inherited()
+	_lakeside()
 	_services()
 	print("Union command: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
@@ -226,3 +227,17 @@ func _raids() -> void:
 	_check(ai._target(s, ai.state.need) == refinery.id, "An exposed refinery attracts an opening raid")
 	ai.state.sortie = 1
 	_check(ai._target(s, ai.state.need) == hq.id, "Replacement refineries cannot distract a full column forever")
+
+
+func _lakeside() -> void:
+	for seed in [41, 43]:
+		var g := Game.new({"seed": seed, "rival_size": "medium"})
+		g.player.commander = Commander.new("armor", "medium")
+		var paid: Array = g.player.buildings.map(func(b): return b.pos)
+		g.update(35)
+		var plan: Dictionary = g.player.commander.state.plan
+		_check(plan.has("threat") and plan.sites.size() == 14, "Plan against an observed nearby HQ")
+		_check(paid == plan.sites.slice(0, paid.size()).map(func(b): return b.pos), "Keep the outpost intact")
+		for b in plan.sites:
+			if b.kind in ["factory", "district"]:
+				_check(Terrain.distance(b.pos, plan.threat) > 960, "Shelter Housing and Vehicle Works")

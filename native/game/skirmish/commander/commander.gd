@@ -32,6 +32,10 @@ func restore(data: Dictionary) -> bool:
 	if not plan.get("sites") is Array or not plan.sites or plan.sites.size() > data.limit \
 			or not plan.get("pending") is Array or plan.pending.size() + plan.sites.size() > data.limit:
 		return false
+	if plan.has("opening") and (not plan.opening is int or plan.opening < 1 or plan.opening > plan.sites.size()):
+		return false
+	if plan.has("threat") and (not plan.threat is Vector2 or not Terrain.inside(plan.threat)):
+		return false
 	if not plan.get("index") is int or plan.index < 0 or plan.index >= Base.POINTS \
 			or not plan.get("best") is float or not is_finite(plan.best) or not plan.get("ore") is Array:
 		return false
@@ -166,7 +170,7 @@ func _dispatch(s) -> void:
 
 func _observe(g, s) -> void:
 	var hq: Dictionary = g.find(s.hq)
-	var nearest := 650.0
+	var nearest := 850.0 if state.plan.has("threat") else 650.0
 	var danger := {}
 	var artillery := {}
 	for b in s.scouted.values():
@@ -175,6 +179,9 @@ func _observe(g, s) -> void:
 				state.objectives.insert(mini(state.cursor, state.objectives.size()), b.pos)
 			state.seen[b.id] = g.tick
 		if b.kind == "hq":
+			if not state.goal and g.time < 90 and state.limit > 8 and not state.plan.has("lane") \
+					and state.plan.get("opening") == s.size and Terrain.distance(b.pos, hq.pos) < 1650:
+				Base.shelter(state.plan, b.pos)
 			state.goal = b.id
 	for c in s.contacts():
 		if c.kind == "truck":

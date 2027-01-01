@@ -66,7 +66,7 @@ static func begin(existing: Array, kinds: Array, apron: Vector2, ore: Array) -> 
 	for b in existing:
 		sites.append({"kind": b.kind, "pos": b.pos, "radius": b.radius})
 		pending.erase(b.kind)
-	return {"sites": sites, "pending": pending, "apron": apron, "ore": ore.duplicate(),
+	return {"opening": sites.size(), "sites": sites, "pending": pending, "apron": apron, "ore": ore.duplicate(),
 		"front": heading(sites[0].pos), "index": 0, "best": 1e9, "point": Vector2.ZERO}
 
 
@@ -79,11 +79,30 @@ static func _ore_distance() -> float:
 	return target
 
 
+# If the scout finds guns close to home, orient future housing and works
+# behind the HQ. Leave all paid footprints and the muster area untouched.
+static func shelter(plan: Dictionary, enemy: Vector2) -> void:
+	var paid: int = plan.opening
+	var future: Array = plan.sites.slice(paid).map(func(b): return b.kind) + plan.pending
+	plan.sites.resize(paid)
+	plan.pending = future
+	plan.index = 0
+	plan.best = 1e9
+	plan.threat = enemy
+
+
 static func _score(plan: Dictionary, kind: String, p: Vector2) -> float:
 	var delta: Vector2 = (p - plan.sites[0].pos) * Terrain.GROUND
 	var d := delta.length()
 	var forward := delta.dot(plan.front)
 	var spec := Buildings.spec(kind)
+	if plan.has("threat"):
+		var danger: Vector2 = ((plan.threat - plan.sites[0].pos) * Terrain.GROUND).normalized()
+		var exposed := delta.dot(danger)
+		if kind in ["district", "power"] or spec.jobs.has("produce"):
+			return d + exposed * 0.72 + maxf(0, 1080 - Terrain.distance(p, plan.threat))
+		if spec.jobs.has("weapon") or spec.jobs.has("garrison"):
+			return absf(d - 340) - exposed * 0.5
 	if spec.jobs.has("truck"):
 		var best := 2000.0
 		var target := _ore_distance() if plan.sites.size() < OPENING.size() else 245.0
