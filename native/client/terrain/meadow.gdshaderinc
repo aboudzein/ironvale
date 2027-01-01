@@ -1,5 +1,5 @@
 // The ground of every map. meadow.gdshader draws it as it is. strand.gdshader defines
-// STRAND first and adds what a coast needs: sand in the cover's alpha, and rock that is
+// STRAND first and adds what a coast needs, from the cover's alpha: sand, and rock that is
 // black where the sea reaches it.
 //
 // Turf, trodden soil, shingle and exposed granite blended by their own relief,
@@ -50,6 +50,10 @@ void fragment() {
 	vec2 p = ground.xz;
 	vec3 n = normalize(up);
 	WORN worn = sown(p);
+#ifdef STRAND
+	float sandy = clamp(worn.a * 2.0 - 1.01, 0.0, 1.0);
+	float craggy = clamp(0.99 - worn.a * 2.0, 0.0, 1.0);
+#endif
 	vec4 wide = texture(macro, p * 0.0231);
 	vec4 mid = texture(macro, p.yx * 0.113 + 0.31);
 	vec4 near = texture(macro, p * 0.61);
@@ -96,19 +100,14 @@ void fragment() {
 	// Shingle beach, soaked dark where the lake laps it.
 	vec4 pebbles = texture(surface, vec3(p * 0.86, 3.0));
 	vec3 pebble_bump = texture(bumps, vec3(p * 0.86, 3.0)).xyz;
-	float shingle = worn.b;
-#ifdef STRAND
-	// Here blue only darkens the foot of the cliffs.
-	shingle = 0.0;
-#endif
-	float beach = over(clamp(smoothstep(0.22, 0.80, shingle + rough * 0.62), 0.0, 1.0), pebbles.a, relief);
+	float beach = over(clamp(smoothstep(0.22, 0.80, worn.b + rough * 0.62), 0.0, 1.0), pebbles.a, relief);
 	shade = mix(shade, pebbles.rgb * (0.80 + 0.30 * mid.g), beach);
 	bump = mix(bump, pebble_bump, beach);
-	float damp = smoothstep(0.62, 0.98, shingle + rough * 0.18) * (1.0 - smoothstep(0.02, 0.10, ground.y));
+	float damp = smoothstep(0.62, 0.98, worn.b + rough * 0.18) * (1.0 - smoothstep(0.02, 0.10, ground.y));
 	shade *= mix(1.0, 0.46, damp);
 #ifdef STRAND
 	// Pale sand, blown into the grass behind it and packed dark where the last wave was.
-	float strand = worn.a + rough * 0.26 * smoothstep(0.0, 0.25, worn.a) * (1.0 - smoothstep(0.7, 0.95, worn.a));
+	float strand = sandy + rough * 0.26 * smoothstep(0.0, 0.25, sandy) * (1.0 - smoothstep(0.7, 0.95, sandy));
 	float dune = over(smoothstep(0.16, 0.52, strand), 0.5 + 0.5 * near.r, relief);
 	vec3 sand = mix(vec3(0.50, 0.435, 0.325), vec3(0.64, 0.575, 0.450), mid.g * 0.6 + wide.r * 0.4);
 	sand *= 0.90 + 0.20 * near.g;
@@ -138,7 +137,7 @@ void fragment() {
 	// A cliff is one step of the grid, so its corners know nothing of its face.
 	vec3 facet = normalize(cross(dFdx(ground), dFdy(ground)));
 	facet *= sign(dot(facet, (INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz));
-	float wall = smoothstep(0.35, 0.75, 1.0 - abs(facet.y)) * smoothstep(0.04, 0.25, worn.b);
+	float wall = smoothstep(0.35, 0.75, 1.0 - abs(facet.y)) * smoothstep(0.04, 0.25, craggy);
 	n = normalize(mix(n, facet, wall * 0.85));
 	steep = max(steep, wall);
 #endif
@@ -162,7 +161,7 @@ void fragment() {
 
 #ifdef STRAND
 	// Weed and wet stone up to the height of the spray.
-	float foot = smoothstep(0.25, 0.75, worn.b) * (1.0 - smoothstep(0.0, 0.40, ground.y + rough * 0.34));
+	float foot = smoothstep(0.25, 0.75, craggy) * (1.0 - smoothstep(0.0, 0.40, ground.y + rough * 0.34));
 	shade *= mix(vec3(1.0), vec3(0.24, 0.235, 0.20), foot * max(crag, step(ground.y, -0.02)));
 	damp = max(damp, foot * crag * 0.7);
 #endif

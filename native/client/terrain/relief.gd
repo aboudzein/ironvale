@@ -34,6 +34,8 @@ var _canopy := PackedFloat32Array()
 var coast: Coastline
 # How deep each corner lies inside blocked ground, for the cliffs.
 var _bulk := PackedFloat32Array()
+# Rock the sea reaches, 1 at the edge to 0 a metre inland.
+var _crags := PackedFloat32Array()
 var _noise := FastNoiseLite.new()
 var _ridges := FastNoiseLite.new()
 
@@ -141,6 +143,17 @@ func _crest(at: Vector2, radius: Vector2, lake: bool) -> void:
 # Sand runs out level and dips under the water. Rock stands up at its very edge, with
 # deep water at the foot, and only where the map blocks the ground.
 func _shape_coast() -> void:
+	_crags.resize(heights.size())
+	# The sound opens into the ocean around the map, without a line between them.
+	for y in _grid.y + 1:
+		for x in _stride:
+			var k := x + y * _stride
+			var over := ((Vector2(x, y) - Vector2(_grid) * 0.5).abs() - Vector2(inner) * 0.5) * _cell
+			var out := maxf(over.x, over.y)
+			if out > 0.0 and (coast.reach[k] > 0.0 or heights[k] < -0.3):
+				coast.reach[k] = lerpf(maxf(coast.reach[k], 0.02), Coastline.BAND, smoothstep(0.0, 1.2, out)) if coast.reach[k] > 0.0 else Coastline.BAND
+				coast.sand[k] = 0.0
+				coast.edge.erase(k)
 	for k in heights.size():
 		var d := coast.reach[k]
 		if d <= -Coastline.BAND:
@@ -151,7 +164,8 @@ func _shape_coast() -> void:
 			var drop := maxf(-0.20 - 1.9 * d, Coastline.FLOOR)
 			heights[k] = lerpf(drop, shelf, soft) if d < Coastline.BAND else Coastline.FLOOR
 			_soil[k] = 0.0
-			_shore[k] = 1.0 - soft
+			_shore[k] = 0.0
+			_crags[k] = 1.0 - soft
 			continue
 		var inland := -d
 		var hard := (1.0 - soft) * smoothstep(0.02, 0.34, _bulk[k])
@@ -160,7 +174,7 @@ func _shape_coast() -> void:
 			var y := k / _stride
 			var crest := (0.66 + 0.95 * _crag(x, y)) * smoothstep(1.7, 0.45, inland) * hard
 			heights[k] = maxf(heights[k], _ledges(crest, _noise.get_noise_2d(x / _fine, y / _fine)))
-		_shore[k] = maxf(_shore[k], (1.0 - soft) * smoothstep(1.1, 0.0, inland))
+		_crags[k] = (1.0 - soft) * smoothstep(1.1, 0.0, inland)
 
 
 func _crag(x: int, y: int) -> float:
@@ -229,7 +243,7 @@ func worn(at: Vector2) -> float:
 	var p := Vector2i((at / _cell + _offset).round()).clamp(Vector2i.ZERO, _grid)
 	var k := p.x + p.y * _stride
 	var worn_here := maxf(_trail[k], _shore[k])
-	return maxf(worn_here, _strand(k)) if coast else worn_here
+	return maxf(worn_here, maxf(_strand(k), _crags[k])) if coast else worn_here
 
 
 ## 1 at the water's edge to 0 where the meadow begins, along sand only.
@@ -464,7 +478,7 @@ func _split(x: int, y: int, size: int, restless: PackedInt32Array, fine: PackedI
 
 ## Wheel tracks in red, trodden soil in green and shingle in blue, one texel for each
 ## corner of the grid. The shader blends them over the same triangles a full mesh had.
-## On a map with a sea, blue is wet rock and alpha is sand.
+## On a map with a sea, alpha is 0.5, more toward sand and less toward cliffs.
 func cover() -> Texture2D:
 	if coast:
 		return _coastal_cover()
@@ -496,8 +510,7 @@ func _coastal_cover() -> Texture2D:
 		bytes[slot] = int(_trail[k] * 255.0)
 		bytes[slot + 1] = int(_soil[k] * 255.0)
 		bytes[slot + 2] = int(_shore[k] * 255.0)
-		if coast.sand[k] > 0.0:
-			bytes[slot + 3] = int(_strand(k) * 255.0)
+		bytes[slot + 3] = int((0.5 + 0.5 * _strand(k) - 0.5 * _crags[k]) * 255.0)
 		slot += 4
 	return ImageTexture.create_from_image(Image.create_from_data(_stride, _grid.y + 1, false, Image.FORMAT_RGBA8, bytes))
 

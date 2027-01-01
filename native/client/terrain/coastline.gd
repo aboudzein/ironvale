@@ -214,6 +214,13 @@ func survey(heights: PackedFloat32Array) -> void:
 				if from != k:
 					far[k] = best
 					beach[k] = beach[from]
+	# The sweeps leave out the rim. It carries on what lies next to it.
+	for x in size.x:
+		for pair: Array in [[0, 1], [size.y - 1, size.y - 2]]:
+			far[x + pair[0] * size.x] = far[clampi(x, 1, size.x - 2) + pair[1] * size.x]
+	for y in size.y:
+		far[y * size.x] = far[1 + y * size.x]
+		far[size.x - 1 + y * size.x] = far[size.x - 2 + y * size.x]
 	var box := maxi(1, roundi(OPEN / step))
 	for y in size.y:
 		for x in size.x:

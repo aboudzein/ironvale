@@ -23,6 +23,7 @@ run native --script res://tests/skirmish_match_test.gd -- "$PWD/examples/maps/fo
 suites=(
   architecture
   coast
+  seascape
   skirmish_catalogs
   skirmish_air
   skirmish_sea

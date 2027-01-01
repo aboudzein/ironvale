@@ -37,12 +37,15 @@ void fragment() {
 	vec4 wide_at = texture(chart_map, (corner / 3.0 + 0.5) / chart_size);
 	float lake = near.b;
 	float away = mix(near.r, wide_at.r, smoothstep(2.0, 2.8, near.r));
+	// The charts end a little way off the map. From there the sea only gets deeper.
+	vec2 past = max(max(-point, point - region) - padding * region / cells, 0.0);
+	away += length(past) * 1.6;
 	float open = smoothstep(0.22, 0.72, wide_at.g);
 	float sand = smoothstep(0.25, 0.75, mix(near.a, wide_at.b, smoothstep(0.8, 2.7, near.r)));
-	// The authored shore ends at the edge of the world. Beyond it only the lake depth knows.
 	float pond = step(0.001, lake) * step(near.r, 0.0);
 	away = mix(away, lake * 2.2, pond);
 	sand *= 1.0 - pond;
+	lake += 2.0 * smoothstep(0.60, 1.45, lake);
 
 	vec4 broad = texture(macro, point * 0.021 + vec2(TIME * 0.0011, 0.0));
 	vec4 bank = texture(macro, point.yx * 0.057 + 0.4);
@@ -62,7 +65,9 @@ void fragment() {
 	vec2 slope = ((a.xy - 0.5) * 0.55 + (b.yx - 0.5) * 0.7 + (c.xy - 0.5) * 0.55) * wind;
 	vec2 heading = vec2(-0.86, 0.51);
 	float roll = dot(point, heading) * 1.9 - TIME * 0.62 + broad.r * 7.0 + bank.g * 2.2;
-	slope += heading * cos(roll) * 0.34 * open * smoothstep(1.5, 7.0, away);
+	// From far up the swell would turn into stripes, and the sun into glare.
+	float height = smoothstep(0.018, 0.060, fwidth(point.x) + fwidth(point.y));
+	slope += heading * cos(roll) * 0.34 * open * smoothstep(1.5, 7.0, away) * (1.0 - 0.72 * height);
 	vec3 n = normalize(vec3(-slope.x * 0.26, 1.0, -slope.y * 0.26));
 
 	vec3 eye = normalize((INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz);
@@ -153,6 +158,6 @@ void fragment() {
 	ALBEDO = mix(water * (1.0 - gloss * 0.5), vec3(0.74, 0.79, 0.78), foam * 0.86);
 	EMISSION = mirror * gloss * (1.0 - foam * 0.8);
 	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
-	ROUGHNESS = mix(0.16, 0.7, foam);
+	ROUGHNESS = mix(mix(0.16, 0.42, height), 0.7, foam);
 	SPECULAR = 0.55;
 }
