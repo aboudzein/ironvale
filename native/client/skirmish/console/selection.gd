@@ -542,7 +542,13 @@ static func _crews(c, r: Rect2) -> void:
 			_bare(h, row, "Crew free. Pick a building above.", Color("c4caca"))
 		elif i < 3:
 			var source := Rulebook.priced().filter(func(kind): return Rulebook.spec(kind).jobs.has("builders"))
-			_bare(h, row, "Another crew needs an %s" % Rulebook.name(source[0]) if not source.is_empty() else "No other crews", Sidebar.QUIET)
+			var text := "No other crews"
+			if not source.is_empty():
+				# The headquarters brings the first crew, and each Yard one more.
+				text = "Another crew needs an %s" % Rulebook.name(source[0])
+				if i == 2:
+					text = ("A third crew needs two %ss" if side.builders_total < 2 else "A third crew needs a second %s") % Rulebook.spec(source[0]).get("short", Rulebook.name(source[0]))
+			_bare(h, row, text, Sidebar.QUIET)
 
 
 static func _bare(h, r: Rect2, text: String, tint: Color) -> void:

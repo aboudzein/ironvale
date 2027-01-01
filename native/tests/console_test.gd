@@ -140,6 +140,7 @@ func _run() -> void:
 	await _alerts()
 	await _old_alerts()
 	await _producers()
+	await _crew_lines()
 	_table()
 	await _new_game()
 	await _real_match()
@@ -2016,6 +2017,18 @@ func _blueprint() -> void:
 	hud.orders.track(Vector2(-1, -1))
 	await _drawn()
 	_check(_says("Insufficient credits") and not _says("Ready to build"), "An unfunded blueprint should not claim to be ready")
+
+
+## Each line says something of its own, whoever is missing.
+func _crew_lines() -> void:
+	for total in [1, 2, 3]:
+		var g := StandIn.new("opening")
+		g.player.builders_total = total
+		g.player.builders_used = 0
+		_open(g)
+		await _drawn()
+		var lines: Array = hud.texts.map(func(item): return str(item[0])).filter(func(text): return "crew needs" in text)
+		_check(lines == [["Another crew needs an Engineering Yard", "A third crew needs two Yards"], ["A third crew needs a second Yard"], []][total - 1], "With %d crews the panel says %s" % [total, lines])
 
 
 func _producers() -> void:
