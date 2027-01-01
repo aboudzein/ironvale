@@ -389,9 +389,10 @@ func _construction() -> void:
 func _wall_and_gate() -> void:
 	var g = app.game
 	var side = g.player
-	for i in 32:
+	# One of every building stands around here by now, so look farther out as well.
+	for i in 160:
 		var axis := Vector2.from_angle(i * TAU / 32)
-		var mid := Terrain.START[0] + axis * 585 / Terrain.GROUND
+		var mid := Terrain.START[0] + axis * (585 + 90 * floori(i / 32.0)) / Terrain.GROUND
 		var start := mid - axis.orthogonal() * 208 / Terrain.GROUND
 		var end := mid + axis.orthogonal() * 208 / Terrain.GROUND
 		var slots: Array = side.wall_line(start, end)
