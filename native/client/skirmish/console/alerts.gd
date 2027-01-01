@@ -1,23 +1,35 @@
 extends RefCounted
 ## Trouble and good news, stacked at the left edge of the battlefield. Each one
-## remembers where it happened, so a click or a key takes the camera there.
+## remembers where it happened, so a click or a key takes the camera there. A
+## break-in stays on top until the intruder is out, with both ways to end it.
 const Sidebar = preload("res://client/ui/sidebar.gd")
 const Rulebook = preload("res://client/skirmish/console/rulebook.gd")
+const Hacks = preload("res://client/skirmish/console/hacks.gd")
+const Tray = preload("res://client/skirmish/console/tray.gd")
 const MOST := 5
 const LIFE := 14.0
 const FADE := 2.0
 const SLIDE := 0.25
 const FRESH := 6.0
 const ROW := Vector2(252, 38)
+const BREACH := Vector2(286, 56)
+const GAP := 6.0
+## Frames between two looks at how far an intruder is.
+const BEAT := 4
 const TOP := 66.0
 const TINTS := {
 	"attack": Color("f5775a"), "power": Color("f3a14a"), "ready": Color("93d49b"),
-	"lost": Color("f5775a"), "blocked": Color("efb84a"),
+	"lost": Color("f5775a"), "blocked": Color("efb84a"), "breach": Color("ff5c48"), "traced": Color("86cbd8"), "shut": Color("efb84a"),
 }
 var notes := []
 var _clock := 0.0
 var _count := 0
 var _last := 0
+var _beat := 0
+# Where each note is drawn. Those without room are left out.
+var _rows := []
+# Whether somebody is on defense, and if not, why nobody can be.
+var _guard := []
 
 
 ## Battle time. It stops with the game, so nothing fades behind a menu.
@@ -26,15 +38,56 @@ func tick(c) -> void:
 	notes = notes.filter(func(note):
 		if note.kind == "power":
 			return not c.side.dark.is_empty()
+		if note.kind == "traced":
+			return not c.game.find(note.id).is_empty()
 		return note.kind == "lost" or not note.id or c.game.find(note.id).get("owner") == c.side.id)
+	_beat = (_beat + 1) % BEAT
+	if _beat == 0 or _rows.is_empty():
+		_watch(c)
+	_settle(c)
 	var now := Time.get_ticks_msec()
 	if c.h.menu == "" and _last > 0:
 		advance(minf((now - _last) / 1000.0, 0.1))
 	_last = now
 	# An alert the commander is reading must not vanish under the pointer.
-	for i in notes.size() if c.h.menu == "" else 0:
-		if _place(i).has_point(c.h.pointer):
+	for i in _rows.size() if c.h.menu == "" else 0:
+		if _rows[i].has_point(c.h.pointer):
 			notes[i].at = maxf(notes[i].at, _clock - LIFE + FADE + 1.0)
+
+
+## Follow every intruder, and notice those that were there before this screen was.
+func _watch(c) -> void:
+	for b: Dictionary in c.mine:
+		if not b.get("breaches", []).is_empty() and c.game.find(b.id) and not notes.any(func(note): return note.kind == "breach" and note.id == b.id):
+			_add(c, {"type": "alert", "kind": "breach", "id": b.id, "pos": b.pos})
+	for note: Dictionary in notes.duplicate():
+		if note.kind != "breach":
+			continue
+		var b: Dictionary = c.game.find(note.id)
+		if b.get("breaches", []).is_empty():
+			notes.erase(note)
+			# Whoever pulled the plug should not forget to put it back.
+			if b and not b.on and b.ready:
+				_add(c, {"type": "alert", "kind": "shut", "id": b.id, "pos": b.pos})
+			continue
+		note.inside = Hacks.foremost(b.breaches).duplicate()
+		note.count = b.breaches.size()
+		note.text = _wording(c, note)
+		note.detail = Hacks.HARM.get(note.inside.op, Hacks.operation(note.inside.op))
+	_guard = [c.hackers().any(func(each): return each.op == "defend"), c.defenseless()] if notes.any(func(note): return note.kind == "breach") else []
+
+
+## Hand out the places from the top, as far as the tray below leaves room.
+func _settle(c) -> void:
+	_rows = []
+	var y := TOP
+	var floor_y: float = c.h.size.y - 20 - Tray.height(c)
+	for note: Dictionary in notes:
+		var size := BREACH if note.kind == "breach" else ROW
+		if y + size.y > floor_y:
+			return
+		_rows.append(Rect2(Vector2(14, y), size))
+		y += size.y + GAP
 
 
 func clock() -> float:
@@ -43,7 +96,7 @@ func clock() -> float:
 
 func advance(dt: float) -> void:
 	_clock += dt
-	notes = notes.filter(func(note): return age(note) < LIFE)
+	notes = notes.filter(func(note): return note.kind == "breach" or age(note) < LIFE)
 
 
 func age(note: Dictionary) -> float:
@@ -59,11 +112,14 @@ func hear(c, events: Array) -> void:
 	# A dead unit is gone by now, but the event of its death still has its kind.
 	var fallen := {}
 	var reported := {}
+	var found := ""
 	for event: Dictionary in events:
 		if event.type == "alert" and event.kind == "lost":
 			reported[event.get("id", 0)] = true
 		if event.type in ["destroy", "collapse", "truck_lost"]:
 			fallen[event.get("id", 0)] = event.get("kind", "truck")
+		if event.type == "hack" and event.state == "cut" and event.get("side", c.side.id) == c.side.id:
+			found = Hacks.callsign(c, event.id)
 	for event: Dictionary in events:
 		# Nearby losses share one warning in the simulation. Each fallen
 		# building still needs its own button to rebuild that particular site.
@@ -74,14 +130,32 @@ func hear(c, events: Array) -> void:
 		var id: int = event.get("id", 0)
 		if fallen.has(id):
 			event = event.merged({"what": fallen[id]})
-		notes = notes.filter(func(note): return note.kind != event.kind or note.id != id or id == 0)
-		_count += 1
-		notes.push_front({
-			"key": "alert/%d" % _count, "kind": event.kind, "id": id, "pos": event.pos, "at": _clock,
-			"tint": TINTS.get(event.kind, TINTS.blocked), "text": _wording(c, event), "detail": _detail(c, event),
-		})
-	if notes.size() > MOST:
-		notes.resize(MOST)
+		if event.kind == "traced":
+			event = event.merged({"sign": found})
+		if event.kind == "breach" and c.game.find(id).get("breaches", []).is_empty():
+			continue
+		_add(c, event)
+	_watch(c)
+	_settle(c)
+
+
+func _add(c, event: Dictionary) -> void:
+	var id: int = event.get("id", 0)
+	notes = notes.filter(func(note): return note.kind != event.kind or note.id != id or id == 0)
+	_count += 1
+	var note := {
+		"key": "alert/%d" % _count, "kind": event.kind, "id": id, "pos": event.pos, "at": _clock,
+		"tint": TINTS.get(event.kind, TINTS.blocked), "text": _wording(c, event), "detail": _detail(c, event),
+	}
+	# Break-ins stand above everything that only happened.
+	var urgent := notes.filter(func(other): return other.kind == "breach").size()
+	if event.kind == "breach":
+		note.merge({"inside": Hacks.foremost(c.game.find(id).breaches).duplicate(), "count": 1})
+		notes.push_front(note)
+		return
+	notes.insert(urgent, note)
+	if notes.size() > MOST + urgent:
+		notes.resize(MOST + urgent)
 
 
 ## Buildings that fell are gone from the lists, but their ruins still know.
@@ -105,6 +179,12 @@ static func _wording(c, event: Dictionary) -> String:
 		"ready": return "%s ready" % (title if title else "Work")
 		"lost": return "%s lost" % (title if title else "Unit")
 		"blocked": return "%s is waiting" % (title if title else "Work")
+		"breach": return "Break-in at %s" % title if event.get("count", 1) < 2 else "%d hackers in %s" % [event.count, title]
+		"shut": return "%s is off" % title
+		"traced":
+			if thing.get("owner") == c.side.id:
+				return "%s was traced" % event.sign if event.get("sign", "") != "" else "We were traced"
+			return "%s found" % title
 	return title if title else str(event.kind).capitalize()
 
 
@@ -123,6 +203,9 @@ static func _detail(c, event: Dictionary) -> String:
 			if thing.get("level", 1) > 1 and thing.has("stats"):
 				return "Now at level %d" % thing.level
 			return "Construction finished" if thing.has("stats") else "Waiting for orders"
+		"shut": return "The intruders are out"
+		"traced":
+			return "They know this %s now" % Rulebook.name(thing.kind) if thing.get("owner") == c.side.id else "A hacker sat here. Click to go there."
 	return ""
 
 
@@ -130,10 +213,6 @@ static func _detail(c, event: Dictionary) -> String:
 ## Yard counts in a power cut too, or a lost plant could never come back.
 static func _yard(c) -> bool:
 	return c.mine.any(func(b: Dictionary) -> bool: return b.ready and b.id != c.side.hq and b.stats.has("builders"))
-
-
-static func _place(i: int) -> Rect2:
-	return Rect2(14, TOP + i * (ROW.y + 6), ROW.x, ROW.y)
 
 
 ## Where each alert leads, for clicks and keys.
@@ -150,28 +229,36 @@ func face(c) -> Array:
 		var old := age(note)
 		var left := LIFE - old
 		var moving := old if old < SLIDE else (ceilf(left * 20) if left < FADE else 0.0)
+		if note.kind == "breach":
+			list.append([note.key, old if old < SLIDE else 0.0, note.text, note.detail, note.inside.hash(), _guard])
+			continue
 		var ruin := _ruin(c, note)
 		list.append([note.key, moving, ruin.get("id", 0), ruin and c.side.credits >= Rulebook.structures.price(ruin.kind)])
-	return list
+	return list + _rows
 
 
 func draw(c) -> void:
 	var h = c.h
 	if h.menu != "":
 		return
-	for i in notes.size():
+	for i in mini(_rows.size(), notes.size()):
 		var note: Dictionary = notes[i]
-		var left := LIFE - age(note)
+		var left := LIFE - age(note) if note.kind != "breach" else LIFE
 		var ruin := _ruin(c, note)
 		if note.kind == "lost":
 			note.detail = "Can be rebuilt" if ruin else "Destroyed"
-		var r := _place(i)
+		var r: Rect2 = _rows[i]
 		var hover: bool = r.has_point(h.pointer)
 		# The row slides in, but it can be clicked where it will stop.
 		var slide := 1.0 - ease(clampf(age(note) / SLIDE, 0, 1), 0.3)
 		var alpha := clampf(left / FADE, 0, 1) * (1.0 - slide)
 		_row(h, Rect2(r.position - Vector2(slide * 60, 0), r.size), note, alpha, hover, i == 0)
 		h.area(r, note.key)
+		if note.kind == "breach":
+			_countdown(h, Rect2(r.position - Vector2(slide * 60, 0), r.size), note, alpha)
+			_answers(c, Rect2(r.end.x + 5, r.position.y, 104, r.size.y), note)
+		elif note.kind == "shut":
+			h.button("shut/%d" % note.id, Rect2(r.end.x + 5, r.position.y, 104, ROW.y), "SWITCH ON", false, 15)
 		if not ruin.is_empty():
 			var again := Rect2(r.end.x + 5, r.position.y, 82, ROW.y)
 			h.button("rebuild/%d" % ruin.id, again, "")
@@ -209,8 +296,44 @@ static func _row(h, r: Rect2, note: Dictionary, alpha: float, hover: bool, newes
 		h.keycap(Rect2(r.end.x-36, r.position.y+5, 31, 14), "BKSP", hover)
 
 
+## How long until it happens: first that they are inside, then that they are found.
+static func _countdown(h, r: Rect2, note: Dictionary, alpha: float) -> void:
+	var inside: bool = note.inside.op != ""
+	var tint: Color = h.GREEN if inside else note.tint
+	var text := Hacks.countdown(note.inside)
+	var w := Sidebar.span(text, 13)
+	h.label(text, r.position.x, r.position.y+45, 13, Color(h.WHITE, alpha), r.size.x-9, Sidebar.RIGHT)
+	h.meter(Rect2(r.position.x+48, r.position.y+44, r.size.x-66-w, 3), note.inside.trace if inside else note.inside.work, Color(tint, alpha))
+
+
+func _answers(c, r: Rect2, note: Dictionary) -> void:
+	var h = c.h
+	var high := (r.size.y - 4) * 0.5
+	var fixed: bool = note.id == c.side.hq
+	var off := Rect2(r.position, Vector2(r.size.x, high))
+	h.button("shut/%d" % note.id, off, "SWITCH OFF", false, 15, fixed)
+	c.zone(off, "shut")
+	var guard := Rect2(r.position + Vector2(0, high + 4), Vector2(r.size.x, high))
+	c.zone(guard, "defend")
+	if _guard.is_empty() or _guard[0]:
+		h.box(guard, Color("1c2d22"), Color("6fa581"), 3)
+		h.area(guard, "block")
+		h.label("DEFENDING", guard.position.x, guard.get_center().y-1, 15, h.GREEN, guard.size.x, Sidebar.CENTER)
+		return
+	# Without a free hacker the key still goes through, so that it can say why.
+	h.button("defend", guard, "")
+	h.label("DEFEND", guard.position.x, guard.get_center().y-1, 15, h.WHITE if _guard[1] == "" else Sidebar.QUIET, guard.size.x, Sidebar.CENTER)
+
+
 static func _glyph(h, kind: String, at: Vector2, tint: Color) -> void:
 	match kind:
+		"breach":
+			Hacks.prompt(h, at, tint)
+		"traced":
+			Hacks.glyph(h, "takeover", at, tint, 1.2)
+		"shut":
+			h.draw_arc(at + Vector2(0,1), 7, -PI * 0.5 + 0.7, PI * 1.5 - 0.7, 18, tint, 2.0, true)
+			h.line(at - Vector2(0,8), at, tint, 2.0)
 		"attack":
 			h.draw_arc(at, 7.5, 0, TAU, 24, tint, 1.8, true)
 			for d in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:

@@ -7,10 +7,6 @@ const Soldiers = preload("res://game/catalogs/units.gd")
 const RATE := 30.0
 const HEALTH := {"city": 1600, "military": 4000, "defense": 2000}
 const BUILDINGS := {
-	"freight": {"name": "Freight Terminal", "tab": "city", "order": 60, "price": 800, "power": 10, "radius": 92.0, "sight": 450.0,
-		"class": "city", "needs": ["radar"], "text": "Trades alloy and credits by road.",
-		"adds": ["Trades 10 alloy for 120 credits", "A second truck", "Trades for 140 credits both ways"], "facts": [["TRUCKS", "trucks"], ["PAYS", "pays"]],
-		"jobs": {"trade": {"trucks": [1, 2, 2], "pays": [120, 120, 140]}}},
 	"rig": {"name": "Offshore Rig", "tab": "city", "order": 70, "price": 1200, "power": 10, "radius": 80.0, "sight": 450.0,
 		"class": "city", "needs": ["shipyard"], "text": "Earns from a deposit under the sea without a truck.",
 		"adds": ["400 credits a minute", "520 credits a minute", "660 credits a minute"], "facts": [["INCOME", "income"]],
@@ -19,14 +15,6 @@ const BUILDINGS := {
 		"class": "city", "needs": ["lab"], "text": "Powers a huge base. Deals 1,500 damage around it when it is destroyed.",
 		"adds": ["400 power", "550 power", "700 power"], "facts": [["POWER", "power"], ["BLAST", "blast"]],
 		"jobs": {"power": {"power": [-400, -550, -700], "blast": 1500}}},
-	"bureau": {"name": "Signals Bureau", "tab": "military", "order": 40, "price": 1200, "power": 30, "radius": 84.0, "sight": 450.0,
-		"class": "military", "needs": ["radar"], "text": "Sends hackers to investigate, steal, black out and take over.",
-		"adds": ["Two seats", "Three seats", "Four seats"], "facts": [["SEATS", "seats"], ["REACH", "reach"]],
-		"jobs": {"produce": {"units": ["operator"], "lines": 1}, "hack": {"seats": [2, 3, 4], "reach": 2400}}},
-	"lab": {"name": "Research Lab", "tab": "military", "order": 50, "price": 2200, "power": 40, "radius": 96.0, "sight": 450.0,
-		"class": "military", "needs": ["radar", "factory"], "text": "Develops upgrades for the whole army and opens the third tier.",
-		"adds": ["Deep Mining or Composite Armor", "Autoloaders or Ghost Protocols", "Hardened Grid or Long Barrels"], "facts": [["PROJECTS", "projects"]],
-		"jobs": {"research": {"projects": [1, 2, 3]}}},
 	"airfield": {"name": "Airfield", "tab": "military", "order": 60, "price": 1400, "power": 35, "radius": 117.0, "sight": 450.0,
 		"class": "military", "needs": ["radar", "factory"], "text": "Flies drones, jets and gunships.",
 		"adds": ["Two pads", "Four pads and Gunships", "Six pads"], "facts": [["PADS", "pads"]],
@@ -47,9 +35,6 @@ const BUILDINGS := {
 		"class": "military", "needs": ["lab"], "text": "Makes everything in a circle untouchable for a moment.",
 		"adds": ["12 seconds", "15 seconds", "18 seconds"], "facts": [["SECONDS", "lasts"], ["RANGE", "range"]],
 		"jobs": {"bastion": {"lasts": [12, 15, 18], "range": 350}}},
-	"veil": {"name": "Veil Tower", "tab": "defense", "order": 110, "price": 800, "power": 25, "radius": 60.0, "sight": 450.0,
-		"class": "defense", "needs": ["radar"], "text": "Hides an area from radar, satellites and hackers.",
-		"adds": ["450 radius", "550 radius", "650 radius"], "facts": [["RADIUS", "range"]], "jobs": {"veil": {"range": [450, 550, 650]}}},
 	"flak": {"name": "Flak Battery", "tab": "defense", "order": 120, "price": 400, "power": 10, "radius": 62.0, "sight": 450.0,
 		"class": "defense", "needs": ["barracks"], "text": "Breaks up groups of aircraft nearby.",
 		"adds": ["350 range", "Fires a third faster", "420 range"], "facts": [["DAMAGE", "damage"], ["RANGE", "range"]],
@@ -69,7 +54,6 @@ const BUILDINGS := {
 }
 const UNITS := {
 	"flaktrack": ["Flak Track", "factory", 2, 25, 400, 5, 2, 220, 170, 320, 30, 0.6, "light", "flak", [], "Covers a column from the air."],
-	"operator": ["Field Operator", "bureau", 1, 10, 400, 0, 1, 80, 95, 700, 0, 0.0, "soldier", "", [], "Hacks far from home."],
 	"drone": ["Recon Drone", "airfield", 1, 10, 250, 2, 0, 60, 260, 0, 0, 0.0, "air", "", [], "Watches a place."],
 	"jet": ["Strike Jet", "airfield", 1, 20, 900, 8, 1, 240, 620, 60, 600, 12.0, "air", "siege", [], "One heavy pass on a building."],
 	"gunship": ["Gunship", "airfield", 2, 30, 1100, 10, 2, 420, 320, 260, 40, 0.6, "air", "rocket", [], "Stays over a fight."],
@@ -128,7 +112,7 @@ class Units extends Book:
 		return spec(id).price / RATE
 
 
-## `complete` adds every building planned after 0.11, which makes 32.
+## `complete` adds every building planned after 0.12, which makes 32.
 static func structures(complete := false) -> Structures:
 	var book := Structures.new()
 	for id in Buildings.ids():

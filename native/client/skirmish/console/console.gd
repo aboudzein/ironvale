@@ -11,14 +11,19 @@ extends RefCounted
 ##   console.card(slot)       key for a number key, slot 0 to 8
 ##   console.producer(kind)   id of the next producer to select, 0 if there is none
 ##   console.place_of(key)    where an alert, a site or the rival HQ lies, or (-1, -1)
+##   console.hacker()         the hacker that gets the next operation, or {}. Once it has
+##                            one, this is the next free one in the same Bureau
+##   console.spare()          the next hacker with nothing to do, or {}
+##   console.refusal(op)      why an operation can't start now, or ""
 ##
 ## What the console reads from `orders.view`:
 ##   sites      ids of selected structures, of either side
 ##   army       ids of selected units, Vanguard included
 ##   placing    the kind being placed, or ""
 ##   targeting, planning, rallying    as in the wave modes
-##   aim        "" or the special order waiting for a click: guard, enter, mend, capture
-##   site_issue why the site under the pointer is refused, or ""
+##   aim        "" or the order waiting for a click: guard, enter, mend, capture, hack
+##   hack       {"hacker", "op"} while aim is hack
+##   site_issue why the site or the target under the pointer is refused, or ""
 ##
 ## Region key          Letter     What it should do
 ## ------------------  ---------  ----------------------------------------------------
@@ -30,7 +35,8 @@ extends RefCounted
 ## build/<kind>        1 to 9     Arm the card for placing. Pressing it again disarms it.
 ##                                Locked cards keep this key, so say what is missing.
 ##                                `wall` is placed by dragging.
-## train/<unit>        1 to 9     player.train(selected producer, unit)
+## train/<unit>        1 to 9     player.train(selected producer, unit). In a Bureau
+##                                only 9, because the operations have the others
 ## cancel_job                     player.untrain(selected producer)
 ## works               B          Select console.producer() and move the camera there
 ## producer/<kind>                The same with console.producer(kind). When that
@@ -50,6 +56,25 @@ extends RefCounted
 ## enter               J          Set view.aim, then player.enter(squads, clicked Bunker)
 ## mend                K          Set view.aim, then player.mend(engineers, clicked target)
 ## capture             Y          Set view.aim, then player.capture(engineers, clicked target)
+## recruit/<bureau>               player.recruit(bureau)
+## hacker/<id>                    * Take this hacker in hand. act() returns false if its
+##                                Bureau or operator isn't selected. Then select that,
+##                                without moving the camera
+## op/<operation>      1 to 7     Arm the operation for console.hacker(): view.aim is
+##                                "hack" and view.hack says who and what. Pressing it
+##                                again disarms it. defend needs no target and starts at
+##                                once. Dark ones keep this key, and refusal(op) is why
+## unhack/<hacker>     8          player.unhack(hacker)
+## dismiss/<hacker>               * The first press only asks, and act() returns true.
+##                                On the second it returns false: player.dismiss(hacker)
+## research/<project>  1 to 6     player.research(selected Lab, project)
+## abandon                        player.abandon(selected Lab)
+## trade/<mode>        1 to 4     player.trade(selected Terminal, mode)
+## shut/<building>                player.switch(building), from an alert
+## defend                         player.hack(console.spare().id, "defend", 0). Without one
+##                                say why, as console.defenseless() has it
+## incoming                       Move the camera to console.place_of("incoming"), where
+##                                the announced attack is going
 ## site/<id>                      Select that site and move the camera there
 ## alert/<n>                      Move the camera to hud.marker_positions[key]
 ## alert               Backspace  The same for the newest alert. No region carries this key
@@ -82,6 +107,10 @@ const Stack = preload("res://client/skirmish/console/stack.gd")
 const Board = preload("res://client/skirmish/console/board.gd")
 const Lines = preload("res://client/skirmish/console/lines.gd")
 const Alerts = preload("res://client/skirmish/console/alerts.gd")
+const Hacks = preload("res://client/skirmish/console/hacks.gd")
+const Lab = preload("res://client/skirmish/console/lab.gd")
+const Freight = preload("res://client/skirmish/console/freight.gd")
+const Tray = preload("res://client/skirmish/console/tray.gd")
 const Tips = preload("res://client/skirmish/console/tips.gd")
 const Pages = preload("res://client/skirmish/console/pages.gd")
 const NOWHERE := Vector2(-1, -1)
@@ -92,7 +121,7 @@ const TURNS := ["build", "built", "upgrade", "sell", "collapse", "taken", "power
 const QUIET := {
 	"enabled": false, "reserve": 0, "alloy": 0, "priority": "city", "reason": "", "last": "", "plans": 0, "rally": NOWHERE,
 	"targets": {}, "active": {}, "queued": {}, "levels": {}, "rebuild": false, "repair": false, "replace": false,
-	"fill": false, "retreat": 0, "cuts": [],
+	"fill": false, "retreat": 0, "cuts": [], "notes": {}, "hackers": 0, "watch": false, "guard": false, "strike": false, "siphon": 0, "stock": [0, 0], "projects": [],
 }
 
 var h
@@ -123,8 +152,17 @@ var hostiles := []
 var outlying := []
 var _missing := {}
 var _brief := {}
-# The producer whose units were put away to browse the build cards.
+# What had its own controls put away to browse the build cards.
 var _aside := 0
+# The hacker in hand, with what it was doing when it was picked.
+var _picked := []
+# The hacker whose dismissal waits for a second press.
+var _parting := 0
+## The last trips of each Terminal, and lines about connections that just ended.
+var trips := {}
+var farewells := []
+var _refusals := {}
+var _reports := {}
 # Counted from events until the simulation keeps its own tally.
 var _tolls := {}
 
@@ -184,9 +222,10 @@ func look() -> void:
 			b = game.scouted.get(id, {})
 		if not b.is_empty():
 			picked.append(b)
-	if building().get("id", 0) != _aside:
+	if _in_hand() != _aside:
 		_aside = 0
 	_missing.clear()
+	_refusals.clear()
 
 
 ## Which of the enemy's units can be made out, and which are only an echo.
@@ -211,6 +250,11 @@ func aside() -> int:
 	return _aside
 
 
+## The hacker whose dismissal has been asked for once.
+func parting() -> int:
+	return _parting
+
+
 ## The one building in hand, or {}.
 func building() -> Dictionary:
 	return picked[0] if picked.size() == 1 else {}
@@ -220,12 +264,115 @@ func squad() -> Array:
 	return army.filter(func(u: Dictionary) -> bool: return chosen.has(u.id)) if not chosen.is_empty() else []
 
 
-## The producer whose units fill the deck, or {} while the cards are on show.
+## The building whose own controls fill the deck, or {} while the cards are on show.
 func line() -> Dictionary:
 	var b := building()
 	if b.is_empty() or b.owner != side.id or not b.ready or b.id == _aside or h.view.placing != "":
 		return {}
-	return b if not Rulebook.trained(b.kind).is_empty() else {}
+	return b if Rulebook.desk(b.kind) != "" else {}
+
+
+## What fills the deck: "hack", "research", "trade", "produce", or "" for the cards.
+## Field Operators have the same controls as a Bureau.
+func desk() -> String:
+	var b := line()
+	if not b.is_empty():
+		return Rulebook.desk(b.kind)
+	if h.view.placing != "" or _aside != 0:
+		return ""
+	return "hack" if not operators().is_empty() else ""
+
+
+func _in_hand() -> int:
+	var b := building()
+	if not b.is_empty():
+		return b.id
+	return operators().front().id if not operators().is_empty() else 0
+
+
+# --- Hackers ---------------------------------------------------------------------
+
+func hackers() -> Array:
+	var list: Variant = side.get("hackers")
+	return list if list else []
+
+
+## The selected units, if every one of them can hack.
+func operators() -> Array:
+	if h.view.army.is_empty() or h.view.army.size() > Hacks.MOST:
+		return []
+	var units := squad()
+	return units if units.all(func(u): return "hack" in Rulebook.units.spec(u.kind).get("can", [])) else []
+
+
+## The hackers of whatever is in hand.
+func seated() -> Array:
+	var b := building()
+	if not b.is_empty():
+		return hackers().filter(func(each): return each.seat == b.id)
+	var ids := operators().map(func(u): return u.id)
+	return hackers().filter(func(each): return each.unit in ids) if not ids.is_empty() else []
+
+
+## Whoever gets the next operation. The one that was picked stays in hand until it
+## has something new to do. After that, and before, it is the first free one.
+func hacker() -> Dictionary:
+	var here := seated()
+	for each: Dictionary in here:
+		if _picked == [each.id, each.op, each.target]:
+			return each
+	for each: Dictionary in here:
+		if each.op == "" and each.state == "idle":
+			return each
+	return here.front() if not here.is_empty() else {}
+
+
+func spare() -> Dictionary:
+	for each: Dictionary in hackers():
+		if each.op == "" and each.state == "idle" and manned(each):
+			return each
+	return {}
+
+
+## Whether a hacker has power at its desk, or stands still on the field.
+func manned(each: Dictionary) -> bool:
+	var place: Dictionary = game.find(each.seat if each.seat else each.unit)
+	return place.get("working", false) if each.seat else not place.is_empty() and not place.moving and not place.inside
+
+
+## Why nobody can be put on defense, or "".
+func defenseless() -> String:
+	if not spare().is_empty():
+		return ""
+	var bureaus := mine.filter(func(b): return b.ready and b.jobs.has("hack"))
+	if hackers().is_empty():
+		return "Build a Signals Bureau and hire a hacker" if bureaus.is_empty() else "Hire a hacker at the Signals Bureau"
+	if not bureaus.is_empty() and bureaus.all(func(b): return not b.working):
+		return "The Signals Bureau has no power"
+	return "Every hacker is busy"
+
+
+## Why the hacker in hand can't start an operation, or "". Without a target the
+## question is whether any building it knows would do.
+func refusal(op: String) -> String:
+	if not _refusals.has(op):
+		_refusals[op] = Hacks.refusal(self, hacker(), op)
+	return _refusals[op]
+
+
+## What investigators are reading, by hacker.
+func readings() -> Dictionary:
+	return _reports
+
+
+## Ask the investigators again.
+func read() -> void:
+	_reports = {}
+	for each: Dictionary in hackers():
+		if each.op == "investigate" and each.state == "connected":
+			var found: Dictionary = side.reading(each.id)
+			if not found.is_empty():
+				_reports[each.id] = found
 
 
 func truck(refinery: int) -> Dictionary:
@@ -274,6 +421,10 @@ func place_of(key: String) -> Vector2:
 			return game.find(key.get_slice("/", 1).to_int()).get("pos", NOWHERE)
 		"rival":
 			return game.find(game.rival.hq).get("pos", NOWHERE)
+		"incoming":
+			for found: Dictionary in _reports.values():
+				if not found.attack.is_empty():
+					return found.attack.pos
 	return NOWHERE
 
 
@@ -297,14 +448,18 @@ func cards() -> Array:
 	return Rulebook.cards(tab).slice(from, from + per_page())
 
 
-## What a number key presses: a unit while a producer is open, else a card.
+## What a number key presses: a control of whatever is in hand, else a card.
 func card(slot: int) -> String:
 	# Selection and a number key may arrive between two draws.
 	look()
-	var b := line()
-	if not b.is_empty():
-		var units := Rulebook.trained(b.kind)
-		return "train/" + units[slot] if slot < units.size() else ""
+	var keys := []
+	match desk():
+		"hack": keys = Hacks.keys(self)
+		"research": keys = Lab.keys(line())
+		"trade": keys = Freight.keys()
+		"produce": keys = Rulebook.trained(line().kind).map(func(unit): return "train/" + unit)
+	if desk() != "":
+		return keys[slot] if slot < keys.size() else ""
 	var shown := cards()
 	if slot >= mini(KEYS, shown.size()):
 		return ""
@@ -316,7 +471,7 @@ func card(slot: int) -> String:
 func open(which: String, page := 0) -> void:
 	tab = which
 	leaf[tab] = clampi(page, 0, pages(tab) - 1)
-	_aside = building().get("id", 0)
+	_aside = _in_hand()
 
 
 ## Turn to the tab and page that hold a card. A word that is no building leads
@@ -344,9 +499,21 @@ func turn(step: int) -> void:
 func act(key: String) -> bool:
 	# Whatever the key does, the answer should be on the screen in the next frame.
 	stack.answer()
+	var what := key.get_slice("/", 0)
+	var id := key.get_slice("/", 1).to_int()
+	var parting := _parting
+	_parting = 0
 	# Asking for a producer again brings its units back from behind the cards.
-	if key.get_slice("/", 0) in ["works", "producer", "site"]:
+	if what in ["works", "producer", "site", "hacker"]:
 		_aside = 0
+	if what == "hacker":
+		for each: Dictionary in hackers():
+			if each.id == id:
+				_picked = [id, each.op, each.target]
+		return seated().any(func(each): return each.id == id)
+	if what == "dismiss":
+		_parting = id if parting != id else 0
+		return parting != id
 	if key in Rulebook.TABS:
 		open(key, leaf[key])
 	elif key.begins_with("page/"):
@@ -364,6 +531,10 @@ func hear(events: Array) -> void:
 	for event: Dictionary in events:
 		if event.type in TURNS and event.get("side", side.id) == side.id:
 			stack.stir()
+		if event.type == "hack" and event.get("side", side.id) == side.id:
+			Tray.hear(self, event)
+		elif event.type == "trade" and event.get("side", side.id) == side.id:
+			Freight.hear(self, event)
 		if event.type in ["destroy", "collapse", "truck_lost"] and event.has("side"):
 			if not _tolls.has(event.side):
 				_tolls[event.side] = {}
@@ -407,7 +578,11 @@ func still(key: String) -> String:
 		"site": there = _ours(id)
 		"rebuild": there = game.ruins.any(func(ruin): return ruin.id == id)
 		"alert": there = alerts.notes.any(func(note): return note.key == key)
-		"train", "cancel_job", "upgrade", "sell", "switch", "repair", "halt", "rally", "leave": there = h.view.sites.any(_ours)
+		"train", "cancel_job", "upgrade", "sell", "switch", "repair", "halt", "rally", "leave", "research", "abandon", "trade": there = h.view.sites.any(_ours)
+		"op": there = not seated().is_empty()
+		"hacker", "unhack", "dismiss": there = hackers().any(func(each): return each.id == id)
+		"recruit", "shut": there = _ours(id)
+		"incoming": there = not _reports.is_empty()
 		"refit", "hold", "guard", "enter", "mend", "capture": there = h.view.army.any(_ours)
 	return key if there else "block"
 
@@ -421,6 +596,7 @@ func _ours(id: int) -> bool:
 ## Once a frame, from the hud's own draw. The stack draws the parts that are due.
 ## Only a page is drawn on the hud itself, over all of them.
 func draw() -> void:
+	Tray.tick(self)
 	alerts.tick(self)
 	stack.present()
 	if h.menu != "":
@@ -440,25 +616,34 @@ func _given(at: Dictionary) -> int:
 
 
 func deck(at: Dictionary) -> void:
-	if line().is_empty():
+	if desk() == "":
 		Cards.draw(self, at.deck, at.cell, at.rows - _given(at))
 
 
 func deck_face(at: Dictionary) -> Array:
-	return [line().get("id", 0), _given(at), Cards.face(self)]
+	return [desk(), _given(at), Cards.face(self)]
 
 
 func clocks(at: Dictionary) -> void:
-	if line().is_empty():
+	if desk() == "":
 		Cards.clocks(self, at.deck, at.cell)
 
 
-## The units of a producer in hand, or the tab at work below its cards.
+## The controls of what is in hand, or the tab at work below its cards.
 func bench(at: Dictionary) -> void:
-	var b := line()
-	if not b.is_empty():
-		Lines.draw(self, at.deck, b)
-		return
+	match desk():
+		"hack":
+			Hacks.draw(self, at.deck)
+			return
+		"research":
+			Lab.draw(self, at.deck, line())
+			return
+		"trade":
+			Freight.draw(self, at.deck, line())
+			return
+		"produce":
+			Lines.draw(self, at.deck, line())
+			return
 	var given := _given(at)
 	if given > 0:
 		var height: float = given * (at.cell.y + Layout.GAP) - Layout.GAP
@@ -466,9 +651,11 @@ func bench(at: Dictionary) -> void:
 
 
 func bench_face(at: Dictionary) -> Array:
-	var b := line()
-	if not b.is_empty():
-		return [b.id, Lines.face(self, b)]
+	match desk():
+		"hack": return Hacks.face(self)
+		"research": return Lab.face(self, line())
+		"trade": return Freight.face(self, line())
+		"produce": return [line().id, Lines.face(self, line())]
 	return [_given(at), tab, Board.face(self, tab)]
 
 

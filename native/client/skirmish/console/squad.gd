@@ -6,6 +6,7 @@ const Rulebook = preload("res://client/skirmish/console/rulebook.gd")
 const Bezel = preload("res://client/skirmish/console/bezel.gd")
 const Cards = preload("res://client/skirmish/console/cards.gd")
 const Keys = preload("res://client/skirmish/console/keys.gd")
+const Hacks = preload("res://client/skirmish/console/hacks.gd")
 ## What a unit can do, as its rules file names it, and the order that asks for it.
 const SPECIAL := {"garrison": "enter", "mend": "mend", "capture": "capture"}
 const WORDS := {"hold": "HOLD", "guard": "GUARD", "enter": "ENTER", "mend": "MEND", "capture": "CAPTURE"}
@@ -62,6 +63,10 @@ static func doing(c, u: Dictionary) -> Array:
 		return ["Pulling back for repairs", h.GOLD]
 	if u.mending:
 		return ["Being repaired", h.GREEN]
+	for each: Dictionary in c.hackers():
+		if each.unit == u.id and each.op != "":
+			var now := Hacks.status(c, each)
+			return ["Breaking into " + now.where, h.CYAN] if each.state == "breaking" else ["%s. Stay here." % now.title.capitalize(), now.tint]
 	var target: Dictionary = c.game.find(u.order.get("target", 0))
 	var goal := " " + Rulebook.name(target.kind) if target.has("kind") else ""
 	match u.order.type:
@@ -128,7 +133,7 @@ static func _traits(c, r: Rect2, u: Dictionary) -> void:
 	var h = c.h
 	var spec: Dictionary = Rulebook.units.spec(u.kind)
 	var now: Dictionary = Rulebook.units.stats(u.kind, u.level)
-	var facts := [["DMG", now.damage], ["RNG", roundi(now.range)], ["SPD", roundi(now.speed)]].filter(func(fact): return fact[1] > 0)
+	var facts := [["DMG", now.damage], ["RNG", roundi(now.range)], ["SPD", roundi(now.speed)], ["REACH", roundi(spec.get("hack_reach", 0))]].filter(func(fact): return fact[1] > 0)
 	var w := r.size.x / maxi(1, facts.size())
 	for i in facts.size():
 		var x := r.position.x + i * w
@@ -146,6 +151,11 @@ static func _gains(c, r: Rect2, u: Dictionary) -> void:
 	var y := r.get_center().y
 	for key in ["damage", "range", "speed"]:
 		if now[key] <= 0:
+			if key != "range" or now.get("hack_reach", 0) <= 0:
+				continue
+			Sidebar.caption(h, "HACKS WITHIN", r.position.x, y, h.MUTED, -1, Sidebar.LEFT, 12)
+			Sidebar.figure(h, str(roundi(now.hack_reach)), r.end.x, y-0.5, 16, h.WHITE)
+			y += r.size.y
 			continue
 		Sidebar.caption(h, key.to_upper(), r.position.x, y, h.MUTED, -1, Sidebar.LEFT, 12)
 		var by := roundi(next[key]) - roundi(now[key])

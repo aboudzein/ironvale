@@ -6,6 +6,10 @@ const Terrain = preload("res://game/terrain.gd")
 const Rulebook = preload("res://client/skirmish/console/rulebook.gd")
 const Cards = preload("res://client/skirmish/console/cards.gd")
 const Standing = preload("res://client/skirmish/console/standing.gd")
+const Hacks = preload("res://client/skirmish/console/hacks.gd")
+const Freight = preload("res://client/skirmish/console/freight.gd")
+## Credits that changed hands since the start, as `side.flows` counts them.
+const FLOWS := [["siphoned", "SIPHONED", "Taken by your hackers", 1], ["stolen", "STOLEN", "Lost to theirs", -1], ["sold", "ALLOY SOLD", "By freight", 1], ["bought", "ALLOY BOUGHT", "By freight", -1]]
 const MARGIN := 24.0
 
 
@@ -90,9 +94,17 @@ static func _income(c, r: Rect2) -> void:
 		if count > 0:
 			rows.append([sum, Rulebook.name(kind).to_upper(), "%d site%s" % [count, "" if count == 1 else "s"]])
 	rows.sort_custom(func(a, b): return a[0] > b[0])
-	var step := minf(body.size.y / (rows.size() + 1.0), 32)
+	var flows: Dictionary = c.side.get("flows") if c.side.get("flows") else {}
+	var moved := FLOWS.filter(func(flow): return flows.get(flow[0], 0) > 0)
+	var step := minf(body.size.y / (rows.size() + moved.size() + 1.0), 32)
 	for i in rows.size():
 		_row(h, Rect2(body.position + Vector2(0, i * step), Vector2(body.size.x, step)), i, rows[i][1], rows[i][2], Sidebar.grouped(rows[i][0]), h.GOLD if rows[i][0] > 0 else Sidebar.QUIET)
+	# These are sums, not rates, and a brighter rule sets them apart.
+	for i in moved.size():
+		var row := Rect2(body.position + Vector2(0, (rows.size() + i) * step), Vector2(body.size.x, step))
+		_row(h, row, 1, moved[i][1], moved[i][2] + ", so far", Sidebar.signed(flows[moved[i][0]] * moved[i][3]), h.GREEN if moved[i][3] > 0 else h.RED)
+		if i == 0:
+			h.draw_rect(Rect2(row.position, Vector2(row.size.x, 1)), h.EDGE)
 	var last := Rect2(body.position.x, body.end.y - step, body.size.x, step)
 	h.draw_rect(Rect2(last.position, Vector2(last.size.x, last.size.y)).grow(-1), Color("1b2326"))
 	_row(h, last, 0, "LAST MINUTE", "Taxes and deliveries", Sidebar.signed(c.side.per_minute), h.GREEN)
@@ -122,9 +134,13 @@ static func _trucks(c, r: Rect2) -> void:
 		var home: Dictionary = c.game.find(t.home)
 		var ratio: float = float(t.hp) / maxf(1, t.max_hp)
 		Sidebar.truck(h, Vector2(row.position.x+24, y), h.RED if stuck or ratio < 0.33 else h.WHITE)
-		h.label(words.get(state, state.to_upper()), row.position.x+42, y, 15, h.RED if stuck else h.CYAN)
-		h.meter(Rect2(row.position.x+124, y-1.5, 92, 4), t.cargo, h.GOLD)
+		var freight: bool = Freight.drives(t)
+		h.label(Freight.WORDS.get(state, "") if freight else words.get(state, state.to_upper()), row.position.x+42, y, 15, h.RED if stuck else h.CYAN)
+		h.meter(Rect2(row.position.x+124, y-1.5, 92, 4), t.cargo, Sidebar.ALLOY if freight else h.GOLD)
 		h.label("%d%%" % roundi(t.cargo * 100), row.position.x+222, y, 13, h.MUTED, 36, Sidebar.RIGHT, Sidebar.figures())
+		if freight:
+			h.label("TRADE: %s" % str(home.get("trade", "")).to_upper(), row.position.x, y, 13, h.MUTED, row.size.x-13, Sidebar.RIGHT)
+			continue
 		var pay: int = home.stats.get("load", 0) if home.has("stats") else 0
 		var metal: int = home.stats.get("alloy", 0) if home.has("stats") else 0
 		var at := row.end.x - 13 - Sidebar.figure(h, "+%d" % metal, row.end.x-13, y, 15, Sidebar.ALLOY)
@@ -190,6 +206,9 @@ static func _crew(c, r: Rect2) -> void:
 		for unit in b.queue:
 			queued[unit] = queued.get(unit, 0) + 1
 	kinds = kinds.filter(func(kind): return not Rulebook.units.spec(kind).is_empty())
+	var desks: int = c.hackers().filter(func(each): return each.seat != 0).size()
+	if desks > 0:
+		kinds.append("")
 	var columns := 2 if kinds.size() <= 10 else 3
 	var lines := ceili(kinds.size() / float(columns))
 	var w := (body.end.x - left.end.x) / columns
@@ -200,6 +219,12 @@ static func _crew(c, r: Rect2) -> void:
 		var y := cell.get_center().y - 0.5
 		if i % lines > 0:
 			h.draw_rect(Rect2(cell.position.x+10, cell.position.y, w-20, 1), Color("2c3437"))
+		if kind == "":
+			# Hackers at a desk take crew as well, but no unit shows it.
+			Hacks.desk(h, Vector2(cell.position.x+28, y), h.CYAN)
+			h.label("HACKERS", cell.position.x+54, y, 14, h.WHITE)
+			Sidebar.figure(h, str(desks), cell.end.x-12, y, 16, h.CYAN)
+			continue
 		var field: int = c.army.filter(func(u): return u.kind == kind).size()
 		var next: int = queued.get(kind, 0)
 		var busy := field + next > 0
@@ -242,7 +267,10 @@ static func _advice(c) -> String:
 	var side = c.side
 	if not side.dark.is_empty():
 		return "Build or repair a Power Plant. %d building%s dark." % [side.dark.size(), " is" if side.dark.size() == 1 else "s are"]
-	var trucks: Array = c.game.trucks.filter(func(t): return t.owner == side.id)
+	for b: Dictionary in c.mine:
+		if not b.get("breaches", []).is_empty():
+			return "Somebody is inside your %s. Switch it off, or put a hacker on Defend." % Rulebook.name(b.kind)
+	var trucks: Array = c.game.trucks.filter(func(t): return t.owner == side.id and not Freight.drives(t))
 	if trucks.is_empty():
 		return "Build a Refinery close to ore. Its truck brings most of the money."
 	if trucks.any(func(t): return c.truck_state(t) == "paused"):

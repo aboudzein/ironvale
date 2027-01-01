@@ -8,6 +8,9 @@ const Cards = preload("res://client/skirmish/console/cards.gd")
 const Bezel = preload("res://client/skirmish/console/bezel.gd")
 const Stock = preload("res://client/skirmish/console/stock.gd")
 const Squad = preload("res://client/skirmish/console/squad.gd")
+const Hacks = preload("res://client/skirmish/console/hacks.gd")
+const Lab = preload("res://client/skirmish/console/lab.gd")
+const Freight = preload("res://client/skirmish/console/freight.gd")
 const HEAD := Bezel.HEAD
 const SIDE := 8.0
 const QUEUE := 5
@@ -25,7 +28,7 @@ static func face(c) -> Array:
 	var view: Dictionary = c.h.view
 	var list := [Stock.face(c), view.placing, view.planning, view.rallying, view.targeting, view.get("aim", ""),
 		view.get("site_issue", ""), view.valid, c.h.camera.inspecting, c.side.get("rate"),
-		c.brief().get("plans", 0) if view.planning else 0, c.missing(view.placing) if view.placing != "" else []]
+		c.brief().get("plans", 0) if view.planning else 0, c.missing(view.placing) if view.placing != "" else [], view.get("hack", {}).hash()]
 	for b: Dictionary in c.picked:
 		list.append([b.hash(), c.game.sees(b.pos)] if c.picked.size() == 1 else [b.id, b.hp, b.level, b.raising, b.ready, b.on, b.mending])
 	var units: Array = c.squad()
@@ -33,6 +36,8 @@ static func face(c) -> Array:
 		list.append([u.id, u.hp, u.level])
 	if units.size() == 1:
 		list.append([units[0].hash(), c.game.find(units[0].order.get("target", 0)).get("kind", "")])
+		for each: Dictionary in c.seated():
+			list.append([each.state, each.op, each.target])
 	elif units.is_empty() and c.picked.size() < 2:
 		# A site counts in the rest of its line, and no site at all shows every job.
 		if c.picked.is_empty() or not c.picked[0].ready:
@@ -44,6 +49,10 @@ static func face(c) -> Array:
 			var truck: Dictionary = c.truck(b.id)
 			if not truck.is_empty():
 				list.append([c.truck_state(truck), truck.cargo])
+			for t: Dictionary in Freight.trucks(c, b) if b.stats.has("trucks") else []:
+				list.append(c.truck_state(t))
+			if b.stats.has("projects"):
+				list.append(c.side.researched.hash())
 	return list
 
 
@@ -58,6 +67,8 @@ static func draw(c, r: Rect2) -> void:
 		_mode(c, r, "RALLY POINT", c.h.CYAN, "Click explored ground", "New units go there as soon as they are ready.")
 	elif view.targeting:
 		_mode(c, r, "AIRSTRIKE", c.h.RED, "Click ground in sight", "Bombs hit every enemy close to the mark.")
+	elif aim == "hack":
+		_break_in(c, r, view.hack)
 	elif AIMS.has(aim):
 		_mode(c, r, AIMS[aim][0], c.h.CYAN, AIMS[aim][1], AIMS[aim][2])
 	elif c.picked.size() > 1:
@@ -150,12 +161,25 @@ static func _status(c, b: Dictionary) -> Array:
 		return ["Training %s" % Rulebook.name(b.queue[0]), h.CYAN]
 	if b.mending:
 		return ["Repairs under way", h.GREEN]
+	if b.stats.has("seats"):
+		var busy: int = c.hackers().filter(func(each): return each.seat == b.id and each.op != "").size()
+		return ["%d hacker%s at work" % [busy, "" if busy == 1 else "s"] if busy > 0 else "Ready for orders", h.CYAN if busy > 0 else h.GREEN]
+	if b.stats.has("projects"):
+		return ["Working on %s" % Rulebook.Projects.spec(b.project).name if b.project != "" else "No project under way", h.CYAN if b.project != "" else h.GOLD]
 	return ["Ready for orders" if not Rulebook.trained(b.kind).is_empty() else "Working", h.GREEN]
 
 
 static func _numbers(c, r: Rect2, b: Dictionary) -> void:
 	var jobs: Dictionary = Rulebook.spec(b.kind).jobs
-	if jobs.has("produce"):
+	if b.get("breaches", []):
+		Hacks.intrusion(c, r, b)
+	elif jobs.has("hack"):
+		Hacks.training(c, r, b)
+	elif jobs.has("research"):
+		Lab.gauge(c, r, b)
+	elif jobs.has("trade"):
+		Freight.gauge(c, r, b)
+	elif jobs.has("produce"):
 		_queue(c, r, b)
 	elif jobs.has("garrison"):
 		_garrison(c, r, b)
@@ -492,6 +516,20 @@ static func _asking(h, r: Rect2, ask: String, note: String, tint: Color, way_out
 	h.paragraph(note, r.position.x+12, middle-8, r.size.x-24, 2, tint, 14 if r.size.y > 120 else 13, Sidebar.CENTER)
 	if r.size.y > 120:
 		h.label(way_out, r.position.x, r.end.y-12, 12, Sidebar.QUIET, r.size.x, Sidebar.CENTER)
+
+
+## An operation that waits for its target: what to click, what it will do there,
+## and how long there is. What stops it over this building comes first.
+static func _break_in(c, r: Rect2, order: Dictionary) -> void:
+	var h = c.h
+	var rules: Dictionary = Rulebook.Operations.spec(order.op)
+	Bezel.heading(c, r, rules.name.to_upper(), h.CYAN, Hacks.callsign(c, order.hacker), h.CYAN)
+	var ask := "Click a building you have scouted" if rules.on.is_empty() else "Click %s" % Hacks.article(Rulebook.prey(order.op))
+	var issue: String = h.view.get("site_issue", "")
+	var note := issue
+	if issue == "":
+		note = "%s. %s to break in, then %s until you are traced." % [Hacks.EFFECTS.get(order.op, rules.text.trim_suffix(".")), Rulebook.seconds(rules.break_in), Rulebook.seconds(rules.trace)]
+	_asking(h, r, ask, note, h.RED if issue != "" else h.MUTED, "ESC CANCELS")
 
 
 static func _blueprint(c, r: Rect2, kind: String) -> void:

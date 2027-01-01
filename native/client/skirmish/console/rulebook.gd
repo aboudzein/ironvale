@@ -5,6 +5,8 @@ extends RefCounted
 const Sidebar = preload("res://client/ui/sidebar.gd")
 const Buildings = preload("res://game/catalogs/structures.gd")
 const Soldiers = preload("res://game/catalogs/units.gd")
+const Operations = preload("res://game/catalogs/operations.gd")
+const Projects = preload("res://game/catalogs/projects.gd")
 const TABS := ["city", "military", "defense"]
 const LEVELS := 3
 const VOWELS := "AEIOU"
@@ -104,6 +106,23 @@ static func producers() -> Array:
 
 static func trained(kind: String) -> Array:
 	return spec(kind).get("jobs", {}).get("produce", {}).get("units", [])
+
+
+## What fills the deck while a building is in hand, or "" for the build cards.
+static func desk(kind: String) -> String:
+	var jobs: Dictionary = spec(kind).get("jobs", {})
+	for job in ["hack", "research", "trade"]:
+		if jobs.has(job):
+			return job
+	return "produce" if not trained(kind).is_empty() else ""
+
+
+## The names of everything an operation works on, as "Refinery or Freight Terminal".
+static func prey(op: String) -> String:
+	return _keep("prey/" + op, func():
+		var on: Array = Operations.spec(op).on
+		return structures.ids().filter(func(kind): return kind != "hq" and on.any(func(job): return spec(kind).jobs.has(job))).map(func(kind): return name(kind))
+	).slice(0, 2).reduce(func(sum, each): return sum + " or " + each)
 
 
 ## Every unit a building can train, in the order of the buildings.

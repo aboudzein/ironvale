@@ -89,7 +89,7 @@ static func _bases(c, rect: Rect2, scale: Vector2) -> void:
 	for b: Dictionary in c.mine:
 		var p: Vector2 = rect.position + b.pos * scale
 		var half := clampf(b.radius * scale.x * 0.95, 0.9, 4.5)
-		var tint: Color = Radar.UNIT if b.working else Color("4d6f8d")
+		var tint: Color = h.RED if b.get("breaches", []) else (Radar.UNIT if b.working else Color("4d6f8d"))
 		if b.id in h.view.sites:
 			tint = h.GOLD
 		var block := Rect2(p - Vector2.ONE * half, Vector2.ONE * half * 2)

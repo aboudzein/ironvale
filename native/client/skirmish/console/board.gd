@@ -5,6 +5,7 @@ extends RefCounted
 const Sidebar = preload("res://client/ui/sidebar.gd")
 const Rulebook = preload("res://client/skirmish/console/rulebook.gd")
 const Cards = preload("res://client/skirmish/console/cards.gd")
+const Freight = preload("res://client/skirmish/console/freight.gd")
 const ROW := 28.0
 const THIN := 20.0
 const LID := 20.0
@@ -28,7 +29,7 @@ static func _producing(c) -> Array:
 static func face(c, tab: String) -> Array:
 	if tab == "city":
 		return c.game.trucks.filter(func(t): return t.owner == c.side.id).map(func(t):
-			return [t.home, c.truck_state(t), t.cargo, c.game.find(t.home).get("level", 0)])
+			return [t.home, c.truck_state(t), t.cargo, c.game.find(t.home).get("level", 0), c.game.find(t.home).get("trade", "")])
 	if tab == "military":
 		return _producing(c).map(func(b): return [b.id, b.level, b.why, b.working, b.queue.hash(), b.progress.hash()])
 	return []
@@ -88,7 +89,7 @@ static func _trucks(c, r: Rect2) -> void:
 	var trucks: Array = c.game.trucks.filter(func(t): return t.owner == c.side.id)
 	var stuck: int = trucks.filter(func(t): return c.truck_state(t) in ["idle", "blocked", "paused"]).size()
 	var note := "%d WAITING" % stuck if stuck > 0 else ("%d AT WORK" % trucks.size() if not trucks.is_empty() else "")
-	var body := _lid(h, r, "ORE TRUCKS", note, h.RED if stuck > 0 else h.GREEN)
+	var body := _lid(h, r, "TRUCKS", note, h.RED if stuck > 0 else h.GREEN)
 	if trucks.is_empty():
 		_empty(h, body, "NO TRUCKS", "A %s sends one to the ore" % _named("truck"))
 		return
@@ -100,9 +101,12 @@ static func _trucks(c, r: Rect2) -> void:
 		var y := row.get_center().y - 0.5
 		_hover(h, row, "site/%d" % t.home)
 		Sidebar.truck(h, Vector2(row.position.x+18, y), h.RED if halted else h.WHITE)
-		h.label(words.get(state, state.to_upper()), row.position.x+36, y, 14, h.RED if halted else h.CYAN)
-		h.meter(Rect2(row.position.x+106, y-1.5, 76, 4), t.cargo, h.GOLD)
-		if home.has("stats"):
+		var freight: bool = Freight.drives(t)
+		h.label(Freight.WORDS.get(state, "") if freight else words.get(state, state.to_upper()), row.position.x+36, y, 14, h.RED if halted else h.CYAN)
+		h.meter(Rect2(row.position.x+106, y-1.5, 76, 4), t.cargo, Sidebar.ALLOY if freight else h.GOLD)
+		if freight:
+			h.label("TRADE: %s" % str(home.get("trade", "")).to_upper(), row.position.x, y, 12, h.MUTED, row.size.x-7, Sidebar.RIGHT)
+		elif home.has("stats"):
 			var at := row.end.x - 7 - Sidebar.figure(h, "+%d" % home.stats.get("alloy", 0), row.end.x-7, y, 14, Sidebar.ALLOY)
 			Sidebar.figure(h, "+%d" % home.stats.get("load", 0), at-9, y, 14, h.GOLD), "%d more trucks")
 

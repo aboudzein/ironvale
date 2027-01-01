@@ -15,7 +15,7 @@ const FACT := 13.0
 ## A tab with more than one page carries a button for each page, so every card in
 ## the game is one click on the tab row and one click on the card.
 static func tabs_face(c) -> Array:
-	var list := [c.tab, c.leaf[c.tab], c.line().is_empty()]
+	var list := [c.tab, c.leaf[c.tab], c.desk() == ""]
 	for tab in Rulebook.TABS:
 		list.append(c.pages(tab))
 		list.append(_furthest(c, tab))
@@ -53,7 +53,7 @@ static func tabs(c, r: Rect2) -> void:
 
 static func _tab(c, r: Rect2, tab: String) -> void:
 	var h = c.h
-	var open: bool = c.tab == tab and c.line().is_empty()
+	var open: bool = c.tab == tab and c.desk() == ""
 	var pages: int = c.pages(tab)
 	var pips := pages * (PIP + 3) + 5 if pages > 1 else 0.0
 	var face := Rect2(r.position, Vector2(r.size.x - pips, r.size.y))
@@ -123,7 +123,7 @@ static func face(c) -> Array:
 
 static func clocks_face(c) -> Array:
 	var list := []
-	if c.line().is_empty():
+	if c.desk() == "":
 		for card in c.cards():
 			for kind in card:
 				if c.sites.has(kind):

@@ -19,6 +19,8 @@ extends Control
 ##   muster   quick buttons                   every 6th
 ##   panel    the selection                   every 3rd if changed, a group every 6th
 ##   goal     the rival HQ on the ground      with the camera
+##   tray     own hackers at work             every 4th while a trace moves
+##   reading  what investigators read         every 12th while one is connected
 ##   alerts   the stack at the left edge      while one moves, or when one changes
 ##   markers  arrows to what is out of view   while one moves, chosen every 6th
 ##   hint     beside the pointer              with the pointer, and every 12th
@@ -29,6 +31,8 @@ const Cards = preload("res://client/skirmish/console/cards.gd")
 const Muster = preload("res://client/skirmish/console/muster.gd")
 const Selection = preload("res://client/skirmish/console/selection.gd")
 const Dock = preload("res://client/skirmish/console/dock.gd")
+const Hacks = preload("res://client/skirmish/console/hacks.gd")
+const Tray = preload("res://client/skirmish/console/tray.gd")
 const Radar = preload("res://client/ui/radar.gd")
 ## The enemy is counted once in this many frames. The base is looked over half as
 ## often, because the events tell when a building comes or goes.
@@ -90,6 +94,8 @@ func _init(console, hud, canvas: GDScript) -> void:
 	_part("strip", 30, 1, 0, func(): c.strip(_at.orders), func(): return hash(c.brief(true)))
 	_part("dock", LOOK, 5, BASE | HAND, func(): Dock.draw(c, _at.dock), func(): return Dock.face(c))
 	_part("goal", 1, 0, 0, func(): Scope.objective(c), func(): return _lens() if Scope.hidden(c) else 0)
+	_part("tray", 4, 1, BASE | HAND, func(): Tray.draw(c), func(): return Tray.face(c))
+	_part("reading", 12, 8, BASE, func(): Tray.reading(c), _intercepts)
 	_part("alerts", 1, 0, 0, func(): c.alerts.draw(c), func(): return c.alerts.face(c))
 	_part("markers", 1, 0, 0, _draw_arrows, _arrows_face)
 	_part("hint", 12, 6, BASE | HAND, func(): c.hint())
@@ -153,11 +159,8 @@ func present() -> void:
 	if _stirred:
 		for sheet in _parts:
 			sheet.owed = sheet.owed or sheet.heeds & BASE
-	var hand := hash([c.tab, c.leaf, c.aside(), view.sites, view.placing, view.planning, view.rallying,
-		view.targeting, view.get("aim", ""), _hud.camera.inspecting])
-	if hand != _hand:
+	if _held() != _hand:
 		news |= HAND
-	_hand = hand
 	# These can change in every frame of a battle, and few parts mind.
 	var detail := hash([view.army, view.get("site_issue", ""), view.valid])
 	if detail != _detail:
@@ -165,6 +168,7 @@ func present() -> void:
 	_detail = detail
 	if whole or news or _stirred or _frame % 12 == 0:
 		c.look()
+	_hand = _held()
 	_stirred = false
 	if whole or _frame % LOOK == 2:
 		c.scan()
@@ -175,6 +179,9 @@ func present() -> void:
 		_at = c.places()
 	# One thing in hand can have a clock. A group only has numbers.
 	_panel.every = 3 if view.sites.size() + view.army.size() < 2 else LOOK
+	# A trace has no more than fifteen steps a second.
+	if c.building().get("breaches", []):
+		_panel.every = 4
 	var pointer: Vector2 = _hud.pointer if menu == "" else Vector2(-1, -1)
 	var moved := pointer != _pointer
 	_pointer = pointer
@@ -203,6 +210,20 @@ func present() -> void:
 		if sheet.size != _hud.size:
 			sheet.size = _hud.size
 		sheet.queue_redraw()
+
+
+## What the commander has in hand, whether the base knows it yet or not.
+func _held() -> int:
+	var c = _console
+	var view: Dictionary = _hud.view
+	return hash([c.tab, c.leaf, c.aside(), view.sites, view.army if view.army.size() <= Hacks.MOST else [], view.placing, view.planning, view.rallying,
+		view.targeting, view.get("aim", ""), view.get("hack", {}), c.hacker().get("id", 0), c.parting(), _hud.camera.inspecting])
+
+
+## Asked for five times a second, because the rules put it together anew each time.
+func _intercepts() -> int:
+	_console.read()
+	return hash([_hud.menu, _console.readings(), Tray.lines(_console)])
 
 
 func _lens() -> int:

@@ -1,12 +1,15 @@
 extends RefCounted
 ## A Skirmish that stands still. It answers every field and command the 0.11
-## contract lists for the screen, with a believable base on Highland Reach, so
-## the console can be drawn and tested without the real simulation.
+## and 0.12 contracts list for the screen, with a believable base on Highland
+## Reach, so the console can be drawn and tested without the real simulation.
 ##
 ## Scenes: "opening" is the first minute, "base" a busy war with 30 buildings,
 ## "blackout" the same base after losing its plants, "poor" the same with an
-## empty bank. `complete` adds every building and unit planned after 0.11.
+## empty bank, "signals" the base with a Bureau, a Lab, a Terminal and hackers
+## at work on both sides. `complete` adds every building planned after 0.12.
 const Roster = preload("res://tests/support/roster.gd")
+const Operations = preload("res://game/catalogs/operations.gd")
+const Projects = preload("res://game/catalogs/projects.gd")
 const Recon = preload("res://game/recon.gd")
 const Terrain = preload("res://game/terrain.gd")
 const NOWHERE := Vector2(-1, -1)
@@ -22,6 +25,7 @@ const BASE := [
 ]
 ## Kinds that arrive after 0.11, so a complete roster has some of each to show.
 const MORE := [["lab", 1, -760, 330], ["airfield", 2, -560, 520], ["shipyard", 1, -860, -330], ["bureau", 1, -300, -620], ["satellite", 1, -980, -120]]
+const SIGNALS := [["bureau", 3, -300, -620], ["lab", 2, -760, 330], ["freight", 2, -560, 620], ["veil", 1, -60, -520], ["power", 3, -900, 420], ["power", 3, -1050, 300]]
 
 
 class Orders extends RefCounted:
@@ -30,6 +34,7 @@ class Orders extends RefCounted:
 	var state := {
 		"enabled": true, "reserve": 300, "alloy": 10, "priority": "city", "targets": {}, "levels": {},
 		"rebuild": true, "repair": true, "replace": false, "fill": true, "retreat": 40,
+		"hackers": 2, "watch": true, "guard": true, "strike": false, "siphon": 1500, "stock": [40, 200], "projects": ["mining", "ghost"],
 		"marked": [], "cuts": GROUPS.duplicate(), "plans": 2, "rally": Vector2(6500, 3700), "last": "Queued Tank    −450 credits    −6 alloy",
 	}
 
@@ -47,6 +52,10 @@ class Orders extends RefCounted:
 			data.sites[b.kind] = data.sites.get(b.kind, 0) + 1
 			for kind in b.queue:
 				data.queued[kind] = data.queued.get(kind, 0) + 1
+		data.notes = {
+			"hackers": "Waiting for a Signals Bureau", "watch": "Inside Headquarters", "guard": "Waiting for a free hacker",
+			"strike": "", "siphon": "Bank is above the limit", "stock": "Selling above 200", "projects": "Saving for Ghost Protocols",
+		}
 		data.reason = "Saving 240 more credits for Radar Station" if data.enabled else "Spending paused. Paid orders still finish."
 		return data
 
@@ -74,6 +83,21 @@ class Orders extends RefCounted:
 					"retreat": state.retreat = clampi(state.retreat + step * 5, 0, 80)
 					_: state.targets[which] = clampi(state.targets.get(which, 0) + step, 0, 99)
 			"preset": state.enabled = true
+			"hack":
+				match which:
+					"watch", "guard", "strike": state[which] = not state[which]
+					"siphon": state.siphon = clampi(int(parts[3]), 0, 5000)
+					"count": state.hackers = clampi(int(parts[3]), 0, 12)
+			"stock":
+				var to := clampi(int(parts[3]), 0, 500)
+				if which == "low" and to > state.stock[1] - 10 or which == "high" and to < state.stock[0] + 10:
+					return "Keep 10 alloy between the two"
+				state.stock[0 if which == "low" else 1] = to
+			"project":
+				if which in state.projects:
+					state.projects.erase(which)
+				else:
+					state.projects.append(which)
 			_: return "Unknown standing order"
 		return ""
 
@@ -102,6 +126,11 @@ class Party extends RefCounted:
 	## Not in the contract yet. The console copes without them.
 	var strike_ticks := 0
 	var lost := {}
+	var hackers := []
+	var researched := []
+	var flows := {"siphoned": 0, "stolen": 0, "sold": 0, "bought": 0}
+	## What a connected investigator reads, until a test says otherwise.
+	var intercept := {}
 	## Every accepted command, for tests that press buttons.
 	var log := []
 
@@ -165,6 +194,116 @@ class Party extends RefCounted:
 	func declare_war() -> String: return _do(["declare_war"])
 	func strike(pos: Vector2) -> String: return _do(["strike", pos])
 
+	func seats(bureau: int) -> Array:
+		return hackers.filter(func(each): return each.seat == bureau)
+
+	func recruit(bureau: int) -> String:
+		var b: Dictionary = game.find(bureau)
+		if seats(bureau).size() >= b.stats.seats:
+			return "No free seats"
+		if credits < 300:
+			return "Insufficient credits"
+		game.hacker(self, bureau)
+		return _do(["recruit", bureau])
+
+	func dismiss(id: int) -> String:
+		hackers = hackers.filter(func(each): return each.id != id)
+		return _do(["dismiss", id])
+
+	func _one(id: int) -> Dictionary:
+		for each in hackers:
+			if each.id == id:
+				return each
+		return {}
+
+	func hack(id: int, op: String, target: int) -> String:
+		var error := hackable(id, op, target)
+		if error != "":
+			return error
+		_one(id).merge({"op": op, "target": target, "state": "connected" if op == "defend" else "breaking", "work": 0.0}, true)
+		return _do(["hack", id, op, target])
+
+	func unhack(id: int) -> String:
+		_one(id).merge({"op": "", "target": 0, "state": "idle", "work": 0.0}, true)
+		return _do(["unhack", id])
+
+	func hackable(id: int, op: String, target: int) -> String:
+		var each := _one(id)
+		var rules: Dictionary = Operations.spec(op)
+		if each.state == "cut":
+			return "Cut off for %d more seconds" % ceili(each.rest / 60.0)
+		if game.phase == "prep" and not rules.peace:
+			return "Only after war is declared"
+		if each.seat and not game.find(each.seat).working:
+			return "The Bureau has no power"
+		if each.unit and game.find(each.unit).moving:
+			return "Stand still to connect"
+		if each.op != "":
+			return "Already connected there" if each.op == op and each.target == target else "Leave the current operation first"
+		if op == "defend":
+			return "Already defending the base" if hackers.any(func(other): return other.op == "defend") else ""
+		if target == 0:
+			return ""
+		if not game.scouted.has(target):
+			return "Scout this building first"
+		var b: Dictionary = game.scouted[target]
+		if not rules.on.is_empty() and not rules.on.any(func(job): return b.jobs.has(job)):
+			return rules.text
+		if not game.reachable:
+			return "Out of reach"
+		if hackers.any(func(other): return other.op == op and other.target == target):
+			return "Already connected there"
+		return ""
+
+	func due(id: int) -> int:
+		var each := _one(id)
+		var rules: Dictionary = Operations.spec(each.get("op", ""))
+		match each.get("state", ""):
+			"breaking": return ceili(rules.break_in * (1.0 - each.work))
+			"connected": return ceili(rules.trace * (1.0 - each.trace)) if rules.trace else -1
+		return -1
+
+	func reading(id: int) -> Dictionary:
+		var each := _one(id)
+		if each.get("op") != "investigate" or each.state != "connected":
+			return {}
+		var b: Dictionary = game.find(each.target)
+		var foe = game.rival if self == game.player else game.player
+		return {"kind": b.kind, "level": b.level, "hp": b.hp, "max_hp": b.max_hp, "working": b.working, "why": b.why, "queue": b.queue, "progress": b.progress,
+			"credits": foe.credits, "alloy": foe.alloy, "supply": foe.supply, "demand": foe.demand, "attack": intercept}
+
+	func researchable(lab: int, project: String) -> String:
+		var b: Dictionary = game.find(lab)
+		var rules: Dictionary = Projects.spec(project)
+		if project in researched:
+			return "Already researched"
+		for other in game.structures:
+			if other.id != lab and other.owner == id and other.project == project:
+				return "Another Lab is working on it"
+		if b.level < rules.level:
+			return "Requires level %d" % rules.level
+		if b.finished.any(func(done): return Projects.spec(done).level == rules.level):
+			return "Takes a second Lab"
+		if b.project != "":
+			return "This Lab is busy"
+		if not b.working:
+			return b.why
+		return "Insufficient credits" if credits < rules.price else ""
+
+	func research(lab: int, project: String) -> String:
+		var error := researchable(lab, project)
+		if error == "":
+			game.find(lab).merge({"project": project, "research": 0.0}, true)
+		return error if error != "" else _do(["research", lab, project])
+
+	func abandon(lab: int) -> String:
+		game.find(lab).merge({"project": "", "research": 0.0}, true)
+		return _do(["abandon", lab])
+
+	func trade(terminal: int, mode: String) -> String:
+		game.find(terminal).trade = mode
+		return _do(["trade", terminal, mode])
+
 	func switch(site: int) -> String:
 		var b: Dictionary = game.find(site)
 		b.on = not b.on
@@ -179,6 +318,8 @@ var time := 0.0
 var config := {"seed": 7, "rival_size": "medium", "style": "armor", "outpost": true}
 var book
 var roster
+## Whether the Union's buildings lie within reach of every hacker.
+var reachable := true
 var player: Party
 var rival: Party
 var structures := []
@@ -219,6 +360,8 @@ func _init(scene := "base", complete := false) -> void:
 		"poor":
 			player.credits = 120
 			player.alloy = 1
+		"signals":
+			_signals()
 	_scout()
 
 
@@ -260,6 +403,7 @@ func build(side: Party, kind: String, level: int, pos: Vector2) -> Dictionary:
 		"hp": stats.health, "max_hp": stats.health, "ready": true, "work": 1.0, "raising": 0, "on": true, "powered": true,
 		"working": true, "why": "", "stats": stats, "jobs": book.spec(kind).jobs, "cooldown": 0.0, "charge": stats.shield, "queue": [], "progress": range(stats.get("lines", 0)).map(func(_i): return 0.0), "spent": book.price(kind),
 		"garrison": [], "links": [], "open": 0.0, "rally": NOWHERE, "mending": false, "style": "vale" if side == player else "cinder",
+		"breaches": [], "spell": {}, "project": "", "research": 0.0, "finished": [], "trade": "hold", "freight": [],
 	}
 	structures.append(b)
 	if kind == "hq":
@@ -288,6 +432,62 @@ func spawn(side: Party, kind: String, pos: Vector2, level := 1) -> Dictionary:
 	u.merge(s)
 	units.append(u)
 	return u
+
+
+## Someone at a desk of `bureau`, or the one a Field Operator brings along.
+func hacker(side: Party, bureau: int, unit := 0, more := {}) -> Dictionary:
+	_ids += 1
+	var each := {"id": _ids, "owner": side.id, "seat": bureau, "unit": unit, "op": "", "target": 0, "state": "idle", "work": 0.0, "trace": 0.0, "rest": 0, "held": 0}
+	each.merge(more, true)
+	side.hackers.append(each)
+	return each
+
+
+## Break into one of the player's buildings.
+func breach(b: Dictionary, op: String, how_far: float) -> void:
+	_ids += 1
+	var inside := op != ""
+	b.breaches.append({"hacker": _ids, "state": "connected" if inside else "breaking", "op": op, "work": 1.0 if inside else how_far,
+		"trace": how_far if inside else 0.0, "left": ceili(Operations.spec(op).trace * (1.0 - how_far) if inside else 12.0 * (1.0 - how_far))})
+	if inside:
+		b.spell[op] = _ids
+		if op in ["blackout", "lock"]:
+			b.working = false
+			b.why = "Blacked out by hackers" if op == "blackout" else "Locked by hackers"
+	alert("breach", b)
+
+
+func _signals() -> void:
+	var home: Vector2 = Terrain.START[0]
+	_place(player, SIGNALS, home)
+	for kind in ["power", "refinery", "barracks"]:
+		var b := of(kind, "rival")
+		scouted[b.id] = b.duplicate(true)
+	var bureau := of("bureau")
+	var works := of("factory", "rival")
+	works.queue = ["tank", "tank", "siege"]
+	works.progress = [0.44]
+	rival.credits = 3420
+	rival.alloy = 45
+	hacker(player, bureau.id, 0, {"op": "investigate", "target": works.id, "state": "connected", "work": 1.0, "trace": 0.35, "held": 1900})
+	hacker(player, bureau.id, 0, {"op": "blackout", "target": of("power", "rival").id, "state": "breaking", "work": 0.42})
+	hacker(player, bureau.id, 0, {"state": "cut", "rest": 2520, "trace": 1.0})
+	player.intercept = {"size": 12, "target": of("radar").id, "pos": of("radar").pos, "in": 84.0}
+	var scout := spawn(player, "operator", home + Vector2(1500, 300))
+	hacker(player, 0, scout.id)
+	var lab := of("lab")
+	lab.merge({"project": "loaders", "research": 0.62, "finished": ["armor"]}, true)
+	player.researched = ["armor"]
+	var depot := of("freight")
+	depot.trade = "sell"
+	for i in 2:
+		_ids += 1
+		trucks.append({"id": _ids, "owner": "player", "kind": "freight", "home": depot.id, "pos": depot.pos + Vector2(-400 * i, 300), "angle": 0.4, "level": 2,
+			"hp": 200, "max_hp": 200, "state": ["outbound", "unloading"][i], "progress": [0.0, 0.4][i], "cargo": [1.0, 0.0][i]})
+	player.flows = {"siphoned": 1260, "stolen": 420, "sold": 960, "bought": 320}
+	refresh()
+	breach(of("power"), "blackout", 0.45)
+	breach(of("tesla"), "", 0.3)
 
 
 func collapse(b: Dictionary) -> void:
