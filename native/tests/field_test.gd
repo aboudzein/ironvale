@@ -28,7 +28,7 @@ func _initialize() -> void:
 
 
 func _run() -> void:
-	for test: Callable in [_smooth, _rollout, _pause, _fog, _capture, _walls, _losses, _cancel, _load, _people, _ghosts, _bunker, _quiet, _awake, _next_frame, _view, _battle, _match]:
+	for test: Callable in [_smooth, _rollout, _pause, _fog, _capture, _walls, _losses, _cancel, _load, _people, _ghosts, _bunker, _quiet, _awake, _next_frame, _view, _wires, _secrets, _breaches, _operators, _finder, _veils, _freight, _docks, _labs, _signals, _battle, _match]:
 		await test.call()
 		await process_frame
 	print("Field: %d passed, %d failed" % [_passed, _failed])
@@ -543,6 +543,406 @@ func _view() -> void:
 	for i in 4:
 		field.present(Marks.blank(), [], 0.0)
 	_check(_pose(field) == before, "Something moved on after the jump")
+	field.free()
+
+
+# Hackers ----------------------------------------------------------------------
+
+## A player's Bureau with everything a hacker can work on around it.
+func _outpost() -> Dictionary:
+	var stage := Stage.new("highland-reach", OPEN)
+	var at := {"stage": stage}
+	stage.put("player", "hq", -700, 0)
+	stage.put("player", "power", -700, -220, 3)
+	stage.put("player", "power", -700, 220, 3)
+	at.bureau = stage.put("player", "bureau", -350, 0, 3)
+	at.power = stage.put("rival", "power", 130, -270, 3)
+	at.factory = stage.put("rival", "factory", 420, 40, 2)
+	at.cannon = stage.put("rival", "cannon", 60, 60, 2)
+	at.barracks = stage.put("rival", "barracks", 130, 310, 2)
+	stage.put("rival", "hq", 800, 100)
+	at.hidden = stage.put("rival", "power", 1500, 900)
+	# Neither side goes dark when one plant does.
+	for i in 3:
+		stage.put("rival", "power", 1900 + i * 230, 900, 3)
+		stage.put("player", "power", -1300 - i * 230, 0, 3)
+	at.scout = stage.unit("player", "scout", 200, 130)
+	stage.unit("player", "scout", 20, -140)
+	return at
+
+
+## By command, as either side would do it in a war.
+func _break_in(stage: Stage, hacker: Dictionary, op: String, target: Dictionary) -> void:
+	var side = stage.side(hacker.owner)
+	stage.game.phase = "combat"
+	for record: Dictionary in stage.game.units + stage.game.structures:
+		record.cooldown = 1000.0
+	stage.game.Hack.Fog.remember(side, target)
+	var issue: String = side.hack(hacker.id, op, target.id)
+	_check(issue == "", "Nobody can break in: " + issue)
+
+
+func _wires() -> void:
+	var at := _outpost()
+	var stage: Stage = at.stage
+	var old := stage.hacker(at.bureau, "blackout", at.power, "connected", 1.0, 0.3)
+	var fresh := stage.hacker(at.bureau, "lock", at.barracks, "breaking", 0.5)
+	stage.hacker(at.bureau, "defend", {}, "connected")
+	stage.open()
+	var field := _raise(stage)
+	_play(stage, field, TICK)
+	_check(field.wire.count() == 2, "%d lines for two connections and one guard" % field.wire.count())
+	var line = field.wire.find(old.id)
+	_check([at.power, at.barracks].all(func(b: Dictionary) -> bool: return not field.grip.find(b.id).clad.is_empty()), "A building in the player's hands has no outline")
+	_check(line.phase == field.wire.CONNECTED and line.since < 0.0, "A connection from before the picture began flashes like a new one")
+	_check(field.wire.find(fresh.id).phase == field.wire.BREAKING, "A break-in looks like a connection")
+	_check(absf(line.to.x - field.estate.find(at.power.id).node.position.x) < 0.01, "The line ends somewhere else")
+	_check(field.estate.find(at.bureau.id).pose.hackers == 2, "The Bureau doesn't know who is connected")
+	_check(field.grip.count() == 2 and not field.estate.find(at.power.id).pose.working, "The plant still runs")
+	# The moment it gets in, and the moment it is pulled out.
+	fresh.work = 0.9999
+	_play(stage, field, TICK * 2)
+	line = field.wire.find(fresh.id)
+	_check(line.phase == field.wire.CONNECTED and line.since > 0.0, "The line didn't come alive")
+	_check(field.grip.find(at.barracks.id).props.size() > 0, "A locked hall has no bar at its door")
+	stage.game.player.unhack(fresh.id)
+	_play(stage, field, TICK)
+	_check(field.wire.find(fresh.id) == null and field.wire._ending[0].phase == field.wire.LEFT, "A line that was given up should be drawn in")
+	_check(field.grip.find(at.barracks.id) == null, "The hall keeps its mark after the hacker left")
+	old.trace = 0.9999
+	_play(stage, field, TICK * 2)
+	_check(field.wire._ending.any(func(end) -> bool: return end.phase == field.wire.CUT), "A line that was cut should snap")
+	_play(stage, field, TICK)
+	_check(field.estate.find(at.power.id).pose.working, "The plant stays dark")
+	_play(stage, field, 1.2)
+	_check(field.wire.count() == 0 and field.grip.count() == 0 and field.grip.get_child_count() == 0, "Hackers leave something behind")
+	# A target that falls while it is held.
+	_break_in(stage, fresh, "takeover", at.cannon)
+	fresh.work = 0.9999
+	_play(stage, field, TICK * 2)
+	_check(field.grip.find(at.cannon.id).tips != null, "A taken gun looks like any other")
+	at.cannon.hp = 0
+	stage.game.dead.append(at.cannon)
+	stage.game.Weapon.resolve(stage.game)
+	_play(stage, field, TICK * 2)
+	_check(field.grip.count() == 0 and field.wire.find(fresh.id) == null, "A fallen gun is still held")
+	_play(stage, field, 2.0)
+	field.free()
+
+
+## Nothing on the field may say more than the rules do.
+func _secrets() -> void:
+	var at := _outpost()
+	var stage: Stage = at.stage
+	var far := stage.put("rival", "bureau", 700, 420, 3)
+	stage.unit("player", "scout", 600, 380)
+	stage.hacker(far, "blackout", stage.game.player.buildings[1], "connected", 1.0, 0.2)
+	stage.hacker(far, "defend", {}, "connected")
+	var blind := stage.hacker(at.bureau, "blackout", at.hidden, "breaking", 0.2)
+	stage.open()
+	var field := _raise(stage)
+	_play(stage, field, 0.2)
+	_check(field.estate.find(far.id) != null, "The scout should see their Bureau")
+	_check(field.wire.count() == 0, "A line leads to somebody the player doesn't know")
+	_check(field.estate.find(far.id).pose.hackers == 0, "Their Bureau shows that its hackers are connected")
+	_check(field.grip.count() == 1 and field.grip.find(at.hidden.id) == null, "A building that wasn't scouted is marked")
+	_check(not field.signals.links.has(blind), "A target the player can't know counts")
+	# Scouted once, then out of sight: the line stays, and says nothing new.
+	var spy := stage.unit("player", "scout", 1400, 800)
+	stage.game.refresh(stage.game.player, true)
+	_play(stage, field, TICK)
+	_check(field.wire.count() == 1, "A scouted target has no line")
+	stage.game.remove(spy)
+	stage.game.refresh(stage.game.player, true)
+	_play(stage, field, TICK * 2)
+	_check(field.wire.count() == 1 and field.grip.find(at.hidden.id) != null and not field.estate.find(at.hidden.id).live, "The line was lost with the sight of its target")
+	# The board of a Terminal out of sight doesn't follow its trucks.
+	var shop := stage.put("rival", "freight", 1500, 500, 1, {"trade": "auto"})
+	stage.game.fleet.plan(stage.game)
+	stage.game.Hack.Fog.remember(stage.game.player, shop)
+	stage.game.find(shop.freight[0]).rig.bill = {"id": shop.id, "way": "sell", "amount": 120, "alloy": 10}
+	_play(stage, field, TICK * 2)
+	_check(field.estate.find(shop.id).pose.trade == "hold", "The board of a remembered Terminal knows where its truck is")
+	# A breach says what it does only once somebody is connected.
+	stage.hacker(far, "siphon", stage.game.player.buildings[2], "breaking", 0.4)
+	_play(stage, field, TICK * 9)
+	var hold = field.signals.holds[stage.game.player.buildings[2].id]
+	_check(hold.guests[0].op == "" and hold.spells == [""], "The operation shows before they are in")
+	field.free()
+
+
+func _breaches() -> void:
+	var stage := Stage.new("highland-reach", OPEN)
+	stage.put("player", "hq", 0, 0)
+	for side: int in [-1, 1]:
+		stage.put("player", "power", 300, side * 170, 3)
+	var gun := stage.put("player", "cannon", -300, 0, 2)
+	stage.wall("player", Vector2(-600, -200), Vector2(-600, 200), 1, 4)
+	var gate: Dictionary = stage.game.player.forts.filter(func(b: Dictionary) -> bool: return b.kind == "gate")[0]
+	var far := stage.put("rival", "bureau", 1100, 500, 3)
+	stage.put("rival", "hq", 2400, 900)
+	stage.put("rival", "power", 2400, 600, 3)
+	var hacker := stage.hacker(far)
+	var second := stage.hacker(far)
+	stage.open()
+	var field := _raise(stage)
+	_play(stage, field, 2.0)
+	_check(field.grip.count() == 0, "Somebody is in before anyone tried")
+	_break_in(stage, hacker, "takeover", gun)
+	_play(stage, field, TICK)
+	var grip = field.grip.find(gun.id)
+	_check(grip != null and grip.props.is_empty() and not grip.clad.is_empty(), "A break-in shows on the frame of its alert")
+	_play(stage, field, 1.0)
+	_check(field.grip.find(gun.id).work > 0.05, "The outline doesn't hear how far they are")
+	hacker.work = 0.9999
+	_play(stage, field, TICK * 2)
+	grip = field.grip.find(gun.id)
+	_check(grip.tips != null and field.grip.count() == 1, "A gun in other hands has no sign on it")
+	# The barrels turn, and the sleeves with them.
+	field.estate.find(gun.id).turret.rotation.y += 0.7
+	_play(stage, field, TICK)
+	_check(grip.tips.transform.basis.is_equal_approx(field.estate.find(gun.id).node.transform.basis * field.estate.find(gun.id).turret.transform.basis), "The sleeves stayed behind")
+	# Two at once, one of them in a gate that is usually part of a shared row.
+	_break_in(stage, second, "open", gate)
+	second.work = 0.9999
+	_play(stage, field, TICK * 2)
+	_check(field.estate.find(gate.id).node.visible and field.grip.find(gate.id).glows.size() == 2, "A held gate has no lamps")
+	_check(_fault(field) == "", "With hackers in the base: " + _fault(field))
+	stage.game.rival.unhack(second.id)
+	_play(stage, field, TICK * 2)
+	_check(not field.estate.find(gate.id).node.visible and _fault(field) == "", "The gate doesn't return to its row: " + _fault(field))
+	# An upgrade puts another model there in the middle of it.
+	gun.raising = 3
+	stage.game.finish_site(gun)
+	_play(stage, field, TICK * 2)
+	_check(field.grip.find(gun.id).model == field.estate.find(gun.id).node and field.grip.find(gun.id).clad[0].material_overlay != null, "The new model isn't marked")
+	# A paused game holds the picture.
+	var before := [field.grip.find(gun.id).edge.get_shader_parameter("clock"), field.grip.count()]
+	for i in 3:
+		field.present(Marks.blank(), [], 0.0)
+	_check([field.grip.find(gun.id).edge.get_shader_parameter("clock"), field.grip.count()] == before, "A break-in goes on while the game is paused")
+	field.free()
+
+
+func _operators() -> void:
+	var at := _outpost()
+	var stage: Stage = at.stage
+	var squad := stage.unit("player", "operator", -100, 180)
+	var hacker := stage.hacker(squad)
+	stage.open()
+	var field := _raise(stage)
+	_play(stage, field, 3.0)
+	_check(field.ranks.visited == 0 and field.ranks.find(squad.id).alive == 2, "Two operators at ease need attention")
+	_break_in(stage, hacker, "lock", at.barracks)
+	_play(stage, field, TICK)
+	var actor = field.ranks.find(squad.id)
+	_check(actor.state.doing == "hack" and field.wire.count() == 1, "Nobody knelt on the frame it began")
+	_play(stage, field, 1.5)
+	var way: float = angle_difference(actor.yaw + actor.aim, field.ranks.Bores.bearing(squad.pos, at.barracks.pos))
+	_check(absf(way) < 0.02 and field.ranks.visited == 1, "The dish looks elsewhere, by %.2f" % way)
+	stage.game.player.unhack(hacker.id)
+	_play(stage, field, TICK)
+	_check(actor.state.doing == "stand", "The operators stay on their knees")
+	_play(stage, field, 3.0)
+	_check(field.ranks.visited == 0, "The operators never came to rest")
+	field.free()
+
+
+func _finder() -> void:
+	var at := _outpost()
+	var stage: Stage = at.stage
+	var squad := stage.unit("player", "operator", -120, 20)
+	var near := stage.hacker(squad)
+	var seated := stage.hacker(at.bureau)
+	stage.put("rival", "power", 700, -330, 2)
+	stage.unit("player", "scout", 600, -250)
+	stage.open()
+	stage.game.phase = "combat"
+	var field := _raise(stage)
+	_play(stage, field, 0.1)
+	_check(field.marks._answers.is_empty(), "Targets are looked for before anyone asked")
+	var view := Marks.blank()
+	view.merge({"aim": "hack", "hack": {"hacker": near.id, "op": "blackout"}}, true)
+	_play(stage, field, TICK, TICK, view)
+	var answers: Dictionary = field.marks._answers
+	_check(answers[at.power.id] == "" and answers.values().count("Out of reach") == 1, "Wrong targets for a blackout: %s" % [answers])
+	_check(not answers.has(at.hidden.id), "The finder gives a hidden plant away")
+	view.hack = {"hacker": seated.id, "op": "blackout"}
+	_play(stage, field, TICK, TICK, view)
+	_check(field.marks._answers.values().count("") == 2, "A Bureau reaches further than that")
+	view.aim = ""
+	_play(stage, field, TICK, TICK, view)
+	_check(field.marks._answers.is_empty(), "The finder stays after the order")
+	field.free()
+
+
+func _veils() -> void:
+	var stage := Stage.new("highland-reach", OPEN)
+	stage.put("player", "hq", 0, 0)
+	stage.put("player", "power", 260, -170, 2)
+	var tower := stage.put("player", "veil", -260, 0, 2)
+	stage.put("rival", "power", 300, 300, 2)
+	stage.put("rival", "veil", 500, 300)
+	stage.open()
+	var field := _raise(stage)
+	_play(stage, field, TICK)
+	_check(field.veil.count() == 1, "%d veils are drawn, and one is the player's" % field.veil.count())
+	var shroud = field.veil._shrouds[tower.id]
+	_check(shroud.on and is_equal_approx(shroud.node.scale.x, 5.5), "The veil has another size than its cover")
+	stage.game.player.switch(tower.id)
+	_play(stage, field, TICK)
+	_check(not shroud.on, "The veil outlives its power")
+	_play(stage, field, 0.5)
+	_check(field.veil.count() == 0, "The veil never came down")
+	stage.game.player.switch(tower.id)
+	_play(stage, field, TICK)
+	_check(field.veil.count() == 1, "The veil doesn't come back")
+	stage.game.player.sell(tower.id)
+	_play(stage, field, 0.6)
+	_check(field.veil.count() == 0, "A sold tower still hides something")
+	field.free()
+
+
+func _freight() -> void:
+	# A pass to the foot of the map.
+	var stage := Stage.new("highland-reach", OPEN)
+	var home := stage.put("player", "freight", 900, 5700)
+	stage.put("player", "hq", 1200, 5700)
+	stage.open()
+	stage.explore("player")
+	var truck := stage.freight(home, 0, 900, 6020, "outbound", "sell", PI * 0.5)
+	var field := _raise(stage)
+	field._camera.center = stage.middle + Vector2(900, 5900)
+	_play(stage, field, 0.2)
+	var actor = field.ranks.find(truck.id)
+	_check(actor != null and actor.node.visible, "A freight truck isn't drawn")
+	# The rules choose the place. It has to be past the rim while it trades there.
+	var hidden := 0
+	var outside := false
+	var laden := true
+	var world := Camera.ground(Terrain.WORLD)
+	for i in 3600:
+		_play(stage, field, TICK)
+		if truck.state == "trading":
+			var at: Vector3 = actor.node.position
+			outside = outside or at.x < -0.9 or at.z < -0.9 or at.x > world.x + 0.9 or at.z > world.z + 0.9
+			hidden += int(not actor.node.visible)
+			laden = laden and (actor.node.get_node("Box1").visible or truck.progress >= 0.5)
+		elif truck.state == "returning":
+			break
+	_check(laden, "The goods vanish while everybody can see them")
+	_check(outside and hidden > 20, "It turns around on the map instead of leaving")
+	_play(stage, field, TICK * 2)
+	_check(truck.state == "returning" and actor.node.visible and actor.node.position.distance_to(Camera.ground(truck.pos)) < 0.1, "It didn't come back")
+	_check(_fault(field) == "", "With freight on the road: " + _fault(field))
+	stage.game.event(stage.game.player, "truck_lost", {"id": truck.id, "pos": truck.pos, "kind": "freight", "level": 1})
+	stage.game.trucks.erase(truck)
+	_play(stage, field, TICK)
+	_check(field.ranks.find(truck.id) == null and field.estate.wear.census().wrecks == 1, "A lost truck leaves no wreck")
+	field.free()
+
+
+## At home a truck has its tail at a door, and the board says what is traded.
+func _docks() -> void:
+	var stage := Stage.new("highland-reach", OPEN)
+	stage.put("player", "hq", 300, 0)
+	stage.put("player", "power", 300, -260, 2)
+	var home := stage.put("player", "freight", 0, 0, 2)
+	stage.open()
+	var field := _raise(stage)
+	_play(stage, field, 3.0)
+	var hall = field.estate.find(home.id)
+	var spots := []
+	for id: int in home.freight:
+		var truck = field.ranks.find(id)
+		var tail: Vector3 = hall.node.transform.affine_inverse() * (truck.node.transform * Vector3(-field.ranks.TAIL, 0, 0))
+		var docks: Array = field.ranks.Terminal.DOCKS[1]
+		_check(docks.any(func(door: Vector3) -> bool: return door.distance_to(tail) < 0.01), "A truck parks with its tail at %s" % tail)
+		spots.append(truck.node.position)
+	_check(spots.size() == 2 and spots[0].distance_to(spots[1]) > 0.2, "Two trucks share one door")
+	_check(field.ranks.visited == 0 and hall.pose.trade == "hold", "A Terminal on hold isn't at rest")
+	stage.game.player.trade(home.id, "sell")
+	_play(stage, field, TICK)
+	_check(hall.node.get_node("Sell").visible, "The board tells the trade too late")
+	# One that decides for itself shows what its trucks are out for.
+	stage.game.player.trade(home.id, "auto")
+	_play(stage, field, TICK)
+	_check(hall.node.get_node("Hold").visible, "The board of an idle Terminal shows a trade")
+	var truck: Dictionary = stage.game.find(home.freight[0])
+	stage.explore("player")
+	stage.game.player.alloy = 0
+	stage.game.player.orders.stock = [20, 60]
+	for i in 600:
+		_play(stage, field, TICK)
+		if truck.state == "outbound":
+			break
+	_check(truck.state == "outbound" and hall.node.get_node("Buy").visible, "A truck left with money, and the board doesn't say so")
+	var before: Vector3 = field.ranks.find(truck.id).node.position
+	_play(stage, field, TICK)
+	_check(field.ranks.find(truck.id).node.position.distance_to(before) < 0.06, "The truck jumped out of its dock")
+	field.free()
+
+
+func _labs() -> void:
+	var stage := Stage.new("highland-reach", OPEN)
+	stage.put("player", "hq", 300, 0)
+	stage.put("player", "power", 300, -260, 3)
+	var lab := stage.put("player", "lab", 0, 0)
+	stage.open()
+	var field := _raise(stage)
+	_play(stage, field, 3.0)
+	_check(field.estate.visited == 0, "An idle Lab needs attention")
+	_check(stage.game.player.research(lab.id, "armor") == "", "The Lab won't start")
+	_play(stage, field, TICK)
+	var actor = field.estate.find(lab.id)
+	_check(actor.pose.project == "armor", "The rig comes too late")
+	lab.research = 0.5
+	_play(stage, field, TICK)
+	_check(absf(actor.pose.progress - 0.5) < 0.01, "The rig doesn't follow the work")
+	stage.game.player.abandon(lab.id)
+	_play(stage, field, TICK)
+	_check(actor.pose.project == "", "The rig stays after the project was given up")
+	_play(stage, field, 3.0)
+	_check(field.estate.visited == 0, "The Lab never came to rest")
+	field.free()
+
+
+## Twelve connections, a base full of intruders and four trucks: how much of it has
+## to be looked at again on a frame where nothing new happens.
+func _signals() -> void:
+	var at := _outpost()
+	var stage: Stage = at.stage
+	var far := stage.put("rival", "bureau", 900, 500, 3)
+	var targets := [at.power, at.factory, at.cannon, at.barracks]
+	var ops := ["blackout", "lock", "takeover", "investigate"]
+	for i in 12:
+		stage.hacker(at.bureau, ops[i % 4] if i < 4 else "investigate", targets[i % 4], "connected", 1.0, i * 0.02)
+	for i in 3:
+		stage.hacker(far, "investigate", stage.game.player.buildings[i], "connected", 1.0, 0.1)
+	var homes := [stage.put("player", "freight", -350, 420, 2), stage.put("player", "freight", -620, 420, 2)]
+	stage.open()
+	stage.explore("player")
+	for i in 4:
+		stage.freight(homes[i / 2], i % 2, -100 - i * 90, 560, "outbound", "sell", PI)
+	var field := _raise(stage)
+	_play(stage, field, 5.0)
+	var told := 0
+	var dressed := 0
+	var visited := 0
+	for i in 60:
+		_play(stage, field, TICK)
+		told += field.wire.touched
+		dressed += field.grip.dressed
+		visited += field.estate.visited
+		_check(field.ranks.visited <= 4, "%d units are awake, and only four trucks move" % field.ranks.visited)
+	_check(field.wire.count() == 12 and field.grip.count() == 7, "%d lines and %d buildings in other hands" % [field.wire.count(), field.grip.count()])
+	_check(told <= 24, "Twelve steady lines were told something new %d times in a second" % told)
+	_check(dressed == 0 and visited == 0, "%d new looks and %d visits for connections that only go on" % [dressed, visited])
+	# Without anybody, nothing of it exists.
+	for hacker: Dictionary in stage.game.hackers.duplicate():
+		stage.side(hacker.owner).dismiss(hacker.id)
+	_play(stage, field, 1.5)
+	_check(field.wire.count() == 0 and field.grip.get_child_count() == 0 and field.signals._quiet, "An untouched base still pays for hackers")
 	field.free()
 
 
