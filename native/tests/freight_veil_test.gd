@@ -6,6 +6,9 @@ const Freight = preload("res://client/models/structures/freight.gd")
 const Freighter = preload("res://client/models/freighter.gd")
 const Harvester = preload("res://client/models/harvester.gd")
 const Library = preload("res://client/models/library.gd")
+const Camera = preload("res://client/input/camera.gd")
+const Coat = preload("res://client/models/coat.gd")
+const Wear = preload("res://client/world/wear/wear.gd")
 const Power = preload("res://client/world/wear/power.gd")
 const TICK := 1.0 / 60.0
 var _passed := 0
@@ -29,6 +32,8 @@ func _initialize() -> void:
 		reach = opened.x
 		count = int(opened.y)
 		_terminal(level)
+		_wreckage(level)
+		_parking(level)
 	for style in ["vale", "cinder"]:
 		_truck(style)
 		_operator(style)
@@ -119,6 +124,32 @@ func _cut(level: int, watched: bool) -> void:
 	model.free()
 
 
+## The panels come down with the tower and end up lying across what is left of it.
+func _wreckage(level: int) -> void:
+	var wear := Wear.new()
+	root.add_child(wear)
+	var model := Library.structure("veil", level)
+	Library.animate(model, 50.0, {"working": true})
+	var at := Vector2(4000, 4000)
+	model.position = Camera.ground(at)
+	wear.add_child(model)
+	var panels := _panels(model)
+	var high: float = panels.map(func(panel: Node3D) -> float: return panel.position.y).max()
+	var ruin := {"id": 7, "kind": "veil", "level": level, "radius": 60.0, "style": "vale", "pos": at, "angle": 0.0, "work": 1.0, "at": 60.0, "owner": "player"}
+	wear.ruin(ruin, 60.1, model)
+	var loose := Coat.loose(model)
+	_check(panels.all(func(panel: Node3D) -> bool: return panel.visible and not Coat.is_loose(panel, loose)), "The panels vanish at the first blast")
+	for step in 30:
+		wear.ruin(ruin, 60.1 + step * 0.1)
+	var resting := 0
+	for panel: MeshInstance3D in panels:
+		var hinge: Vector3 = (model.transform * panel.transform).origin - Camera.ground(at)
+		var tip: Vector3 = model.transform * panel.transform * Vector3(0, panel.mesh.get_aabb().end.y, 0) - Camera.ground(at)
+		resting += int(hinge.y < 0.5 and tip.y < hinge.y and tip.y > -0.05 and Vector2(tip.x, tip.z).length() < 1.0)
+	_check(high > 0.5 and resting == panels.size(), "%d of %d panels lie on the ruin" % [resting, panels.size()])
+	wear.free()
+
+
 # Freight Terminal --------------------------------------------------------------
 
 func _terminal(level: int) -> void:
@@ -165,6 +196,36 @@ func _terminal(level: int) -> void:
 			nearest = minf(nearest, model.get_node("Fork0").position.distance_to(model.get_node("Fork1").position))
 		_check(nearest > 0.15, "The forklifts run into each other")
 	model.free()
+
+
+## Without power the forklifts leave the lane, or wait under a roof.
+func _parking(level: int) -> void:
+	for watched: bool in [true, false]:
+		for cut in 12:
+			var model := Library.structure("freight", level)
+			var power := Power.new()
+			power.begin(true, 10.0)
+			var clock := 10.0
+			var off := 10.5 + cut * 0.61
+			var calm := true
+			var last := Vector3.INF
+			while clock < off + 3.0 and not power.settled(clock):
+				clock += TICK
+				var on := clock < off
+				power.present(on, clock)
+				if on or watched:
+					Library.animate(model, power.time, {"working": on})
+					var at: Vector3 = model.get_node("Fork0").position
+					calm = calm and (not last.is_finite() or at.distance_to(last) < 0.012)
+					last = at
+			Library.animate(model, power.time, {"working": false})
+			_check(calm, "A forklift leaps to its parking place")
+			for i in mini(level, 2):
+				var at: Vector3 = model.get_node("Fork%d" % i).position
+				var beside := absf(at.z - Freight.LANE) > Freight.TURN + Freight.SHOULDER * 0.95
+				_check(beside or at.x < -0.45 or at.x > 0.01, "A forklift stands in the lane at %.2f, %s" % [at.x, "watched" if watched else "unwatched"])
+				_check(absf(absf(wrapf(model.get_node("Fork%d" % i).rotation.y, -PI, PI)) - PI * 0.5) > 1.5 or not beside, "A forklift is parked askew")
+			model.free()
 
 
 # Freight truck -----------------------------------------------------------------

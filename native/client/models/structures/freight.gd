@@ -42,6 +42,11 @@ const EAST := 0.24
 const LANE := -0.030
 const TURN := 0.085
 const PACE := 0.26
+## Without power they pull over to the edge of their lane, while the current that is
+## left still moves them, and pull out again when it returns.
+const SHOULDER := 0.078
+const PULLS_OVER := 0.60
+const PULLS_OUT := 1.1
 ## Stacks behind the lanes, as containers on top of each other.
 const STACKS := [
 	[[1, 2, 1], [2, 1, 1]],
@@ -79,39 +84,82 @@ static func animate(model: Node3D, time: float, state: Dictionary) -> void:
 	(model.get_node(^"Sell") as Node3D).visible = selling
 	(model.get_node(^"Buy") as Node3D).visible = buying
 	(model.get_node(^"Hold") as Node3D).visible = lit and not selling and not buying
-	_round(model.get_node(^"Fork0"), model.get_node(^"Load0"), time * PACE)
-	var second := model.get_node_or_null(^"Fork1") as Node3D
-	if second:
-		_round(second, model.get_node(^"Load1"), time * PACE + (EAST - WEST) + PI * TURN + 0.17)
+	if not model.has_meta(&"drivers"):
+		model.set_meta(&"drivers", Drivers.new(model))
+	model.get_meta(&"drivers").pose(time, lit, state.has("working"))
 
 
 static func rests(state: Dictionary) -> bool:
 	return not state.get("working", false)
 
 
-## Put one forklift on the round. It carries a pallet on the lane to the warehouse
-## and returns with empty forks.
-static func _round(fork: Node3D, cargo: Node3D, travelled: float) -> void:
-	var run := EAST - WEST
-	var bend := PI * TURN
-	var s := fposmod(travelled, 2.0 * (run + bend))
-	var at := Vector3(WEST + s, GROUND + 0.002, LANE - TURN)
-	var turn := 0.0
-	if s >= 2.0 * run + bend:
-		turn = (s - 2.0 * run - bend) / TURN + PI
-		at.x = WEST
-	elif s >= run + bend:
-		turn = PI
-		at.x = EAST - (s - run - bend)
-	elif s >= run:
-		turn = (s - run) / TURN
-		at.x = EAST
-	if turn > 0.0:
-		at.x += sin(turn) * TURN
-		at.z = LANE - cos(turn) * TURN
-	fork.transform = Transform3D(Basis(Vector3.UP, -turn), at)
-	cargo.transform = fork.transform
-	cargo.visible = s < run + bend * 0.5 or s > 2.0 * run + bend * 1.5
+## The forklifts of one terminal, and when they were last told to stop or go on.
+class Drivers:
+	var _forks: Array[Node3D] = []
+	var _loads: Array[Node3D] = []
+	var _on := false
+	var _fresh := true
+	var _since := 0.0
+	var _last := 0.0
+	var _from := 1.0
+
+
+	func _init(model: Node3D) -> void:
+		for i in 2:
+			if model.has_node("Fork%d" % i):
+				_forks.append(model.get_node("Fork%d" % i))
+				_loads.append(model.get_node("Load%d" % i))
+
+
+	func pose(time: float, on: bool, known: bool) -> void:
+		if not known or _fresh:
+			_on = on
+			_from = 0.0 if on else 1.0
+			_since = time
+			_fresh = not known
+		elif on != _on:
+			# Count from the last look, as nobody may have been watching.
+			_from = _aside(_last)
+			_on = on
+			_since = minf(_last, time)
+		_last = time
+		var aside := _aside(time)
+		for i in _forks.size():
+			_round(_forks[i], _loads[i], time * PACE + i * (EAST - WEST + PI * TURN + 0.17), aside)
+
+
+	func _aside(time: float) -> float:
+		return move_toward(_from, 0.0 if _on else 1.0, maxf(0.0, time - _since) / (PULLS_OUT if _on else PULLS_OVER))
+
+
+	## Put one forklift on the round. It carries a pallet on the lane to the warehouse
+	## and returns with empty forks.
+	static func _round(fork: Node3D, cargo: Node3D, travelled: float, aside: float) -> void:
+		var run := EAST - WEST
+		var bend := PI * TURN
+		var s := fposmod(travelled, 2.0 * (run + bend))
+		var at := Vector3(WEST + s, GROUND + 0.002, LANE - TURN)
+		var turn := 0.0
+		if s >= 2.0 * run + bend:
+			turn = (s - 2.0 * run - bend) / TURN + PI
+			at.x = WEST
+		elif s >= run + bend:
+			turn = PI
+			at.x = EAST - (s - run - bend)
+		elif s >= run:
+			turn = (s - run) / TURN
+			at.x = EAST
+		if turn > 0.0:
+			at.x += sin(turn) * TURN
+			at.z = LANE - cos(turn) * TURN
+		if aside > 0.0:
+			# There is no shoulder under a roof, so those keep to their lane.
+			var clear := smoothstep(-0.56, -0.46, at.x) * (1.0 - smoothstep(0.02, 0.12, at.x))
+			at.z += signf(at.z - LANE) * SHOULDER * clear * smoothstep(0.0, 1.0, aside)
+			turn -= 0.45 * clear * sin(aside * PI)
+		fork.transform = Transform3D(Basis(Vector3.UP, -turn), at)
+		cargo.transform = fork.transform
+		cargo.visible = s < run + bend * 0.5 or s > 2.0 * run + bend * 1.5
 
 
 static func _board_at(level: int) -> Vector3:

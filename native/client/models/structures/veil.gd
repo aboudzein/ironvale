@@ -11,10 +11,10 @@ extends "res://client/models/machinery.gd"
 ## model remembers that moment. One that is first seen working is already open.
 
 const HEIGHT := [1.10, 1.36, 1.62]
-## The Union's flag leans on nothing: it stands clear of the open panels.
-const MAST := [Vector3(-0.46, 0.05, -0.40), 0.92, Vector2(0.36, 0.21)]
+## The Union's flag flies low, in front, where no open panel can hide it.
+const MAST := [Vector3(-0.27, 0.03, 0.50), 0.56, Vector2(0.34, 0.20)]
 const CONTACT := 0.60
-const LOOSE := ["Panel*", "Bud*", "Glow"]
+const LOOSE := ["Glow"]
 const GRAVEL := Color("3b3d40", 0.93)
 const PITCH := Color("2c3038", 0.98)
 const SLATE := Color("424854", 0.98)
@@ -67,6 +67,13 @@ static func animate(model: Node3D, time: float, state: Dictionary) -> void:
 	model.get_meta(&"bloom").pose(time, state.get("working", false), state.has("working"))
 
 
+## Let the panels drop as the tower comes down, from nothing at 0 to where they lie
+## at 1. The last ones to open are the first to go.
+static func fall(model: Node3D, amount: float) -> void:
+	if model.has_meta(&"bloom"):
+		model.get_meta(&"bloom").drop(amount)
+
+
 ## Without power nothing moves once the panels are folded.
 static func rests(state: Dictionary) -> bool:
 	return not state.get("working", false)
@@ -97,12 +104,14 @@ class Bloom:
 	var _last := 0.0
 	var _from := 0.0
 	var _open := -1.0
+	var _high := 1.0
 
 
 	func _init(model: Node3D) -> void:
 		_rotor = model.get_node("Rotor")
 		_glow = model.get_node("Glow")
 		var level := 1 if not model.has_node("Bud0") else (2 if not model.has_node("Bud5") else 3)
+		_high = HEIGHT[level - 1]
 		for w in WHORLS[level - 1].size():
 			var plan: Dictionary = WHORLS[level - 1][w]
 			for i: int in plan.count:
@@ -140,6 +149,20 @@ class Bloom:
 	func _reached(time: float) -> float:
 		var goal := 1.0 if _on else 0.0
 		return move_toward(_from, goal, maxf(0.0, time - _since) / (OPENS if _on else FOLDS))
+
+
+	## They break off at the hinge, tip over and come to rest across the rubble with
+	## their tips outward. A ruin sinks by a tenth of its height, and they don't.
+	func drop(amount: float) -> void:
+		for i in _panels.size():
+			var u := clampf(amount * (1.0 + RIPPLE) - (RIPPLE - _delays[i]), 0.0, 1.0)
+			var spread := 0.5 + 0.5 * sin(i * 2.4)
+			var lean := _leans[i] * maxf(_open, 0.0)
+			var out := Basis(Vector3.UP, _turns[i] + 0.3 * sin(i * 1.7) * u)
+			var seat := out * Vector3(0, 0, COLLAR + (0.05 + 0.10 * spread) * u)
+			seat.y = lerpf(_seats[i].y, 0.27 + 0.13 * spread + _high * 0.1, u * u)
+			_panels[i].transform = Transform3D(out * Basis(Vector3.RIGHT, lerpf(lean, 1.95 + 0.25 * spread, smoothstep(0.0, 1.0, u)))
+				* Basis(Vector3.UP, 0.5 * sin(i * 3.1) * u), seat)
 
 
 	func _unfold(open: float) -> void:

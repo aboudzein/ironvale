@@ -34,6 +34,8 @@ var _top := 1.0
 var _foot := 0.0
 var _from := Vector2.ZERO
 var _light := false
+# A model file that lets go of its own parts as it comes down.
+var _parts: GDScript
 var _last := -1.0
 
 
@@ -86,6 +88,8 @@ func setup(air: Air, entry: Dictionary, model: Node3D, seen: Dictionary, coat: C
 		if extra:
 			extra.free()
 	_contact = model.get_node_or_null("Contact")
+	var file: GDScript = model.get_meta("file") if model.has_meta("file") else null
+	_parts = file if file and file.has_method("fall") else null
 	_heap = Node3D.new()
 	_heap.transform = place
 	add_child(_heap)
@@ -127,6 +131,8 @@ func present(clock: float) -> void:
 	# The first blast blackens it, then it drops into its own footprint.
 	_coat.wear(minf(1.0, 0.45 + age * 1.6), maxf(0.001, fall), minf(1.0, age * 4.0), _embers(age))
 	_coat.strip(fall > 0.06)
+	if _parts:
+		_parts.fall(_model, fall)
 	var drop := _top * 0.10 * fall * fall
 	var shake := sin(age * 46.0) * 0.012 * (1.0 - fall) * smoothstep(0.0, 0.08, age)
 	_model.position.y = _foot - drop
