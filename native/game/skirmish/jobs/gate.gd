@@ -15,18 +15,27 @@ static func step(side, b: Dictionary) -> void:
 
 # A closing gate becomes solid for the former users before they can replan.
 # Clear the shortest unobstructed way out, starting normal to the gate.
-static func close(g, side, b: Dictionary) -> void:
+static func close(g, side, b: Dictionary) -> bool:
+	var disconnected := false
 	for u in side.units + side.trucks:
 		if u.get("inside", 0) or not _overlaps(b, u.pos, u.radius):
 			continue
 		var routes := Routes.new(Routes.obstacles(g, side.id, b.id), u.radius)
+		var previous: Vector2 = u.pos
 		u.pos = _exit(routes, b, u)
 		if u.has("home"):
 			u.rig.pos = u.pos
 			continue
+		if u.pos != previous and "hack" in u.can:
+			for h in side.hackers:
+				if h.unit == u.id and h.op:
+					side.unhack(h.id)
+					disconnected = true
+					break
 		if not u.moving and u.order.type == "hold":
 			u.post = u.pos
 			u.order.pos = u.pos
+	return disconnected
 
 
 static func _exit(routes: Routes, b: Dictionary, u: Dictionary) -> Vector2:
@@ -48,11 +57,13 @@ static func _overlaps(b: Dictionary, pos: Vector2, radius: float) -> bool:
 
 # The owner can still use a working gate. Only evict the visitors whose
 # access just ended, and invalidate both unit paths and delivery roads.
-static func access(g, b: Dictionary) -> void:
+static func access(g, b: Dictionary) -> bool:
+	var disconnected := false
 	if not b.spell.has("open"):
 		var visitor = g.enemy(b.owner)
-		close(g, visitor, b)
+		disconnected = close(g, visitor, b)
 		visitor.intel.reset(visitor)
 		g.index_field(visitor)
 	g.layout_revision += 1
 	g.fleet.dirty = true
+	return disconnected

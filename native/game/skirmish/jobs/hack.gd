@@ -283,7 +283,7 @@ static func _publish(g) -> bool:
 	g.breach_rows.clear()
 	g.periods.clear()
 	var before := {}
-	var dropped_guard := false
+	var republish := false
 	for id in old:
 		var b: Dictionary = old[id]
 		before[id] = [b.spell.has("blackout"), b.spell.has("lock"), b.spell.has("open")]
@@ -294,11 +294,11 @@ static func _publish(g) -> bool:
 			continue
 		var origin := source(g, h)
 		if h.seat and not origin.working:
-			dropped_guard = dropped_guard or h.op == "defend"
+			republish = republish or h.op == "defend"
 			_leave(g, h, "The Bureau has no power")
 			continue
 		if h.unit and (origin.moving or origin.inside):
-			dropped_guard = dropped_guard or h.op == "defend"
+			republish = republish or h.op == "defend"
 			_leave(g, h, "The operator moved")
 			continue
 		if not h.target:
@@ -325,12 +325,14 @@ static func _publish(g) -> bool:
 		var b: Dictionary = old[id]
 		var was: Array = before.get(id, [false, false, false])
 		if was[2] != b.spell.has("open"):
-			Gate.access(g, b)
+			# An expelled operator may have been holding another gate open.
+			if Gate.access(g, b):
+				republish = true
 		if was[0] != b.spell.has("blackout") or was[1] != b.spell.has("lock"):
 			changed[b.owner] = true
 	for owner in changed:
 		g.refresh(g.side(owner))
-	return dropped_guard or not changed.is_empty()
+	return republish or not changed.is_empty()
 
 
 static func reading(g, h: Dictionary) -> Dictionary:

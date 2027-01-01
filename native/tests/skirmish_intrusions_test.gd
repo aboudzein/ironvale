@@ -130,12 +130,18 @@ func _gate(owner: String) -> void:
 	var saved := Save.restore(Save.capture(g))
 	check(saved != null and saved.layout_revision == g.layout_revision and saved.find(gate.id).spell.has("open"), "Restore an open passage")
 	visitor.pos = CENTER
+	s.hold([visitor.id])
+	g.refresh(s, true)
+	var field: Dictionary = s.hackers.back()
+	check(s.hack(field.id, "investigate", f.plant.id) == "", "Connect from inside an open gate")
 	var truck := g.find(f.mine.truck)
 	truck.rig.pos = CENTER
 	g.fleet._sync(truck)
 	s.unhack(h)
 	check(truck.pos == CENTER and not Gate._overlaps(gate, visitor.pos, visitor.radius) and not g.planner(owner, 30)._open(CENTER),
 			"End access without ejecting the owner's truck")
+	check(not field.op and not f.plant.breaches, "Expulsion ends even an in-range break-in")
+	check(Save.restore(Save.capture(g)) != null, "Save immediately after expulsion")
 
 
 func _turn(f: Dictionary, gun: Dictionary) -> int:
