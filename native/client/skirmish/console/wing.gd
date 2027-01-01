@@ -25,7 +25,7 @@ static func vacant(b: Dictionary) -> int:
 
 
 static func running(b: Dictionary) -> bool:
-	return b.working and not b.spell.has("lock")
+	return not b.is_empty() and b.working and not b.spell.has("lock")
 
 
 ## How much of its arms an aircraft has, while they are put on as well.
@@ -47,7 +47,7 @@ static func state(c, u: Dictionary) -> Dictionary:
 			var left: int = c.side.armed_in(u)
 			if left > 0:
 				return {"word": "", "text": "Being armed", "tint": h.GOLD, "clock": true}
-			if left < 0:
+			if left < 0 or not running(c.game.find(u.home)):
 				return {"word": "DARK", "text": "Its Airfield is dark", "tint": h.RED, "clock": false}
 			if u.hp < u.max_hp and u.mending:
 				return {"word": "REPAIR", "text": "Being repaired", "tint": h.GREEN, "clock": false}
@@ -389,11 +389,14 @@ static func based(c) -> bool:
 static func strike(c) -> Dictionary:
 	var times := []
 	var all := 0
+	var grounded := 0
 	for u: Dictionary in c.army:
 		if u.kind == "jet":
 			all += 1
 			var left: int = c.side.armed_in(u)
-			if left >= 0:
+			if u.flight == "parked" and not running(c.game.find(u.home)):
+				grounded += 1
+			elif left >= 0:
 				times.append(left)
 	times.sort()
-	return {"ready": times.count(0), "wait": times[1] if times.size() > 1 else -1, "jets": all}
+	return {"ready": times.count(0), "wait": times[1] if times.size() > 1 else -1, "jets": all, "grounded": times.size() < 2 and times.size() + grounded >= 2}

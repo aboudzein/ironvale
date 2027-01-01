@@ -490,7 +490,7 @@ static func _strike(c) -> void:
 		rows.append(["TWO ARMED IN", Rulebook.seconds(jets.wait), h.GOLD])
 	var blocks := [["row", rows], ["text", "Two armed jets take off from their pads, drop twelve bombs on ground in sight and fly home. Whoever shoots them down stops the strike."]]
 	if c.game.phase == "combat" and c.side.strike_ready() != "":
-		blocks.append(["note", "%s. This takes you to %s." % [c.side.strike_ready(), "the Airfield" if Wing.based(c) else "its card"], h.GOLD])
+		blocks.append(["note", "%s. This takes you to %s." % ["Airfield offline" if jets.grounded else c.side.strike_ready(), "the Airfield" if Wing.based(c) else "its card"], h.GOLD])
 	card(h, "AIRSTRIKE    /    SPACE", blocks)
 
 

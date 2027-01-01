@@ -12,7 +12,7 @@ static func face(c) -> Array:
 	var keep := _keep(c)
 	var home: Dictionary = c.game.find(c.side.hq)
 	var jets := Wing.strike(c)
-	return [c.game.phase, c.h.view.targeting, c.h.speed, c.army.size() < 2, c.sighted.size(), c.side.strike_ready() == "", jets.ready, jets.jets, jets.wait > 0,
+	return [c.game.phase, c.h.view.targeting, c.h.speed, c.army.size() < 2, c.sighted.size(), c.side.strike_ready() == "", jets.ready, jets.jets, jets.wait > 0, jets.grounded,
 		keep.get("hp", -1), keep.get("max_hp", 0), home.get("hp", 0), home.get("max_hp", 0)]
 
 
@@ -71,6 +71,8 @@ static func _front(c, r: Rect2) -> void:
 static func missing(c, jets: Dictionary) -> String:
 	if jets.ready >= 2:
 		return c.side.strike_ready()
+	if jets.grounded:
+		return "Airfield offline"
 	if jets.jets >= 2:
 		return "%d of 2 jets armed" % jets.ready if jets.wait >= 0 else "Two jets must be home"
 	if not c.mine.any(func(b): return b.ready and b.jobs.has("pads")):

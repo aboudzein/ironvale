@@ -98,6 +98,7 @@ func _run() -> void:
 	await _intruder_left()
 	await _lost_reading()
 	await _signals_on_radar()
+	await _grounded()
 	await _researched_units()
 	await _remaining_trace()
 	await _many_connections()
@@ -1390,3 +1391,23 @@ func _researched_units() -> void:
 	hud.pointer = _region("refit").get_center()
 	await _frames(2)
 	_check(_says("panel", reach) and _says("hint", reach + " →"), "The vehicle and its refit should agree on its range")
+
+
+func _grounded() -> void:
+	var stage := Stage.new("highland-reach")
+	stage.put("player", "hq", -900, 0)
+	stage.put("player", "power", -600, 0, 3)
+	var field := stage.put("player", "airfield", 0, 0, 2)
+	var jet := stage.based(field, "jet", 0)
+	stage.based(field, "jet", 1)
+	stage.put("rival", "hq", 4200, 0)
+	stage.open(true)
+	var side := stage.game.player
+	await _open(stage.game)
+	orders.action("site/%d" % jet.id, hud.console)
+	await _frames(AFTER)
+	_check(side.strike_ready() == "" and _says("panel", "Ready on its pad"), "Two jets ready")
+	_check(side.switch(field.id) == "", "Cut power to the Airfield")
+	await _frames(15)
+	_check(side.strike_ready() != "" and _says("panel", "Its Airfield is dark"), "An armed jet at a dark field can't take off")
+	_check(_says("dock", "Airfield offline"), "Explain why two armed jets cannot strike")
