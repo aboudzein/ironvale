@@ -2,6 +2,7 @@ extends RefCounted
 ## Match-owned side. Commanders attach to side.commander and implement
 ## tick(game, side). Use side.intel, side.detected and side.scouted for
 ## reconnaissance, and the commands here for every order.
+const Refit = preload("refit.gd")
 const Capture = preload("capture.gd")
 const Mend = preload("jobs/mend.gd")
 const Garrison = preload("jobs/garrison.gd")
@@ -15,7 +16,6 @@ const Orders = preload("orders.gd")
 const Fog = preload("fog.gd")
 const Terrain = preload("res://game/terrain.gd")
 const Targets = preload("res://game/spatial/targets.gd")
-const NOT_YET := "Not available yet"
 var _match: WeakRef
 var game:
 	get: return _match.get_ref()
@@ -215,5 +215,9 @@ func capture(ids: Array, target: int) -> String:
 	return Capture.order(game, self, ids, game.find(target))
 
 
-func refit(_unit: int) -> String:
-	return NOT_YET
+func refit_cost(unit: int) -> Dictionary:
+	return Refit.cost(game.find(unit))
+
+
+func refit(unit: int) -> String:
+	return Refit.begin(game, self, game.find(unit))

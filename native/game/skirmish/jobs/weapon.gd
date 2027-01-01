@@ -136,7 +136,7 @@ static func step(g) -> void:
 		if u.hp <= 0:
 			continue
 		var mobile: bool = u.armor != "building"
-		if not mobile and not u.working:
+		if (mobile and u.refitting) or (not mobile and not u.working):
 			continue
 		u.cooldown = maxf(0, u.cooldown - g.TICK)
 		if u.cooldown > 1e-10:

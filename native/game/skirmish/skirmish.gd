@@ -11,6 +11,7 @@ const Start = preload("start.gd")
 const Builders = preload("jobs/builders.gd")
 const Power = preload("jobs/power.gd")
 const Wall = preload("jobs/wall.gd")
+const Refit = preload("refit.gd")
 const Capture = preload("capture.gd")
 const Mend = preload("jobs/mend.gd")
 const Garrison = preload("jobs/garrison.gd")
@@ -276,6 +277,9 @@ func _step() -> void:
 			Produce.step(self, b)
 	var arrivals := []
 	for u in units:
+		if u.refitting:
+			Refit.step(self, u)
+			continue
 		if not u.inside:
 			Movement.step(self, u)
 			if u.order.type == "enter":

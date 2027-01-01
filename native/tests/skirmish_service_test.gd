@@ -22,6 +22,7 @@ func _initialize() -> void:
 		_repairs(owner)
 		_capture(owner)
 		_return(owner)
+		_refit(owner)
 	print("Skirmish service: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
 
@@ -140,3 +141,19 @@ func _return(owner: String) -> void:
 	g.update(16)
 	check(not tank.retreating and tank.hp == tank.max_hp and tank.pos == home, "Armor returns to post")
 	check(not rifle.retreating and rifle.hp == rifle.max_hp and rifle.pos == post, "Infantry returns to post")
+
+
+func _refit(owner: String) -> void:
+	var g := Game.new()
+	var s := g.side(owner)
+	var tank := g.spawn(s, "tank", AT)
+	var rifle := g.spawn(s, "rifle", AT + Vector2(120, 0))
+	g.refresh(s, true)
+	check(s.refit(s.vanguard) != "" and s.refit(rifle.id) != "", "Vehicle refits only")
+	check(s.refit(tank.id) == "" and s.credits == 625 and s.alloy == 9, "First refit cost")
+	g.update(2)
+	check(tank.refitting and is_equal_approx(tank.refit_progress, 0.5) and s.move([tank.id], AT) != "", "Busy refit")
+	g.update(2)
+	check(tank.level == 2 and tank.damage == 49 and s.refit(tank.id) == "" and s.alloy == 3, "Second refit")
+	g.update(6)
+	check(tank.level == 3 and tank.damage == 61 and tank.range == 372 and s.refit(tank.id) != "", "Final mark")
