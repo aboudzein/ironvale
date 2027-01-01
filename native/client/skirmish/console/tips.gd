@@ -247,7 +247,10 @@ static func _hire(c) -> void:
 	var price: int = Rulebook.Operations.PRICE
 	var blocks := [["row", [["COST", str(price), h.GOLD if c.side.credits >= price else h.RED], ["CREW", "1", h.WHITE if c.side.crew_used < c.side.crew_total else h.RED]]],
 		["text", "Sits down at once. Then pick an operation and click a building you have scouted, or let them defend your base."]]
-	if c.side.crew_used >= c.side.crew_total:
+	var b: Dictionary = c.building()
+	if b and not b.working:
+		blocks.append(["note", b.why + ".", h.GOLD])
+	elif c.side.crew_used >= c.side.crew_total:
 		blocks.append(["note", "No crew left. Build or upgrade Housing.", h.GOLD])
 	card(h, "HIRE A HACKER", blocks)
 

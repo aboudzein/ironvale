@@ -151,7 +151,7 @@ static func keys(c) -> Array:
 
 static func face(c) -> Array:
 	var each: Dictionary = c.hacker()
-	var list := [c.building().get("id", 0), c.building().get("level", 0), each.get("id", 0), c.parting(), c.h.view.get("hack", {}), c.h.view.get("aim", ""),
+	var list := [c.building().get("id", 0), c.building().get("level", 0), c.building().get("why", ""), each.get("id", 0), c.parting(), c.h.view.get("hack", {}), c.h.view.get("aim", ""),
 		c.side.credits >= Rulebook.Operations.PRICE, c.side.crew_used < c.side.crew_total, c.side.boost("ghost")]
 	for seat: Dictionary in c.seated():
 		list.append([seat.hash(), c.manned(seat), c.side.due(seat.id)])
@@ -277,7 +277,7 @@ static func _hire(c, r: Rect2, b: Dictionary) -> void:
 	var px := 14 if r.size.y > 20 else 13
 	Sidebar.person(h, Vector2(r.position.x+14, y), 0.72, tint if crew else h.RED)
 	h.label("HIRE A HACKER", r.position.x+27, y, px, tint)
-	h.label("No crew left" if not crew else ("No power" if not b.working else "Free seat"), r.position.x + 34 + Sidebar.span("HIRE A HACKER", px), y, 12, h.RED if not crew or not b.working else h.MUTED, -1, Sidebar.LEFT, h.BODY)
+	h.label(b.why if not b.working else ("No crew left" if not crew else "Free seat"), r.position.x + 34 + Sidebar.span("HIRE A HACKER", px), y, 12, h.RED if not crew or not b.working else h.MUTED, -1, Sidebar.LEFT, h.BODY)
 	var w := Sidebar.figure(h, str(price), r.end.x-8, y, px, h.GOLD if c.side.credits >= price else h.RED)
 	h.bullion(Vector2(r.end.x-18-w, y+0.5), 0.34)
 
