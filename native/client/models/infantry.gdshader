@@ -37,7 +37,9 @@ const float AXLE = 0.024;
 
 // Metres walked, running, crouching to enter a bunker, heading.
 instance uniform vec4 gait : instance_index(0) = vec4(0.0);
-// Aiming, mending, seconds since the last shot, animation clock.
+// Aiming, mending, seconds since the last shot, animation clock. A negative clock
+// means the one all squads on the field share.
+uniform float tempo = 0.0;
 instance uniform vec4 act : instance_index(1) = vec4(0.0, 0.0, 100.0, 0.0);
 // Turn of the upper body toward a target while the legs run elsewhere.
 instance uniform float twist : instance_index(2) = 0.0;
@@ -107,7 +109,7 @@ void vertex() {
 	int tag = int(UV2.y + 0.5);
 	int bone = tag % 32;
 	int kit = tag / 32;
-	float clock = act.w;
+	float clock = act.w < 0.0 ? tempo : act.w;
 	bool tows = role == WELDER && INSTANCE_CUSTOM.y < 3.1;
 	bool down = fell >= 0.0;
 	float limp = down ? smoothstep(0.0, 0.28, fell) : 0.0;

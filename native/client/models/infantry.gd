@@ -80,6 +80,13 @@ static func squad(trades: Array, team: Color, style: String, convoy := false) ->
 	return model
 
 
+## The moment for every squad posed with `live` in its state. They share one clock,
+## so those who only stand and breathe need no attention from anyone.
+static func beat(clock: float) -> void:
+	if _cloth:
+		_cloth.set_shader_parameter(&"tempo", fmod(clock, 3600.0))
+
+
 static func animate(model: Node3D, state: Dictionary, time: float, dt: float) -> void:
 	model.get_meta("crew").pose(state, time, dt)
 
@@ -99,10 +106,15 @@ class Crew:
 	var _duck := 0.0
 	var _heading := 0.0
 	var _march := 0.0
+	# What the shader was last told.
+	var _gait := Vector4.ZERO
+	var _act := Vector4(0, 0, 100, 0)
+	var _twist := 0.0
 	# Seconds since each figure fell, or -1. Then where, and how far it has faded in.
 	var _fell := PackedFloat32Array()
 	var _grave: Array[Transform3D] = []
 	var _parked := Transform3D.IDENTITY
+	var _frame := Transform3D.IDENTITY
 	var _shown := PackedFloat32Array()
 
 
@@ -138,11 +150,20 @@ class Crew:
 		_heading = facing if fresh else lerp_angle(_heading, facing, 1.0 - exp(-11.0 * dt))
 		_march = bearing if fresh else lerp_angle(_march, bearing, 1.0 - exp(-7.0 * dt))
 		var ground := _march if _convoy else 0.0
-		_figures.rotation.y = ground - bearing
+		if _figures.rotation.y != ground - bearing:
+			_figures.rotation.y = ground - bearing
 		var twist := clampf(angle_difference(0.0, aim), -1.3, 1.3) if moving > 0.0 else 0.0
-		_figures.set_instance_shader_parameter("gait", Vector4(state.get("walked", 0.0), _run, _duck, _heading - ground))
-		_figures.set_instance_shader_parameter("act", Vector4(_aim, _mend, age, fmod(time, 3600.0)))
-		_figures.set_instance_shader_parameter("twist", twist)
+		var gait := Vector4(state.get("walked", 0.0), _run, _duck, _heading - ground)
+		if gait != _gait:
+			_gait = gait
+			_figures.set_instance_shader_parameter(&"gait", gait)
+		var act := Vector4(_aim, _mend, age, -1.0 if state.get("live", false) else fmod(time, 3600.0))
+		if act != _act:
+			_act = act
+			_figures.set_instance_shader_parameter(&"act", act)
+		if twist != _twist:
+			_twist = twist
+			_figures.set_instance_shader_parameter(&"twist", twist)
 		_muster(clampi(state.get("alive", FIGURES), 0, FIGURES), state.get("phase", 0.0), fresh, dt)
 
 
@@ -153,6 +174,10 @@ class Crew:
 		var frame := _model.transform * _figures.transform
 		var ground := _figures.rotation.y + _model.rotation.y
 		_phase = phase
+		# Those who lie on the ground stay there while the rest walk on.
+		var moved := changed or frame != _frame
+		_frame = frame
+		var falling := false
 		for i in FIGURES:
 			if i < alive:
 				if _fell[i] >= 0.0:
@@ -174,9 +199,14 @@ class Crew:
 				changed = true
 			elif _fell[i] < FALL:
 				_fell[i] = minf(FALL, _fell[i] + dt)
-				changed = true
+				falling = true
+				changed = changed or moved or _fell[i] >= FALL
 		_alive = alive
 		if not changed:
+			if falling:
+				for i in crowd.instance_count:
+					if i < FIGURES and _fell[i] >= 0.0:
+						crowd.set_instance_custom_data(i, Color(_seed(i), _trade(i), _fell[i], shown(i)))
 			return
 		var far := 0.5
 		for i in crowd.instance_count:

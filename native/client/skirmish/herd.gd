@@ -1,35 +1,51 @@
 extends Node3D
-## Draws many copies of shared meshes in one call each. The caller lists what is
-## on screen every frame between begin() and finish(), so nothing has to be added
-## or removed when a unit dies or a wall is hit.
+## Draws many copies of shared meshes in one call each. Whatever stands on the
+## field keeps its rows from one frame to the next, so a parked army or a finished
+## wall costs nothing until something about it changes.
+##
+##   var stall := Herd.Stall.new([herd.pen_for(mesh), ...])
+##   stall.poses[i] = ...       one transform for each pen
+##   herd.enter(stall)          show it
+##   herd.move(stall)           its poses or motion changed
+##   herd.leave(stall)          out of view or gone
+##   herd.finish(clock)         once a frame
 ##
 ## Vehicles pose their tracks, wheels and guns with per-instance uniforms, which
 ## a MultiMesh cannot hold. Their shader is rewritten once to read the same four
 ## numbers from the instance data instead.
 const FIRST := 32
 
+static var _shaders := {}
 var _pens := {}
 var _coats := {}
-var _clock := 0.0
+var _touched := {}
 
 
+## Every copy of one mesh. Rows stay packed, so nothing unseen is ever drawn.
 class Pen:
 	var node: MultiMeshInstance3D
 	var rows: MultiMesh
 	var room := 0
 	var used := 0
 	var moving := false
+	# Who owns each row, and which of their poses it shows.
+	var stalls: Array[Stall] = []
+	var parts := PackedInt32Array()
 
 
-func begin(clock: float) -> void:
-	_clock = clock
-	for pen: Pen in _pens.values():
-		pen.used = 0
+## One thing on the field, with a row in each of its pens while it is in view.
+class Stall:
+	var pens: Array[Pen] = []
+	var poses: Array[Transform3D] = []
+	## Travel, recoil and pace for the meshes that move.
+	var motion := Color(0, 0, 0, 0)
+	var slots := PackedInt32Array()
+	var inside := false
 
-
-## `pose` carries travel, recoil and pace for a moving mesh.
-func add(mesh: Mesh, at: Transform3D, pose := Color(0, 0, 0, 0), shadow := true) -> void:
-	put(pen_for(mesh, shadow), at, pose)
+	func _init(list: Array[Pen]) -> void:
+		pens = list
+		poses.resize(list.size())
+		slots.resize(list.size())
 
 
 func pen_for(mesh: Mesh, shadow := true) -> Pen:
@@ -40,36 +56,80 @@ func pen_for(mesh: Mesh, shadow := true) -> Pen:
 	return pen
 
 
-## The same as add() for callers that draw a mesh many times a frame.
-func put(pen: Pen, at: Transform3D, pose: Color) -> void:
-	var herd := pen.rows
-	if pen.used == pen.room:
-		pen.room = maxi(FIRST, pen.room * 2)
-		_grow(herd, pen)
-	herd.set_instance_transform(pen.used, at)
+func enter(stall: Stall) -> void:
+	if stall.inside:
+		move(stall)
+		return
+	stall.inside = true
+	for i in stall.pens.size():
+		var pen := stall.pens[i]
+		if pen.used == pen.room:
+			_grow(pen)
+		stall.slots[i] = pen.used
+		pen.stalls.append(stall)
+		pen.parts.append(i)
+		pen.used += 1
+		_touched[pen] = true
+	move(stall)
+
+
+func move(stall: Stall) -> void:
+	var slots := stall.slots
+	var poses := stall.poses
+	for i in slots.size():
+		var pen := stall.pens[i]
+		pen.rows.set_instance_transform(slots[i], poses[i])
+		if pen.moving:
+			pen.rows.set_instance_custom_data(slots[i], stall.motion)
+
+
+## The last row moves into the gap. The same thing may own several rows of a pen.
+func leave(stall: Stall) -> void:
+	if not stall.inside:
+		return
+	stall.inside = false
+	for i in stall.pens.size():
+		var pen := stall.pens[i]
+		var gap := stall.slots[i]
+		var last := pen.used - 1
+		if gap != last:
+			var other := pen.stalls[last]
+			var part := pen.parts[last]
+			pen.stalls[gap] = other
+			pen.parts[gap] = part
+			other.slots[part] = gap
+			_write(pen, gap)
+		pen.stalls.pop_back()
+		pen.parts.resize(last)
+		pen.used = last
+		_touched[pen] = true
+
+
+static func _write(pen: Pen, row: int) -> void:
+	var stall := pen.stalls[row]
+	pen.rows.set_instance_transform(row, stall.poses[pen.parts[row]])
 	if pen.moving:
-		herd.set_instance_custom_data(pen.used, pose)
-	pen.used += 1
+		pen.rows.set_instance_custom_data(row, stall.motion)
 
 
-# Changing the size clears a MultiMesh, so carry this frame's rows over.
-func _grow(herd: MultiMesh, pen: Pen) -> void:
-	var rows := herd.buffer
-	herd.instance_count = pen.room
-	if pen.used:
-		rows.resize(pen.room * (20 if pen.moving else 12))
-		herd.buffer = rows
+# Changing the size clears a MultiMesh, so write every row again.
+func _grow(pen: Pen) -> void:
+	pen.room = maxi(FIRST, pen.room * 2)
+	pen.rows.instance_count = pen.room
 	if pen.moving:
-		for i in range(pen.used, pen.room):
-			herd.set_instance_color(i, Color.WHITE)
+		for i in pen.room:
+			pen.rows.set_instance_color(i, Color.WHITE)
+	for i in pen.used:
+		_write(pen, i)
 
 
-func finish() -> void:
-	for pen: Pen in _pens.values():
+func finish(clock: float) -> void:
+	for pen: Pen in _touched:
 		pen.node.visible = pen.used > 0
-		pen.node.multimesh.visible_instance_count = pen.used
+		pen.rows.visible_instance_count = pen.used
+	_touched.clear()
 	for paint: ShaderMaterial in _coats.values():
-		paint.set_shader_parameter("clock", _clock)
+		paint.set_shader_parameter(&"clock", clock)
 
 
 func _fence(mesh: Mesh, shadow: bool) -> Pen:
@@ -90,6 +150,7 @@ func _fence(mesh: Mesh, shadow: bool) -> Pen:
 	herd.custom_aabb = all
 	pen.node.custom_aabb = all
 	pen.node.multimesh = herd
+	pen.node.visible = false
 	pen.rows = herd
 	if moving:
 		pen.node.material_override = _shared(paint)
@@ -107,9 +168,6 @@ func _shared(paint: ShaderMaterial) -> ShaderMaterial:
 	return _coats[paint]
 
 
-static var _shaders := {}
-
-
 static func _translate(source: Shader) -> Shader:
 	if not _shaders.has(source):
 		var code := source.code
@@ -122,6 +180,11 @@ static func _translate(source: Shader) -> Shader:
 	return _shaders[source]
 
 
-## Meshes drawn this frame, for tests and timings.
+## Meshes on the field, for tests and timings.
 func count() -> int:
 	return _pens.values().reduce(func(sum: int, pen: Pen) -> int: return sum + int(pen.used > 0), 0)
+
+
+## Rows on the field.
+func rows() -> int:
+	return _pens.values().reduce(func(sum: int, pen: Pen) -> int: return sum + pen.used, 0)

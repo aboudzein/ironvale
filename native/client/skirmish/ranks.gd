@@ -3,17 +3,24 @@ extends Node3D
 ## simulation moves in fixed ticks. This draws each unit between its last two
 ## ticks, so motion is smooth at any frame rate and any game speed.
 ##
-## Vehicles have no nodes of their own. One posed model per kind, mark and side is
-## copied into shared draw calls, which is what keeps three hundred of them cheap.
-## A vehicle gets its own model only while it is being refitted, and hands it over
+## Vehicles have no nodes of their own. One model per kind, mark and side is copied
+## into shared draw calls, which is what keeps three hundred of them cheap. A
+## vehicle gets its own model only while it is being refitted, and hands it over
 ## when it is destroyed. Squads and trucks bring their own moving meshes.
+##
+## Most of an army is standing about. A unit that has come to rest falls asleep: it
+## keeps its rows and its pose, and each frame only asks whether anything about it
+## is different. Moving, firing, being hit, mended, refitted or uncovered by the
+## fog wakes it on that same frame.
 const Arsenal = preload("res://client/models/arsenal.gd")
 const Bores = preload("bores.gd")
 const Camera = preload("res://client/input/camera.gd")
+const Coat = preload("res://client/models/coat.gd")
 const Detail = preload("res://client/terrain/detail.gd")
 const Details = preload("res://client/world/details.gd")
 const Harvester = preload("res://client/models/harvester.gd")
 const Herd = preload("herd.gd")
+const Infantry = preload("res://client/models/infantry.gd")
 const Installation = preload("res://client/world/installation.gd")
 const Library = preload("res://client/models/library.gd")
 const Livery = preload("livery.gd")
@@ -31,9 +38,17 @@ const FALL := 3.4
 const DUCK := 0.55
 ## Below this zoom a soldier is a few pixels tall, and poses on every other frame.
 const SMALL := 0.55
+## Seconds for soldiers to lower their rifles and turn about, and for the fallen
+## among them to lie down and fade.
+const SETTLE := 1.6
+const MOURN := 3.2
+## Vehicles that can turn into wrecks on one frame.
+const WRECKS := 2
+const TRADES := ["mend", "repair", "capture"]
 
 class Actor:
 	var id := 0
+	var unit: Dictionary
 	var kind := ""
 	var level := 1
 	var style := ""
@@ -61,28 +76,41 @@ class Actor:
 	var next: Node3D
 	var weld := {}
 	var alive := FIGURES
-	# Time that passed while its pose was left alone.
-	var skipped := 0.0
 	var health := 0
 	var phase := 0.0
 	var radius := 40.0
+	# Rows in the shared draw calls. A squad has none.
+	var stall: Herd.Stall
+	# What animate_unit is told, filled in again for each pose.
+	var state := {}
+	var posed := 0.0
+	# At rest until something happens, and out of the camera's sight.
+	var asleep := false
+	var veiled := true
+	var dozed := false
+	# When it last did anything that takes a while to settle.
+	var stirred := -INF
+	# Engineers take orders standing, and Vanguard is improved by its headquarters.
+	var handy := false
+	var plain := true
+	var trade := ""
+	# The last frame that saw this truck, and what it was doing.
 	var named := 0
-	# A parked vehicle's parts in the world, kept until it stirs.
-	var parked: Array[Transform3D] = []
-	var faced := INF
-	var rested := -INF
-	var motion := Color()
+	var errand := ""
 
 
-## One model of a kind, posed again for each vehicle that looks like it.
+## The parts every vehicle of one kind shares.
 class Posed:
 	var model: Node3D
 	var body: MeshInstance3D
 	var turret: MeshInstance3D
-	var parts: Array[MeshInstance3D] = []
-	var pad: MeshInstance3D
 	var pens: Array[Herd.Pen] = []
+	# Which pens hold the hull and the turret. The rest stand level.
+	var hull := 0
+	var gun := 1
+	var pad := 2
 	var mount := Vector3.ZERO
+	var shade: Transform3D
 
 
 var herd := Herd.new()
@@ -91,17 +119,32 @@ var tracks := Tracks.new()
 var wear
 ## Given a building id, the place its new units come from, or INF.
 var doorway: Callable
-var drawn := 0
+## Units that needed more than a glance this frame, for tests and timings.
+var visited := 0
+## Units under repair, as the last frame found them.
+var mending: Array[Dictionary] = []
 var _game
 var _camera: Camera
 var _poses := {}
 var _actors := {}
 var _trucks := {}
 var _fallen: Array[Dictionary] = []
+var _doomed: Array[Actor] = []
 var _frame := 0
 var _stamp := -1.0
 var _from := 0.0
 var _blend := 1.0
+# The camera as one matrix, its last setting, and the field with room for models.
+var _sight := Transform2D.IDENTITY
+var _window := Rect2()
+var _revision := -1
+# The units on the field and those who are not, in the game's order.
+var _roster: Array[Actor] = []
+var _absent: Array[Dictionary] = []
+var _strength := 0
+var _newest := 0
+var _fresh := false
+var _moved_on := false
 
 
 func setup(game, camera: Camera) -> void:
@@ -109,6 +152,12 @@ func setup(game, camera: Camera) -> void:
 	_camera = camera
 	add_child(herd)
 	add_child(tracks)
+	# The first wreck of the match should not have to wait for its burnt paint.
+	for kind in ["scout", "tank", "siege"]:
+		for style in ["vale", "cinder"]:
+			var hull := Library.unit(kind, 1, style)
+			Coat.new(hull, 1.3, style == "cinder", 7.5, true)
+			hull.free()
 
 
 func _exit_tree() -> void:
@@ -131,7 +180,8 @@ func model_for_pick(id: int) -> Node3D:
 		return actor.node
 	var pose := actor.pose
 	pose.model.transform = Transform3D(Basis(Vector3.UP, actor.yaw), actor.at)
-	pose.turret.rotation.y = actor.aim
+	pose.turret.rotation = Vector3(0, actor.aim, 0)
+	RunningGear.rock(pose.body, pose.turret, actor.walked, clampf(actor.pace / 2.0, 0.0, 1.0), 0.0, actor.posed + actor.phase)
 	return pose.model
 
 
@@ -166,50 +216,126 @@ func present(events: Array, clock: float, show_at: float, dt: float) -> void:
 				if shooter:
 					shooter.shot = clock
 					shooter.volley += 1
+					shooter.asleep = false
 			"destroy", "truck_lost": _lose(event, clock)
-	herd.begin(clock)
+			"hit", "entered", "refit":
+				# Nothing else would tell a sleeper that it was sent for, or a squad
+				# that it lost somebody. A vehicle only burns once it is gone.
+				var sleeper: Actor = _actors.get(event.id)
+				if sleeper and (sleeper.squad or event.type != "hit"):
+					sleeper.asleep = false
+	# The first goes up on the frame it dies. Any others follow while less happens.
+	for i in mini(_doomed.size(), WRECKS if _game.units.size() == _strength else 1):
+		_wreck(_doomed.pop_front(), clock)
 	if dt > 0.0:
 		tracks.begin(dt)
-	drawn = 0
-	var view := _camera.field_rect().grow(70.0 * _camera.zoom + 40.0)
-	for unit: Dictionary in _game.units:
-		var actor: Actor = _actors.get(unit.id)
+	Infantry.beat(clock)
+	visited = 0
+	mending.clear()
+	var panned := _look()
+	# A sleeping enemy can only vanish when the player's sight changes.
+	var uncovered: bool = _game.intel.revision != _revision
+	_revision = _game.intel.revision
+	if _game.units.size() != _strength or (_strength > 0 and _game.units[-1].id != _newest):
+		_enroll()
+	for actor in _roster:
+		var unit := actor.unit
+		if actor.asleep and not unit.moving and not unit.mending and (actor.own or not uncovered or _game.sees(unit.pos)) \
+				and (actor.plain or _quiet(actor, unit)):
+			if not panned or _window.has_point(_sight * actor.spot) != actor.veiled:
+				continue
+		_visit(actor, unit, clock, ticked, dt)
+	for unit in _absent:
 		if unit.inside:
-			if actor:
-				_duck(actor, unit, clock)
 			continue
-		if unit.owner != "player" and not _game.sees(unit.pos):
-			continue
-		if actor == null:
-			actor = _enlist(unit)
+		if unit.owner == "player" or ((unit.moving or uncovered or _fresh) and _game.sees(unit.pos)):
+			var actor := _enlist(unit)
 			_actors[unit.id] = actor
+			_moved_on = true
 			if released.has(unit.id):
 				_release(actor, released[unit.id], clock)
-		elif actor.level != unit.level:
-			_regear(actor, unit)
-		actor.named = _frame
-		var shown := view.has_point(_camera.to_screen(actor.spot))
-		if actor.squad and actor.node.visible == shown and _at_ease(actor, unit, clock):
-			actor.skipped += dt
-			continue
-		if _resting(actor, unit):
-			if shown:
-				_line_up(actor)
-			continue
-		_follow(actor, unit, ticked, dt)
-		_march(actor, unit, clock, dt, shown)
+			_visit(actor, unit, clock, ticked, dt)
+	_fresh = false
+	if _moved_on:
+		_moved_on = false
+		_sort()
 	for truck: Dictionary in _game.trucks:
 		if Terrain.inside(truck.pos) and (truck.owner == "player" or _game.sees(truck.pos)):
 			_haul(truck, clock, ticked, dt)
-	for group: Dictionary in [_actors, _trucks]:
-		for id: int in group.keys():
-			if group[id].named != _frame:
-				_dismiss(group[id])
-				group.erase(id)
+	for id: int in _trucks.keys():
+		if _trucks[id].named != _frame:
+			_dismiss(_trucks[id])
+			_trucks.erase(id)
 	_bury(clock, dt)
-	herd.finish()
+	herd.finish(clock)
 	if dt > 0.0:
 		tracks.finish()
+
+
+## Read the camera once. True when it moved since the last frame.
+func _look() -> bool:
+	var origin := _camera.to_screen(Vector2.ZERO)
+	var sight := Transform2D(_camera.to_screen(Vector2(1024, 0)) / 1024.0 - origin / 1024.0,
+		_camera.to_screen(Vector2(0, 1024)) / 1024.0 - origin / 1024.0, origin)
+	var window := _camera.field_rect().grow(70.0 * _camera.zoom + 40.0)
+	if sight == _sight and window == _window:
+		return false
+	_sight = sight
+	_window = window
+	return true
+
+
+## Units joined or left the match. Let go of those who are no longer in it.
+func _enroll() -> void:
+	_strength = _game.units.size()
+	_newest = _game.units[-1].id if _strength else 0
+	_sort()
+	if _roster.size() < _actors.size():
+		var here := {}
+		for actor in _roster:
+			here[actor.id] = true
+		for id: int in _actors.keys():
+			if not here.has(id):
+				_dismiss(_actors[id])
+				_actors.erase(id)
+	# A new enemy may already stand in plain sight.
+	_fresh = true
+
+
+## Who is drawn, and who is out of sight or in a Bunker, both in the game's order.
+func _sort() -> void:
+	_roster.clear()
+	_absent.clear()
+	for unit: Dictionary in _game.units:
+		var actor: Actor = _actors.get(unit.id)
+		if actor:
+			_roster.append(actor)
+		else:
+			_absent.append(unit)
+
+
+## The rest of what can change about someone standing still, for the few units it
+## can happen to without an event that says so.
+func _quiet(actor: Actor, unit: Dictionary) -> bool:
+	return unit.level == actor.level and (not actor.handy or unit.order.type == actor.trade)
+
+
+func _visit(actor: Actor, unit: Dictionary, clock: float, ticked: bool, dt: float) -> void:
+	if unit.inside:
+		_duck(actor, unit, clock)
+		return
+	if not actor.own and not _game.sees(unit.pos):
+		_dismiss(actor)
+		_actors.erase(unit.id)
+		_moved_on = true
+		return
+	if actor.level != unit.level:
+		_regear(actor, unit)
+	visited += 1
+	if unit.mending:
+		mending.append(unit)
+	_follow(actor, unit, ticked, dt)
+	_march(actor, unit, clock, dt)
 
 
 # Bookkeeping ------------------------------------------------------------------
@@ -223,12 +349,16 @@ func _posed(kind: String, level: int, style: String) -> Posed:
 		pose.turret = pose.model.get_node("Turret")
 		pose.mount = pose.turret.position
 		for part in pose.model.get_children():
-			pose.parts.append(part)
-		Details.ground(pose.model, SHADE.get(kind, 0.40), "vehicle")
-		pose.pad = pose.model.get_node("Contact")
-		for part in pose.parts:
+			if part == pose.body:
+				pose.hull = pose.pens.size()
+			elif part == pose.turret:
+				pose.gun = pose.pens.size()
 			pose.pens.append(herd.pen_for(part.mesh))
-		pose.pens.append(herd.pen_for(pose.pad.mesh, false))
+		Details.ground(pose.model, SHADE.get(kind, 0.40), "vehicle")
+		var contact: MeshInstance3D = pose.model.get_node("Contact")
+		pose.shade = contact.transform
+		pose.pad = pose.pens.size()
+		pose.pens.append(herd.pen_for(contact.mesh, false))
 		_poses[key] = pose
 	return _poses[key]
 
@@ -249,6 +379,11 @@ func _enlist(unit: Dictionary) -> Actor:
 	actor.phase = fposmod(unit.id * 0.618034, 1.0)
 	actor.radius = unit.get("radius", 40.0)
 	actor.alive = _standing(unit)
+	actor.health = unit.hp
+	actor.unit = unit
+	actor.handy = "mend" in unit.get("can", []) or "capture" in unit.get("can", [])
+	actor.trade = unit.order.type
+	actor.plain = not actor.handy and unit.kind != "vanguard"
 	if actor.squad:
 		actor.node = Library.unit(unit.kind, unit.level, actor.style)
 		if Detail.light:
@@ -258,8 +393,15 @@ func _enlist(unit: Dictionary) -> Actor:
 					part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(actor.node)
 	else:
-		actor.pose = _posed(unit.kind, unit.level, actor.style)
+		_arm(actor)
 	return actor
+
+
+func _arm(actor: Actor) -> void:
+	if actor.stall:
+		herd.leave(actor.stall)
+	actor.pose = _posed(actor.kind, actor.level, actor.style)
+	actor.stall = Herd.Stall.new(actor.pose.pens)
 
 
 static func _standing(unit: Dictionary) -> int:
@@ -270,7 +412,7 @@ func _regear(actor: Actor, unit: Dictionary) -> void:
 	actor.level = unit.level
 	if not actor.squad:
 		_unrig(actor)
-		actor.pose = _posed(unit.kind, unit.level, actor.style)
+		_arm(actor)
 
 
 func _release(actor: Actor, site: int, clock: float) -> void:
@@ -286,6 +428,8 @@ func _release(actor: Actor, site: int, clock: float) -> void:
 
 func _dismiss(actor: Actor) -> void:
 	_unrig(actor)
+	if actor.stall:
+		herd.leave(actor.stall)
 	if not actor.weld.is_empty():
 		wear.air.drop(actor.weld.arc)
 		wear.air.drop(actor.weld.spray)
@@ -312,22 +456,28 @@ func _follow(actor: Actor, unit: Dictionary, ticked: bool, dt: float) -> void:
 		actor.pace = lerpf(actor.pace, step / dt, 1.0 - exp(-14.0 * dt))
 
 
-func _march(actor: Actor, unit: Dictionary, clock: float, dt: float, shown: bool) -> void:
-	var turn := 1.0 - exp(-18.0 * dt)
+func _march(actor: Actor, unit: Dictionary, clock: float, dt: float) -> void:
+	var shown := _window.has_point(_sight * actor.spot)
+	# Nobody watched it turn while it was out of view. Show where that has led.
+	var span := maxf(0.0, clock - actor.posed) if actor.veiled else dt
 	if unit.moving:
-		actor.yaw = lerp_angle(actor.yaw, Bores.yaw(unit.angle), turn)
+		actor.yaw = lerp_angle(actor.yaw, Bores.yaw(unit.angle), 1.0 - exp(-18.0 * dt))
 	var age := clock - actor.shot
 	# A gun keeps its bearing in a fight and returns to the front on the road.
 	var bearing := Bores.yaw(unit.aim) - actor.yaw
 	if age > 1.6 and (unit.moving or not is_finite(actor.shot)):
 		bearing = 0.0
-	actor.aim = lerp_angle(actor.aim, bearing, 1.0 - exp(-(22.0 if age < 0.4 else 7.0) * dt))
-	_mended(actor, unit, clock)
+	actor.aim = lerp_angle(actor.aim, bearing, 1.0 - exp(-(22.0 if age < 0.4 else 7.0) * span))
+	if unit.mending or not actor.weld.is_empty():
+		_mended(actor, unit, clock)
+	# It stands where the game has it, with nothing left to finish.
+	var placed: bool = not unit.moving and not unit.mending and actor.before == actor.after and actor.pace < 0.01
 	if actor.squad:
-		_squad(actor, unit, clock, dt, age, shown)
+		_squad(actor, unit, clock, dt, age, shown, placed)
 		return
 	var place := Transform3D(Basis(Vector3.UP, actor.yaw), actor.at)
 	if actor.gate.is_finite():
+		placed = false
 		var u := (clock - actor.released) / Workshop.ROLLOUT_SECONDS
 		if u >= 1.0:
 			actor.gate = Vector3.INF
@@ -338,98 +488,99 @@ func _march(actor: Actor, unit: Dictionary, clock: float, dt: float, shown: bool
 			actor.spot = Vector2(place.origin.x, place.origin.z * Terrain.ASPECT) * Camera.UNITS
 	if dt > 0.0 and unit.moving:
 		tracks.drive(actor.id, "tank" if actor.kind == "vanguard" else actor.kind, actor.spot, actor.own, dt)
+	actor.health = unit.hp
+	actor.posed = clock
+	actor.asleep = false
 	if unit.refitting:
 		_refit(actor, unit, place, clock)
 		return
 	_unrig(actor)
-	if not shown:
-		return
-	var pace := clampf(actor.pace / 2.0, 0.0, 1.0)
+	actor.veiled = not shown
 	var kick := 1.0 - smoothstep(0.0, 0.20, age)
+	actor.asleep = placed and kick <= 0.0 and absf(angle_difference(actor.aim, bearing)) < 0.002
+	if not shown:
+		herd.leave(actor.stall)
+		return
+	_arrange(actor, place, clampf(actor.pace / 2.0, 0.0, 1.0), kick, clock)
+	herd.enter(actor.stall)
+
+
+func _arrange(actor: Actor, place: Transform3D, pace: float, kick: float, clock: float) -> void:
 	var pose := actor.pose
-	var motion := Color(actor.walked, kick, pace, 0.0)
-	var still: bool = pace < 0.01 and kick <= 0.0 and not unit.moving and not actor.gate.is_finite() \
-		and absf(angle_difference(actor.aim, bearing)) < 0.002
-	if not still or actor.parked.is_empty():
-		pose.turret.rotation = Vector3(0, actor.aim, 0)
-		RunningGear.rock(pose.body, pose.turret, actor.walked, pace, kick, clock + actor.phase)
-		actor.parked.clear()
-		for part in pose.parts:
-			actor.parked.append(place * part.transform)
-		actor.parked.append(place * pose.pad.transform)
-	actor.motion = motion
-	_line_up(actor)
-	if still:
-		actor.faced = unit.aim
-		actor.rested = actor.shot
-	else:
-		actor.parked.clear()
+	var poses := actor.stall.poses
+	var rest := RunningGear.sway(actor.walked, pace, kick, clock + actor.phase, actor.aim)
+	var lift := Vector3(0, rest.y, 0)
+	var tilt := Basis.from_euler(Vector3(rest.x, 0, rest.z))
+	poses.fill(place)
+	poses[pose.hull] = place * Transform3D(tilt, lift)
+	poses[pose.gun] = place * Transform3D(Basis.from_euler(RunningGear.leaning(rest, actor.aim)), tilt * pose.mount + lift)
+	poses[pose.pad] = place * pose.shade
+	actor.stall.motion = Color(actor.walked, kick, pace, 0.0)
 
 
-## Soldiers standing about breathe and look around. Two frames in three can go by
-## without asking them to.
-func _at_ease(actor: Actor, unit: Dictionary, clock: float) -> bool:
-	return (_frame + actor.id) % 3 != 0 and not unit.moving and unit.hp == actor.health and unit.pos == actor.before \
-		and actor.before == actor.after and clock - actor.shot > 1.5 and not unit.mending and not actor.door.is_finite()
-
-
-## A parked vehicle that nobody has ordered, aimed or touched since. Most of a
-## large army is, and these need nothing but their place in the draw calls.
-func _resting(actor: Actor, unit: Dictionary) -> bool:
-	return not actor.parked.is_empty() and not unit.moving and unit.aim == actor.faced and actor.shot == actor.rested \
-		and unit.pos == actor.after and not unit.mending and not unit.refitting and actor.level == unit.level
-
-
-func _line_up(actor: Actor) -> void:
-	drawn += 1
-	var pens := actor.pose.pens
-	for i in pens.size():
-		herd.put(pens[i], actor.parked[i], actor.motion)
-
-
-func _squad(actor: Actor, unit: Dictionary, clock: float, dt: float, age: float, shown: bool) -> void:
+func _squad(actor: Actor, unit: Dictionary, clock: float, dt: float, age: float, shown: bool, placed: bool) -> void:
 	var node := actor.node
-	node.transform = Transform3D(Basis(Vector3.UP, actor.yaw), actor.at)
+	var at := actor.at
+	if actor.dozed:
+		# It woke just now, and turns from here at its own pace.
+		actor.dozed = false
+		actor.posed = clock - dt
 	if actor.door.is_finite():
 		# They file out of the door while the order already counts from outside.
 		var u := (clock - actor.released) / MARCH_OUT
 		if u >= 1.0:
 			actor.door = Vector3.INF
 		else:
-			var path := actor.door.lerp(actor.at, u)
-			node.position = path
+			at = actor.door.lerp(actor.at, u)
 			actor.yaw = lerp_angle(actor.yaw, -Vector2(actor.at.x - actor.door.x, actor.at.z - actor.door.z).angle(), 0.4)
 			actor.walked += actor.door.distance_to(actor.at) / MARCH_OUT * dt
 			actor.pace = 0.95
-			actor.at = path
-			actor.spot = Vector2(path.x, path.z * Terrain.ASPECT) * Camera.UNITS
+			actor.at = at
+			actor.spot = Vector2(at.x, at.z * Terrain.ASPECT) * Camera.UNITS
+	node.transform = Transform3D(Basis(Vector3.UP, actor.yaw), at)
+	var busy: bool = unit.order.type in TRADES
+	if unit.moving or unit.order.type != actor.trade or age < 0.9 or actor.door.is_finite():
+		actor.stirred = maxf(actor.stirred, clock)
+		actor.trade = unit.order.type
+	if unit.hp != actor.health:
+		actor.stirred = clock + MOURN - SETTLE
+		actor.health = unit.hp
 	var alive := _standing(unit)
-	var changed := alive != actor.alive or actor.skipped > 0.25
+	var changed := alive != actor.alive
 	actor.alive = alive
-	actor.health = unit.hp
+	actor.asleep = placed and clock - actor.stirred > SETTLE
+	# Whoever falls out of view has fallen by the time the camera comes back.
 	node.visible = shown or changed
 	if not node.visible:
-		actor.skipped += dt
+		actor.veiled = true
 		return
-	drawn += 1
-	if _camera.zoom < SMALL and not changed and (_frame + actor.id) % 2:
-		actor.skipped += dt
+	if _camera.zoom < SMALL and not changed and not actor.veiled and not actor.asleep and (_frame + actor.id) % 2:
 		return
-	dt += actor.skipped
-	actor.skipped = 0.0
 	var doing := "stand"
 	if unit.moving or actor.door.is_finite():
 		doing = "walk"
 	elif age < 0.9:
 		doing = "fire"
-	elif unit.order.type in ["mend", "repair", "capture"]:
+	elif busy:
 		doing = "mend"
-	_drill(actor, doing, clock, dt, age)
+	_drill(actor, doing, clock, age)
+	actor.veiled = false
+	actor.dozed = actor.asleep
 
 
-func _drill(actor: Actor, doing: String, clock: float, dt: float, age: float) -> void:
-	Library.animate_unit(actor.node, {"walked": actor.walked, "speed": actor.pace, "alive": actor.alive, "aim": actor.aim,
-		"shot_age": minf(age, 100.0), "doing": doing, "phase": actor.phase}, clock, dt)
+## The time since the last pose is how far soldiers have turned, aimed or fallen.
+func _drill(actor: Actor, doing: String, clock: float, age: float) -> void:
+	var state := actor.state
+	state.walked = actor.walked
+	state.speed = actor.pace
+	state.alive = actor.alive
+	state.aim = actor.aim
+	state.shot_age = minf(age, 100.0)
+	state.doing = doing
+	state.phase = actor.phase
+	state.live = true
+	Library.animate_unit(actor.node, state, clock, maxf(0.0, clock - actor.posed))
+	actor.posed = clock
 
 
 ## A squad that entered a Bunker this frame runs the last steps and drops in.
@@ -440,6 +591,8 @@ func _duck(actor: Actor, unit: Dictionary, clock: float) -> void:
 	if shelter.is_empty():
 		return
 	_actors.erase(actor.id)
+	_moved_on = true
+	actor.node.visible = true
 	_fallen.append({"actor": actor, "start": clock, "life": DUCK, "into": Camera.ground(shelter.pos)})
 
 
@@ -462,6 +615,9 @@ func _mended(actor: Actor, unit: Dictionary, clock: float) -> void:
 # The rig closes over the old mark and opens on the new one.
 func _refit(actor: Actor, unit: Dictionary, place: Transform3D, clock: float) -> void:
 	if actor.rig == null:
+		# The rig carries the vehicle now. Only its shadow stays in the rows.
+		herd.leave(actor.stall)
+		actor.stall = Herd.Stall.new([actor.pose.pens[actor.pose.pad]] as Array[Herd.Pen])
 		actor.node = Library.unit(actor.kind, actor.level, actor.style)
 		actor.next = Library.unit(actor.kind, actor.level + 1, actor.style)
 		actor.next.name = "NextMark"
@@ -470,10 +626,10 @@ func _refit(actor: Actor, unit: Dictionary, place: Transform3D, clock: float) ->
 		actor.node.add_child(actor.rig)
 		add_child(actor.node)
 		actor.rig.setup(actor.next, actor.node, Workshop.SIZES.get(actor.kind, Workshop.SIZES.tank), 0)
-	drawn += 1
 	actor.node.transform = place
 	actor.rig.advance(unit.refit_progress, clock)
-	herd.add(actor.pose.pad.mesh, place * actor.pose.pad.transform, Color(0, 0, 0, 0), false)
+	actor.stall.poses[0] = place * actor.pose.shade
+	herd.enter(actor.stall)
 
 
 func _unrig(actor: Actor) -> void:
@@ -482,6 +638,7 @@ func _unrig(actor: Actor) -> void:
 		actor.node = null
 		actor.rig = null
 		actor.next = null
+		_arm(actor)
 
 
 # Losses -----------------------------------------------------------------------
@@ -494,17 +651,26 @@ func _lose(event: Dictionary, clock: float) -> void:
 	group.erase(event.id)
 	if actor.squad:
 		actor.alive = 0
+		actor.node.visible = true
+		actor.posed = clock
 		wear.puff(actor.at, clock)
 		_fallen.append({"actor": actor, "start": clock, "life": FALL})
 		return
-	var hull := actor.node if event.type == "truck_lost" else Library.unit(actor.kind, actor.level, actor.style)
-	if event.type == "truck_lost":
-		actor.node = null
-	else:
+	_doomed.append(actor)
+
+
+## A wreck takes most of a millisecond to make. After a strike on a column the last
+## ones stand for a few frames more before their turn comes.
+func _wreck(actor: Actor, clock: float) -> void:
+	var hull := actor.node
+	if actor.pose:
+		hull = Library.unit(actor.kind, actor.level, actor.style)
 		hull.transform = Transform3D(Basis(Vector3.UP, actor.yaw), actor.at)
 		hull.get_node("Turret").rotation.y = actor.aim
+	else:
+		actor.node = null
 	_dismiss(actor)
-	wear.wreck(event.id, hull, actor.radius, clock, actor.style)
+	wear.wreck(actor.id, hull, actor.radius, clock, actor.style)
 
 
 func _bury(clock: float, dt: float) -> void:
@@ -515,12 +681,16 @@ func _bury(clock: float, dt: float) -> void:
 		if u >= 1.0:
 			_dismiss(actor)
 			_fallen.remove_at(i)
+		elif not _window.has_point(_sight * actor.spot):
+			actor.node.visible = false
 		elif row.has("into"):
+			actor.node.visible = true
 			actor.node.position = actor.at.lerp(row.into, smoothstep(0.0, 1.0, u))
 			actor.walked += actor.at.distance_to(row.into) / DUCK * dt
-			_drill(actor, "enter", clock, dt, 100.0)
+			_drill(actor, "enter", clock, 100.0)
 		else:
-			_drill(actor, "stand", clock, dt, 100.0)
+			actor.node.visible = true
+			_drill(actor, "stand", clock, 100.0)
 
 
 # Ore trucks -------------------------------------------------------------------
@@ -548,15 +718,24 @@ func _haul(truck: Dictionary, clock: float, ticked: bool, dt: float) -> void:
 		actor.yaw = -truck.angle
 		_trucks[truck.id] = actor
 	actor.named = _frame
+	if actor.asleep and truck.pos == actor.after and truck.state == actor.errand:
+		return
+	visited += 1
 	var was := actor.at
 	_follow(actor, truck, ticked, dt)
 	actor.yaw = lerp_angle(actor.yaw, -truck.angle, 1.0 - exp(-24.0 * dt)) if dt > 0.0 else actor.yaw
 	var forward := Vector3(cos(actor.yaw), 0, -sin(actor.yaw))
 	var travel := clampf((actor.at - was).dot(forward), -dt * 3.0, dt * 3.0)
 	actor.rolled += travel
-	actor.node.transform = Transform3D(Basis(Vector3.UP, actor.yaw), actor.at)
-	drawn += 1
-	Harvester.animate(actor.node, actor.rolled, travel / dt if dt > 0.0 else 0.0,
-		truck.state, truck.progress, truck.cargo, clock)
 	if dt > 0.0:
 		tracks.drive(actor.id, "harvester", actor.spot, actor.own, dt)
+	actor.node.transform = Transform3D(Basis(Vector3.UP, actor.yaw), actor.at)
+	actor.asleep = false
+	if not _window.has_point(_sight * actor.spot):
+		return
+	Harvester.animate(actor.node, actor.rolled, travel / dt if dt > 0.0 else 0.0,
+		truck.state, truck.progress, truck.cargo, clock)
+	# One that waits for a road or for ore has nothing to show but itself.
+	actor.errand = truck.state
+	actor.asleep = truck.state in ["idle", "blocked"] and actor.before == actor.after and actor.pace < 0.01 \
+		and absf(angle_difference(actor.yaw, -truck.angle)) < 0.002

@@ -662,14 +662,22 @@ static func drive(model: Node3D, distance: float, speed: float, recoil: float, t
 static func rock(body: Node3D, turret: Node3D, distance: float, pace: float, kick: float, time: float) -> void:
 	if not turret.has_meta("mount"):
 		turret.set_meta("mount", turret.position)
-	var mount: Vector3 = turret.get_meta("mount")
 	var aim := turret.rotation.y
-	var tilt := Vector3(
-		(sin(distance * 7.3) + 0.6 * sin(distance * 12.7)) * 0.006 * pace + kick * 0.035 * sin(aim), 0.0,
+	var rest := sway(distance, pace, kick, time, aim)
+	var lift := Vector3(0, rest.y, 0)
+	body.position = lift
+	body.rotation = Vector3(rest.x, 0, rest.z)
+	turret.position = body.basis * (turret.get_meta("mount") as Vector3) + lift
+	turret.rotation = leaning(rest, aim)
+
+
+## How a hull sits on its springs at this moment: roll, lift and pitch.
+static func sway(distance: float, pace: float, kick: float, time: float, aim: float) -> Vector3:
+	return Vector3((sin(distance * 7.3) + 0.6 * sin(distance * 12.7)) * 0.006 * pace + kick * 0.035 * sin(aim),
+		(sin(distance * 9.7) * 0.0022 + 0.001) * pace + sin(time * 21.0) * 0.0005,
 		(sin(distance * 5.1 + 0.8) + 0.5 * sin(distance * 10.9)) * 0.008 * pace + kick * 0.035 * cos(aim))
-	var lift := (sin(distance * 9.7) * 0.0022 + 0.001) * pace + sin(time * 21.0) * 0.0005
-	body.position = Vector3(0, lift, 0)
-	body.rotation = tilt
-	turret.position = body.basis * mount + Vector3(0, lift, 0)
-	# Tilt in the turret's own frame so its commanded yaw is left untouched.
-	turret.rotation = Vector3(tilt.x * cos(aim) - tilt.z * sin(aim), aim, tilt.x * sin(aim) + tilt.z * cos(aim))
+
+
+## The same tilt in the turret's own frame, so its commanded yaw is left untouched.
+static func leaning(rest: Vector3, aim: float) -> Vector3:
+	return Vector3(rest.x * cos(aim) - rest.z * sin(aim), aim, rest.x * sin(aim) + rest.z * cos(aim))

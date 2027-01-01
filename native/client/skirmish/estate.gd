@@ -54,7 +54,7 @@ class Actor:
 	# Walls: the neighbours this pose was made for, and its parts in the world.
 	var joined: Variant = null
 	var open := -1.0
-	var cells: Array = []
+	var stall: Herd.Stall
 	var first := 0
 	var named := 0
 	var hurt := -INF
@@ -173,7 +173,6 @@ func present(events: Array, clock: float, dt: float) -> void:
 			wear.air.burst("dust", Camera.ground(event.pos, 0.08), clock, clampf(size * 0.8, 0.35, 0.9), event.id)
 		elif event.type in ["hit", "shield"] and _actors.has(event.id):
 			_actors[event.id].hurt = clock
-	herd.begin(clock)
 	_serve()
 	_bury(clock)
 	for record: Dictionary in _game.structures:
@@ -191,7 +190,7 @@ func present(events: Array, clock: float, dt: float) -> void:
 			_actors.erase(id)
 	for truck: Dictionary in _game.trucks:
 		_dock(truck)
-	herd.finish()
+	herd.finish(clock)
 	if changed or lots.any(func(lot: Dictionary) -> bool: return lot.paved < 1.0):
 		_survey()
 
@@ -299,6 +298,8 @@ func _raise(record: Dictionary, level: int) -> Actor:
 
 func _raze(actor: Actor) -> void:
 	_damp(actor, -INF)
+	if actor.stall:
+		herd.leave(actor.stall)
 	if actor.node:
 		actor.node.free()
 		actor.node = null
@@ -378,10 +379,16 @@ func _fortify(actor: Actor, live: bool, clock: float) -> void:
 		actor.open = record.open
 		actor.links = _offsets(record)
 		Library.animate(actor.node, clock, {"links": actor.links, "open": record.open, "working": record.working})
-		actor.cells.clear()
+		if actor.stall:
+			herd.leave(actor.stall)
+		var pens: Array[Herd.Pen] = []
+		var poses: Array[Transform3D] = []
 		for part in actor.node.get_children():
 			if part is MeshInstance3D and part.visible:
-				actor.cells.append([part.mesh, actor.node.transform * part.transform])
+				pens.append(herd.pen_for(part.mesh))
+				poses.append(actor.node.transform * part.transform)
+		actor.stall = Herd.Stall.new(pens)
+		actor.stall.poses = poses
 	var moving: bool = record.open > 0.0 and record.open < 1.0
 	var sound: bool = record.raising == 0 and not record.mending and record.hp >= record.max_hp * 0.94
 	if live and not sound:
@@ -389,9 +396,10 @@ func _fortify(actor: Actor, live: bool, clock: float) -> void:
 	actor.node.visible = (live and not sound) or moving
 	if moving:
 		Library.animate(actor.node, clock, {"links": actor.links, "open": record.open, "working": true})
-	elif not actor.node.visible:
-		for cell: Array in actor.cells:
-			herd.add(cell[0], cell[1])
+	if actor.node.visible:
+		herd.leave(actor.stall)
+	else:
+		herd.enter(actor.stall)
 
 
 ## Neighbours in the section's own frame, in metres. A gate three slots wide is
@@ -465,6 +473,8 @@ func _bury(clock: float) -> void:
 			model = actor.node
 		else:
 			_damp(actor, clock)
+			if actor.stall:
+				herd.leave(actor.stall)
 			model = actor.node
 			model.visible = true
 			_actors.erase(ruin.id)
