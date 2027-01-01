@@ -19,6 +19,12 @@ const Orders = preload("res://client/input/orders.gd")
 const Controls = preload("res://client/input/controls.gd")
 const Hud = preload("res://client/ui/hud.gd")
 
+## Pictures a second in menus and behind other windows. Without display sync nothing
+## else holds the graphics chip back, and it would get as hot there as in a battle.
+const RESTING := 30
+## A ceasefire goes on in the background, and a step is a tenth of a second at most.
+const AWAY := 15
+
 @export var opening_map: String
 var cities := CityStore.new()
 var extensions := Extensions.new()
@@ -36,6 +42,9 @@ var _warming := false
 var _preparation: Rehearsal
 var _menu_pause := 0.0
 var _pages: Array[String] = []
+var _away := false
+# While playing: what the project says, or the player with Godot's own --max-fps.
+var _playing := Engine.max_fps
 
 
 func _ready() -> void:
@@ -132,6 +141,8 @@ func _input(event: InputEvent) -> void:
 
 
 func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_IN or what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		_away = what == NOTIFICATION_APPLICATION_FOCUS_OUT
 	if what == NOTIFICATION_WM_MOUSE_EXIT and is_node_ready():
 		hud.pointer = Mission.IDLE
 		orders.view.marquee = Rect2()
@@ -168,7 +179,17 @@ func _end_preparation() -> void:
 		_preparation = null
 
 
+# The curtain takes one step a picture, so nothing holds it back.
+func _pace() -> int:
+	if _warming:
+		return 0
+	if _away:
+		return AWAY
+	return _playing if hud.menu in ["", "title", "survey"] else RESTING
+
+
 func _process(dt: float) -> void:
+	Engine.max_fps = _pace()
 	var size := get_viewport().get_visible_rect().size
 	hud.size = size
 	if hud.at_title:

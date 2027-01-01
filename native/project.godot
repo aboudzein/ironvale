@@ -4,9 +4,9 @@ config_version=5
 [application]
 config/name="Ironvale"
 config/description="Build a city and command its defenses"
-config/version="0.14.0"
+config/version="0.14.1"
 run/main_scene="res://app/main.tscn"
-run/max_fps=120
+run/max_fps=60
 config/features=PackedStringArray("4.8", "GL Compatibility")
 config/icon="res://app/icon.svg"
 boot_splash/bg_color=Color(0.031, 0.064, 0.09, 1)

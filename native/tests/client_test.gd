@@ -75,6 +75,29 @@ func _initialize() -> void:
 	_run.call_deferred()
 
 
+# A picture nobody looks at heats a laptop for nothing. The pause menu is open.
+func _pace() -> void:
+	var wish: int = app._playing
+	app._playing = 90
+	app._process(0.0)
+	_check(Engine.max_fps == app.RESTING, "A menu draws fewer pictures than a battle")
+	app._resume_play()
+	app._process(0.0)
+	_check(Engine.max_fps == 90, "Play as smoothly as the player has asked for")
+	app.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	app._process(0.0)
+	_check(Engine.max_fps == app.AWAY and app.hud.menu == "", "A ceasefire goes on behind another window, drawn rarely")
+	app.notification(Node.NOTIFICATION_APPLICATION_FOCUS_IN)
+	app._warming = true
+	_check(app._pace() == 0, "Nothing holds the curtain back")
+	app._warming = false
+	app._playing = wish
+	app.action("pause")
+	app._process(0.0)
+	_check(app.hud.menu == "pause" and Engine.max_fps == app.RESTING, "Back in the menu")
+	Engine.max_fps = 0
+
+
 func _fog_texture() -> void:
 	var fog := Shroud.new()
 	root.add_child(fog)
@@ -215,6 +238,7 @@ func _run() -> void:
 	app._process(0.1)
 	_key(KEY_SPACE)
 	_check(hud.menu == "pause" and app.game.phase == "prep" and app.game.tank.pos == tank, "Pause leaked an order or a simulation tick")
+	_pace()
 	app.action("extensions")
 	app.action("rescan")
 	if app.game.catalog.has("longbow.battery"):

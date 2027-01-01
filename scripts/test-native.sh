@@ -6,8 +6,9 @@ scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
 
 # Some script failures only show up in Godot's log, even on a zero exit.
+# Nobody looks at a headless picture, so nothing has to wait for the next one.
 run() {
-  if ! "$godot" --headless --path "$@" > "$scratch/log" 2>&1 ||
+  if ! "$godot" --headless --max-fps 0 --path "$@" > "$scratch/log" 2>&1 ||
       grep -Eq '(^|[[:space:]])(SCRIPT )?ERROR:|instances were leaked' "$scratch/log"; then
     cat "$scratch/log" >&2
     exit 1

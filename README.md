@@ -200,6 +200,8 @@ For an offline package, install the matching Godot 4.8 export templates. On a Ma
 
 To reduce scenery and shadow detail, launch with `-- --detail=low`. For example, run `ironvale -- --detail=low` on Linux or `open -a Ironvale --args -- --detail=low` on macOS. The game selects this setting automatically on non-Arc Intel graphics and the llvmpipe software renderer. Use `-- --detail=high` to force full detail. Both settings use the same map and game rules.
 
+Ironvale draws 60 pictures a second while you play, 30 in menus and 15 behind other windows, so a laptop stays cool and quiet. On a faster screen, start it with `--max-fps 120`: `ironvale --max-fps 120` on Linux or `open -a Ironvale --args --max-fps 120` on macOS.
+
 ## Controls
 
 These work in every mode unless the table says otherwise. Press **H** in the game for the manual of the mode you're playing.
