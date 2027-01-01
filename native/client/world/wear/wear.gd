@@ -11,7 +11,8 @@ extends Node3D
 ##       Library.animate(model, t, pose)  # t stops with the power and on a site
 ##   for r in game.ruins:
 ##       wear.ruin(r, clock, model)       # hand over the fallen model the first
-##                                        # time. Later calls ignore it
+##                                        # time. Later calls ignore it. After
+##                                        # loading, make one if not wear.buried(id)
 ##   for a vehicle lost in sight:
 ##       wear.wreck(id, model, radius, clock)             # takes the model too
 ##   for a squad lost in sight:
@@ -204,9 +205,14 @@ func _drop(record: Record) -> void:
 	record.coat.off()
 
 
+## Whether a ruin already has its model. Ask before building one for it.
+func buried(id: int) -> bool:
+	return _ruins.has(id)
+
+
 ## Show the remains of a building. The first call may hand over the model that
 ## stood there, and a half-built one then falls as it was. Without it, a whole
-## building is made from the entry.
+## building is made from the entry, and a wall without its neighbours.
 func ruin(entry: Dictionary, clock: float, model: Node3D = null) -> void:
 	if _ruins.has(entry.id):
 		_ruins[entry.id][1] = _frame

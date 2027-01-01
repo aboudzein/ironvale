@@ -5,6 +5,9 @@ const Library = preload("res://client/models/library.gd")
 const Camera = preload("res://client/input/camera.gd")
 const Coat = preload("res://client/models/coat.gd")
 const Wear = preload("res://client/world/wear/wear.gd")
+const Game = preload("res://game/skirmish/skirmish.gd")
+const Weapon = preload("res://game/skirmish/jobs/weapon.gd")
+const Terrain = preload("res://game/terrain.gd")
 const WallStandIn = preload("res://tests/wall_stand_in.gd")
 const DT := 1.0 / 60.0
 const RADII := {"hq": 117.0, "factory": 94.0, "cannon": 58.0, "power": 68.0, "wall": 30.0, "foundry": 80.0,
@@ -70,6 +73,7 @@ func _run() -> void:
 	_half_built()
 	_sight()
 	_pause()
+	_match()
 	_check(_nodes() == before, "%d nodes were left behind" % (_nodes() - before))
 	_check(Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT) == 0, "Wear left orphan nodes")
 	print("Building wear: %d passed, %d failed" % [passed, failed])
@@ -416,4 +420,43 @@ func _pause() -> void:
 		shots.append([_picture(wear), wear.air._fire._rows.duplicate(), wear.air._murk._rows.duplicate()])
 	_check(shots[0] == shots[1] and shots[1] == shots[2], "The picture moves while the clock stands still")
 	model.free()
+	wear.free()
+
+
+## The real rules drive it as the field scene does: build, lose and bury.
+func _match() -> void:
+	var game := Game.new({}, Terrain.START[0])
+	var wear := _world()
+	var models := {}
+	var frame := func() -> void:
+		for s: Dictionary in game.player.buildings:
+			if not models.has(s.id):
+				models[s.id] = Library.structure(s.kind, s.level, s.style)
+				models[s.id].position = Camera.ground(s.pos)
+				root.add_child(models[s.id])
+			wear.building(s, models[s.id], game.time)
+		for entry: Dictionary in game.ruins:
+			if models.has(entry.id):
+				wear.ruin(entry, game.time, models[entry.id])
+				models.erase(entry.id)
+			else:
+				wear.ruin(entry, game.time)
+		wear.present(game.time)
+	_check(game.player.place("power", Terrain.START[0] - Vector2(0, 245)) == "", "The test match cannot build")
+	var site: Dictionary = game.player.buildings.back()
+	while site.work < 0.5:
+		game.update(0.1)
+		frame.call()
+	_check(wear.has_node("Site") and wear.census().worn == 1, "A paid site does not rise")
+	Weapon.hit(game, site, site.max_hp, 0)
+	Weapon.resolve(game)
+	frame.call()
+	_check(wear.buried(site.id) and not wear.has_node("Site"), "A destroyed site leaves no ruin")
+	_check(wear._ruins[site.id][0]._coat._works.x < 1.0, "A destroyed site fell as a whole building")
+	for i in 61:
+		game.update(1.0)
+		frame.call()
+	_check(wear.census() == {"worn": 0, "ruins": 0, "wrecks": 0, "puffs": 0, "nodes": 4}, "A minute later %s remains" % wear.census())
+	for id: int in models:
+		models[id].free()
 	wear.free()

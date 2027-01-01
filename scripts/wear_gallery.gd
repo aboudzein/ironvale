@@ -12,6 +12,8 @@ extends SceneTree
 ##   at      the numbers across a row: work for build and upgrade, health for
 ##           damage and mend, seconds since the event for the others
 ##   styles  vale,cinder                   zoom    0.97 is the normal game view
+##           town puts sound, rising, upgrading, hurt, burning, dark and gone
+##           side by side, each row one place further along
 ##   labels  0 hides the captions          yaw     camera turns of 45 degrees
 ##   frames  also save later frames, 0.25 s apart
 const Library = preload("res://client/models/library.gd")
@@ -27,7 +29,7 @@ const RADIUS := {"hq": 117, "power": 68, "refinery": 77, "district": 78, "factor
 const ACROSS := {
 	"build": "0.02,0.12,0.3,0.45,0.65,0.84,0.93,1", "upgrade": "0,0.15,0.35,0.55,0.75,0.92,1",
 	"damage": "1,0.8,0.6,0.42,0.3,0.2,0.08", "mend": "0.9,0.55,0.25", "collapse": "0.05,0.35,0.8,1.4,2.6,6,30,56",
-	"power": "-1,0.12,2,2.55,4", "wreck": "0.05,0.25,0.6,1.5,6,11,13.5", "town": "1",
+	"power": "-1,0.12,2,2.55,4", "wreck": "0.05,0.25,0.6,1.5,6,11,13.5", "town": "1,2,3,4,5,6,7",
 }
 const TICK := 0.05
 const LEAD := 4.0
@@ -144,6 +146,16 @@ func _cell(kind: String, style: String, value: float, pos: Vector2, id: int) -> 
 		"damage", "mend":
 			s.hp = value * 1000.0
 			s.mending = _options.scene == "mend"
+		"town":
+			cell.fate = (int(value) + id / 100 * 3) % 7
+			match cell.fate:
+				1:
+					s.raising = 1
+					s.ready = false
+				2: s.raising = 2
+				3: s.hp = 520.0
+				4: s.hp = 180.0
+				5: s.powered = false
 	_cells.append(cell)
 	if _options.scene == "wreck":
 		return
@@ -181,6 +193,14 @@ func _frame(clock: float) -> void:
 				# and gets it back after two and a half.
 				var age: float = clock - (target - cell.value)
 				s.powered = cell.value < 0 or age < 0.0 or age >= 2.5
+			"town":
+				if s.raising:
+					s.work = 0.62 - maxf(0.0, target - clock) * 0.01
+				if cell.fate == 6:
+					s.at = target - 6.0
+					_wear.ruin(s, clock, cell.model)
+					cell.model = null
+					continue
 			"collapse":
 				if clock >= target - cell.value or cell.value > LEAD:
 					s.at = target - cell.value
