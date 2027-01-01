@@ -115,6 +115,8 @@ extends RefCounted
 ## survey, help, pause            As in the wave modes, and so are the keys of the
 ## extensions, mute, back         pages they open
 ## save, load, restart
+## frame_rate                     Toggle Cool (60 fps) or Smooth (display rate)
+## camera_shake                   Toggle camera shake from missile and reactor blasts
 ## title, quit, new, leave_ok
 const Terrain = preload("res://game/terrain.gd")
 const Sidebar = preload("res://client/ui/sidebar.gd")
