@@ -1,0 +1,188 @@
+extends Node3D
+## The battlefield of a Skirmish, in place of battlefield.gd. It takes the same
+## calls from the app: setup, present, survey, backdrop, model_for_pick and
+## shroud. The camera, land, light and fog are the ones every mode shares.
+##
+## The simulation owns every position and outcome. This scene keeps its clock on
+## the game's own time, so a paused game stands still and a loaded one shows the
+## picture it was saved with. marks.gd describes the `view` both of them read.
+##
+##   estate.gd   buildings, walls, ruins and the last seen Union base
+##   ranks.gd    vehicles, squads and ore trucks
+##   fire.gd     everything that is shot, and where it lands
+##   crowd.gd    people at work between the buildings
+##   grounds.gd  concrete, roads and equipment that join a base
+##   marks.gd    selection, health, orders and the building ghost's labels
+const Camera = preload("res://client/input/camera.gd")
+const Cargo = preload("res://client/world/cargo.gd")
+const Daylight = preload("res://client/world/daylight.gd")
+const Crowd = preload("crowd.gd")
+const Estate = preload("estate.gd")
+const Fire = preload("fire.gd")
+const Ghost = preload("ghost.gd")
+const Grounds = preload("grounds.gd")
+const Marks = preload("marks.gd")
+const Ranks = preload("ranks.gd")
+const Shroud = preload("res://client/world/shroud.gd")
+const Streets = preload("res://client/terrain/streets.gd")
+const Terrain = preload("res://game/terrain.gd")
+const Valley = preload("res://client/terrain/valley.gd")
+const TICK := 1.0 / 60.0
+
+var lens := Camera3D.new()
+var shroud := Shroud.new()
+var estate := Estate.new()
+var ranks := Ranks.new()
+var fire := Fire.new()
+var crowd := Crowd.new()
+var marks := Marks.new()
+var grounds := Grounds.new()
+var clock := 0.0
+var _game
+var _camera: Camera
+var _terrain := Valley.new()
+var _ghost := Ghost.new()
+var _cargo: Array[Node3D] = []
+var _bank := 0.0
+var _stamp := 0.0
+var _epilogue := 0.0
+var _held := []
+var _haulers := {}
+var _frame := 0
+var _planning := false
+var _survey_land: Valley
+var _survey_cover: Streets
+var _survey_revision := -1
+
+
+func setup(game, camera: Camera) -> void:
+	_game = game
+	_camera = camera
+	_stamp = game.time
+	clock = game.time
+	Daylight.shine(self)
+	lens.projection = Camera3D.PROJECTION_ORTHOGONAL
+	lens.keep_aspect = Camera3D.KEEP_HEIGHT
+	_camera.apply_to(lens)
+	add_child(lens)
+	lens.make_current()
+	for layer: Node in [_terrain, grounds, estate, ranks, fire, crowd, _ghost]:
+		add_child(layer)
+	grounds.setup(_terrain.ground_cover)
+	estate.setup(game, camera)
+	ranks.wear = estate.wear
+	ranks.doorway = estate.doorway
+	ranks.setup(game, camera)
+	fire.wear = estate.wear
+	fire.estate = estate
+	fire.ranks = ranks
+	fire.setup(game)
+	_ghost.setup(game, grounds)
+	_cargo.assign(_crates(self))
+	add_child(shroud)
+	add_child(marks)
+	marks.setup(game, camera, self)
+
+
+static func _crates(land: Node3D) -> Array:
+	return Terrain.SUPPLIES.map(func(pos: Vector2) -> Node3D:
+		var crate := Cargo.create_box()
+		crate.position = Camera.ground(pos)
+		land.add_child(crate)
+		return crate)
+
+
+## The model under a building's or unit's permanent id. Vehicles of one kind
+## share theirs, so read it before asking for the next.
+func model_for_pick(id: Variant) -> Node3D:
+	if not id is int:
+		return null
+	var model := estate.model_for_pick(id)
+	return model if model else ranks.model_for_pick(id)
+
+
+## Prepare the next model a match can need. Returns false when all are ready. The
+## field also does this by itself while the game is paused.
+func warm() -> bool:
+	return estate.warm()
+
+
+func backdrop() -> void:
+	shroud.visible = false
+	marks.visible = false
+
+
+# A map being chosen for the next game covers this one without touching it.
+func survey(plan) -> void:
+	if not _planning:
+		_planning = true
+		_reveal(false)
+	if _survey_revision != Terrain.revision:
+		_survey_revision = Terrain.revision
+		if _survey_land:
+			_survey_land.free()
+		_survey_land = Valley.new()
+		add_child(_survey_land)
+		_survey_cover = Streets.new()
+		_survey_land.add_child(_survey_cover)
+		_survey_cover.index_cover(_survey_land.ground_cover)
+		_crates(_survey_land)
+	plan.camera.apply_to(lens)
+	_ghost.survey(plan.preview, plan.problem == "", _survey_cover)
+
+
+func _reveal(on: bool) -> void:
+	for layer: Node in [_terrain, grounds, estate, ranks, fire, crowd, shroud, marks]:
+		layer.visible = on
+
+
+func present(view: Dictionary, events: Array, dt: float) -> void:
+	if _planning:
+		_planning = false
+		_survey_land.free()
+		_survey_land = null
+		_survey_revision = -1
+		_reveal(true)
+	if _game.phase in ["won", "lost"]:
+		# Results stop the mission on the last shot. Let the headquarters burn
+		# and come down behind them.
+		_epilogue += get_process_delta_time()
+	# The game moves in whole ticks. Keep the part of a tick it still owes, and
+	# draw one tick behind, where both ends of every step are known.
+	_bank = clampf(_bank + dt - (_game.time - _stamp), 0.0, TICK)
+	_stamp = _game.time
+	var now: float = _game.time + _bank + _epilogue
+	dt = maxf(0.0, now - clock)
+	clock = now
+	_camera.apply_to(lens)
+	estate.present(events, clock, dt)
+	ranks.present(events, clock, _game.time + _bank - TICK, dt)
+	fire.present(events, clock)
+	estate.settle(clock)
+	crowd.present(estate, clock)
+	_land()
+	_ghost.present(view)
+	if dt == 0.0 and Engine.get_process_frames() % 4 == 0:
+		estate.warm()
+	shroud.present(_game.intel, _camera)
+	marks.present(view, events, clock)
+
+
+func _land() -> void:
+	_frame += 1
+	if _held != _game.outposts:
+		for i in Terrain.CAMPS.size():
+			_terrain.set_claimed(i, i in _game.outposts)
+		_held = _game.outposts.duplicate()
+	for i in _cargo.size():
+		_cargo[i].visible = i not in _game.claimed and _game.intel.known(Terrain.SUPPLIES[i])
+	# Trucks pick a new road now and then. Buildings change the ground at once.
+	if not estate.surveyed and _frame % 20:
+		return
+	# Only the player's own roads are cleared. Others would give their ore away.
+	_haulers.clear()
+	for truck: Dictionary in _game.trucks:
+		var home: Dictionary = _game.find(truck.home)
+		if truck.owner == "player" and not home.is_empty() and Terrain.inside(truck.dock):
+			_haulers[home.pos] = {"path": Estate.route(truck)}
+	grounds.present(estate.lots, _haulers)
