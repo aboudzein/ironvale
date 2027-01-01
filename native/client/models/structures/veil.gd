@@ -5,14 +5,16 @@ extends "res://client/models/machinery.gd"
 ## steeper whorl stands above the first.
 ##
 ## It stands on three legs in a bed of black gravel, without the pale drum every
-## gun, coil and generator has.
+## gun, coil and generator has. What it does is written in front of it: a cabin
+## with an eye on its roof, struck out, and a truck nobody is meant to see under a
+## camouflage net. Both lie flat enough to read from every side, and need no power.
 ##
 ## How far the panels are open depends on when the power last changed, so each
 ## model remembers that moment. One that is first seen working is already open.
 
 const HEIGHT := [1.10, 1.36, 1.62]
 ## The Union's flag flies low, in front, where no open panel can hide it.
-const MAST := [Vector3(-0.27, 0.03, 0.50), 0.56, Vector2(0.34, 0.20)]
+const MAST := [Vector3(-0.37, 0.03, 0.37), 0.56, Vector2(0.34, 0.20)]
 const CONTACT := 0.60
 const LOOSE := ["Glow"]
 const GRAVEL := Color("3b3d40", 0.93)
@@ -22,6 +24,13 @@ const LINING := Color("302a4a", 0.99)
 const RIM := Color("9aa0ad", 0.99)
 const VEIN := Color("7a5fe0")
 const PALE_VEIN := Color("b09cff")
+## Yellow enough to be left alone by the Union, which paints over anything white.
+const CHALK := Color("ece0b6", 1.0)
+const NET: Array[Color] = [Color("5d6a3c", 0.93), Color("7d7a4d", 0.93), Color("3f4a30", 0.93)]
+## The cabin's middle, and the roof's length, depth and slope to the front.
+const CABIN := Vector3(0.035, 0.0, 0.355)
+const ROOF := Vector2(0.44, 0.31)
+const SLOPE := 0.30
 
 ## Panels to a whorl, where they are hinged, how long and wide they are, and how
 ## far they lean out when open. Folded, they stand straight up along the mast.
@@ -179,7 +188,7 @@ func _tower() -> void:
 	lathe(Vector3.ZERO, [Vector2(0.575, -0.01), Vector2(0.565, 0.022), Vector2(0.535, 0.030)], [PITCH, GRAVEL], 12)
 	for i in 12:
 		var edge := Basis(Y, i * TAU / 12)
-		box(edge.z * 0.546 + Y * 0.020, Vector3(0.284, 0.044, 0.026), SLATE, 0.004, edge)
+		box(edge.z * 0.546 + Y * 0.022, Vector3(0.286, 0.048, 0.034), accent, 0.005, edge)
 		# Spokes of a buried grid break up the gravel, and loose stones lie between.
 		if i % 2:
 			bar(edge.z * 0.21 + Y * 0.029, edge.z * 0.52 + Y * 0.029, 0.008, RIM.darkened(0.45), 0.016)
@@ -194,7 +203,7 @@ func _tower() -> void:
 	var hinge: float = WHORLS[rank - 1][0].at
 	# Three raking legs carry the mast. Their feet are the only heavy thing here.
 	for i in 3:
-		var facing := Basis(Y, i * TAU / 3 + 0.35)
+		var facing := Basis(Y, i * TAU / 3 + PI)
 		var foot := facing.z * (0.33 + rank * 0.025)
 		box(foot + Y * 0.045, Vector3(0.13, 0.06, 0.13), PITCH, 0.022, facing)
 		box(foot + Y * 0.080, Vector3(0.095, 0.014, 0.095), accent, 0.014, facing)
@@ -210,9 +219,92 @@ func _tower() -> void:
 	lathe(Vector3.ZERO, [Vector2(0.036, hinge), Vector2(0.024, (hinge + top) * 0.5), Vector2(0.012, top - 0.05)], [PITCH, SLATE], 10)
 	# Power cells lie in the gravel, one for each level.
 	for i in rank:
-		var turn := Basis(Y, 1.35 + i * 0.52)
+		var turn := Basis(Y, 1.52 + i * 0.50)
 		_cell(turn.z * 0.43 + Y * 0.03, turn)
 		tube(turn.z * 0.37 + Y * 0.045, turn.z * 0.13 + Y * 0.055, 0.011, RUBBER, 6)
+	_cabin()
+	_net(Basis(Y, -1.85))
+
+
+## Low walls, a dark slit of a window, and a roof in the owner's colour that tips to
+## the front. The eye on it is the sign of the whole tower.
+func _cabin() -> void:
+	box(CABIN + Y * 0.075, Vector3(ROOF.x - 0.05, 0.13, ROOF.y - 0.07), SLATE, 0.012)
+	box(CABIN + Vector3(-0.045, 0.085, ROOF.y * 0.5 - 0.034), Vector3(0.20, 0.032, 0.006), GLASS)
+	box(CABIN + Vector3(0.125, 0.070, ROOF.y * 0.5 - 0.034), Vector3(0.062, 0.100, 0.006), PITCH)
+	var top := Basis(X, SLOPE)
+	var middle := CABIN + Y * 0.175
+	for s: float in [-1.0, 1.0]:
+		_gable(CABIN + X * s * (ROOF.x * 0.5 - 0.031))
+	box(middle, Vector3(ROOF.x, 0.022, ROOF.y), accent, 0.008, top)
+	_eye(Transform3D(top, middle + top.y * 0.0125), ROOF.x * 0.45, ROOF.y * 0.37)
+
+
+## The wedge between the walls and the sloping roof.
+func _gable(at: Vector3) -> void:
+	var deep := ROOF.y * 0.5 - 0.036
+	box(at + Vector3(0, 0.150, -deep * 0.45), Vector3(0.012, 0.050, deep * 1.0), SLATE)
+
+
+## A wide eye with a bar through it, flat on a surface. Turned about, it is the same.
+func _eye(on: Transform3D, long: float, high: float) -> void:
+	_leaf(on, long, high, CHALK)
+	_round(on.translated_local(Y * 0.002), high * 0.72, PITCH, 14)
+	_round(on.translated_local(Y * 0.004), high * 0.30, CHALK, 8)
+	var across := on.basis * Basis(Y, -0.70)
+	box(on * (Y * 0.004), Vector3(long * 2.16, 0.008, high * 0.60), PITCH, 0, across)
+	box(on * (Y * 0.006), Vector3(long * 2.10, 0.010, high * 0.30), CHALK, 0, across)
+
+
+func _leaf(on: Transform3D, long: float, high: float, color: Color) -> void:
+	# Two arcs that meet in the corners of the eye, drawn as strips.
+	var steps := 10
+	for i in steps:
+		var a := lerpf(-1.0, 1.0, float(i) / steps)
+		var b := lerpf(-1.0, 1.0, float(i + 1) / steps)
+		var wide := Vector2(1.0 - a * a, 1.0 - b * b) * high
+		var ring: Array[Vector3] = []
+		for p: Vector2 in [Vector2(a * long, -wide.x), Vector2(b * long, -wide.y), Vector2(b * long, wide.y), Vector2(a * long, wide.x)]:
+			var at := on * Vector3(p.x, 0, p.y)
+			if ring.is_empty() or (at.distance_to(ring[-1]) > 0.0005 and at.distance_to(ring[0]) > 0.0005):
+				ring.append(at)
+		_plate(ring, on.basis.y, color)
+
+
+func _round(on: Transform3D, r: float, color: Color, sides: int) -> void:
+	tube(on.origin - on.basis.y * 0.001, on.origin + on.basis.y * 0.001, r, color, sides)
+
+
+## A net on four poles, pulled down over something with wheels. Its patches are the
+## colours of grass and sand, which nothing else in a base wears.
+func _net(turn: Basis) -> void:
+	var middle := turn.z * 0.335
+	# What it hides shows a little, or there would be nothing to hide.
+	box(middle + Y * 0.075, Vector3(0.20, 0.07, 0.09), SLATE, 0.008, turn)
+	for s: float in [-1.0, 1.0]:
+		for x: float in [-0.065, 0.065]:
+			tube(middle + turn * Vector3(x, 0.042, s * 0.040), middle + turn * Vector3(x, 0.042, s * 0.056), 0.022, RUBBER, 9)
+	var sheet := func(u: float, v: float) -> Vector3:
+		# Highest in the middle, sagging between the poles, with a ragged hem.
+		var x := u * 0.190
+		var z := v * 0.130
+		var hem := maxf(absf(u), absf(v))
+		var y := 0.165 - 0.045 * hem * hem - 0.060 * smoothstep(0.60, 1.0, hem) + 0.010 * sin(u * 7.0 + 1.0) * cos(v * 6.0)
+		return middle + turn * Vector3(x * (1.0 + 0.05 * sin(v * 9.0)), y, z * (1.0 + 0.07 * sin(u * 8.0)))
+	var across := 8
+	var along := 6
+	for i in across:
+		for j in along:
+			var a := Vector2(i, j) / Vector2(across, along) * 2.0 - Vector2.ONE
+			var b := Vector2(i + 1, j + 1) / Vector2(across, along) * 2.0 - Vector2.ONE
+			var corners: Array[Vector3] = [sheet.call(a.x, a.y), sheet.call(b.x, a.y), sheet.call(b.x, b.y), sheet.call(a.x, b.y)]
+			var tone: Color = NET[posmod(roundi(sin(i * 1.9 + j * 0.8) + sin(j * 2.3 - i * 0.7) + 1.0), 3)]
+			for three: Array in [[0, 1, 2], [0, 2, 3]]:
+				_plate([corners[three[0]], corners[three[1]], corners[three[2]]], Y, tone)
+	for x: float in [-1.0, 1.0]:
+		for z: float in [-1.0, 1.0]:
+			var peg := middle + turn * Vector3(x * 0.215, 0.032, z * 0.155)
+			bar(sheet.call(x * 0.97, z * 0.97), peg, 0.004, RIM)
 
 
 ## A flat steel ring let into the gravel.
@@ -260,6 +352,12 @@ func _panel(long: float, wide: float) -> void:
 		var low := Vector3(0, steps[k].x * long, steps[k].z - 0.005)
 		var high := Vector3(0, steps[k + 1].x * long, steps[k + 1].z - 0.005)
 		bar(low, high, 0.006, lens(PALE_VEIN if k < 2 else VEIN), 0.008)
+		# A broad spine in the owner's colour, on both faces, under the thread of light.
+		var half := wide * lerpf(0.27, 0.10, steps[k].x)
+		var then := wide * lerpf(0.27, 0.10, steps[k + 1].x)
+		for face: float in [-0.0035, thick + 0.0075]:
+			_plate([low + Vector3(-half, 0, face + 0.003), low + Vector3(half, 0, face + 0.003), high + Vector3(then, 0, face + 0.003), high + Vector3(-then, 0, face + 0.003)],
+				Z * signf(face), accent)
 	# The owner's colour, on the back while folded and on the inner face while open.
 	var tip := Vector3(0, long * 0.58, 0.030)
 	var slope := Basis(X, 0.03)

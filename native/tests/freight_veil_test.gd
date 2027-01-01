@@ -34,6 +34,7 @@ func _initialize() -> void:
 		_terminal(level)
 		_wreckage(level)
 		_parking(level)
+		_owner(level)
 	for style in ["vale", "cinder"]:
 		_truck(style)
 		_operator(style)
@@ -46,6 +47,33 @@ func _pose(model: Node3D) -> Array:
 
 
 # Veil Tower -------------------------------------------------------------------
+
+## Share of a mesh's surface in its owner's hue.
+func _worn(mesh: ArrayMesh, hue: float) -> float:
+	var arrays := mesh.surface_get_arrays(0)
+	var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var colors: PackedColorArray = arrays[Mesh.ARRAY_COLOR]
+	var corners: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	var all := 0.0
+	var own := 0.0
+	for i in range(0, corners.size(), 3):
+		var area := (points[corners[i + 1]] - points[corners[i]]).cross(points[corners[i + 2]] - points[corners[i]]).length()
+		var color := colors[corners[i]]
+		all += area
+		if color.s > 0.45 and absf(wrapf(color.h - hue, -0.5, 0.5)) < 0.05 and color.a > 0.9:
+			own += area
+	return own / all
+
+
+# Nobody knew whose it was. Dark and folded, the base and the panels have to say it.
+func _owner(level: int) -> void:
+	for side: Array in [["vale", Forge.BLUE], ["cinder", Forge.CRIMSON]]:
+		var model := Library.structure("veil", level, side[0])
+		var base := _worn(model.get_node("Body").mesh, side[1].h)
+		var panel := _worn(model.get_node("Panel0").mesh, side[1].h)
+		_check(base > 0.08 and panel > 0.20, "Level %d of the %s Veil Tower wears %.2f and %.2f of its owner's colour" % [level, side[0], base, panel])
+		model.free()
+
 
 func _panels(model: Node3D) -> Array:
 	return model.get_children().filter(func(part): return part.name.begins_with("Panel") or part.name.begins_with("Bud"))
