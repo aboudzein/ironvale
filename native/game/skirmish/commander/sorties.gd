@@ -1,6 +1,7 @@
 extends RefCounted
 ## A flight has one public destination and one takeoff. Renew orders only
 ## after the aircraft are home, armed, and through another warning.
+const Navy = preload("navy.gd")
 const Pads = preload("../jobs/pads.gd")
 const Terrain = preload("res://game/terrain.gd")
 const NOTICE := 20
@@ -218,7 +219,7 @@ static func step(s, state: Dictionary) -> void:
 			a.flight.ids = active
 			return
 		a.erase("flight")
-	if s.game.phase != "combat" or state.has("countdown") or state.launched == s.game.tick \
+	if s.game.phase != "combat" or Navy.pending(state) or state.has("countdown") or state.launched == s.game.tick \
 			or s.game.tick < a.ready + (60 - NOTICE) * 60:
 		return
 	var ids := _ready(s)

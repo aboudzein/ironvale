@@ -1,6 +1,7 @@
 extends RefCounted
 ## Only public map landmarks, the side's own records and its observations
 ## enter the plan. Orders in transit are part of the checkpoint too.
+const Navy = preload("navy.gd")
 const Ports = preload("ports.gd")
 const Sorties = preload("sorties.gd")
 const Air = preload("air.gd")
@@ -59,6 +60,8 @@ func restore(data: Dictionary) -> bool:
 			or not plan.get("retire", []) is Array:
 		return false
 	if not Ports.valid(data.get("sea", {})) or not Sorties.valid(data.get("air", {})):
+		return false
+	if not Navy.valid(data.get("sea", {})):
 		return false
 	if not data.get("expected", 0) is int or data.get("expected", 0) < 0:
 		return false
@@ -122,6 +125,11 @@ func intent() -> String:
 
 func next_attack() -> Dictionary:
 	var air: Dictionary = state.get("air", {})
+	var sea: Dictionary = state.get("sea", {})
+	if sea.has("mission") and not state.has("countdown") and not air.get("flight", {}).get("in", 0):
+		if sea.mission["in"] or ((not state.wave or sea.launched > state.launched) \
+				and (not air.has("flight") or sea.launched > air.get("launched", 0))):
+			return Navy.reading(sea.mission)
 	if air.has("flight") and not state.has("countdown") and (air.flight["in"] or not state.wave or air.get("launched", 0) > state.launched):
 		return Sorties.reading(air)
 	# Old saves may contain a speculative size without a departure time.
@@ -200,7 +208,8 @@ func tick(g, s) -> void:
 		31:
 			_field(g, s)
 			Sorties.step(s, state)
-			if Terrain.coastal and s.ships:
+			if state.has("sea"):
+				Navy.step(s, state)
 				Ports.patrol(s, state)
 		41: Signals.step(s, state)
 		_:
@@ -552,7 +561,7 @@ func _field(g, s) -> void:
 		state.reason = "Reserve crew and upgrade siege vehicles for a two-sided assault"
 	if g.phase != "combat" or g.tick + NOTICE * 60 < state.rest:
 		return
-	if state.get("air", {}).get("flight", {}).get("in", 0):
+	if state.get("air", {}).get("flight", {}).get("in", 0) or Navy.pending(state):
 		return
 	if not _muster(s, target, siege.size(), defenders.size(), remaining):
 		return

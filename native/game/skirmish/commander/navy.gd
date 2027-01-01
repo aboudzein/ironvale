@@ -1,0 +1,116 @@
+extends RefCounted
+## The fleet shares the warning channel with the army and the wing.
+## Local patrols are defensive. Every ordered attack reserves specific
+## hulls, and a lost target cancels the sortie instead of redirecting it.
+const Ports = preload("ports.gd")
+const Terrain = preload("res://game/terrain.gd")
+const NOTICE := 20
+
+
+static func valid(sea: Dictionary) -> bool:
+	for key in ["launched", "retry"]:
+		if not sea.get(key, 0) is int:
+			return false
+	if not sea.has("mission"):
+		return true
+	var m: Variant = sea.mission
+	if not m is Dictionary or not m.get("ids") is Array or not m.ids \
+			or not m.get("target") is int or m.target <= 0 or not m.get("pos") is Vector2 or not Terrain.inside(m.pos) \
+			or not m.get("in") is int or m["in"] < 0 or m["in"] > NOTICE:
+		return false
+	if not m["in"] and not sea.has("launched"):
+		return false
+	for id in m.ids:
+		if not id is int or id <= 0 or m.ids.count(id) != 1:
+			return false
+	return true
+
+
+static func pending(state: Dictionary) -> bool:
+	return state.get("sea", {}).get("mission", {}).get("in", 0) > 0
+
+
+static func reading(m: Dictionary) -> Dictionary:
+	return {"by": "sea", "in": m["in"], "target": m.target, "pos": m.pos, "size": m.ids.size()}
+
+
+static func _ready(u: Dictionary) -> bool:
+	return not u.retreating and u.order.type not in ["attack", "repair"] and u.hp * 2 >= u.max_hp
+
+
+static func _objective(s, kind: String, start: Vector2) -> Dictionary:
+	var best := INF
+	var target := {}
+	for b in s.scouted.values():
+		var score := Terrain.distance(start, b.pos)
+		if kind == "submarine":
+			if b.kind != "offshore":
+				continue
+		else:
+			if b.fort or Terrain.shore(b.pos).distance > 700:
+				continue
+			if b.kind == "coastal" and s.weapon_owner(b) != s.id:
+				score -= 4000
+			elif b.kind == "hq":
+				score -= 3000
+			elif b.kind in ["shipyard", "offshore", "power"]:
+				score -= 1500
+			else:
+				continue
+		if score < best:
+			best = score
+			target = b
+	if not target and kind == "submarine":
+		for c in s.contacts():
+			if c.kind in Ports.HULLS and Terrain.distance(c.pos, start) < best:
+				best = Terrain.distance(c.pos, start)
+				target = c
+	return target
+
+
+static func _contact(s, id: int) -> Dictionary:
+	if s.scouted.has(id):
+		return s.scouted[id]
+	# An old ship id is not a licence to follow a submerged contact.
+	for c in s.contacts():
+		if c.id == id and c.kind in Ports.HULLS:
+			return c
+	return {}
+
+
+static func step(s, state: Dictionary) -> void:
+	var sea: Dictionary = state.sea
+	var now: int = s.game.tick
+	if sea.has("mission"):
+		var m: Dictionary = sea.mission
+		if not m["in"]:
+			m.ids = m.ids.filter(func(id): return s.ships.any(func(u):
+				return u.id == id and u.order.type == "attack" and u.order.target == m.target))
+			if m.ids:
+				return
+			sea.erase("mission")
+			return
+		var contact := _contact(s, m.target)
+		var ready: Array = s.ships.filter(func(u): return u.id in m.ids and _ready(u))
+		if not contact or ready.size() != m.ids.size():
+			sea.erase("mission")
+			return
+		m.pos = contact.pos
+		m["in"] -= 1
+		if not m["in"]:
+			if s.attack(m.ids, m.target) == "":
+				sea.launched = now
+			else:
+				sea.erase("mission")
+			sea.retry = now + 1800
+		return
+	if not s.ships or s.game.phase != "combat" or now < sea.get("retry", 0) or state.has("countdown") \
+			or state.launched == now or state.air.get("launched") == now or state.air.get("flight", {}).get("in", 0):
+		return
+	for u in s.ships:
+		if u.kind not in ["submarine", "frigate"] or not _ready(u):
+			continue
+		var target := _objective(s, u.kind, u.pos)
+		if target:
+			sea.mission = {"ids": [u.id], "target": target.id, "pos": target.pos, "in": NOTICE}
+			return
