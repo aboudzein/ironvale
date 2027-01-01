@@ -5,6 +5,7 @@
 // Turf, trodden soil, shingle and exposed granite blended by their own relief,
 // so grass creeps between pebbles instead of fading through them.
 #include "strata.gdshaderinc"
+#include "burns.gdshaderinc"
 
 // Tracks, soil and shingle at every corner of the land's grid.
 uniform sampler2D cover : filter_nearest, repeat_disable;
@@ -165,6 +166,9 @@ void fragment() {
 	shade *= mix(vec3(1.0), vec3(0.24, 0.235, 0.20), foot * max(crag, step(ground.y, -0.02)));
 	damp = max(damp, foot * crag * 0.7);
 #endif
+	float glaze;
+	shade = scorched(shade, p, rough, near.g, macro, glaze);
+	damp = max(damp, glaze);
 	vec3 bent = n + mix(tilt * 0.62, rock_tilt * 0.95, crag);
 	bent.xz += swell * 0.50 * (1.0 - crag);
 	NORMAL = normalize((VIEW_MATRIX * vec4(normalize(bent), 0.0)).xyz);

@@ -97,6 +97,7 @@ suites=(
   planning_input
   draws
   wear
+  blasts
   field
   sky
   marks

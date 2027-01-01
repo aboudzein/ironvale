@@ -23,6 +23,8 @@ static var _plane: PlaneMesh
 static var _scorch: ShaderMaterial
 
 var at := 0.0
+# When the game takes it away, which a blast that came late does not put off.
+var _ends := LASTS
 var _air: Air
 var _coat: Coat
 var _heap_coat: Coat
@@ -85,6 +87,7 @@ func setup(air: Air, entry: Dictionary, model: Node3D, seen: Dictionary, coat: C
 	_foot = model.position.y
 	_from = Vector2(model.position.x, model.position.z)
 	at = entry.at
+	_ends = entry.get("fell", at) + LASTS
 	var rust: bool = entry.style == "cinder"
 	var place := Transform3D(model.transform.basis * seen.facing, model.position)
 	for loose in ["Workpiece", "ReceivingBay"]:
@@ -115,8 +118,10 @@ func setup(air: Air, entry: Dictionary, model: Node3D, seen: Dictionary, coat: C
 	_mark.visible = _dry
 	add_child(_mark)
 	var seed := float(int(entry.id) % 97)
-	Collapse.blow(air, seen, place, radius, at, clock, seed, rust, light)
-	if not light:
+	Collapse.blow(air, seen, place, radius, at, clock, seed, rust, light, entry.get("swept", false))
+	if entry.get("swept", false):
+		_cinder(place, seen, clock, int(entry.id))
+	elif not light:
 		var size := clampf(0.5 + radius * 0.55, 0.6, 1.15)
 		for i in 3:
 			var spot := place * Vector3(seen.half.x * [0.40, -0.48, 0.05][i], 0.12, seen.half.y * [0.30, -0.05, -0.50][i])
@@ -128,6 +133,17 @@ func setup(air: Air, entry: Dictionary, model: Node3D, seen: Dictionary, coat: C
 				_linger(air.plume("flame", spot, at + 0.5, 0.65 if _dry else 1.0, size * 0.7), at + burns - i * 6.0)
 
 
+# One of many that a single blast brought down. Every third one burns, or the smoke of a
+# whole base would hide it.
+func _cinder(place: Transform3D, seen: Dictionary, clock: float, id: int) -> void:
+	var size := clampf(0.5 + _radius * 0.55, 0.6, 1.15)
+	var spot := place * Vector3(seen.half.x * 0.3, 0.12, seen.half.y * 0.2)
+	if clock < at + SMOKES * 0.6:
+		_linger(_air.plume("soot" if id % 3 == 0 else "ember", spot, at + 1.0, 0.7, size), at + SMOKES * (0.6 if id % 3 == 0 else 0.4))
+	if clock < at + BURNS and id % 3 == 0:
+		_linger(_air.plume("flame", spot, at + 0.5, 0.65 if _dry else 1.0, size * 0.7), at + BURNS)
+
+
 # The end is known from the start, so the smoke needs no further attention.
 func _linger(source: Dictionary, until: float) -> void:
 	_air.lasts(source, until)
@@ -136,8 +152,15 @@ func _linger(source: Dictionary, until: float) -> void:
 
 func present(clock: float) -> void:
 	var age := clock - at
+	if age < 0.0:
+		# The blast is on its way.
+		_coat.wear(0.001)
+		_heap.position.y = -0.45
+		_mark.tell(Color(0, 0, 0))
+		return
 	var fall := Collapse.amount(age, _radius)
-	var gone := smoothstep(LASTS - FADES, LASTS - 0.5, age)
+	var left := _ends - clock
+	var gone := 1.0 - smoothstep(0.5, FADES, left)
 	if fall >= 1.0 and gone <= 0.0 and _last == 1.0 and _dry:
 		_coat.wear(1.0, 1.0, 1.0, _embers(age))
 		return
@@ -161,7 +184,7 @@ func present(clock: float) -> void:
 	_coat.fade(gone)
 	if _contact:
 		_contact.visible = fall < 0.6
-	_mark.tell(Color(smoothstep(0.1, 0.9, fall) * (1.0 - smoothstep(LASTS - 3.0, LASTS, age)), 0, 0))
+	_mark.tell(Color(smoothstep(0.1, 0.9, fall) * smoothstep(0.0, 3.0, left), 0, 0))
 
 
 func _embers(age: float) -> float:

@@ -4,7 +4,8 @@ extends RefCounted
 ##
 ##   seconds(radius)        how long it takes. A gun post drops, a hall goes slowly
 ##   amount(age, radius)    0 standing, 1 down
-##   blow(air, ...)         queue every blast, cloud and chunk of one collapse
+##   blow(air, ...)         queue every blast, cloud and chunk of one collapse. `swept`
+##                          is for a building that went down in a blast from outside
 ##
 ## All of it is placed by the moment of the collapse and the building's id, so a
 ## game loaded in the middle shows the rest of the same collapse, and one loaded
@@ -24,7 +25,7 @@ static func amount(age: float, radius: float) -> float:
 
 
 static func blow(air: Air, seen: Dictionary, at: Transform3D, radius: float, birth: float, clock: float, seed: float,
-		rust: bool, light: bool) -> void:
+		rust: bool, light: bool, swept := false) -> void:
 	if clock - birth > OVER:
 		return
 	var half: Vector2 = seen.half
@@ -42,6 +43,11 @@ static func blow(air: Air, seen: Dictionary, at: Transform3D, radius: float, bir
 		air.burst("sparks", at * Vector3(0, top * 0.5, 0), birth, 0.55, seed, Color.TRANSPARENT, 0.5)
 		return
 	var size := clampf(radius * 1.25, 0.6, 1.5)
+	if swept:
+		# Something far larger has just gone off next to it. That brings its own fire.
+		air.throw(at * Vector3(0, top * 0.5, 0), birth, roundi(9 * size), radius * 1.3, brick, seed, 0.12 * sqrt(size))
+		air.burst("dust", at * Vector3(0, 0.10, 0), birth + fall * 0.35, size, seed + 3.0, dirt, 0.45)
+		return
 	# Fire breaks out at the worst places first, then the core goes.
 	var places: Array = seen.fires
 	for i in places.size():

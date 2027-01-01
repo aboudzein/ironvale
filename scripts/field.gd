@@ -15,6 +15,7 @@ extends SceneTree
 ##   air     how many aircraft fly in `swarm`, and army=0 leaves out the ground forces
 ##   water   1 shows nothing but water, until the sea of a map is drawn
 ##   ships   how many of them sail in `regatta`
+##   kind    missile or reactor in `strike` and `burnt`, which explains its other options
 ##   map     a bundled map id                         stats   1 prints the cost of a frame
 const Camera = preload("res://client/input/camera.gd")
 const Field = preload("res://client/skirmish/field.gd")
@@ -26,12 +27,14 @@ const STEP := 1.0 / 30.0
 ## Level ground with room for a whole base and ore beside it.
 const OPEN := {"highland-reach": Vector2(2140, 1450), "kestrel-sound": Vector2(9300, 3800)}
 var _options := {"scene": "base", "zoom": "0.97", "run": "1.0", "frames": "1", "gap": "6", "yaw": "0", "at": "0,0",
-	"map": "highland-reach", "stats": "0", "level": "2", "owner": "player", "hackers": "99", "air": "60", "army": "1", "water": "0", "launch": "0.6", "mark": "shipyard", "ships": "40", "aboard": "tank,rifle,engineer", "out": "user://field.png"}
+	"map": "highland-reach", "stats": "0", "level": "2", "owner": "player", "hackers": "99", "air": "60", "army": "1", "water": "0", "launch": "0.6", "mark": "shipyard", "ships": "40", "kind": "missile", "strike": "0,0", "shield": "", "scars": "", "aboard": "tank,rifle,engineer", "out": "user://field.png"}
 var _stage: Stage
 var _view := {}
 # Things that happen during the run, as [seconds, what].
 var _cues := []
 var _played := 0.0
+# What side.craters() will say.
+var _craters := []
 
 
 func _initialize() -> void:
@@ -89,7 +92,13 @@ func _step(field: Node3D) -> void:
 	_stage.game.update(STEP)
 	var events := _stage.game.events.duplicate()
 	_stage.game.events.clear()
+	_scar(field)
 	field.present(_view, events, STEP)
+
+
+func _scar(field: Node3D) -> void:
+	field.estate.wear.blasts(_craters, field.clock)
+	field._terrain.burn(_craters, field.clock)
 
 
 func _cost(field: Node3D, zoom: String) -> void:
@@ -950,3 +959,51 @@ func torpedoes() -> void:
 	_stage.unit("rival", "boat", 40, 230, {"hp": 9000, "max_hp": 9000})
 	_stage.explore("player")
 	_stage.open(true)
+
+
+## What a strategic missile leaves of a base. `kind` is missile or reactor, `strike` the
+## place of the hit as x,y from the middle, `shield` the place of a shield that holds,
+## and `scars` are older ones, as x,y;x,y. It hits after `launch` seconds.
+func strike() -> void:
+	_city("player")
+	_stage.open(true)
+	_blasts([])
+
+
+## The same in woods, on a beach and over water: give `at` and `strike` a place.
+func burnt() -> void:
+	var spot := _place(_options.strike) - _stage.middle
+	for i in 8:
+		var eye := spot + Vector2.from_angle(i * TAU / 8.0) * 520.0
+		_stage.unit("player", "drone", eye.x, eye.y)
+	_stage.explore("player")
+	_stage.open(true)
+	_blasts([])
+
+
+func _place(text: String) -> Vector2:
+	var pair := text.split(",")
+	return _stage.middle + Vector2(pair[0].to_float(), pair[1].to_float())
+
+
+func _blasts(list: Array) -> void:
+	_craters = list
+	for spot in _options.scars.split(";", false):
+		_craters.append({"id": 900 + _craters.size(), "kind": "missile", "pos": _place(spot), "reach": 350.0, "at": _stage.game.time - 300.0, "domes": []})
+	_cues = [[_options.launch.to_float(), _hit]]
+
+
+## The rules for this are on their way. Until then the scene keeps its own craters and lets
+## everything within reach die in one tick, as they will.
+func _hit() -> void:
+	var g := _stage.game
+	var reactor: bool = _options.kind == "reactor"
+	var crater := {"id": 1000, "kind": _options.kind, "pos": _place(_options.strike), "reach": 300.0 if reactor else 350.0, "at": g.time, "domes": []}
+	if _options.shield != "":
+		crater.domes.append({"pos": _place(_options.shield), "radius": 350.0})
+	_craters.append(crater)
+	for b: Dictionary in g.structures.duplicate():
+		if b.pos.distance_to(crater.pos) <= crater.reach and not crater.domes.any(func(d: Dictionary) -> bool: return b.pos.distance_to(d.pos) <= d.radius):
+			b.hp = 0
+			g.dead.append(b)
+	g.Weapon.resolve(g)

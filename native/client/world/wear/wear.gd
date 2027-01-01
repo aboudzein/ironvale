@@ -17,6 +17,8 @@ extends Node3D
 ##       wear.wreck(id, model, radius, clock)             # takes the model too
 ##   for a squad lost in sight:
 ##       wear.puff(model.position, clock)
+##   wear.blasts(side.craters(), clock)   # before the ruins. Missiles and reactors
+##   lens.position += wear.tremor(clock, camera.center, span)    # after the camera
 ##   wear.present(clock)                  # last. It clears what was not named
 ##
 ## A building that looks the same as last frame need not be named again. Say so with
@@ -32,6 +34,7 @@ extends Node3D
 ## raising, on, powered, mending, style. From a ruin: id, kind, level, radius,
 ## pos, angle, at, owner, and style if it is there.
 const Air = preload("air.gd")
+const Blast = preload("blast.gd")
 const Coat = preload("res://client/models/coat.gd")
 const Library = preload("res://client/models/library.gd")
 const Camera = preload("res://client/input/camera.gd")
@@ -46,11 +49,16 @@ const CINDER := "cinder"
 const LIGHT := 40.0
 const SOUND := 0.94
 const WRECKS := 24
+## Somebody who doesn't want the picture to shake turns this on.
+static var still := false
 
 var air := Air.new()
 var _records := {}
 var _ruins := {}
 var _wrecks: Array[Wreck] = []
+# Every crater this side knows, and what still burns in the recent ones.
+var _craters := []
+var _burning := {}
 # The frame in which each building was last named, and how far its machinery
 # lags behind the clock after the power cuts it has been through.
 var _met := {}
@@ -258,6 +266,7 @@ func ruin(entry: Dictionary, clock: float, model: Node3D = null) -> void:
 		_drop(record)
 		if model == record.model:
 			entry = entry.merged({"reached": reached})
+	var handed := model != null
 	if not model:
 		model = Library.structure(entry.kind, entry.level, style)
 		model.position = Camera.ground(entry.pos)
@@ -275,9 +284,46 @@ func ruin(entry: Dictionary, clock: float, model: Node3D = null) -> void:
 	elif entry.get("work", 1.0) < 1.0:
 		var reached := Site.reach(entry.work, seen.top, light)
 		coat.rise(reached.x, reached.y, reached.z)
-	heap.setup(air, entry.merged({"style": style}), model, seen, coat, radius, light, clock)
+	var blast := _struck(entry)
+	entry = entry.merged({"style": style})
+	if not blast.is_empty():
+		# It stands until the wave is there. When many fall at once the field brings them
+		# one by one, and the last of them begin from where they are, not half way down.
+		var reached: float = entry.at + Blast.wave(blast, entry.pos)
+		entry.fell = entry.at
+		entry.at = maxf(reached, minf(clock, reached + 1.2)) if handed else reached
+		entry.swept = not light
+	heap.setup(air, entry, model, seen, coat, radius, light, clock)
 	heap.present(clock)
 	_ruins[entry.id] = [heap, _frame]
+
+
+## The places where a missile has hit or a reactor has burst, as the side's craters()
+## tells them. Each plays once, and a loaded game shows the rest of it.
+func blasts(craters: Array, clock: float) -> void:
+	_craters = craters
+	for crater: Dictionary in craters:
+		if clock - crater.at < Blast.FROTH and not _burning.has(crater.id):
+			_burning[crater.id] = Blast.play(air, crater, clock)
+
+
+## How far the picture jumps when one of them goes off near the view, in metres. `span` is
+## half of what the view shows, in map units.
+func tremor(clock: float, center: Vector2, span: float) -> Vector3:
+	var jolt := Vector3.ZERO
+	if not still:
+		for crater: Dictionary in _craters:
+			jolt += Blast.shake(crater, clock, center, span)
+	return jolt
+
+
+# The blast that brought a building down, if it was one of the two. The rules settle all
+# of it in one tick, so the time alone says it.
+func _struck(entry: Dictionary) -> Dictionary:
+	for crater: Dictionary in _craters:
+		if absf(entry.at - crater.at) < 0.01 and entry.pos.distance_to(crater.pos) <= crater.reach + entry.radius:
+			return crater
+	return {}
 
 
 ## A vehicle dies where its model stands. `radius` is in map units.
@@ -325,6 +371,12 @@ func present(clock: float) -> void:
 		if not _wrecks[i].present(clock):
 			_clear(_wrecks[i])
 			_wrecks.remove_at(i)
+	for id: int in _burning:
+		var fires: Array = _burning[id]
+		for i in range(fires.size() - 1, -1, -1):
+			if clock > fires[i].until + 4.0:
+				air.drop(fires[i])
+				fires.remove_at(i)
 	air.advance(clock)
 	Coat.breathe(clock)
 	_frame += 1

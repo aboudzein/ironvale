@@ -1,5 +1,6 @@
 extends Node3D
 ## Cache one survey at a time. Existing scenes keep their own mesh references.
+const Burns = preload("res://client/terrain/burns.gd")
 const Detail = preload("res://client/terrain/detail.gd")
 const Land = preload("res://game/terrain.gd")
 const Relief = preload("res://client/terrain/relief.gd")
@@ -49,6 +50,8 @@ var _grove_ground: Relief
 
 
 func _ready() -> void:
+	# Another match may have left its scars on the materials that this land shares.
+	Burns.clear()
 	if _ground.is_empty() or _revision != Land.revision:
 		_batches.clear()
 		_generate()
@@ -109,12 +112,19 @@ func set_drilled(index: int, drilled := true) -> void:
 		_buoys.set_instance_transform(index, Transform3D(Basis.from_scale(Vector3.ONE * (0.0001 if drilled else 1.0)), Vector3(at.x, -2.0 if drilled else -0.085, at.y)))
 
 
+## Ground that missiles and reactors have burnt stays burnt. Call it every frame with what
+## side.craters() says.
+func burn(craters: Array, clock: float) -> void:
+	Burns.show(craters, clock)
+
+
 func _generate() -> void:
 	_rng.seed = 479
 	var relief := Relief.new()
 	_ground = relief.tiles()
 	var earth := _paint(STRAND if relief.coast else EARTH)
 	relief.dress(earth)
+	Burns.dress(earth)
 	for tile: Array in _ground:
 		for mesh: ArrayMesh in tile:
 			if mesh:
@@ -156,6 +166,9 @@ func _generate() -> void:
 	leaf.shader = FOLIAGE
 	leaf.set_shader_parameter("sprays", SPRAYS)
 	leaf.set_shader_parameter("macro", MACRO)
+	Burns.dress(leaf)
+	var timber := leaf.duplicate() as ShaderMaterial
+	timber.set_shader_parameter("upright", true)
 	var lookout := ShaderMaterial.new()
 	lookout.shader = OUTPOST
 	var meshes := {
@@ -168,7 +181,7 @@ func _generate() -> void:
 		"Deadfall": Scenery.new(77).deadfall(leaf),
 	}
 	for i in 5:
-		meshes["Pine%d" % i] = Scenery.new(621 + i).pine(leaf, i)
+		meshes["Pine%d" % i] = Scenery.new(621 + i).pine(timber, i)
 	for i in 3:
 		meshes["Granite%d" % i] = Scenery.new(904 + i).rock(stone, 2 if Detail.light else 3)
 		meshes["Boulder%d" % i] = Scenery.new(944 + i).rock(stone, 2)

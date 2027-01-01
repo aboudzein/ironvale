@@ -12,6 +12,7 @@ extends Node3D
 ##   air.lasts(fire, clock + 12.0)                  known end, still yours to drop
 ##   air.drop(fire)                                 gone at once
 ##   air.burst("dust", at, birth, 1.4)              plays once, frees itself
+##   air.cast("wave", at, birth, seed, {"size": 3.9})   a burst with other numbers
 ##   air.throw(at, birth, 20, 1.0, tint, seed)      solid chunks that land and lie
 ##   air.advance(clock)                             once a frame
 ##
@@ -22,7 +23,8 @@ const Pool = preload("pool.gd")
 const PUFF = preload("puff.gdshader")
 const SCRAP = preload("scrap.gdshader")
 const AGES := 1e6
-enum Kind { SMOKE, FLAME, DUST, BALL, GLOW, SPARK, WELD, FLASH }
+enum Kind { SMOKE, FLAME, DUST, BALL, GLOW, SPARK, WELD, FLASH,
+	WAVE, WALL, STEM, ARC, SHAFT, TRAIL, CINDERS, FROTH }
 
 ## fire: drawn over smoke. Life in seconds, lengths in metres, speed in metres a
 ## second. Growth is the size at the end of life. Spill is how long a burst takes
@@ -45,6 +47,15 @@ const RECIPES := {
 	"ball": {"kind": Kind.BALL, "count": 16, "life": 1.5, "size": 0.34, "speed": 1.9, "spread": 0.10, "growth": 1.5, "tint": "231f1ed0", "spill": 0.10, "fire": true},
 	"sparks": {"kind": Kind.SPARK, "count": 18, "life": 0.95, "size": 0.014, "speed": 2.3, "spread": 0.0, "growth": 1.0, "tint": "ffb24dff", "spill": 0.06, "fire": true},
 	"flash": {"kind": Kind.FLASH, "count": 1, "life": 0.28, "size": 1.3, "speed": 0.0, "spread": 0.0, "growth": 1.0, "tint": "ffd28cff", "spill": 0.0, "fire": true},
+	# The rest belongs to blast.gd. A missile and a reactor are made of the same few things.
+	"wave": {"kind": Kind.WAVE, "count": 1, "life": 0.46, "size": 1.0, "speed": 0.0, "spread": 0.0, "growth": 1.0, "tint": "ffd9a0ff", "spill": 0.0, "fire": true},
+	"wall": {"kind": Kind.WALL, "count": 150, "life": 1.9, "size": 0.74, "speed": 6.0, "spread": 1.0, "growth": 1.5, "tint": "a08c6fb4", "spill": 0.0},
+	"stem": {"kind": Kind.STEM, "count": 72, "life": 2.5, "size": 0.80, "speed": 4.4, "spread": 0.42, "growth": 1.5, "tint": "352f2cd8", "spill": 0.35},
+	"trail": {"kind": Kind.TRAIL, "count": 12, "life": 2.3, "size": 0.26, "speed": 1.9, "spread": 1.1, "growth": 1.6, "tint": "3a3431c0", "spill": 0.0},
+	"arc": {"kind": Kind.ARC, "count": 14, "life": 0.7, "size": 0.34, "speed": 1.7, "spread": 0.7, "growth": 1.0, "tint": "63d6ffff", "spill": 0.0, "fire": true},
+	"shaft": {"kind": Kind.SHAFT, "count": 1, "life": 0.85, "size": 0.9, "speed": 7.0, "spread": 0.0, "growth": 1.0, "tint": "58d8ffff", "spill": 0.0, "fire": true},
+	"cinders": {"kind": Kind.CINDERS, "count": 1, "life": 24.0, "size": 1.0, "speed": 0.0, "spread": 0.0, "growth": 1.0, "tint": "ff5a14ff", "spill": 0.0, "fire": true},
+	"froth": {"kind": Kind.FROTH, "count": 1, "life": 40.0, "size": 1.0, "speed": 0.0, "spread": 0.0, "growth": 1.0, "tint": "b9c6c6e0", "spill": 0.0},
 }
 static var _quad: QuadMesh
 static var _chunk: ArrayMesh
@@ -97,6 +108,16 @@ func burst(kind: String, at: Vector3, birth: float, scale_by := 1.0, seed := 0.0
 		"scale": scale_by, "lean": Vector2.ZERO, "seed": seed, "loop": -1.0, "tint": tint if tint.a > 0.0 else Color(tune.tint)}
 	_claim(source, maxi(1, roundi(tune.count * share)))
 	_retire(source, source.until + tune.life * sqrt(scale_by))
+
+
+## A burst whose numbers are not those of its recipe. `more` replaces any of them, and
+## `lean` and `tint` can stand there as well. Nothing grows or slows down with size.
+func cast(kind: String, at: Vector3, birth: float, seed: float, more := {}) -> void:
+	var tune: Dictionary = RECIPES[kind].merged(more, true)
+	var source := {"tune": tune, "at": at, "since": birth, "until": birth + tune.spill, "strength": 1.0,
+		"scale": 1.0, "lean": tune.get("lean", Vector2.ZERO), "seed": seed, "loop": -1.0, "tint": Color(tune.tint)}
+	_claim(source, tune.count)
+	_retire(source, source.until + tune.life)
 
 
 func _claim(source: Dictionary, count: int) -> void:
