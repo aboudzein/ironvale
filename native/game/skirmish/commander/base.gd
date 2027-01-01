@@ -99,10 +99,12 @@ static func _score(plan: Dictionary, kind: String, p: Vector2) -> float:
 	if plan.has("threat"):
 		var danger: Vector2 = ((plan.threat - plan.sites[0].pos) * Terrain.GROUND).normalized()
 		var exposed := delta.dot(danger)
-		if kind in ["district", "power"] or spec.jobs.has("produce"):
+		if kind in ["district", "power", "radar"] or spec.jobs.has("produce"):
 			return d + exposed * 0.72 + maxf(0, 1080 - Terrain.distance(p, plan.threat))
 		if spec.jobs.has("weapon") or spec.jobs.has("garrison"):
 			return absf(d - 340) - exposed * 0.5
+	if kind == "bureau":
+		return d + forward * 0.45
 	if spec.jobs.has("truck"):
 		var best := 2000.0
 		var target := _ore_distance() if plan.sites.size() < OPENING.size() else 245.0
@@ -123,7 +125,7 @@ static func advance(plan: Dictionary, budget := 16, rejected := []) -> void:
 		return
 	var kind: String = plan.pending.front()
 	var radius: float = Buildings.spec(kind).radius
-	var inherited := plan.has("lane")
+	var inherited := plan.has("lane") or plan.has("retry")
 	var gap := 90 if inherited else 97
 	var pitch := 145 if inherited else 277
 	var origin: Vector2 = plan.sites[0].pos
@@ -137,7 +139,7 @@ static func advance(plan: Dictionary, budget := 16, rejected := []) -> void:
 		# A 40-radius vehicle needs room to turn and find a grid anchor.
 		if Terrain.distance(p, plan.apron) < radius + 91 or not clear(p, radius, plan.sites, gap):
 			continue
-		if inherited and _in_lane(plan.lane, p, radius):
+		if plan.has("lane") and _in_lane(plan.lane, p, radius):
 			continue
 		# Reserve the public outpost and its approaches even if the
 		# opposition actually deployed somewhere else under fog.
@@ -160,6 +162,13 @@ static func advance(plan: Dictionary, budget := 16, rejected := []) -> void:
 			plan.best = score
 			plan.point = p
 	if plan.index == POINTS:
+		# When converting a full outpost the opening grid can run out
+		# of anchors. Try the finer grid used for inherited footprints.
+		if plan.best == 1e9 and plan.has("retire") and not inherited:
+			plan.retry = true
+			plan.index = 0
+			return
+		plan.erase("retry")
 		if plan.best < 1e9:
 			plan.sites.append({"kind": kind, "pos": plan.point, "radius": radius})
 		plan.pending.pop_front()
@@ -221,3 +230,52 @@ static func _align_dock(plan: Dictionary, site: Dictionary) -> void:
 		if clear(p, site.radius, plan.sites.slice(0, -1), 97) and Terrain.distance(p, plan.apron) >= site.radius + 91:
 			site.pos = p
 			return
+
+
+# Keep the original eight until there is money and a free crew to convert
+# a site. A Small signals outpost trades its barracks and gun line for
+# housing, radar, a Bureau and a veil. It still needs its Vehicle Works.
+static func modernize(state: Dictionary, offensive: bool) -> void:
+	var plan: Dictionary = state.plan
+	var small: bool = state.limit == LIMIT.small
+	var signals: bool = offensive or state.get("breached", false)
+	var kinds := OPENING.duplicate()
+	if small and signals:
+		kinds = ["hq", "power", "refinery", "factory", "district", "radar", "bureau", "veil"]
+	elif not small:
+		kinds.append_array(["district", "power", "radar"])
+		kinds.append_array(["bureau", "veil"] if signals else ["lab", "freight"])
+		kinds.append("district")
+		if state.limit == LIMIT.large:
+			kinds.append_array(["refinery", "yard", "depot", "power", "district", "bunker"])
+			kinds.append_array(["lab", "freight"] if signals else ["factory", "shield"])
+	state.offensive = offensive
+	# This also upgrades 0.11 plans. Keep built sites and their original
+	# footprints wherever possible, including the old player's Tesla.
+	var kept := []
+	if not plan.has("retire"):
+		plan.retire = []
+	for b in plan.sites:
+		if b.pos not in state.started:
+			continue
+		var kind: String = "cannon" if b.kind == "tesla" else b.kind
+		if kind in kinds:
+			kinds.erase(kind)
+			kept.append(b)
+		else:
+			plan.retire.append(b.pos)
+			state.started.erase(b.pos)
+	plan.erase("retry")
+	plan.sites = kept
+	plan.opening = kept.size()
+	# Reserve a close footprint before placing the larger buildings. The
+	# construction queue still waits for the Bureau before buying the veil.
+	if "bureau" in kinds and small:
+		kinds.erase("bureau")
+		kinds.push_front("bureau")
+	if "veil" in kinds:
+		kinds.erase("veil")
+		kinds.push_front("veil")
+	plan.pending = kinds
+	plan.index = 0
+	plan.best = 1e9

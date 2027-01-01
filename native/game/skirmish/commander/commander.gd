@@ -46,6 +46,9 @@ func restore(data: Dictionary) -> bool:
 	if not plan.get("regrouped", false) is bool or not data.get("hook", false) is bool \
 			or not plan.get("switched", false) is bool or not data.get("guarded", false) is bool:
 		return false
+	if not data.get("offensive", false) is bool or not data.get("breached", false) is bool \
+			or not plan.get("retire", []) is Array:
+		return false
 	if not data.get("expected", 0) is int or data.get("expected", 0) < 0:
 		return false
 	if data.has("aim") and (not data.aim is Vector2 or not Terrain.inside(data.aim)):
@@ -72,7 +75,7 @@ func restore(data: Dictionary) -> bool:
 			return false
 	if plan.sites[0].kind != "hq" or not plan.get("lane", []) is Array or not data.approach.is_finite():
 		return false
-	for p in data.started + data.objectives + plan.ore + plan.get("lane", []) + data.last_positions.values():
+	for p in data.started + plan.get("retire", []) + data.objectives + plan.ore + plan.get("lane", []) + data.last_positions.values():
 		if not p is Vector2 or not Terrain.inside(p):
 			return false
 	for order in data.messengers:
@@ -117,14 +120,9 @@ func prepare(g, s) -> void:
 	var apron: Vector2 = g.find(s.vanguard).get("pos", Vector2.INF)
 	if apron == Vector2.INF:
 		apron = Base.assembly(home, s.buildings, s.units)
-	var kinds := Base.OPENING + Base.GROWTH
-	# A second commander can take over an existing outpost for sparring.
-	var remaining := kinds.duplicate()
-	for b in s.buildings:
-		remaining.erase("cannon" if b.kind == "tesla" else b.kind)
-		state.started.append(b.pos)
-	kinds = s.buildings.map(func(b): return b.kind) + remaining.slice(0, state.limit - s.size)
-	state.plan = Base.begin(s.buildings, kinds, apron, s.deposits)
+	state.started = s.buildings.map(func(b): return b.pos)
+	state.plan = Base.begin(s.buildings, [], apron, s.deposits)
+	Base.modernize(state, _offensive(g))
 	# Old saves can have an irregular cluster wedged between two lakes.
 	# Try more positions at the same per-tick budget around existing sites.
 	if not s.vanguard:
@@ -143,6 +141,10 @@ func prepare(g, s) -> void:
 	state.need = _strength(g)
 
 
+func _offensive(g) -> bool:
+	return state.style == "shadow" or posmod(hash([state.style, g.config.seed]), 2) == 0
+
+
 func _strength(g) -> int:
 	if state.limit == 8:
 		return 2
@@ -157,6 +159,8 @@ func tick(g, s) -> void:
 		return
 	if not state.plan:
 		prepare(g, s)
+	if not state.has("offensive"):
+		Base.modernize(state, _offensive(g))
 	if g.tick == 1:
 		state.plan.ore = s.deposits.duplicate()
 		s.orders.change("auto/enabled/on")

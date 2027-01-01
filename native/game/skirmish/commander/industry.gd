@@ -1,11 +1,12 @@
 extends RefCounted
 ## Spend from the live ledger. An unstarted site is just a reservation.
 const Buildings = preload("res://game/catalogs/structures.gd")
+const Projects = preload("res://game/catalogs/projects.gd")
 const Siege = preload("siege.gd")
 const Units = preload("res://game/catalogs/units.gd")
 const Terrain = preload("res://game/terrain.gd")
 const RESTORE := ["power", "refinery", "factory", "barracks", "district", "yard",
-	"cannon", "gatling", "tesla", "bunker", "radar", "shield", "depot"]
+	"cannon", "gatling", "tesla", "bunker", "radar", "shield", "depot", "bureau", "veil", "lab", "freight"]
 
 
 static func _place(s, state: Dictionary, site: Dictionary) -> bool:
@@ -72,32 +73,78 @@ static func _build(s, state: Dictionary, by_kind: Dictionary, occupied: Dictiona
 		if not by_kind.has(kind):
 			continue
 		var b: Dictionary = by_kind[kind][0]
-		if b.raising or b.level >= step[1] or s.missing(kind):
+		if b.pos in state.plan.retire or b.raising or b.level >= step[1] or s.missing(kind):
 			continue
 		if b.stats.power > 0 and spare < 5:
 			_power(s, plants)
 		elif s.credits >= Buildings.price(kind, b.level + 1) + reserve:
 			s.upgrade(b.id)
 		return
+	for b in by_kind.get("veil", []):
+		if b.working and b.level < 3 and not b.raising and b.stats.cover < Terrain.distance(b.pos, plans[0].pos):
+			if spare < 5:
+				_power(s, plants)
+			elif s.credits >= Buildings.price("veil", b.level + 1) + reserve:
+				s.upgrade(b.id)
+			return
 	for site in plans:
-		if s.size >= state.limit or occupied.has(site.pos) or site.pos in state.started or s.missing(site.kind) \
+		if site.kind == "veil" and not by_kind.has("bureau"):
+			continue
+		if site.pos in state.started or s.missing(site.kind) \
 				or _exposed(s, site):
+			continue
+		if occupied.has(site.pos) and site.pos not in state.plan.retire:
 			continue
 		if Buildings.spec(site.kind).power > spare:
 			_power(s, plants)
 			return
-		if s.credits < Buildings.price(site.kind) + reserve or _place(s, state, site):
+		if s.credits < Buildings.price(site.kind) + reserve:
+			return
+		if s.size >= state.limit or occupied.has(site.pos):
+			if not _convert(s, state.plan, site):
+				continue
+		if _place(s, state, site):
 			return
 	for kind in ["district", "refinery", "factory", "yard", "bunker", "barracks", "cannon",
-			"depot", "tesla", "gatling", "shield", "radar", "power"]:
+			"depot", "tesla", "gatling", "shield", "radar", "power", "lab", "freight"]:
 		for b in by_kind.get(kind, []):
-			if b.raising or b.level == 3 or s.missing(kind):
+			if b.pos in state.plan.retire or b.raising or b.level == 3 or s.missing(kind):
 				continue
 			if b.stats.power > 0 and spare < 5:
 				_power(s, plants)
 			elif s.credits >= Buildings.price(kind, b.level + 1) + reserve:
 				s.upgrade(b.id)
 			return
+
+
+static func _convert(s, plan: Dictionary, site: Dictionary) -> bool:
+	# A retired site may still be training or under construction.
+	var old := {}
+	for b in s.buildings:
+		if b.pos not in plan.retire:
+			continue
+		if not old or Terrain.distance(site.pos, b.pos) < Terrain.distance(site.pos, old.pos):
+			old = b
+	if not old or s.sell(old.id) != "":
+		return false
+	plan.retire.erase(old.pos)
+	return true
+
+
+static func _services(s, state: Dictionary) -> void:
+	for b in s.buildings:
+		if not b.working:
+			continue
+		if b.kind == "freight":
+			var mode := "sell" if s.alloy >= 40 and not state.danger else "hold"
+			if b.trade != mode:
+				s.trade(b.id, mode)
+		if b.kind == "lab" and not b.project:
+			var projects := ["armor" if state.style == "armor" else "mining",
+				"ghost" if state.style == "shadow" else "loaders", "barrels"]
+			for id in projects:
+				if id not in s.researched and s.credits >= Projects.spec(id).price + 1000 and s.research(b.id, id) == "":
+					break
 
 
 static func step(s, state: Dictionary) -> void:
@@ -120,6 +167,7 @@ static func step(s, state: Dictionary) -> void:
 	for u in s.units:
 		counts[u.kind] = counts.get(u.kind, 0) + 1
 	_build(s, state, by_kind, occupied)
+	_services(s, state)
 	if not by_kind.has("power") or not by_kind.has("refinery") or not by_kind.has("factory"):
 		return
 	# Spend surplus beyond the next replacement and training bill on
@@ -145,16 +193,22 @@ static func step(s, state: Dictionary) -> void:
 		# Leave crew and cash for heavy guns. Engineers follow the
 		# assault and can take abandoned structures under observation.
 		goals = {"siege": 17 if state.limit == 22 else 10, "engineer": 2, "scout": 1}
+	var reserve := 250
+	var seats := 0
+	if (state.offensive or state.get("breached")) and by_kind.has("radar"):
+		if not by_kind.has("bureau"):
+			reserve += Buildings.price("bureau")
+		seats = maxi(0, (2 if state.get("breached") and state.offensive else 1) - s.hackers.size())
 	for kind in goals:
 		if counts.get(kind, 0) >= goals[kind]:
 			continue
 		var spec := Units.spec(kind)
-		if s.alloy < spec.alloy or s.crew_used + spec.crew > s.crew_total:
+		if s.alloy < spec.alloy or s.crew_used + spec.crew + seats > s.crew_total:
 			continue
 		for b in by_kind.get(spec.from, []):
 			if not b.working or b.level < spec.level or b.queue.size() >= b.stats.lines:
 				continue
-			if s.credits >= spec.price + 250:
+			if s.credits >= spec.price + reserve:
 				s.train(b.id, kind)
 			return
 
