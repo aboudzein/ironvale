@@ -304,7 +304,10 @@ func _field(g, s) -> void:
 			defenders.append(u.id)
 	if state.wave:
 		_track_losses(s, available)
-	state.escort = defenders.size() - (1 if state.limit > 8 and s.vanguard in defenders else 0)
+	# A full heavy column that has already lost three assaults gets
+	# Vanguard's cover. Keep it home when losses have cut the army down.
+	var commit_guard: bool = state.limit == 8 or (state.limit == 22 and state.sortie >= 3 and siege.size() >= 10)
+	state.escort = defenders.size() - (1 if not commit_guard and s.vanguard in defenders else 0)
 	if g.phase == "combat" and hq.hp * 2 < hq.max_hp:
 		state.reason = "Recall every column to protect headquarters"
 		state.wave.clear()
@@ -354,7 +357,7 @@ func _field(g, s) -> void:
 	state.cause = ""
 	state.last_positions.clear()
 	for id in defenders:
-		if state.limit == 8 or id != s.vanguard:
+		if commit_guard or id != s.vanguard:
 			state.wave.append(id)
 	state.initial = state.wave.size()
 	state.launched = g.tick
@@ -441,8 +444,16 @@ func _fight(g, s, scouts: Array) -> void:
 				var rear: Vector2 = ((hq - state.plan.apron) * Terrain.GROUND).normalized()
 				var behind := hq + rear.slerp(flank, 0.25) * 830 / Terrain.GROUND
 				if not Terrain.blocked(behind, 100):
-					_send(state.wave, 0, behind)
-					state.commit = g.tick + 810
+					# After repeated losses, split the rear guard's fire.
+					if state.wave.size() < 10 and state.sortie >= 5:
+						for i in range(0, state.wave.size(), 3):
+							var turn: float = (float(i) / state.wave.size() - 0.4) * 2.8
+							var post: Vector2 = hq + rear.rotated(turn) * 420 / Terrain.GROUND
+							_send(state.wave.slice(i, i + 3), 0, post)
+						state.commit = g.tick + 1440
+					else:
+						_send(state.wave, 0, behind)
+						state.commit = g.tick + 810
 					return
 			# Guard a broad firing line first. Attack orders alone funnel
 			# every siege vehicle onto the same spot under enemy splash.
