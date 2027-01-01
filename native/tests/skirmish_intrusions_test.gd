@@ -24,6 +24,7 @@ func _initialize() -> void:
 		_read(owner)
 		_gate(owner)
 		_gun(owner)
+		_friendly_gun(owner)
 		_rocket(owner)
 		_chain(owner)
 		_interrupt(owner)
@@ -302,3 +303,18 @@ func _blackout_save(owner: String) -> void:
 	var copy := Save.restore(raw)
 	check(copy != null and Save.capture(copy) == raw and copy.side(owner).due(second) == s.due(second),
 			"Restore blackout before checking the second break-in")
+
+
+func _friendly_gun(owner: String) -> void:
+	var f := _field(owner)
+	var g: Game = f.g
+	var gun := g.structure(f.victim, "cannon", CENTER - Vector2(0, 400))
+	_turn(f, gun)
+	g.update(15)
+	var tank := g.spawn(f.s, "tank", gun.pos - Vector2(175, 0))
+	g.refresh(f.s, true)
+	var hp: int = gun.hp
+	g.update(5)
+	check(gun.hp == hp and gun.spell.has("takeover"), "Leave a friendly gun alone")
+	check(f.s.attack([tank.id], gun.id) == "" and Weapon._choose(g, tank, tank, true).get("id") == gun.id,
+			"An explicit target still overrides fire control")

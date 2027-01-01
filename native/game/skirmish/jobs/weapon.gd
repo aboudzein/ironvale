@@ -48,6 +48,7 @@ static func _choose(g, u: Dictionary, stats: Dictionary, mobile: bool) -> Dictio
 	if mobile and u.order.type == "attack":
 		var focus: Dictionary = g.find(u.breach if u.breach else u.order.target)
 		if focus and focus.owner != u.owner and focus.hp > 0 and not focus.get("inside", 0) \
+				and (focus.id == u.order.target or g.weapon_owner(focus) != owner) \
 				and Terrain.distance(u.pos, focus.pos) <= stats.range:
 			return focus
 	var best := {}
@@ -56,9 +57,11 @@ static func _choose(g, u: Dictionary, stats: Dictionary, mobile: bool) -> Dictio
 	var minimum: float = stats.get("minimum", 0)
 	var indirect: bool = stats.get("spot", false)
 	if owner == u.owner and not priority and not minimum and not indirect and (not mobile or not u.breach):
-		return foe.field.preferred(u.pos, stats.range)
+		var first: Dictionary = foe.field.preferred(u.pos, stats.range)
+		if not first or not g.intrusions or g.weapon_owner(first) != owner:
+			return first
 	for t in foe.field.candidates(u.pos, stats.range):
-		if t.hp <= 0 or t.id == u.id:
+		if t.hp <= 0 or t.id == u.id or (g.intrusions and g.weapon_owner(t) == owner):
 			continue
 		var d := Terrain.distance(u.pos, t.pos)
 		if d > stats.range or d < minimum or (indirect and not side.detected(t.pos)):
@@ -125,7 +128,8 @@ static func _fire(g, u: Dictionary, t: Dictionary, stats: Dictionary, mobile: bo
 		for factor in [0.7, 0.5]:
 			var previous: int = t.id
 			for other in foe.field.candidates(t.pos, 150):
-				if other.hp <= 0 or other.id in struck or Terrain.distance(t.pos, other.pos) > 150:
+				if other.hp <= 0 or other.id in struck or Terrain.distance(t.pos, other.pos) > 150 \
+						or g.weapon_owner(other) != foe.id:
 					continue
 				struck.append(other.id)
 				_shot(g, u, look, t.pos, other)
