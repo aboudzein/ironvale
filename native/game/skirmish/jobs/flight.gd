@@ -185,6 +185,8 @@ static func _toward(g, u: Dictionary, goal: Vector2) -> bool:
 
 static func _circle(g, u: Dictionary, center: Vector2) -> void:
 	var radius: float = u.get("turn", 110.0)
+	var margin := Vector2.ONE * radius / Terrain.GROUND
+	center = center.clamp(margin, Terrain.WORLD - margin)
 	var offset: Vector2 = (u.pos - center) * Terrain.GROUND
 	if offset.length() > radius * 1.5:
 		_toward(g, u, center)

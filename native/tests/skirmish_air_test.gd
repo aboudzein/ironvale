@@ -166,6 +166,10 @@ func _checkpoints() -> void:
 	var fixed := Save.restore(bad)
 	check(fixed != null and fixed.find(jet).retreating, "Find a new pad on load")
 	bad = data.duplicate(true)
+	bad.units.filter(func(row): return row.id == jet)[0].pos = AT + Vector2(1100, 0)
+	fixed = Save.restore(bad)
+	check(fixed != null and fixed.find(jet).retreating and fixed.find(jet).flight == "flying", "Resample a misplaced aircraft and send it home")
+	bad = data.duplicate(true)
 	bad.units.filter(func(row): return row.id == jet)[0].height = NAN
 	check(Save.restore(bad) == null, "Reject non-finite altitude")
 	bad = data.duplicate(true)

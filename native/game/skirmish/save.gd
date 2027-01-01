@@ -366,19 +366,29 @@ static func _side(g: Game, s, data: Dictionary) -> bool:
 			or not data.get("samples") is PackedVector2Array:
 		return false
 	var i := 0
+	var resample := false
 	for u in s.units:
 		if u.inside:
 			continue
-		if i >= data.samples.size() or not Check.point(data.samples[i]) \
-				or Vector2i(data.samples[i] / 20) != Vector2i(u.pos / 20):
+		if i >= data.samples.size() or not Check.point(data.samples[i]):
 			return false
+		if Vector2i(data.samples[i] / 20) != Vector2i(u.pos / 20):
+			if u.layer != "air":
+				return false
+			# An obsolete landing or pass can leave a valid aircraft
+			# away from its last sample. Repaint from its actual place.
+			resample = true
 		i += 1
 	if i != data.samples.size():
 		return false
 	s.intel.reset(s, data.samples)
+	if s.intel.explored() != data.explored:
+		return false
 	s.intel.revision = data.revision
+	if resample:
+		s.intel.advance()
 	g.index_field(s)
-	return s.intel.explored() == data.explored
+	return true
 
 
 static func _projects(g: Game, s, projects: Array) -> bool:

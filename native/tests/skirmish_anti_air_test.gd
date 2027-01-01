@@ -20,6 +20,7 @@ func _weapons() -> void:
 	var target := g.spawn(g.rival, "gunship", AT)
 	var opposite := g.spawn(g.rival, "jet", AT)
 	var guns := []
+	var gunship := g.spawn(s, "gunship", AT - Vector2(200, 0))
 	for kind in Game.Buildings.ids():
 		if Game.Buildings.spec(kind).jobs.has("weapon"):
 			guns.append(g.structure(s, kind, AT - Vector2(222, 0) / Terrain.GROUND))
@@ -60,6 +61,10 @@ func _weapons() -> void:
 					Weapon._impact(g, shot)
 			g.shots.clear()
 			check(target.hp < target.max_hp and opposite.hp == opposite.max_hp, "%s stays in layer on %s" % [gun.kind, flight])
+		target.hp = target.max_hp
+		gunship.cooldown = 0.0
+		Game.Flight._engage(g, gunship, target, AT)
+		check((target.hp < target.max_hp) == (not up), "Gunship rockets against " + flight)
 		var before: int = target.hp
 		Weapon._impact(g, {"side": s.id, "weapon": "bomb", "id": s.hq, "damage": 100, "splash": 55, "to": AT})
 		check((target.hp < before) == (not up), "Bomb against " + flight)
