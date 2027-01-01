@@ -1760,7 +1760,7 @@ func _answer(g, it: Dictionary, key: String) -> String:
 		"scan": return side.scan(it.id, goal)
 		"fire_silo": return side.fire_silo(it.id, goal)
 		"protect": return side.protect(it.id, it.pos) if it.has("jobs") else "Only with a Projector"
-		"ration": return side.ration(it.id, not it.ration)
+		"ration": return side.ration(it.id, not it.get("ration", false))
 	return "?"
 
 
