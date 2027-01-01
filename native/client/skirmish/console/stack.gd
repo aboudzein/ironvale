@@ -302,16 +302,21 @@ func _draw_arrows() -> void:
 	_hud.marker_positions.clear()
 	if _choose:
 		_choose = false
-		var given := Radar.markers(_arrows, _console.hostiles)
+		var given := Radar.markers(_arrows, _console.hostiles, _taken())
 		_console.outlying = _console.hostiles.filter(func(u): return u.pos in given)
 	else:
-		Radar.markers(_arrows, _console.outlying)
+		Radar.markers(_arrows, _console.outlying, _taken())
 	_jumps = _hud.marker_positions.duplicate()
 	_gather()
 
 
+## The left edge belongs to the alerts above and the hackers at work below.
+func _taken() -> Array:
+	return [_console.alerts.place(), Tray.place(_console)].filter(func(place): return place.size.y > 16)
+
+
 func _arrows_face() -> Array:
-	var list := [_hud.menu, _lens(), _round]
+	var list := [_hud.menu, _lens(), _round, _taken()]
 	for u: Dictionary in _console.outlying:
 		list.append([u.pos, u.hp > 0])
 	return list

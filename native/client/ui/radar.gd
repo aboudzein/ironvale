@@ -153,8 +153,8 @@ static func _flag(h, p: Vector2, tint: Color) -> void:
 
 
 ## Arrows at the edge of the field. A Skirmish names the enemy units worth one,
-## and learns which of them got it.
-static func markers(h, units := []) -> Array:
+## and learns which of them got it. An arrow steps aside for what is `taken`.
+static func markers(h, units := [], taken := []) -> Array:
 	if not h.console:
 		h.marker_positions.clear()
 	if h.menu != "":
@@ -193,6 +193,9 @@ static func markers(h, units := []) -> Array:
 			continue
 		var d := p - mid
 		var at := mid + d * minf(bounds.size.x / maxf(2 * absf(d.x), 0.01), bounds.size.y / maxf(2 * absf(d.y), 0.01))
+		for place: Rect2 in taken:
+			if place.intersects(Rect2(at, Vector2.ZERO).grow(36)):
+				at.x = place.end.x + 42
 		var near := false
 		for prev in occupied:
 			if at.distance_to(prev) < 78:
