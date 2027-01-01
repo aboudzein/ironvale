@@ -111,7 +111,13 @@ func _run() -> void:
 			await _states(height, complete)
 			await _reach(height, complete)
 		await _signals(height)
+		await _air(height)
 	await _hints()
+	await _air_hints()
+	await _wing()
+	await _strike_button()
+	await _air_alerts()
+	await _air_orders()
 	await _hackers()
 	await _workplaces()
 	await _break_ins()
@@ -128,6 +134,7 @@ func _run() -> void:
 	await _new_game()
 	await _real_match()
 	await _real_signals()
+	await _real_air()
 	await _wave_modes()
 	hud.free()
 	Rulebook.structures = Rulebook.Buildings
@@ -480,11 +487,418 @@ func _signals(height: int) -> void:
 		g.player.orders.state.merge(orders, true)
 		for page in ["directives", "economy", "help"]:
 			hud.menu = page
+			# Hackers, research and freight have the second page.
+			c.policy = 1
 			await _drawn()
 			_clean("Page %s with a Bureau at %d" % [page, height])
 			if page != "economy":
 				_whole("Page %s with a Bureau at %d" % [page, height])
 	hud.menu = ""
+
+
+# --- Aircraft and anti-air -------------------------------------------------------
+
+func _fields(g) -> Array:
+	return g.structures.filter(func(b): return b.owner == g.player.id and b.kind == "airfield")
+
+
+func _flock(g, kind := "") -> Array:
+	return g.units.filter(func(u): return u.owner == g.player.id and u.has("flight") and kind in ["", u.kind])
+
+
+func _ids(list: Array) -> Array:
+	return list.map(func(each): return each.id)
+
+
+## Every state an Airfield, an aircraft, a battery or the strike can be in.
+func _flights() -> Dictionary:
+	var big := func(g, view): view.sites = [_fields(g)[0].id]
+	var jet := func(g, view, n: int): view.army = [_flock(g, "jet")[n].id]
+	var scenes := {
+		"an Airfield with every pad taken": big,
+		"a small Airfield": func(g, view): view.sites = [_fields(g)[1].id],
+		"a new Airfield": func(g, view): view.sites = [g.build(g.player, "airfield", 1, Terrain.START[0]).id],
+		"a dark Airfield": func(g, view):
+			big.call(g, view)
+			_fields(g)[0].merge({"working": false, "powered": false, "why": "Low power"}, true),
+		"a locked Airfield": func(g, view):
+			big.call(g, view)
+			g.breach(_fields(g)[0], "lock", 0.4)
+			_fields(g)[0].spell = {"lock": 1},
+		"an Airfield without money": func(g, view):
+			view.sites = [g.build(g.player, "airfield", 3, Terrain.START[0]).id]
+			g.player.credits = 20
+			g.player.alloy = 0
+			g.player.crew_used = g.player.crew_total,
+		"an Airfield while marking": func(g, view):
+			big.call(g, view)
+			view.aim = "mark",
+		"a mixed group": func(g, view): view.army = g.player_units(),
+		"all aircraft": func(g, view): view.army = _ids(_flock(g)),
+		"two without a pad": func(g, view):
+			_flock(g, "gunship")[0].merge({"flight": "circling", "left": 3500, "home": 0, "pad": -1}, true)
+			view.army = _ids(_flock(g)),
+		"a drone": func(g, view): view.army = [_flock(g, "drone")[0].id],
+		"a Gunship": func(g, view): view.army = [_flock(g, "gunship")[0].id],
+		"the first click of a patrol": func(g, view):
+			view.army = [_flock(g, "drone")[0].id]
+			view.aim = "patrol",
+		"the second click of a patrol": func(g, view):
+			view.army = [_flock(g, "drone")[0].id]
+			view.aim = "patrol"
+			view.patrol = Vector2(4000, 4000),
+		"a Skyguard": func(g, view): view.sites = [g.of("skyguard").id],
+		"an empty Skyguard": func(g, view): view.sites = [_ids(g.structures.filter(func(b): return b.kind == "skyguard"))[1]],
+		"the largest Skyguard": func(g, view):
+			var b: Dictionary = g.build(g.player, "skyguard", 3, Terrain.START[0])
+			view.sites = [b.id],
+		"a Flak Battery": func(g, view): view.sites = [g.of("flak").id],
+		"a Flak Track": func(g, view): view.army = [g.of("flaktrack").id],
+		"an enemy building": func(g, view): view.sites = [g.of("hq", "rival").id],
+		"a marked enemy building": func(g, view): view.sites = [g.player.orders.marks[1]],
+		"no jets at all": func(g, _view): g.units = g.units.filter(func(u): return u.kind != "jet"),
+		"armed jets": func(g, _view): for u in _flock(g, "jet"): u.merge({"flight": "parked", "arms": 1.0, "cooldown": 0.0}, true),
+		"an air raid in a reading": func(g, _view):
+			g.hacker(g.player, g.build(g.player, "bureau", 2, Terrain.START[0]).id, 0, {"op": "investigate", "target": g.of("power", "rival").id, "state": "connected", "trace": 0.3})
+			g.player.intercept = {"size": 4, "by": "air", "target": g.of("refinery").id, "pos": g.of("refinery").pos, "in": 14},
+	}
+	for n in 5:
+		scenes["jet %d" % n] = jet.bind(n)
+	for flight in ["rolling", "landing"]:
+		scenes["a jet that is " + flight] = func(g, view):
+			jet.call(g, view, 0)
+			_flock(g, "jet")[0].flight = flight
+	return scenes
+
+
+## Words belong inside a button or outside of it. Half covered they can't be read.
+func _uncovered(what: String) -> void:
+	var covered := []
+	for item in hud.texts:
+		var at: Rect2 = item[1]
+		var line := Rect2(at.position + Vector2(0, at.size.y * 0.25), Vector2(at.size.x, at.size.y * 0.5))
+		for region in hud.regions:
+			if region[1].get_slice("/", 0) in ["auto", "pad", "train", "mark", "guard", "hold", "enter", "upgrade", "site"]:
+				var shared: Rect2 = line.intersection(region[0])
+				if shared.size.y > 0.5 and shared.size.x > 2 and not region[0].grow(1).encloses(line):
+					covered.append("'%s' by %s" % [item[0], region[1]])
+	_check(covered.is_empty(), "%s covers %s" % [what, ", ".join(covered.slice(0, 5))])
+
+
+func _air(height: int) -> void:
+	var scenes := _flights()
+	for state: String in scenes:
+		var g := StandIn.new("air")
+		var c := _open(g, height)
+		c.look()
+		scenes[state].call(g, hud.view)
+		c.hear(g.events)
+		g.events.clear()
+		c.alerts.advance(1.0)
+		c.read()
+		await _drawn()
+		_clean("%s at %d" % [state, height])
+		_whole("%s at %d" % [state, height])
+		_uncovered("%s at %d" % [state, height])
+	var g := StandIn.new("air")
+	var c := _open(g, height)
+	for tab in Rulebook.TABS:
+		c.open(tab)
+		await _drawn()
+		_clean("The %s tab of a base with an Airfield at %d" % [tab, height])
+	var all: Array = g.structures.filter(func(b): return b.owner == "rival").map(func(b): return b.id)
+	for id in all:
+		g.scouted[id] = g.find(id).duplicate(true)
+	for orders in [{}, {"marks": all + [987654], "cover": 6}, {"marks": [], "cover": 0, "watch_at": Vector2(-1, -1)}]:
+		g.player.orders.state.merge(orders, true)
+		for page in ["orders/1", "orders/2"]:
+			hud.menu = "directives"
+			_check(c.act(page), page + " should turn the page")
+			await _drawn()
+			_clean("Page %s at %d" % [page, height])
+			_whole("Page %s at %d" % [page, height])
+		for page in ["economy", "help"]:
+			hud.menu = page
+			await _drawn()
+			_clean("Page %s with an Airfield at %d" % [page, height])
+	hud.menu = ""
+
+
+func _air_hints() -> void:
+	for pair in [["airfield", ["pad/", "train/", "mark"], ["pads"]], ["skyguard", [], ["rounds", "aims/"]], ["jet", ["patrol", "land", "mark"], ["aims/"]], ["hq", ["auto/mark"], []], ["", ["primary"], []]]:
+		for height in [720, 900, 1200]:
+			var g := StandIn.new("air")
+			var c := _open(g, height)
+			c.look()
+			if pair[0] == "jet":
+				hud.view.army = [_flock(g, "jet")[1].id]
+			elif pair[0] != "":
+				hud.view.sites = [g.of(pair[0], "rival" if pair[0] == "hq" else "player").id]
+			await _drawn()
+			var places: Array = hud.regions.filter(func(region): return pair[1].any(func(key): return region[1].begins_with(key)))
+			_check(places.size() >= pair[1].size(), "%s lacks buttons at %d: %s" % [pair[0], height, _keys()])
+			for part in c.stack._parts:
+				places.append_array(part.hints.filter(func(hint): return pair[2].any(func(key): return hint[1].begins_with(key))))
+			_check(places.size() >= pair[1].size() + pair[2].size(), "%s lacks something to explain at %d" % [pair[0], height])
+			for place in places:
+				hud.pointer = place[0].get_center()
+				await _drawn()
+				var said: Array = c.stack.get_node("hint").texts if "texts" in c.stack.get_node("hint") else []
+				var words: Array = hud.texts.slice(maxi(0, hud.texts.size() - 10))
+				_check(c.stack.get_node("hint").drawn > 0 and (said.size() > 0 or words.size() > 0), "Nothing explains " + place[1])
+				hud.texts = words
+				_check(hud.clipped.is_empty(), "The hint of %s at %d cuts off %s" % [place[1], height, hud.clipped])
+				_check(words.all(func(item): return item[1].end.y < height and item[1].position.x > 0), "The hint of %s leaves a %d pixel window" % [place[1], height])
+			hud.pointer = Vector2(-1, -1)
+
+
+## Pads, number keys and what an aircraft offers.
+func _wing() -> void:
+	var g := StandIn.new("air")
+	var c := _open(g)
+	c.look()
+	var field: Dictionary = _fields(g)[0]
+	hud.view.sites = [field.id]
+	c.look()
+	_check(c.desk() == "pads", "An Airfield has controls of its own")
+	_check(c.card(0) == "train/drone" and c.card(2) == "train/gunship", "The first keys order aircraft")
+	for i in 4:
+		_check(c.card(3 + i) == "pad/%d" % field.pads[i], "Key %d belongs to pad %d" % [i + 4, i + 1])
+	_check(c.card(7) == "" and c.card(8) == "", "A pad that is only booked has nobody to select")
+	await _drawn()
+	_check(_says("EVERY PAD IS TAKEN") and _says("READY") and _says("8 s") and _says("ATTACKS") and _says("PATROLS") and _says("IN WORK") and _says("NEXT"), "Every pad says who has it and what they do")
+	_check(_says("NO PAD"), "An order says what it waits for")
+	hud.orders.action("pad/%d" % field.pads[1], c)
+	_check(hud.view.army == [field.pads[1]], "A pad leads to its aircraft")
+	await _drawn()
+	_check(_says("Being armed") and _says("AIRFIELD, PAD 2") and _says("8 s"), "An aircraft says where it lives and how long it is armed")
+	for key in ["guard", "patrol", "land", "mark"]:
+		_check(key in _keys(), "A jet can " + key)
+	_check("hold" not in _keys() and "refit" not in _keys(), "An aircraft lands instead of holding, and has no refit")
+	_check(hud.regions.any(func(region): return region[1] == "site/%d" % field.id), "The way home is one click")
+	hud.view.army = [_flock(g, "drone")[0].id]
+	await _drawn()
+	_check("mark" not in _keys() and _says("SIGHT") and not _says("ARMS"), "A drone bombs nothing")
+	hud.view.army = [_flock(g, "jet").back().id]
+	await _drawn()
+	_check(_says("LOST IN") and _says("42 s") and _says("A free pad or a new Airfield saves it"), "Without a pad the clock comes first")
+	hud.view.army = _ids(_flock(g))
+	await _drawn()
+	_check(_says("7 AIRCRAFT") and _says("1 OF 6 ARMED") and _says("ONE HAS NO PAD"), "A group says how many can fight")
+	hud.view.army = [g.of("tank").id, field.pads[0]]
+	await _drawn()
+	for key in ["hold", "guard", "patrol", "land", "mark"]:
+		_check(key in _keys(), "A mixed group can " + key)
+	# A pad that becomes free, and a field that goes dark.
+	hud.view.army = []
+	hud.view.sites = [_fields(g)[1].id]
+	_fields(g)[1].pads[1] = 0
+	await _drawn()
+	_check(_says("1 OF 2 PADS FREE") and _says("FREE") and _says("LEVEL 2"), "A free pad should be counted")
+	_fields(g)[1].merge({"working": false, "why": "Low power"}, true)
+	await _drawn()
+	_check(_says("NOTHING TAKES OFF") and not _says("PADS FREE"), "A dark Airfield says so first")
+	# Who can aim up, in words everywhere and as a mark on the cards.
+	for pair in [["skyguard", "AIR"], ["cannon", "GROUND"], ["gatling", "GROUND + AIR"]]:
+		hud.view.sites = [g.of(pair[0]).id]
+		await _drawn()
+		_check(hud.texts.any(func(item): return item[0] == pair[1]), "%s should say that it aims at %s" % [pair[0], pair[1]])
+	_check(Rulebook.reaches_up("rocket") and not Rulebook.reaches_up("tank") and Rulebook.aims("drone").is_empty(), "The books say who aims up")
+	hud.view.sites = [g.of("skyguard").id]
+	await _drawn()
+	_check(_says("2 OF 6"), "A battery counts its missiles")
+	g.of("skyguard").merge({"rounds": 0, "cooldown": 5.6}, true)
+	await _drawn()
+	_check(_says("RELOADS") and _says("6 s"), "An empty battery counts down")
+
+
+func _strike_button() -> void:
+	var g := StandIn.new("air")
+	var c := _open(g)
+	await _drawn()
+	_check(_says("1 of 2 jets armed") and _says("8 s") and "primary" in _keys(), "The strike waits for the second jet")
+	for u in _flock(g, "jet"):
+		if u.flight == "parked":
+			u.merge({"arms": 1.0, "cooldown": 0.0}, true)
+	await _drawn()
+	_check(_says("3 jets ready") and "primary" in _keys(), "Armed jets are counted")
+	g.units = g.units.filter(func(u): return u.kind != "jet")
+	await _drawn()
+	_check(_says("Needs two jets") and "primary" in _keys(), "Without jets the key still leads somewhere")
+	for b in _fields(g):
+		g.structures.erase(b)
+	await _drawn()
+	_check(_says("Needs an Airfield and two jets"), "Without an Airfield it says so")
+	c.show_card("airfield")
+	await _drawn()
+	_check(c.tab == "military" and "build/airfield" in _keys(), "The card of the Airfield is one key away")
+	g.phase = "won"
+	await _drawn()
+	_check("primary" not in _keys(), "After the war there is nothing to strike")
+
+
+func _air_alerts() -> void:
+	var g := StandIn.new("air")
+	var c := _open(g)
+	c.look()
+	c.hear(g.events)
+	g.events.clear()
+	c.alerts.advance(1.0)
+	await _drawn()
+	_check(_says("Aircraft near Refinery") and _says("Strike Jet has no pad") and _says("42 s"), "Both alarms should be on the screen")
+	_check(c.place_of("alert") == _flock(g, "jet").back().pos, "The newest alarm leads to the jet that is running out")
+	_check(c.alerts.notes.map(func(note): return note.tint).all(func(tint): return c.alerts.TINTS.values().count(tint) == 1), "Each alarm has a color of its own")
+	c.alerts.advance(20.0)
+	await _frames(5)
+	await _drawn()
+	_check(_says("Strike Jet has no pad") and not _says("Aircraft near"), "Only the running clock stays")
+	var more: Dictionary = _flock(g, "gunship")[0]
+	more.merge({"flight": "circling", "left": 600, "home": 0, "pad": -1}, true)
+	g.alert("fuel", more)
+	c.hear(g.events)
+	g.events.clear()
+	await _frames(5)
+	await _drawn()
+	_check(_says("2 aircraft have no pad") and _says("10 s") and c.alerts.notes.size() == 1, "They share one row with the shortest clock")
+	# One of them falls, the other one finds a pad.
+	g.units.erase(more)
+	c.hear([{"type": "destroy", "side": "player", "id": more.id, "kind": "gunship", "layer": "air", "why": "fuel", "pos": more.pos, "angle": 0.0}, {"type": "alert", "side": "player", "kind": "lost", "id": more.id, "pos": more.pos}])
+	_flock(g, "jet").back().merge({"flight": "flying", "left": 0}, true)
+	c.look()
+	await _frames(5)
+	c.alerts.advance(1.0)
+	await _drawn()
+	_check(not _says("no pad") and _says("Gunship lost") and _says("Ran out of fuel"), "A loss says why, and a saved jet is no alarm")
+
+
+func _air_orders() -> void:
+	var g := StandIn.new("air")
+	var c := _open(g)
+	hud.menu = "directives"
+	await _drawn()
+	_check(c.policy == 0 and _says("ARMY TARGETS") and not _says("MARKED FOR JETS") and "orders/2" in _keys(), "The first page has the army and the base")
+	_check(_press("orders/2"), "The tab turns the page")
+	await _drawn()
+	_check(_says("MARKED FOR JETS") and _says("HACKERS") and _says("FREIGHT ON AUTO") and not _says("ARMY TARGETS"), "The second page has the rest")
+	_check("auto/watch_at" in _keys() and "auto/watch_at/clear" in _keys() and "auto/cover/3" in _keys() and "auto/cover/1" in _keys(), "A drone and the jets at home have controls")
+	var first: int = g.player.orders.marks[0]
+	_check("auto/mark/%d" % first in _keys(), "Each mark can be taken off")
+	hud.orders.action("auto/mark/%d" % first, c)
+	hud.orders.action("auto/cover/3", c)
+	hud.orders.action("auto/watch_at/clear", c)
+	await _drawn()
+	_check(first not in g.player.orders.marks and "auto/mark/%d" % first not in _keys() and "auto/cover/4" in _keys() and _says("SET") and "auto/watch_at/clear" not in _keys(), "The page follows at once")
+	hud.menu = ""
+	await _drawn()
+	hud.menu = "directives"
+	await _drawn()
+	_check(_says("MARKED FOR JETS"), "The page that was open last opens again")
+	hud.menu = ""
+	# The same mark from the building's own panel.
+	hud.view.sites = [first]
+	await _drawn()
+	_check(_says("MARK FOR JETS") and _press("auto/mark/%d" % first) == false, "The rules keep the list, not the console")
+	hud.orders.action("auto/mark/%d" % first, c)
+	# Input lets go of an enemy building that is out of sight.
+	hud.view.sites = [first]
+	await _drawn()
+	_check(first in g.player.orders.marks and _says("MARKED FOR JETS") and _says("2 BEFORE IT"), "A mark says whose turn comes first")
+
+
+## An Airfield of the real game, from the order to the last second without a pad.
+func _real_air() -> void:
+	var home := Terrain.START[0]
+	var g := Skirmish.new({"commander": false, "seed": 5}, home)
+	var side := g.player
+	var c := _open(g)
+	side.credits = 60000
+	side.alloy = 400
+	var put := func(owner, kind: String) -> Dictionary:
+		for i in 400:
+			var at: Vector2 = home + Vector2.from_angle(i * 2.4) * (300 + i * 4)
+			var issue: String = side.problem(kind, at)
+			if issue == "" or issue.begins_with("Requires"):
+				return g.structure(owner, kind, at)
+		return {}
+	for kind in ["power", "power", "power", "district", "factory", "radar", "skyguard", "airfield"]:
+		put.call(side, kind)
+		g.refresh(side, true)
+	var field: Dictionary = side.buildings.filter(func(b): return b.kind == "airfield")[0]
+	hud.view.sites = [field.id]
+	hud.view.selected = hud.view.sites
+	var step := func(seconds: float) -> void:
+		g.update(seconds)
+		c.hear(g.events)
+		g.events.clear()
+		await _frames(4)
+		await _drawn()
+	await step.call(0.5)
+	_check(_says("2 OF 2 PADS FREE") and c.card(1) == "train/jet", "A real Airfield starts empty")
+	hud.orders.action("train/jet", c)
+	hud.orders.action("train/jet", c)
+	await step.call(0.5)
+	_check(field.booked == [0, 1] and _says("IN WORK") and _says("NEXT") and _says("EVERY PAD IS TAKEN"), "Two orders book two pads")
+	_clean("A real Airfield at work")
+	await step.call(75.0)
+	_check(field.pads.all(func(id): return id > 0), "Two jets on two pads")
+	await step.call(3.0)
+	_check(side.declare_war() == "", "No war")
+	await step.call(0.1)
+	_check(side.strike_ready() == "" and _says("2 jets ready") and _says("READY"), "Two real jets are ready: " + side.strike_ready())
+	_clean("Two real jets")
+	# A strike, and the way back to the pads.
+	_check(side.strike(field.pos + Vector2(900, 0)) == "", "Strike")
+	await step.call(2.0)
+	_check(_says("STRIKES"), "Jets on a strike are away")
+	var seen := false
+	for i in 60:
+		await step.call(1.0)
+		var left: int = side.armed_in(field.pads[0])
+		if left > 0:
+			seen = true
+			_check(_says("%d s" % left), "The pad counts %d seconds down" % left)
+			_clean("A real jet being armed")
+			_whole("A real jet being armed")
+			break
+	_check(seen, "No jet came home to be armed")
+	hud.view.sites = []
+	hud.view.army = [field.pads[0]]
+	await step.call(0.1)
+	_check(_says("Being armed") and _says("AIRFIELD, PAD 1"), "A real jet has a home")
+	hud.orders.action("land", c)
+	# The Airfield falls.
+	var jets: Array = field.pads.duplicate()
+	g.Weapon.hit(g, field, 999999, 0, "rival")
+	g.update(0.1)
+	c.hear(g.events)
+	g.events.clear()
+	await _frames(5)
+	c.alerts.advance(1.0)
+	await _drawn()
+	var circling: Array = side.aircraft.filter(func(u): return u.left > 0)
+	_check(circling.size() == 2 and _says("2 aircraft have no pad") and _says("LOST IN"), "Both real jets circle: %d of %s" % [circling.size(), jets])
+	_clean("Two real jets without a pad")
+	# What the stand-in makes up has to exist.
+	var twin := StandIn.new("air")
+	var theirs: Dictionary = twin.find(_fields(twin)[0].pads[0])
+	for key in ["home", "pad", "flight", "arms", "height", "left", "run", "layer", "armor", "cooldown", "arm", "retreating"]:
+		_check(circling[0].has(key) and theirs.has(key), "Aircraft look different: " + key)
+	for key in ["pads", "booked"]:
+		_check(field.has(key) and _fields(twin)[0].has(key), "Airfields look different: " + key)
+	var battery: Dictionary = side.buildings.filter(func(b): return b.kind == "skyguard")[0]
+	_check(battery.get("rounds") is int and battery.has("cooldown"), "A real Skyguard counts its rounds")
+	var report: Dictionary = side.orders.report()
+	for key in ["watch_at", "marks", "cover"]:
+		_check(report.has(key) and twin.player.orders.report().has(key), "Both reports need " + key)
+	for key in ["air_watch", "marks", "cover"]:
+		_check(report.notes.has(key), "The notes need " + key)
+	hud.menu = "directives"
+	for page in 2:
+		c.policy = page
+		await _drawn()
+		_clean("Page %d of real standing orders" % (page + 1))
+	hud.menu = ""
+	hud.view.army = []
 
 
 ## Everything new explains itself, in the sidebar and on the field.

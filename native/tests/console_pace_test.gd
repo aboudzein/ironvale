@@ -92,6 +92,8 @@ func _run() -> void:
 	await _truth()
 	await _numbers()
 	await _wires()
+	await _flights()
+	await _pads()
 	await _desks()
 	await _intruder_left()
 	await _lost_reading()
@@ -770,6 +772,130 @@ func _wires() -> void:
 	g.player.intercept = {"size": 31, "target": g.player.hq, "pos": Vector2.ZERO, "in": 9.0}
 	await _frames(12)
 	_check(_says("reading", "31 units to Command Center") and _says("reading", "9 s"), "A change of plan should show within twelve frames")
+
+
+## Everything that aircraft and anti-air change, one at a time.
+func _flights() -> void:
+	for pair in [["airfield", "military"], ["jet", "city"], ["gunship", "city"], ["wing", "city"], ["skyguard", "defense"], ["factory", "city"], ["", "defense"], ["marking", "military"], ["patrol", "city"]]:
+		var g := StandIn.new("air")
+		await _open(g)
+		hud.console.open(pair[1])
+		var wing: Array = g.player_units().map(func(id): return id if id is Dictionary else g.find(id)).filter(func(u): return u.has("flight"))
+		match pair[0]:
+			"airfield", "marking": hud.view.sites = [g.of("airfield").id]
+			"skyguard": hud.view.sites = [g.of("skyguard").id]
+			"factory": hud.view.sites = [g.of("factory", "rival").id]
+			"jet", "patrol": hud.view.army = [wing.filter(func(u): return u.kind == "jet")[1].id]
+			"gunship": hud.view.army = [g.of("gunship").id]
+			"wing": hud.view.army = wing.map(func(u): return u.id)
+		if pair[0] == "marking":
+			hud.view.aim = "mark"
+		elif pair[0] == "patrol":
+			hud.view.aim = "patrol"
+		hud.console.hear(g.events)
+		g.events.clear()
+		await _frame()
+		hud.console.alerts.advance(1.0)
+		for change in _sorties(g):
+			change[1].call()
+			await _agree("%s on the %s tab after %s" % [pair[0] if pair[0] else "nothing", pair[1], change[0]])
+
+
+func _sorties(g) -> Array:
+	var side = g.player
+	var big: Dictionary = g.of("airfield")
+	var jets: Array = g.units.filter(func(u): return u.owner == "player" and u.kind == "jet")
+	var ship: Dictionary = g.of("gunship")
+	var battery: Dictionary = g.of("skyguard")
+	return [
+		["a second of arming", func(): jets[1].cooldown = 6.3],
+		["a jet that is armed", func(): jets[1].merge({"arms": 1.0, "cooldown": 0.0}, true)],
+		["a take-off", func(): jets[0].merge({"flight": "flying", "armor": "air", "height": 1.0, "order": {"type": "attack", "target": g.of("factory", "rival").id, "pos": Vector2(7000, 2000)}}, true)],
+		["an empty bomb bay", func(): jets[0].merge({"arms": 0.0, "retreating": true}, true)],
+		["a landing", func(): jets[0].flight = "landing"],
+		["a jet on its pad", func(): jets[0].merge({"flight": "parked", "armor": "light", "height": 0.0, "retreating": false, "cooldown": 11.0, "order": {"type": "hold", "target": 0, "pos": Vector2(-1, -1)}}, true)],
+		["rockets fired", func(): ship.arms = 0.31],
+		["a hit on a Gunship", func(): ship.hp = 90],
+		["a new order", func(): ship.order = {"type": "patrol", "target": 0, "pos": Vector2(5000, 2000), "to": Vector2(6000, 2000)}],
+		["repairs", func(): jets[1].merge({"hp": 100, "mending": true}, true)],
+		["production", func(): big.progress[0] = 0.8],
+		["a finished jet", func():
+			big.queue.pop_front()
+			big.booked.pop_front()
+			g.base(g.spawn(side, "jet", big.pos), big, 4, {"flight": "rolling"})],
+		["an order taken back", func():
+			big.queue.clear()
+			big.progress.clear()
+			big.booked.clear()],
+		["the first point of a patrol", func(): hud.view.patrol = Vector2(4000, 4000) if hud.view.aim == "patrol" else Vector2(-1, -1)],
+		["a missile fired", func(): battery.rounds = 1],
+		["an empty battery", func(): battery.merge({"rounds": 0, "cooldown": 9.4}, true)],
+		["a second of reloading", func(): battery.cooldown = 3.2],
+		["a fresh pod", func(): battery.merge({"rounds": 6, "cooldown": 0.0}, true)],
+		["a mark", func(): side.mark(g.of("hq", "rival").id)],
+		["a mark taken off", func(): side.unmark(g.of("factory", "rival").id)],
+		["less fuel", func(): for u in jets: u.left = maxi(0, u.left - 700)],
+		["a second one without a pad", func(): ship.merge({"flight": "circling", "left": 1900, "home": 0, "pad": -1}, true)],
+		["a pad for both", func():
+			for u in jets + [ship]:
+				if u.left > 0:
+					u.merge({"left": 0, "flight": "flying", "home": big.id, "pad": 5}, true)],
+		["a locked Airfield", func(): big.spell = {"lock": 1}],
+		["a dark Airfield", func(): big.merge({"spell": {}, "working": false, "powered": false, "why": "Low power"}, true)],
+		["less alloy", func(): side.alloy = 3],
+		["no Airfield", func(): for b in g.structures.filter(func(b): return b.kind == "airfield"): g.structures.erase(b)],
+		["no jets", func(): g.units = g.units.filter(func(u): return u.kind != "jet")],
+	]
+
+
+## A real Airfield at work. Every place that counts down for a jet says the same in
+## the same frame, and nothing around them is drawn again because of it.
+func _pads() -> void:
+	var stage := Stage.new("highland-reach")
+	stage.put("player", "hq", -900, 0)
+	for y in [-300, 0, 300]:
+		stage.put("player", "power", -600, y, 3)
+	stage.put("player", "district", -900, 400, 3)
+	var field := stage.put("player", "airfield", 0, 0, 2)
+	var target := stage.put("rival", "power", 1500, 0)
+	stage.put("rival", "hq", 4200, 0)
+	stage.open(true)
+	var g := stage.game
+	_check(g.player.train(field.id, "jet") == "" and g.player.train(field.id, "jet") == "", "Order two jets")
+	g.update(75.0)
+	g.events.clear()
+	await _open(g)
+	hud.view.sites = [field.id]
+	await _play(g, 31)
+	var drawn := await _play(g, 60)
+	_check(drawn.above == 0, "With two jets ready nothing runs, but it is drawn %d times" % drawn.above)
+	_check(drawn.bench == 0 and drawn.panel == 0 and drawn.dock == 0, "A quiet Airfield is drawn %d, %d and %d times" % [drawn.bench, drawn.panel, drawn.dock])
+	# Both are empty, as after a pass, and one of them started earlier.
+	var jets: Array = field.pads.filter(func(id): return id > 0).map(func(id): return g.find(id))
+	_check(jets.size() == 2, "Two jets on their pads")
+	jets[0].merge({"arms": 0.0, "cooldown": 8.0}, true)
+	jets[1].merge({"arms": 0.0, "cooldown": 8.0}, true)
+	await _play(g, 31)
+	drawn = await _play(g, 60)
+	_check(drawn.above >= 15 and drawn.above <= 17, "What runs over the text moves %d times a second" % drawn.above)
+	for part in ["bench", "panel", "dock", "cards", "stock", "tabs", "muster"]:
+		_check(drawn[part] <= 2, "Arming drags %d drawings of %s along" % [drawn[part], part])
+	var apart := 0
+	var places := 0
+	for i in 240:
+		await _play(g, 1)
+		var said: Array = hud.console.stack.get_node("above").texts.map(func(item): return item[0]).filter(func(text): return text.ends_with(" s"))
+		places = maxi(places, said.size())
+		apart += int(said.any(func(text): return text != said[0]))
+	_check(places == 3 and apart == 0, "%d places count down, and %d times they differ" % [places, apart])
+	hud.view.sites = []
+	hud.view.army = [jets[0].id]
+	jets[0].merge({"arms": 0.0, "cooldown": 9.0}, true)
+	await _play(g, 31)
+	drawn = await _play(g, 60)
+	_check(drawn.panel <= 2, "A jet on its pad is drawn %d times a second" % drawn.panel)
+	_check(target.hp > 0, "Nobody attacks yet")
+	await _agree("A real jet on its pad")
 
 
 func _signals(g) -> Array:
