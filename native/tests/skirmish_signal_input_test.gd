@@ -162,10 +162,14 @@ func _operations() -> void:
 		action("hacker/%d" % h.id)
 		_press(KEY_8)
 		_check(not h.op, "Leave " + op)
+		_press(KEY_1 + index)
+		_check(not orders.aiming() and warning == s.hackable(h.id, op) and warning != "", "Explain the retry pause")
+		game.update(1)
 	_press(KEY_7)
 	_check(h.op == "defend" and h.state == "connected" and not orders.aiming(), "Immediate defense")
 	_press(KEY_8)
 	var dismiss := "dismiss/%d" % h.id
+	var balance := s.credits
 	action(dismiss)
 	_press(KEY_ESCAPE)
 	_check(not desk.parting() and s.hackers.size() == 2 and v.sites == [bureau.id], "Back out of dismissal")
@@ -176,7 +180,7 @@ func _operations() -> void:
 	action(dismiss)
 	_check(desk.parting() == h.id and s.hackers.size() == 2, "Ask before dismissing")
 	action(dismiss)
-	_check(not s.hacker(h.id) and s.crew_used == 1 and s.credits == 9400, "Confirmed dismissal without refund")
+	_check(not s.hacker(h.id) and s.crew_used == 1 and s.credits == balance, "Confirmed dismissal without refund")
 	_press(KEY_9)
 	_check(bureau.queue == ["operator"], "Train a Field Operator")
 
