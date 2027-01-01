@@ -23,7 +23,7 @@ const TOPICS := [
 	["AIRCRAFT", "Each needs a pad on an Airfield. They fight, fly home to arm and go out again. Z patrols between two clicks. The comma key lands them."],
 	["AIR AND GROUND", "A blue arrow marks what can aim up. Flak works close by, Skyguard far out. A siren names the building that aircraft are near."],
 	["WAR", "Space ends the ceasefire. Press it again and click visible ground: two armed jets bomb it. F changes speed. P pauses and opens Save and Load."],
-	["TARGETS FOR JETS", "With jets or an Airfield selected, press the period key and click enemy buildings. Free jets bomb them in turn. O lists them."],
+	["TARGETS FOR JETS", "Select jets or an Airfield, press the period key and click scouted buildings. Turn on automation (O) to send jets in pairs."],
 	["CAMERA", "Pan with arrows, WASD or middle-drag. Scroll or use + and − to zoom. Q and R rotate. Home returns to headquarters."],
 	["SHORTCUTS", "N opens New Game. H opens this manual. E manages extensions. M mutes sound. F11 switches fullscreen. Esc goes back."],
 ]

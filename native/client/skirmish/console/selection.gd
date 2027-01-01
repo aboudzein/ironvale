@@ -22,7 +22,7 @@ const AIMS := {
 	"mend": ["REPAIR", "Click a damaged building or unit", "Engineers restore health while they stand beside it."],
 	"capture": ["CAPTURE", "Click an enemy building", "It has to be below a quarter of its health."],
 	"patrol": ["PATROL", "Click where it begins", "Then click where it ends. They fly between both points."],
-	"mark": ["MARK FOR JETS", "Click a scouted enemy building", "Free jets bomb the first mark two at a time. Hold Shift for more."],
+	"mark": ["MARK FOR JETS", "Click a scouted enemy building", "Use automation (O) to send jet pairs. Hold Shift for more marks."],
 }
 
 

@@ -23,7 +23,7 @@ const ORDERS := {
 	"capture": "Pick an enemy building below a quarter of its health.",
 	"patrol": "Pick two places. Aircraft fly between them, arm at home when they have to and come back.",
 	"land": "Fly home and stay on the pad until the next order.",
-	"mark": "Pick scouted enemy buildings. Armed jets without another order bomb them two at a time. Click a marked one to take the mark off.",
+	"mark": "Pick scouted enemy buildings. With automation on, spare jets bomb them in pairs. Click a marked one to remove it.",
 }
 const SIGHTS := {
 	"ground": "Aims at the ground only", "air": "Aims at aircraft only", "ground air": "Aims at the ground first, then at aircraft",
@@ -78,7 +78,7 @@ static func draw(c) -> void:
 		"incoming": _line(h, "Go to where they will strike", true)
 		"aims": _line(h, SIGHTS.get(" ".join(Rulebook.aims(parts[1])), ""))
 		"pad": _pad(c, parts[1].to_int())
-		"auto": _line(h, "Armed jets without another order bomb marked buildings, two at a time")
+		"auto": _line(h, "With automation on, spare jets bomb marked buildings in pairs")
 		"rebuild": _line(h, "Rebuild it on the same spot with an Engineering Yard crew", true)
 		"page": _line(h, "Page %s of %s" % [parts[2], parts[1].capitalize()])
 		"upgrade": _upgrade(c)

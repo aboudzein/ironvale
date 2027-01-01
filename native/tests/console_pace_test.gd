@@ -98,6 +98,7 @@ func _run() -> void:
 	await _intruder_left()
 	await _lost_reading()
 	await _signals_on_radar()
+	await _mark_orders()
 	await _sold_field()
 	await _bomb_load()
 	await _fuel()
@@ -1551,3 +1552,27 @@ func _sold_field() -> void:
 	_check(stage.game.player.sell(field.id) == "" and drone.home == 0, "Sell while the drone is away")
 	orders.track(AWAY)
 	_check(hud.hit(point) == "block", "An Airfield that was sold still offers its pad")
+
+
+func _mark_orders() -> void:
+	var stage := Stage.new("highland-reach")
+	stage.put("player", "hq", -900, 0)
+	stage.put("player", "power", -600, 0, 3)
+	var field := stage.put("player", "airfield", 0, 0, 2)
+	var jet := stage.based(field, "jet", 0)
+	stage.based(field, "jet", 1)
+	var target := stage.put("rival", "hq", 2400, 0)
+	stage.unit("player", "scout", 2600, 0)
+	stage.open(true)
+	var g := stage.game
+	await _open(g)
+	orders.action("site/%d" % field.id, hud.console)
+	orders.action("mark", hud.console)
+	await _frames(AFTER)
+	_check(_says("panel", "automation"), "Marking needs to say how to send the jets")
+	orders.click(target.pos, false)
+	g.update(2.0)
+	_check(g.player.orders.marks == [target.id] and jet.flight == "parked", "A mark waits with automation off")
+	g.player.orders.enabled = true
+	g.update(1.0)
+	_check(jet.flight == "flying" and jet.order.target == target.id, "Automation sends the pair to the mark")

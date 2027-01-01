@@ -359,7 +359,7 @@ static func _marks(c, r: Rect2, d: Dictionary) -> void:
 	h.label(note, lid.position.x, lid.get_center().y, 13, h.CYAN, lid.size.x - 12, Sidebar.RIGHT, h.BODY)
 	var body := Rect2(r.position + Vector2(0, 28), r.size - Vector2(0, 30))
 	if marks.is_empty():
-		h.paragraph("Select jets or an Airfield, press the period key and click enemy buildings you have scouted. Armed jets without another order bomb the first one, two at a time, until it is gone.",
+		h.paragraph("Select jets or an Airfield, press the period key and click enemy buildings you have scouted. Turn on automation to send spare jets in pairs to the first mark until it is gone.",
 			body.position.x + 13, body.position.y + 12, body.size.x - 26, 5, h.MUTED, 14)
 		return
 	var room := floori(body.size.y / 32.0)
