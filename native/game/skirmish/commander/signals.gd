@@ -68,11 +68,39 @@ static func guard(s, state: Dictionary, hire := true) -> void:
 		state.next_switch = now + 900
 
 
+# After losing both approaches, move the Bureau onto explored ground.
+# Keep the same slot in the plan and pay for the replacement through
+# normal construction. A traced Bureau here is much easier to attack.
+static func _relocate(s, state: Dictionary, b: Dictionary, target: Vector2) -> bool:
+	if b.queue or s.builders_used >= s.builders_total or s.credits < Base.Buildings.price("bureau"):
+		return false
+	var back: Vector2 = ((b.pos - target) * Terrain.GROUND).normalized()
+	for site in state.plan.sites:
+		if site.pos != b.pos or site.kind != "bureau":
+			continue
+		for distance in [b.stats.reach - 80, b.stats.reach - 430]:
+			for turn in [0.0, 0.4, -0.4, 0.8, -0.8, 1.2, -1.2]:
+				var p: Vector2 = target + back.rotated(turn) * distance / Terrain.GROUND
+				if not s.intel.known(p) or not Base.clear(p, b.radius, state.plan.sites) or s.problem("bureau", p):
+					continue
+				if s.sell(b.id) != "":
+					return false
+				state.started.erase(site.pos)
+				site.pos = p
+				if s.place("bureau", p) == "":
+					state.started.append(p)
+				return true
+	return false
+
+
 static func _staff(s, state: Dictionary, objective: Dictionary) -> void:
 	for b in s.buildings:
 		if b.kind != "bureau" or not b.working:
 			continue
 		if Terrain.distance(b.pos, objective.pos) > b.stats.reach:
+			if state.style == "shadow" and not state.has("report") and s.lost.get("operator", 0) >= 2 \
+					and objective.id == state.goal and _relocate(s, state, b, objective.pos):
+				return
 			# Do not keep paying for an operator to scout the same defended lane.
 			if state.has("report") and s.lost.get("operator", 0) >= 2 and not state.wave:
 				continue

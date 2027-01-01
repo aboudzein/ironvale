@@ -25,6 +25,7 @@ func _initialize() -> void:
 	_breach()
 	_support()
 	_freight()
+	_forward_bureau()
 	print("Union signals: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
 
@@ -250,3 +251,33 @@ func _freight() -> void:
 	_check(terminal.wait == "Scout a map edge" and Industry.explore_trade_route(s, scout), "Send a scout when trucks lack a known market")
 	g.update(50)
 	_check(s.flows.sold >= 120, "Freight reached the edge and paid for the alloy")
+
+
+func _forward_bureau() -> void:
+	var g := Game.new({"seed": 42, "style": "shadow", "rival_size": "large"})
+	var s := g.rival
+	var target := g.find(g.player.hq)
+	var b := _bureau(g, s)
+	b.spent = 1200
+	g.structure(s, "radar", b.pos + Vector2.UP * 300)
+	g.refresh(s, true)
+	var ai: Commander = s.commander
+	ai.prepare(g, s)
+	ai.state.goal = target.id
+	s.lost.operator = 2
+	s.credits = 1300
+	var count := s.size
+	_check(not Signals._relocate(s, ai.state, b, target.pos) and g.find(b.id) == b,
+			"Keep the Bureau while both approaches are unexplored")
+	var back: Vector2 = ((b.pos - target.pos) * Terrain.GROUND).normalized()
+	for turn in [0.0, 0.4, -0.4, 0.8, -0.8]:
+		s.intel.scout(target.pos + back.rotated(turn) * 2320 / Terrain.GROUND)
+	Signals._staff(s, ai.state, target)
+	var replacement: Dictionary = s.buildings.back()
+	_check(not g.find(b.id) and replacement.kind == "bureau" and not replacement.ready and s.size == count,
+			"Replace the distant Bureau in the same slot after losing two operators")
+	_check(s.credits == 1000 and Terrain.distance(replacement.pos, target.pos) <= b.stats.reach,
+			"Pay the difference between sale and new construction within reach of headquarters")
+	var copy := Commander.new()
+	_check(copy.restore(ai.snapshot()) and replacement.pos in copy.state.started and b.pos not in copy.state.started,
+			"Keep the forward building site across a save")
