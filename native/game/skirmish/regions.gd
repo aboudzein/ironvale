@@ -4,6 +4,7 @@ extends RefCounted
 ## runs on successive rows. Rebuild only rows touched by a changed footprint.
 var _runs := []
 var _dirty := {}
+var _split := false
 var _roots := PackedInt32Array()
 var _width := 0
 var _largest := -1
@@ -18,8 +19,10 @@ func _init(grid: AStarGrid2D) -> void:
 	_join()
 
 
-func changed(y: int) -> void:
+func changed(y: int, opening := false) -> void:
 	_dirty[y] = true
+	if not opening:
+		_split = true
 
 
 func _row(grid: AStarGrid2D, y: int) -> void:
@@ -45,17 +48,25 @@ func _join() -> void:
 	_largest = -1
 	var previous := PackedInt32Array()
 	for row: PackedInt32Array in _runs:
-		var j := 0
-		for i in range(0, row.size(), 2):
-			var start := row[i]
-			_roots[start] = start
-			while j < previous.size() and previous[j + 1] + _width <= start:
-				j += 2
-			var k := j
-			while k < previous.size() and previous[k] + _width < row[i + 1]:
-				_roots[_root(start)] = _root(previous[k])
-				k += 2
+		_link(row, previous, _width, true)
 		previous = row
+
+
+# Compare runs in the same coordinates by shifting the other row.
+# Opening cells only merges components. When replacing a row with a
+# wider one, keep every old root and attach all swallowed runs to it.
+func _link(row: PackedInt32Array, other: PackedInt32Array, offset: int, reset := false) -> void:
+	var j := 0
+	for i in range(0, row.size(), 2):
+		var start := row[i]
+		while j < other.size() and other[j + 1] + offset <= start:
+			j += 2
+		if reset or (offset == 0 and (j == other.size() or other[j] != start)):
+			_roots[start] = start
+		var k := j
+		while k < other.size() and other[k] + offset < row[i + 1]:
+			_roots[_root(start)] = _root(other[k])
+			k += 2
 
 
 func _component(cell: Vector2i) -> int:
@@ -65,11 +76,22 @@ func _component(cell: Vector2i) -> int:
 
 
 func _refresh(grid: AStarGrid2D) -> void:
-	if _dirty:
-		for y in _dirty:
-			_row(grid, y)
-		_dirty.clear()
+	if not _dirty:
+		return
+	_largest = -1
+	for y: int in _dirty:
+		var old: PackedInt32Array = _runs[y]
+		_row(grid, y)
+		if not _split:
+			_link(_runs[y], old, 0)
+			if y > 0:
+				_link(_runs[y], _runs[y - 1], _width)
+			if y + 1 < _runs.size():
+				_link(_runs[y], _runs[y + 1], -_width)
+	_dirty.clear()
+	if _split:
 		_join()
+		_split = false
 
 
 func connected(grid: AStarGrid2D, a: Vector2i, b: Vector2i) -> bool:

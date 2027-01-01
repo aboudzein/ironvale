@@ -18,6 +18,7 @@ func _check(ok: bool, label: String) -> void:
 
 func _initialize() -> void:
 	_connections()
+	_openings()
 	_masks()
 	_formation()
 	_gate_range()
@@ -223,3 +224,39 @@ func _truck_roads() -> void:
 		_check(shuttle.route(dock, seam) == expected, "A truck cannot consume another's waypoints")
 		var original := Game.Truck.Planner.new(Routes.obstacles(g, s.id))
 		_check(shuttle._approaches(center, dock) == original._approaches(center, dock), "Invalidate affected loading arcs")
+
+
+# A collapse can merge several chambers from either side of a row.
+# Verify membership and the largest component after each new opening.
+func _openings() -> void:
+	var grid := AStarGrid2D.new()
+	grid.region = Rect2i(0, 0, 23, 17)
+	grid.update()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1414
+	var regions := Regions.new(grid)
+	for round_index in 4:
+		for i in 340:
+			var p := Vector2i(rng.randi_range(0, 22), rng.randi_range(0, 16))
+			grid.set_point_solid(p)
+			regions.changed(p.y)
+		for batch in 32:
+			for i in 13:
+				var p := Vector2i(rng.randi_range(0, 22), rng.randi_range(0, 16))
+				grid.set_point_solid(p, false)
+				regions.changed(p.y, true)
+			var fresh := Regions.new(grid)
+			var labels := {}
+			var reverse := {}
+			for y in 17:
+				for x in 23:
+					var p := Vector2i(x, y)
+					if grid.is_point_solid(p):
+						continue
+					var same := regions.largest(grid, p) == fresh.largest(grid, p)
+					var a := regions._component(p)
+					var b := fresh._component(p)
+					if not same or labels.get_or_add(a, b) != b or reverse.get_or_add(b, a) != a:
+						_check(false, "Joined regions after opening %s, %s" % [batch, p])
+						return
+			_check(true, "All components match rebuilt map")

@@ -275,7 +275,7 @@ func configure(g, owner: String, ignore: int, friendly_only := false) -> void:
 			if _overlap[cell] == 0:
 				_grid.set_point_solid(cell, false)
 				if _regions:
-					_regions.changed(cell.y)
+					_regions.changed(cell.y, true)
 				_overlap.erase(cell)
 		_invalidate(obstacle)
 		_cells.erase(obstacle)
