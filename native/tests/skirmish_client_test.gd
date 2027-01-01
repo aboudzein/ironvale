@@ -206,6 +206,11 @@ func _run() -> void:
 	await _press("skirmish")
 	await _press("outpost")
 	_check(app.game is Game and app.hud.console != null, "Back to Skirmish")
+	await _support_orders()
+	await _press("pause")
+	await _press("restart")
+	await _press("new")
+	await _construction()
 	var legacy := "res://tests/fixtures/skirmish-010/war.iv"
 	_check(DirAccess.copy_absolute(legacy, app.cities._file(4)) == OK, "Copy legacy slot")
 	await _press("pause")
@@ -224,3 +229,134 @@ func _run() -> void:
 	app.free()
 	print("Skirmish client: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
+
+
+func _card(kind: String) -> void:
+	var tab: String = Buildings.spec(kind).tab
+	await _press(tab)
+	for page in app.hud.console.pages(tab):
+		if _control("build/" + kind).has_area():
+			break
+		await _press("page/%s/%d" % [tab, page + 1])
+	await _press("build/" + kind)
+	_check(app.orders.view.placing == kind, "Arm the " + kind + " card")
+
+
+func _ground(kind: String) -> Vector2:
+	for ring in range(2, 9):
+		for i in 32:
+			var pos := Terrain.START[0] + Vector2.from_angle(i * TAU / 32) * ring * 120 / Terrain.GROUND
+			if app.game.player.problem(kind, pos) == "":
+				return pos
+	return Vector2.INF
+
+
+func _construction() -> void:
+	# Give the fixture a budget. Everything from the card through the price,
+	# footprint and construction clock goes through the live game.
+	var g = app.game
+	var side = g.player
+	side.credits = 30000
+	var kinds := Buildings.ids()
+	kinds.erase("hq")
+	kinds.erase("wall")
+	kinds.erase("gate")
+	_check(kinds.size() == 16, "Every building, plus the wall and gate")
+	var sizes := [Vector2i(1280, 720), Vector2i(1600, 900), Vector2i(1920, 1080)]
+	while kinds:
+		var index := kinds.find_custom(func(k): return side.missing(k).is_empty())
+		if index < 0:
+			_check(false, "Prerequisites for " + str(kinds))
+			return
+		var kind: String = kinds.pop_at(index)
+		var pos := _ground(kind)
+		if pos == Vector2.INF:
+			_check(false, "Clear ground for " + kind)
+			return
+		root.content_scale_size = sizes[kinds.size() % sizes.size()]
+		_key(KEY_R)
+		app.camera.focus(pos)
+		_settle()
+		await _drawn()
+		await _card(kind)
+		var before: int = side.credits
+		_click(app.camera.to_screen(pos))
+		var b: Dictionary = side.buildings.back()
+		_check(b.kind == kind and b.pos.is_equal_approx(pos) and not b.ready
+				and side.credits == before - Buildings.price(kind), "Place " + kind + " in two clicks")
+		g.update(Buildings.seconds(kind) + Game.TICK)
+		_check(b.ready, "Finish " + kind)
+		await _drawn()
+	await _wall_and_gate()
+
+
+func _wall_and_gate() -> void:
+	var g = app.game
+	var side = g.player
+	for i in 32:
+		var axis := Vector2.from_angle(i * TAU / 32)
+		var mid := Terrain.START[0] + axis * 585 / Terrain.GROUND
+		var start := mid - axis.orthogonal() * 208 / Terrain.GROUND
+		var end := mid + axis.orthogonal() * 208 / Terrain.GROUND
+		var slots: Array = side.wall_line(start, end)
+		if slots.size() != 9 or slots.any(func(q): return side.problem("wall", q) != ""):
+			continue
+		app.camera.focus(mid)
+		_settle()
+		await _drawn()
+		await _card("wall")
+		var event := InputEventMouseButton.new()
+		event.position = app.camera.to_screen(start)
+		event.button_index = MOUSE_BUTTON_LEFT
+		event.pressed = true
+		app._input(event)
+		event.position = app.camera.to_screen(end)
+		event.pressed = false
+		app._input(event)
+		_check(side.forts.size() == 9, "Drag a wall on a turned map")
+		g.update(9)
+		await _drawn()
+		await _card("gate")
+		_click(app.camera.to_screen(mid))
+		_check(side.forts.size() == 7 and side.forts.back().kind == "gate", "Gate replaces the middle three sections")
+		return
+	_check(false, "No site for the wall")
+
+
+func _support_orders() -> void:
+	var center := Vector2(8000, 3700)
+	var g = app.game
+	var s = g.player
+	var bunker: Dictionary = g.structure(s, "bunker", center)
+	var rifle: Dictionary = g.spawn(s, "rifle", center - Vector2(220, 0))
+	var engineer: Dictionary = g.spawn(s, "engineer", center + Vector2(0, 120))
+	var plant: Dictionary = g.structure(g.rival, "power", center + Vector2(310, 0))
+	for side in g.sides:
+		g.refresh(side, true)
+	app.camera.focus(center)
+	_key(KEY_Q)
+	_settle()
+	await _drawn()
+	_click(app.camera.to_screen(rifle.pos))
+	_key(KEY_J)
+	_click(app.camera.to_screen(bunker.pos))
+	g.update(2)
+	await _drawn()
+	_check(rifle.inside == bunker.id, "J and click to enter a Bunker")
+	_click(app.camera.to_screen(bunker.pos))
+	await _drawn()
+	await _press("leave")
+	_check(not rifle.inside, "Leave the Bunker")
+	bunker.hp -= 100
+	_click(app.camera.to_screen(engineer.pos))
+	_key(KEY_K)
+	_click(app.camera.to_screen(bunker.pos))
+	g.update(3)
+	_check(bunker.hp > bunker.max_hp - 100, "K and click to repair a building")
+	_key(KEY_SPACE)
+	plant.hp = 300
+	_key(KEY_Y)
+	_click(app.camera.to_screen(plant.pos))
+	g.update(6)
+	await _drawn()
+	_check(plant.owner == s.id and not g.find(engineer.id), "Y and click to capture a damaged building")
