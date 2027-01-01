@@ -7,7 +7,7 @@ extends SceneTree
 ##     --detail=high out=/tmp/yard.png show=yard,barracks
 ##
 ## Options, all name=value:
-##   show    ids, separated by commas      type    structure (default), unit or fort
+##   show    ids, separated by commas      type    structure (default), unit, fort or truck
 ##   levels  1,2,3                         styles  vale,cinder
 ##   zoom    1.0 is the normal game view   yaw     camera turns of 45 degrees
 ##   time    animation clock in seconds    frames  also save later frames, 0.25 s apart
@@ -15,20 +15,28 @@ extends SceneTree
 ##   gap     metres between models         labels  0 hides the captions
 ##   losses  soldiers hit after the first frame
 ##   turn    heading of units in radians
+##   loads   what the freight trucks carry, one column each, as amount:goods
 ##   ground  turf colour. 30351e renders as dark as the game's own grass
 ##
 ## A fort is a walled yard with a gate, corners, a joint and a slanted spur. It
 ## ignores show. A squad that walks also moves, so its feet can be checked
 ## against the ground: type=unit state=doing:walk,speed:0.95 frames=6
+##
+## type=truck shows the freight truck of each side under every load, above the ore
+## truck it must not be taken for.
 const Library = preload("res://client/models/library.gd")
 const Camera = preload("res://client/input/camera.gd")
 const Battlefield = preload("res://client/world/battlefield.gd")
+const Forge = preload("res://client/models/forge.gd")
+const Freighter = preload("res://client/models/freighter.gd")
+const Harvester = preload("res://client/models/harvester.gd")
 const Details = preload("res://client/world/details.gd")
 const PITCH := 0.52
 var _options := {
 	"show": "hq,power,refinery", "type": "structure", "levels": "1,2,3", "styles": "vale",
 	"zoom": "1.0", "yaw": "0", "time": "2.0", "frames": "1", "state": "working:1", "gap": "2.9",
-	"labels": "1", "losses": "0", "turn": "0", "ground": "6c7a48", "out": "user://gallery.png",
+	"labels": "1", "losses": "0", "turn": "0", "ground": "6c7a48",
+	"loads": "1:alloy,0.5:alloy,1:credits,0:credits", "out": "user://gallery.png",
 }
 
 
@@ -106,6 +114,29 @@ func _fort(stage: Node3D, at: Vector3, level: int, style: String) -> Array:
 	return models
 
 
+## Trucks drive along +X at the distance and speed given in state.
+func _trucks(stage: Node3D, at: Vector3, styles: PackedStringArray, gap: float, state: Dictionary) -> void:
+	var loads: PackedStringArray = _options.loads.split(",", false)
+	var clock: float = _options.time.to_float()
+	for column in loads.size():
+		var cargo: PackedStringArray = loads[column].split(":")
+		for row in styles.size() + 1:
+			var model: Node3D
+			if row == styles.size():
+				if column:
+					continue
+				model = Harvester.create()
+				Harvester.animate(model, 0.0, 0.0, "returning", 0.5, 1.0, clock)
+			else:
+				model = Freighter.create(Forge.CRIMSON if styles[row] == "cinder" else Forge.BLUE, styles[row])
+				Freighter.load(model, cargo[0].to_float(), cargo[1])
+				Freighter.drive(model, state.get("walked", 0.3), state.get("speed", 1.2), clock)
+			model.position = at + Vector3((column - (loads.size() - 1) * 0.5) * gap, 0, (row - styles.size() * 0.5) * gap * 0.62)
+			model.rotation.y = _options.turn.to_float()
+			stage.add_child(model)
+			Details.ground(model, Freighter.CONTACT if row < styles.size() else 0.43, "vehicle")
+
+
 func _shoot() -> void:
 	var stage := _stage()
 	var ids: PackedStringArray = _options.show.split(",", false)
@@ -126,6 +157,9 @@ func _shoot() -> void:
 	camera.center = middle
 	camera.zoom = _options.zoom.to_float()
 	camera.yaw = _options.yaw.to_float() * PI / 4.0
+	if _options.type == "truck":
+		ids = []
+		_trucks(stage, Camera.ground(middle), styles, gap, state)
 	for row in ids.size() * styles.size():
 		var id := ids[row / styles.size()]
 		var style := styles[row % styles.size()]

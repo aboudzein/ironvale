@@ -16,6 +16,7 @@ extends SceneTree
 ##           side by side, each row one place further along
 ##   labels  0 hides the captions          yaw     camera turns of 45 degrees
 ##   frames  also save later frames, 0.25 s apart
+##   ground  turf colour. 30351e renders as dark as the game's own grass
 const Library = preload("res://client/models/library.gd")
 const Camera = preload("res://client/input/camera.gd")
 const Battlefield = preload("res://client/world/battlefield.gd")
@@ -24,7 +25,7 @@ const Wear = preload("res://client/world/wear/wear.gd")
 const Cinder = preload("res://client/models/cinder.gd")
 const RADIUS := {"hq": 117, "power": 68, "refinery": 77, "district": 78, "factory": 94, "radar": 65, "cannon": 58,
 	"gatling": 58, "missile": 59, "tesla": 53, "barrage": 65, "mortar": 66, "shield": 66, "yard": 92, "barracks": 82,
-	"depot": 90, "bunker": 62, "wall": 30, "gate": 30}
+	"depot": 90, "bunker": 62, "wall": 30, "gate": 30, "veil": 60, "freight": 92}
 const ACROSS := {
 	"build": "0.02,0.12,0.3,0.45,0.65,0.84,0.93,1", "upgrade": "0,0.15,0.35,0.55,0.75,0.92,1",
 	"damage": "1,0.8,0.6,0.42,0.3,0.2,0.08", "mend": "0.9,0.55,0.25", "collapse": "0.05,0.35,0.8,1.4,2.6,6,30,56",
@@ -33,7 +34,7 @@ const ACROSS := {
 const TICK := 0.05
 const LEAD := 4.0
 var _options := {"scene": "build", "show": "factory,cannon", "level": "1", "at": "", "styles": "vale", "zoom": "0.97",
-	"yaw": "0", "frames": "1", "labels": "1", "out": "user://wear.png"}
+	"yaw": "0", "frames": "1", "labels": "1", "ground": "5c6a3c", "out": "user://wear.png"}
 var _cells := []
 var _camera := Camera.new()
 var _stage: Node3D
@@ -56,7 +57,7 @@ func _ground() -> void:
 	var plane := PlaneMesh.new()
 	plane.size = Vector2(160, 160)
 	var turf := StandardMaterial3D.new()
-	turf.albedo_color = Color("5c6a3c")
+	turf.albedo_color = Color(_options.ground)
 	turf.roughness = 1.0
 	plane.material = turf
 	floor.mesh = plane
@@ -217,6 +218,7 @@ func _frame(clock: float) -> void:
 					hulk.rotation.y = -0.6
 					_wear.wreck(s.id, hulk, 42.0, target - cell.value, s.style)
 				continue
+		cell.pose.working = s.ready and s.on and s.powered
 		var time := _wear.building(s, cell.model, clock, cell.pose)
 		Library.animate(cell.model, time, cell.pose)
 	Cinder.breathe(clock)
