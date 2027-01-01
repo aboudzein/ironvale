@@ -11,6 +11,9 @@ const Research = preload("jobs/research.gd")
 const Operations = preload("res://game/catalogs/operations.gd")
 const Hack = preload("jobs/hack.gd")
 const Trade = preload("jobs/trade.gd")
+# Repeated Vector2 interpolation can move the remaining segment a few
+# thousandths into a tangent. This allowance never affects live routing.
+const CLEARANCE_EPSILON := 0.02
 const OWNERS := ["player", "rival"]
 const ORDERS := ["hold", "move", "attack", "guard", "enter", "mend", "capture", "repair"]
 
@@ -107,6 +110,7 @@ static func unit(row: Dictionary, u: Dictionary, g, planners: Dictionary, next_i
 		return false
 	if row.moving != (not row.path.is_empty()) or row.path.size() > 4096:
 		return false
+	# Destinations and leg endpoints are copied, never interpolated.
 	if row.destination != (row.path.back() if row.moving else Rules.IDLE):
 		return false
 	if row.inside:
@@ -115,7 +119,7 @@ static func unit(row: Dictionary, u: Dictionary, g, planners: Dictionary, next_i
 				and "garrison" in u.can and not row.moving and row.pos == b.pos
 	var key := str(row.owner, u.radius)
 	if not planners.has(key):
-		planners[key] = Routes.new(Routes.obstacles(g, row.owner), u.radius)
+		planners[key] = Routes.new(Routes.obstacles(g, row.owner), u.radius - CLEARANCE_EPSILON)
 	# A command may have placed a building just before saving. Its new
 	# layout invalidates older paths before any unit takes another step.
 	if row.route_revision != g.layout_revision:
@@ -157,7 +161,7 @@ static func truck(t: Variant, g, last: int, next_id: int) -> bool:
 		return false
 	if g.fleet.dirty:
 		return true
-	var planner := Routes.new(Routes.obstacles(g, b.owner), Haul.RADIUS)
+	var planner := Routes.new(Routes.obstacles(g, b.owner), Haul.RADIUS - CLEARANCE_EPSILON)
 	return planner.valid_path(r.dock, r.path) and planner.valid_path(r.pos, r.leg)
 
 
@@ -257,7 +261,7 @@ static func _hacker(g, s, h: Dictionary) -> bool:
 	if h.op == "defend":
 		return not h.target and h.work == 1.0 and h.state == "connected"
 	var known: Dictionary = s.scouted.get(h.target, {})
-	if not known or not Hack.accepts(known, h.op) or Terrain.distance(origin.pos, known.pos) > (origin.stats.reach if h.seat else origin.hack_reach):
+	if not known or not Hack.accepts(known, h.op) or Terrain.distance(origin.pos, known.pos) > (origin.stats.reach if h.seat else origin.hack_reach) + CLEARANCE_EPSILON:
 		return false
 	if h.state == "breaking":
 		return h.work < 1.0 and h.held == 0
@@ -294,5 +298,5 @@ static func freight(g, b: Dictionary, r: Dictionary) -> bool:
 		return false
 	if g.fleet.dirty or r.layout != g.layout_revision:
 		return true
-	var planner := Routes.new(Routes.obstacles(g, b.owner), Haul.RADIUS)
+	var planner := Routes.new(Routes.obstacles(g, b.owner), Haul.RADIUS - CLEARANCE_EPSILON)
 	return planner.valid_path(r.pos, r.path if state == "loading" else r.leg)

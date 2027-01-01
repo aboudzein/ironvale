@@ -50,6 +50,7 @@ func _initialize() -> void:
 	_combat()
 	_ruins()
 	_gate_cancel()
+	_grazing()
 	print("Skirmish saves: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
 
@@ -227,3 +228,22 @@ func _gate_cancel() -> void:
 		var forged := data.duplicate(true)
 		forged.gate_walls[gate.id][0].merge(patch, true)
 		check(Save.restore(forged) == null, "Reject invalid wall under gate " + str(patch))
+
+
+func _grazing() -> void:
+	Terrain.use_map(Terrain.decode(preload("res://maps/highland-reach.json").data))
+	var g := Game.new({"commander": false})
+	var site := g.structure(g.player, "factory", Vector2(8000, 3700))
+	var u := g.spawn(g.player, "tank", site.pos - Vector2(300, 0))
+	g.refresh(g.player, true)
+	for overlap in [0.008, 1.0]:
+		var mid: Vector2 = site.pos + Vector2(0, site.radius + u.radius - overlap) / Terrain.GROUND
+		u.pos = mid - Vector2(200, 0)
+		u.destination = mid + Vector2(200, 0)
+		u.path = [u.destination]
+		u.moving = true
+		u.route_revision = g.layout_revision
+		g.refresh(g.player)
+		g.player.intel.reset(g.player)
+		var copy := Save.restore(Save.capture(g))
+		check((copy != null) == (overlap < 0.01), "Saved route overlap %s" % overlap)
