@@ -9,7 +9,7 @@ extends Node3D
 ## has it in here already. Anything new that is drawn by other means needs an act, and
 ## rehearsal_test.gd says so.
 ##
-##   var rehearsal := Rehearsal.new()
+##   var rehearsal := Rehearsal.new(field)      an empty field of its own to play on
 ##   add_child(rehearsal)
 ##   while rehearsal.play(): ...      once a frame
 ##   rehearsal.progress()             0 to 1
@@ -42,6 +42,10 @@ var _view := {}
 var _seats := {}
 
 
+func _init(field: Node3D) -> void:
+	_field = field
+
+
 func _ready() -> void:
 	_game = Skirmish.new({"seed": 5, "commander": false})
 	for list: Array in [_game.units, _game.structures]:
@@ -53,8 +57,6 @@ func _ready() -> void:
 	camera.size = get_viewport().get_visible_rect().size
 	camera.center = Terrain.WORLD * 0.5
 	camera.zoom = ZOOM * minf(camera.size.y / 900.0, camera.size.x / 1600.0)
-	# field.gd names this file, so it can't be named here before both are loaded.
-	_field = load("res://client/skirmish/field.gd").new()
 	_field.bare = true
 	add_child(_field)
 	_field.setup(_game, camera)

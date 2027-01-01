@@ -164,7 +164,7 @@ func warm() -> bool:
 		add_child(_curtain)
 		if not Rehearsal.played:
 			_reveal(false)
-			_rehearsal = Rehearsal.new()
+			_rehearsal = Rehearsal.new(get_script().new())
 			add_child(_rehearsal)
 			# Its marks are drawn on the same canvas, so the curtain has to come last.
 			move_child(_curtain, -1)

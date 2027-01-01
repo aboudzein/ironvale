@@ -21,7 +21,7 @@ const Terrain = preload("res://game/terrain.gd")
 const SHADE = preload("shade.gdshader")
 const SILHOUETTES := {"jet": 0.0, "gunship": 1.0, "drone": 2.0}
 ## Half the length of each shadow, in metres.
-const SPAN := {"jet": 0.36, "gunship": 0.42, "drone": 0.24}
+const SPAN := {"jet": 0.46, "gunship": 0.44, "drone": 0.25}
 ## Below these shares of its health it trails smoke, and then burns.
 const HURT := Aircraft.HURT
 const DYING := Aircraft.FALLING
@@ -536,6 +536,8 @@ func _drop(clock: float, dt: float) -> void:
 			_burn(craft, true, clock, 1.15)
 			if craft.smoke == null:
 				craft.smoke = fire.wake(craft.at, craft.yaw, clock, 0.10, SOOT, 2.3)
+				# It hardly moves on any more, and short links would show as ribs.
+				craft.smoke.link = 0.3
 			fire.stretch(craft.smoke, craft.at, craft.yaw, clock, true)
 		if _window.has_point(_sight * craft.spot):
 			_pose(craft, Basis(Vector3.UP, craft.yaw) * craft.tumble * Aircraft.lean(craft.kind, craft.fast, 0.0, craft.up), craft.arms, clock)

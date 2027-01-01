@@ -724,3 +724,37 @@ func swarm() -> void:
 		_stage.scramble(_options.air.to_int())
 	_stage.explore("player")
 	_stage.open(true)
+
+
+## What the player sees of their own flight: a patrol, a jet on its pass, a drone that is
+## hurt, and a strike on its way. Buildings in the west are marked for jets.
+func sortie() -> void:
+	_capitals()
+	for i in 2:
+		_stage.put("player", "power", 560, -160 + i * 200, 3)
+	var home := _stage.put("player", "airfield", 330, 60, 3)
+	var depot := _stage.put("rival", "yard", -420, -130, 2)
+	var plant := _stage.put("rival", "power", -420, 120, 2)
+	var patrol := _stage.based(home, "gunship", 0, Vector2(60, -210), {"arms": 0.6})
+	var eyes := _stage.based(home, "drone", 1, Vector2(-120, 260))
+	_stage.hurt(eyes, 0.5)
+	var goal := _stage.middle + Vector2(-420, -130)
+	var jet := _stage.based(home, "jet", 2, Vector2(-120, -130), {"angle": PI, "run": {"from": goal + Vector2(500, 0), "to": goal, "dropped": 0}})
+	jet.order = {"type": "attack", "target": depot.id, "pos": goal}
+	_stage.based(home, "jet", 3)
+	_stage.based(home, "gunship", 4, Vector2.INF, {"arms": 0.3})
+	_stage.explore("player")
+	_stage.open(true)
+	for b: Dictionary in [depot, plant]:
+		Fog.remember(_stage.game.player, b)
+		_stage.game.player.mark(b.id)
+	_stage.game.player.patrol([patrol.id], _stage.middle + Vector2(150, -230), _stage.middle + Vector2(-250, 330))
+	_stage.game.player.guard([eyes.id], _stage.middle + Vector2(-120, 260))
+	_stage.game.player.watch_over(_stage.middle + Vector2(-150, -360))
+	_view.selected = [patrol.id, eyes.id, jet.id]
+
+
+## A Skyguard in hand: its range, and that it only hits aircraft.
+func umbrella() -> void:
+	airfield()
+	_view.merge({"placing": "skyguard", "pointer": _stage.middle + Vector2(-90, 330), "valid": true}, true)

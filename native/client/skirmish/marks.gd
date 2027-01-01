@@ -205,7 +205,7 @@ func _spot(record: Dictionary) -> Vector2:
 ## The point of the screen above something, where its bar and its signs go.
 func _above(record: Dictionary, more := 0.0) -> Vector2:
 	if record.has("height"):
-		return _camera.to_screen(_spot(record), _lifted(record) + 0.26 + more)
+		return _camera.to_screen(_spot(record), _lifted(record) + 0.36 + more)
 	return _camera.to_screen(_spot(record), _roof(record) + more)
 
 
@@ -1025,7 +1025,7 @@ func _briefing() -> void:
 		var target := _record(orders.marks[i])
 		if target.is_empty():
 			continue
-		var at := _camera.to_screen(target.pos, _roof(target) + 0.1) - Vector2(0, 46)
+		var at := _camera.to_screen(target.pos, _roof(target) + 0.1) - Vector2(32, 46)
 		if _on_field(at):
 			_badge("mark", at, 24.0, RED)
 			_plate(at + Vector2(23, 0), str(i + 1), RED)

@@ -38,7 +38,7 @@ void fragment() {
 	} else {
 		d = min(length(vec2(abs(spot.x), p.y) - vec2(0.42)) - 0.22, length(spot) - 0.24);
 	}
-	float soft = 0.05 + 0.055 * high;
+	float soft = 0.05 + 0.035 * high;
 	ALBEDO = vec3(0.012, 0.018, 0.030);
-	ALPHA = (1.0 - smoothstep(-soft, soft, d)) * (0.68 - 0.055 * high);
+	ALPHA = (1.0 - smoothstep(-soft, soft, d)) * (0.80 - 0.05 * high);
 }
