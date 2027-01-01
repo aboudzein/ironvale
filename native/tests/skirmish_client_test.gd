@@ -272,7 +272,7 @@ func _construction() -> void:
 	kinds.erase("hq")
 	kinds.erase("wall")
 	kinds.erase("gate")
-	_check(kinds.size() == 16, "Every building, plus the wall and gate")
+	_check(kinds.size() == 20, "Every building, plus the wall and gate")
 	var sizes := [Vector2i(1280, 720), Vector2i(1600, 900), Vector2i(1920, 1080)]
 	while kinds:
 		var index := kinds.find_custom(func(k): return side.missing(k).is_empty())

@@ -9,7 +9,7 @@ const Units = preload("units.gd")
 const Damage = preload("res://game/skirmish/damage.gd")
 const HEALTH := {"city": 1600, "military": 4000, "defense": 2000}
 const JOBS := ["power", "income", "crew", "truck", "produce", "builders", "mend",
-	"garrison", "weapon", "shield", "radar", "recover", "wall", "gate"]
+	"garrison", "weapon", "shield", "radar", "recover", "wall", "gate", "hack", "research", "veil", "trade"]
 static var _scripts := {}
 static var _packs := {}
 
@@ -66,6 +66,14 @@ static func valid(s: Dictionary) -> bool:
 		for key in params:
 			if key != "units" and params[key] is Array and params[key].size() != 3:
 				return false
+		if job == "hack" and (not params.get("seats") is Array or params.get("reach", 0) <= 0):
+			return false
+		if job == "research" and not params.get("projects") is Array:
+			return false
+		if job == "trade" and not params.has_all(["trucks", "buy", "sell", "lot"]):
+			return false
+		if job == "veil" and not params.has("cover"):
+			return false
 		if job == "produce":
 			if not params.get("units") is Array or not params.has("lines"):
 				return false

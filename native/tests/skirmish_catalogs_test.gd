@@ -17,7 +17,8 @@ func _check(ok: bool, label: String) -> void:
 
 
 func _initialize() -> void:
-	_check(Buildings.ids().size() == 19 and Units.ids().size() == 7, "Rules missing")
+	_check(Buildings.ids().size() == 23 and Units.ids().size() == 8, "Rules missing")
+	_signals()
 	var yard := Buildings.spec("yard").duplicate()
 	_check(yard.short != yard.name and Registry.valid(yard), "Compact card name")
 	yard.short = 14
@@ -40,3 +41,18 @@ func _initialize() -> void:
 	_check(Damage.amount("rocket", "air", 45) == 0 and Damage.amount("rocket", "air", 45, true) == 45, "Air")
 	print("Skirmish catalogs: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
+
+
+func _signals() -> void:
+	const Operations = preload("res://game/catalogs/operations.gd")
+	const Projects = preload("res://game/catalogs/projects.gd")
+	_check(Operations.ids().size() == 7 and Projects.ids().size() == 6, "Operation and project cards")
+	for op in Operations.ids():
+		var info := Operations.spec(op)
+		_check(info.peace == (op in ["defend", "investigate"]) and (info.trace > 0 or op == "defend"), op)
+	for level in [1, 2, 3]:
+		_check(Buildings.stats("bureau", level).seats == level + 1, "Bureau seats")
+		for id in Buildings.stats("lab", level).projects:
+			_check(Projects.spec(id).level == level and Projects.seconds(id) == (level + 1) * 500 / 30.0, id)
+	_check(Buildings.stats("veil", 3).cover == 650 and Buildings.stats("freight", 3).buy == 140, "Specialty jobs")
+	_check(Units.spec("operator").hack_reach == 700 and Units.spec("operator").members == 2, "Field team")

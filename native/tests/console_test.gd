@@ -331,7 +331,7 @@ func _reach(height: int, complete: bool) -> void:
 	for kind in Rulebook.priced():
 		_check(found.has(kind), "%s takes more than two clicks at %d" % [kind, height])
 	_check(not found.has("hq"), "The headquarters is for sale")
-	_check(found.size() == (32 if complete else 18) + int(complete), "%d cards at %d" % [found.size(), height])
+	_check(found.size() == (32 if complete else 22) + int(complete), "%d cards at %d" % [found.size(), height])
 	if height >= 900:
 		_check(c.pages("city") == 1 and c.pages("military") == 1, "City and Military fit one page at %d" % height)
 	# Brackets walk through every page of every tab and come back.

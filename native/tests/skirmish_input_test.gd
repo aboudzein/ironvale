@@ -188,7 +188,7 @@ func _cards() -> void:
 	side.credits = 20000
 	var kinds := Buildings.ids()
 	kinds.erase("hq")
-	_check(kinds.size() == 18, "Exercise every construction card")
+	_check(kinds.size() == 22, "Exercise every construction card")
 	while kinds:
 		var index := kinds.find_custom(func(k): return side.missing(k).is_empty())
 		if index < 0:

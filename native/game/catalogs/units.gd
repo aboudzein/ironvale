@@ -10,6 +10,7 @@ static func valid(s: Dictionary) -> bool:
 			and s.get("alloy", -1) >= 0 and s.get("layer") in ["ground", "air", "sea"] \
 			and s.get("armor") in Damage.ARMOR and s.get("health", 0) > 0 and s.get("speed", 0) > 0 \
 			and s.get("range", -1) >= 0 and s.get("splash", -1) >= 0 and s.get("can") is Array \
+			and ("hack" not in s.can or s.get("hack_reach", 0) > 0) \
 			and s.get("members", 0) > 0 and s.get("interval", -1) >= 0 and s.get("damage", -1) >= 0 \
 			and ((s.get("weapon") == "" and s.damage == 0) or (s.get("weapon") in Damage.TABLE and s.interval > 0))
 
