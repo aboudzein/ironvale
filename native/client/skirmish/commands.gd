@@ -6,11 +6,13 @@ const Terrain = preload("res://game/terrain.gd")
 const Rules = preload("res://game/rules.gd")
 const Buildings = preload("res://game/catalogs/structures.gd")
 const Library = preload("res://client/models/library.gd")
+const Damage = preload("res://game/skirmish/damage.gd")
 const Movement = preload("res://game/skirmish/movement.gd")
 const Operations = preload("res://game/catalogs/operations.gd")
 const Hack = preload("res://game/skirmish/jobs/hack.gd")
 const Wall = preload("res://game/skirmish/jobs/wall.gd")
 const Harbor = preload("res://game/skirmish/jobs/harbor.gd")
+const ROUTE_ISSUES := [Movement.UNREACHABLE, "Out of reach from the water"]
 const LABEL := {
 	"move": "Move", "attack": "Attack", "guard": "Attack-move", "mend": "Repair",
 	"repair": "Return for repairs", "capture": "Capture", "enter": "Enter Bunker",
@@ -344,11 +346,8 @@ func _eligible(kind: String, target := {}) -> Array:
 				# A drone follows the target without firing.
 				if not u.damage:
 					if not Aloft.flies(u): continue
-				elif target:
-					# A hull can also be hit by ordinary ground weapons.
-					var layer := "air" if target.get("armor") == "air" else "ground"
-					if layer not in u.aims and not (target.get("armor") == "ship" and "hull" in u.aims):
-						continue
+				elif target and not Damage.aims_at(u.aims, target):
+					continue
 			"home":
 				if not Aloft.flies(u): continue
 			"patrol":
@@ -413,7 +412,7 @@ func _context(b: Dictionary, pos: Vector2) -> String:
 # routing failure. Other refusals (ceasefire, fog) apply to everyone.
 func _attack(ids: Array, target: int) -> String:
 	var issue: String = side.attack(ids, target)
-	if issue != Movement.UNREACHABLE or ids.size() < 2:
+	if issue not in ROUTE_ISSUES or ids.size() < 2:
 		return issue
 	var blocked := _retry_attack(ids, target)
 	if blocked == ids.size():
@@ -428,7 +427,7 @@ func _retry_attack(ids: Array, target: int) -> int:
 	var blocked := 0
 	for group: Array in [ids.slice(0, mid), ids.slice(mid)]:
 		var issue: String = side.attack(group, target)
-		if issue == Movement.UNREACHABLE and group.size() > 1:
+		if issue in ROUTE_ISSUES and group.size() > 1:
 			blocked += _retry_attack(group, target)
 		elif issue:
 			blocked += group.size()
@@ -458,6 +457,8 @@ func _formation(kind: String, ids: Array, pos: Vector2, target: int) -> String:
 
 
 func _order(kind: String, ids: Array, pos: Vector2, target: int) -> String:
+	if kind in ["move", "guard"] and ids and Terrain.water(pos) and game.find(ids[0]).layer == "ground":
+		return "Ground units need a Landing Craft to cross open water"
 	match kind:
 		"move": return side.move(ids, pos)
 		"guard": return side.guard(ids, pos)

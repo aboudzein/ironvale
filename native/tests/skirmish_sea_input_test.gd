@@ -9,6 +9,7 @@ func _initialize() -> void:
 	_placement()
 	_submarines()
 	_dispatch()
+	_fleet()
 	print("Skirmish sea input: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
 
@@ -164,7 +165,6 @@ func _dispatch() -> void:
 	_field()
 	var s := game.player
 	var craft := game.spawn(s, "lander", WEST + Vector2(130, 0))
-	craft.aboard = []
 	var rifle := game.spawn(s, "rifle", WEST - Vector2(90, 0))
 	var tank := game.spawn(s, "tank", WEST - Vector2(100, 150))
 	var sub := game.spawn(s, "submarine", WEST + Vector2(300, 0))
@@ -223,7 +223,7 @@ func _dispatch() -> void:
 	for u in [tank, sub, craft, jet]:
 		_click(orders._screen(u), MOUSE_BUTTON_LEFT, true)
 	spy.blocked = tank.id
-	_click(camera.to_screen(WEST + Vector2(260, 80)), MOUSE_BUTTON_RIGHT)
+	_click(camera.to_screen(WEST - Vector2(120, 230)), MOUSE_BUTTON_RIGHT)
 	_check(calls.size() == 3 and ["move", [tank.id]] in calls and ["move", [craft.id, sub.id]] in calls
 		and ["move", [jet.id]] in calls and refusal == "Ground route blocked", "Report a blocked layer and move the others")
 	calls.clear()
@@ -232,3 +232,42 @@ func _dispatch() -> void:
 		and ["attack", [jet.id], rig.id] in calls, "Attack a hull with shells, torpedoes and jets")
 	_check(orders._eligible("attack", dock) == [tank.id, jet.id], "A building on shore is not a hull")
 	_check(orders._eligible("patrol") == [craft.id, sub.id, jet.id], "Ships and aircraft can patrol together")
+
+
+func _fleet() -> void:
+	_field()
+	var s := game.player
+	var tank := game.spawn(s, "tank", WEST - Vector2(150, 0))
+	var boat := game.spawn(s, "boat", WEST + Vector2(160, 0))
+	var jet := game.spawn(s, "jet", WEST + Vector2(0, 240))
+	var sub := game.spawn(game.rival, "submarine", WEST + Vector2(450, 0))
+	game.refresh(s, true)
+	game.refresh(game.rival, true)
+	for unit in [tank, boat, jet]:
+		_click(orders._screen(unit), MOUSE_BUTTON_LEFT, true)
+	var point := WEST + Vector2(380, 160)
+	_click(camera.to_screen(point), MOUSE_BUTTON_RIGHT)
+	_check(boat.order.type == "move" and jet.order.type == "move" and tank.order.type == "hold"
+		and refusal.contains("Landing Craft"), "Sail and fly while the tank explains why it stayed")
+	_press(KEY_X)
+	_press(KEY_Z)
+	_click(camera.to_screen(point))
+	_click(camera.to_screen(point + Vector2(-120, 120)))
+	_check(boat.order.type == "patrol" and jet.order.type == "patrol" and tank.order.type == "hold",
+		"Patrol on the water and in the air")
+	_press(KEY_X)
+	orders.track(sub.pos)
+	_check(orders.view.intent == "move" and not orders.view.hover, "No contact before sonar")
+	game.update(Game.TICK)
+	orders.track(sub.pos)
+	_check(sub.heard and orders.view.hover == sub.id and orders.view.intent == "attack", "Sonar reveals the target")
+	s.declare_war()
+	_click(camera.to_screen(sub.pos), MOUSE_BUTTON_RIGHT)
+	_check(boat.order.target == sub.id and jet.order.target == sub.id, "Attack the detected submarine")
+	orders.cancel()
+	_click(camera.to_screen(boat.pos))
+	_press(KEY_I)
+	_check(camera.inspecting, "Follow a patrol boat")
+	game.remove(boat)
+	orders.track(sub.pos)
+	_check(not camera.inspecting and orders.view.army.is_empty(), "Stop following after the boat sinks")
