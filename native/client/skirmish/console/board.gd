@@ -77,7 +77,7 @@ static func _trucks(c, r: Rect2) -> void:
 	var h = c.h
 	var words: Dictionary = preload("res://client/ui/city_deck.gd").HARVESTER_STATES
 	var trucks: Array = c.game.trucks.filter(func(t): return t.owner == c.side.id)
-	var stuck: int = trucks.filter(func(t): return t.state in ["idle", "blocked"]).size()
+	var stuck: int = trucks.filter(func(t): return c.truck_state(t) in ["idle", "blocked", "paused"]).size()
 	var note := "%d WAITING" % stuck if stuck > 0 else ("%d AT WORK" % trucks.size() if not trucks.is_empty() else "")
 	var body := _lid(h, r, "ORE TRUCKS", note, h.RED if stuck > 0 else h.GREEN)
 	if trucks.is_empty():
@@ -86,11 +86,12 @@ static func _trucks(c, r: Rect2) -> void:
 	_rows(h, body, THIN, trucks.size(), func(row: Rect2, i: int) -> void:
 		var t: Dictionary = trucks[i]
 		var home: Dictionary = c.game.find(t.home)
-		var halted: bool = t.state in ["idle", "blocked"]
+		var state: String = c.truck_state(t)
+		var halted := state in ["idle", "blocked", "paused"]
 		var y := row.get_center().y - 0.5
 		_hover(h, row, "site/%d" % t.home)
 		Sidebar.truck(h, Vector2(row.position.x+18, y), h.RED if halted else h.WHITE)
-		h.label(words.get(t.state, str(t.state).to_upper()), row.position.x+36, y, 14, h.RED if halted else h.CYAN)
+		h.label(words.get(state, state.to_upper()), row.position.x+36, y, 14, h.RED if halted else h.CYAN)
 		h.meter(Rect2(row.position.x+106, y-1.5, 76, 4), t.cargo, h.GOLD)
 		if home.has("stats"):
 			var at := row.end.x - 7 - Sidebar.figure(h, "+%d" % home.stats.get("alloy", 0), row.end.x-7, y, 14, Sidebar.ALLOY)

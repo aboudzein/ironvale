@@ -91,6 +91,7 @@ func _run() -> void:
 	await _newcomer()
 	await _card_states()
 	await _wall_job()
+	await _stopped_truck()
 	await _alerts()
 	await _old_alerts()
 	await _producers()
@@ -413,6 +414,31 @@ func _wall_job() -> void:
 	var refund := side.credits - before
 	_check(side.forts.size() == 1 and refund > Rulebook.structures.price("wall"), "Only finished sections survive cancellation")
 	_check(_says(str(refund)), "The cancel button must quote the refund for the whole unfinished line")
+
+
+func _stopped_truck() -> void:
+	var g := Skirmish.new({"commander": false})
+	var c := _open(g, 1440)
+	g.update(0.5)
+	var truck: Dictionary = g.player.trucks[0]
+	var pos: Vector2 = truck.pos
+	g.player.switch(truck.home)
+	g.update(1.0)
+	_check(truck.state == "outbound" and truck.pos == pos, "The refinery switch stops the truck on the road")
+	c.open("city")
+	await _drawn()
+	_check(_says("1 WAITING") and _says("PAUSED"), "A stopped truck is waiting on the City tab")
+	hud.orders.click(g.find(truck.home).pos, false)
+	c.open("defense")
+	await _drawn()
+	_check(_says("PAUSED"), "The refinery panel should show its truck has stopped")
+	hud.menu = "economy"
+	await _drawn()
+	_check(_says("0 WORKING") and _says("PAUSED"), "The ledger should not count a stopped truck as working")
+	g.player.switch(truck.home)
+	g.update(0.1)
+	await _drawn()
+	_check(_says("1 WORKING") and truck.pos != pos, "The truck should get back to work when power returns")
 
 
 func _producers() -> void:

@@ -197,6 +197,10 @@ func truck(refinery: int) -> Dictionary:
 	return {}
 
 
+func truck_state(t: Dictionary) -> String:
+	return t.state if game.find(t.home).get("working", false) else "paused"
+
+
 func missing(kind: String) -> Array:
 	if not _missing.has(kind):
 		_missing[kind] = side.missing(kind)

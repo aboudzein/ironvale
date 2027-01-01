@@ -107,7 +107,7 @@ static func _trucks(c, r: Rect2) -> void:
 	var h = c.h
 	var words: Dictionary = preload("res://client/ui/city_deck.gd").HARVESTER_STATES
 	var trucks: Array = c.game.trucks.filter(func(t): return t.owner == c.side.id)
-	var body := Standing._box(h, r, "TRUCKS", "%d WORKING" % trucks.filter(func(t): return t.state not in ["idle", "blocked"]).size())
+	var body := Standing._box(h, r, "TRUCKS", "%d WORKING" % trucks.filter(func(t): return c.truck_state(t) not in ["idle", "blocked", "paused"]).size())
 	if trucks.is_empty():
 		h.label("No refinery, no trucks", body.position.x, body.get_center().y, 15, h.MUTED, body.size.x, Sidebar.CENTER, h.BODY)
 		return
@@ -122,11 +122,12 @@ static func _trucks(c, r: Rect2) -> void:
 			h.draw_rect(Rect2(row.position.x+12, row.position.y, row.size.x-24, 1), Color("2c3437"))
 		var t: Dictionary = trucks[i]
 		var y := row.get_center().y - 0.5
-		var stuck: bool = t.state in ["idle", "blocked"]
+		var state: String = c.truck_state(t)
+		var stuck := state in ["idle", "blocked", "paused"]
 		var home: Dictionary = c.game.find(t.home)
 		var ratio: float = float(t.hp) / maxf(1, t.max_hp)
 		Sidebar.truck(h, Vector2(row.position.x+24, y), h.RED if stuck or ratio < 0.33 else h.WHITE)
-		h.label(words.get(t.state, str(t.state).to_upper()), row.position.x+42, y, 15, h.RED if stuck else h.CYAN)
+		h.label(words.get(state, state.to_upper()), row.position.x+42, y, 15, h.RED if stuck else h.CYAN)
 		h.meter(Rect2(row.position.x+124, y-1.5, 92, 4), t.cargo, h.GOLD)
 		h.label("%d%%" % roundi(t.cargo * 100), row.position.x+222, y, 13, h.MUTED, 36, Sidebar.RIGHT, Sidebar.figures())
 		var pay: int = home.stats.get("load", 0) if home.has("stats") else 0
@@ -249,6 +250,8 @@ static func _advice(c) -> String:
 	var trucks: Array = c.game.trucks.filter(func(t): return t.owner == side.id)
 	if trucks.is_empty():
 		return "Build a Refinery close to ore. Its truck brings most of the money."
+	if trucks.any(func(t): return c.truck_state(t) == "paused"):
+		return "A truck is stopped. Check its refinery for power or a switch left off."
 	if trucks.any(func(t): return t.state == "blocked"):
 		return "A truck has no way through. Open a path between the ore and its refinery."
 	if trucks.any(func(t): return t.state == "idle"):

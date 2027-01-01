@@ -209,13 +209,14 @@ static func _garrison(c, r: Rect2, b: Dictionary) -> void:
 static func _haul(c, r: Rect2, b: Dictionary, truck: Dictionary) -> void:
 	var h = c.h
 	var words: Dictionary = preload("res://client/ui/city_deck.gd").HARVESTER_STATES
-	var stuck: bool = truck.state in ["blocked", "idle"]
+	var state: String = c.truck_state(truck)
+	var stuck := state in ["blocked", "idle", "paused"]
 	var half := r.size.x * 0.5
 	h.well(r)
 	var x := r.position.x
 	var y := r.get_center().y
 	Sidebar.truck(h, Vector2(x+17, y-6), h.RED if stuck else h.WHITE)
-	h.label(words.get(truck.state, str(truck.state).to_upper()), x+32, y-6.5, 14, h.RED if stuck else h.CYAN)
+	h.label(words.get(state, state.to_upper()), x+32, y-6.5, 14, h.RED if stuck else h.CYAN)
 	h.label("%d%%" % roundi(truck.cargo * 100), x, y-6.5, 13, h.GOLD, half-7, Sidebar.RIGHT, Sidebar.figures())
 	h.meter(Rect2(x+8, y+6, half-16, 3), truck.cargo, h.GOLD)
 	h.line(Vector2(x+half, r.position.y+5), Vector2(x+half, r.end.y-5), Sidebar.HAIRLINE)
