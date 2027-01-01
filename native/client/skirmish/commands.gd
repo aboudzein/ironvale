@@ -292,6 +292,10 @@ func _context(b: Dictionary) -> String:
 	if view.aim != "":
 		return view.aim
 	if view.army.is_empty():
+		# Right-click closes a specialist desk. Only an explicit rally
+		# order above asks for a point while the Bureau is selected.
+		if at_desk(false):
+			return ""
 		var producer: Dictionary = game.find(_single())
 		return "rally" if producer.get("owner") == side.id and producer.jobs.has("produce") else ""
 	if not b:

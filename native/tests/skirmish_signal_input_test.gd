@@ -118,6 +118,8 @@ func _hire() -> void:
 
 func _operations() -> void:
 	_field()
+	orders.track(CENTER)
+	_check(orders.view.intent == "", "A right click to close the Bureau must not advertise a rally")
 	var s := game.player
 	var v := orders.view
 	_press(KEY_1)
@@ -362,6 +364,9 @@ func _slots() -> void:
 			"Three live connections and a nearly full trace")
 	app._activate(game)
 	app.orders.click(bureau.pos, false)
+	app.hud.pointer = Vector2(-1, -1)
+	app._process(0.0)
+	_check(app.orders.view.pointer == app.Mission.IDLE, "Do not draw an order for a pointer outside the window")
 	desk.view = app.orders.view
 	var console = app.hud.console if app.hud.console.has_method("hacker") else desk
 	app.orders.action("hacker/%d" % s.hackers.back().id, console)

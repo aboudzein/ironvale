@@ -156,7 +156,7 @@ func _process(dt: float) -> void:
 	camera.advance(elapsed, size, controls.direction(hud.pointer, camera) if active else Vector2.ZERO)
 	hud.order_time = maxf(0, hud.order_time - elapsed)
 	hud.alert_time = maxf(0, hud.alert_time - elapsed)
-	var region := hud.hit(hud.pointer) if active else "block"
+	var region := hud.hit(hud.pointer) if active and Rect2(Vector2.ZERO, size).has_point(hud.pointer) else "block"
 	var sim_dt := elapsed * (hud.speed if game is Skirmish or game.phase == "combat" or game.no_rush else 1)
 	if active:
 		game.update(sim_dt)
