@@ -247,7 +247,10 @@ func _preferred() -> void:
 	var records := []
 	for i in 48:
 		var offset := Vector2(140 if i % 2 == 0 else -140, 0)
-		records.append({"id": i + 1, "hp": 10, "armor": "building" if i < 2 else "heavy", "pos": center + offset})
+		# The second site is a rig: a building that takes damage like a ship.
+		records.append({"id": i + 1, "hp": 10, "armor": ["building", "ship"][i] if i < 2 else "heavy", "pos": center + offset})
+		if i < 2:
+			records[i].ready = true
 	for n in [4, 48]:
 		var index = field.new(records.slice(0, n))
 		_check(index.preferred(center, 150).id == 3, "Mobile first across buckets")
