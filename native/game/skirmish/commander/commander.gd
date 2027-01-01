@@ -87,6 +87,11 @@ func restore(data: Dictionary) -> bool:
 		for id in order.ids:
 			if not id is int or id <= 0:
 				return false
+	if not data.get("route_retry", {}) is Dictionary:
+		return false
+	for id in data.get("route_retry", {}):
+		if not id is int or not data.route_retry[id] is int:
+			return false
 	for id in data.wave + data.raid:
 		if not id is int or id <= 0:
 			return false
@@ -204,6 +209,12 @@ func _dispatch(s) -> void:
 		return
 	if s.guard(ids, order.pos) == "":
 		return
+	# Both the assault route and the fallback formation failed. Let
+	# the lane clear before another expensive search for the same unit.
+	if order.target and ids.size() == 1 and ids[0] in state.wave:
+		if not state.has("route_retry"):
+			state.route_retry = {}
+		state.route_retry[ids[0]] = s.game.tick + 480
 	# A trapped escort can outlive every gun in the attack. If both
 	# routes fail, the reserve need not wait for it to regroup.
 	if s.game.time >= Siege.MOBILIZE and order.target and state.wave == ids and ids.size() == 1:
@@ -498,6 +509,7 @@ func _field(g, s) -> void:
 			state.wave.append(id)
 	state.initial = state.wave.size()
 	state.launched = g.tick
+	state.erase("route_retry")
 	state.sortie += 1
 	state.raid.clear()
 	var target: Dictionary = s.scouted[state.target]
@@ -589,6 +601,7 @@ func _fight(g, s, scouts: Array) -> void:
 		var goal: Vector2 = s.scouted[state.target].pos
 		for u in s.units:
 			if u.id in state.wave and not u.moving and u.order.type in ["hold", "guard"] \
+					and g.tick >= state.get("route_retry", {}).get(u.id, 0) \
 					and Terrain.distance(u.pos, goal) > u.range:
 				_send([u.id], state.target, goal)
 	if state.get("wings"):

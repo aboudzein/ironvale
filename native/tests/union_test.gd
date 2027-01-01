@@ -464,8 +464,17 @@ func _lost_target() -> void:
 	st.wave = [gun.id]
 	st.initial = 1
 	st.target = g.player.hq
+	# Lose both the sighting and the fallback before the order arrives.
+	s.scouted.erase(st.target)
+	ai._send([gun.id], st.target, Vector2(-100, -100))
+	ai._dispatch(s)
 	s.scouted[st.target] = g.find(st.target).duplicate(true)
+	var restored := Commander.new()
+	_check(restored.restore(ai.snapshot()) and restored.state.route_retry[gun.id] == g.tick + 480,
+			"Remember a failed route across a save")
 	g.update(2)
+	_check(not gun.moving, "Give a blocked formation time to clear")
+	g.update(8)
 	_check(gun.moving and gun.order.target == st.target, "Reissue a stalled column member's order")
 
 
