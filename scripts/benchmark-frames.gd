@@ -13,6 +13,9 @@ extends SceneTree
 ## sleeping screen. Every frame is then read back, which waits for the graphics
 ## card to finish and adds the time to copy a whole picture. A real frame costs less.
 ##
+## The field prepares itself before the first row, as it does behind the loading picture
+## of the app, and a line says how long that took.
+##
 ## pictures=FOLDER saves the last frame of every row, to see what was measured.
 ## A frame that takes four times as long as the others gets a line of its own with
 ## what the game was doing.
@@ -60,6 +63,23 @@ func _run() -> void:
 	quit()
 
 
+## What the app does behind the loading picture. Only the first row has to compile.
+func _prepare(field: Node3D) -> void:
+	var start := Time.get_ticks_usec()
+	var slowest := 0.0
+	var count := 0
+	while field.warm():
+		var frame := Time.get_ticks_usec()
+		await process_frame
+		if _offscreen:
+			RenderingServer.force_draw(false)
+			assert(root.get_texture().get_image().get_width() > 0)
+		slowest = maxf(slowest, (Time.get_ticks_usec() - frame) / 1000.0)
+		count += 1
+	if count > 5:
+		print("Prepared the battlefield in %.1f s and %d frames, the slowest %.0f ms" % [(Time.get_ticks_usec() - start) / 1e6, count, slowest])
+
+
 func _measure(label: String, war: bool, zoom: float, sidebar: bool) -> void:
 	var stage := Stage.new("highland-reach", Vector2(2140, 1450))
 	stage.battlefield()
@@ -78,6 +98,7 @@ func _measure(label: String, war: bool, zoom: float, sidebar: bool) -> void:
 	hud.size = camera.size
 	hud.setup(game, orders, camera, Packs.new())
 	hud.visible = sidebar
+	await _prepare(field)
 	var frames := PackedFloat64Array()
 	var script := PackedFloat64Array()
 	var notes := []
