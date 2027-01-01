@@ -92,7 +92,7 @@ static func _station(b: Dictionary, infantry: bool) -> bool:
 
 static func dispatch(g, side, u: Dictionary) -> String:
 	if u.layer == "sea":
-		return "Requires a reachable Shipyard"
+		return g.Dock.dispatch(g, side, u)
 	var infantry: bool = u.armor == "soldier"
 	var choices := []
 	for b in side.buildings:
@@ -157,6 +157,8 @@ static func step(g, side) -> void:
 	for b in side.buildings:
 		if b.working and (b.jobs.has("mend") or (b.jobs.has("recover") and b.stats.has("reach"))):
 			_service(g, side, b)
+	if side.ships:
+		g.Dock.pulse(g, side)
 	_crew(g, side)
 	_retreat(g, side)
 

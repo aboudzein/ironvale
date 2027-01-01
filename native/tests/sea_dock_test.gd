@@ -1,0 +1,123 @@
+extends "res://tests/skirmish_sea_test.gd"
+
+
+func _initialize() -> void:
+	Terrain.use_map(Terrain.decode(Bay.data))
+	for owner in ["player", "rival"]:
+		_queue(owner)
+		_retreat(owner)
+		_loss(owner)
+	_capture()
+	print("Slip repairs: %d passed, %d failed" % [passed, failed])
+	quit(1 if failed else 0)
+
+
+func _yard(g: Game, s) -> Dictionary:
+	var west: bool = s == g.player
+	var b := g.structure(s, "shipyard", WEST if west else EAST, 0 if west else PI)
+	g.refresh(s, true)
+	return b
+
+
+func _queue(owner: String) -> void:
+	var g := _bay()
+	var s := g.side(owner)
+	var b := _yard(g, s)
+	var slip := Harbor.slip(b.pos, b.angle)
+	var first := g.spawn(s, "frigate", slip)
+	var next := g.spawn(s, "lander", slip + Vector2(0, 200))
+	first.hp = 320
+	next.hp = 220
+	g.refresh(s, true)
+	check(not s.repair(first.id) and not s.repair(next.id) and not s.repair(first.id)
+			and b.dock == [first.id, next.id], "Queue orders are stable and unique")
+	g.update(4)
+	check(first.mending and first.hp > 320 and next.hp == 220 and next.why == Game.Dock.WAIT, "Only the first hull is serviced")
+	check(Terrain.distance(first.pos, slip) >= first.radius + 64 and Terrain.distance(next.pos, slip) >= next.radius + 64,
+			"Both ships keep clear of launches")
+	var cash := s.credits
+	var metal := s.alloy
+	var before: int = first.hp
+	s.switch(b.id)
+	g.update(0.4)
+	check(first.hp == before and not first.mending and first.why == "Switched off", "No work without power")
+	s.switch(b.id)
+	g.update(0.2)
+	check(first.hp == before + 10 and s.credits == cash - Game.Mend._cost(1400, before, 700, 10)
+			and s.alloy == metal - Game.Mend._cost(16, before, 700, 10), "Use the same cumulative bill as a Depot")
+	var raw := Save.capture(g)
+	var copy := Save.restore(raw)
+	check(copy != null and raw == Save.capture(copy), "Restore the entire dock queue")
+	if not copy:
+		return
+	g.events.clear()
+	g.update(18)
+	copy.update(18)
+	check(first.hp == 700 and next.hp == 450 and not b.dock and g.events == copy.events
+			and Save.capture(g) == Save.capture(copy), "Finish and release both ships in order after a save")
+	first.hp -= 1
+	s.credits = 0
+	check(not s.repair(first.id), "Repair a scratch")
+	for tick in 12:
+		s.credits = 0
+		g.update(Game.TICK)
+	check(first.why == "Repairs wait for credits", "Show the unpaid bill")
+	check(not s.move([first.id], Vector2(2500, 2730)) and not b.dock and not first.why and not first.retreating,
+			"Manual sailing leaves an unpaid repair immediately")
+
+
+func _retreat(owner: String) -> void:
+	var g := _bay()
+	var s := g.side(owner)
+	var b := _yard(g, s)
+	var pos := Vector2(2180 if s == g.player else 3020, 2190)
+	var u := g.spawn(s, "boat", pos)
+	g.refresh(s, true)
+	u.hp = 25
+	s.orders.enabled = true
+	s.orders.retreat = 40
+	g.update(1)
+	check(u.retreating and u.order.type == "repair" and u.order.target == b.id and s.move([u.id], pos) != "", "Retreat below the line")
+	g.update(16)
+	check(not b.dock and not u.retreating and u.hp == u.max_hp and Terrain.distance(pos, u.pos) < 1, "Return to the post")
+	s.switch(b.id)
+	u.hp = 25
+	check(s.repair(u.id) == Game.Dock.NO_YARD, "Cannot order repairs at a dark Shipyard")
+	g.update(1)
+	check(u.why == Game.Dock.NO_YARD, "Explain a failed retreat")
+
+
+func _loss(owner: String) -> void:
+	var g := _bay()
+	var s := g.side(owner)
+	var b := _yard(g, s)
+	var slip := Harbor.slip(b.pos, b.angle)
+	var u := g.spawn(s, "boat", slip)
+	u.hp = 20
+	g.refresh(s, true)
+	check(not s.repair(u.id) and not s.train(b.id, "boat") and s.sell(b.id) != "", "Cancel production before selling the yard")
+	b.progress[0] = 1.0
+	g.update(0.9)
+	check(s.ships.size() == 2 and u.retreating and not b.queue, "Launch while the repair crew is busy")
+	check(not s.sell(b.id) and not u.retreating and not u.moving and not b.dock and u.why, "Sell with a repair alongside")
+	b = _yard(g, s)
+	check(not s.repair(u.id) and not s.train(b.id, "boat"), "New yard takes over")
+	Weapon.hit(g, b, b.hp, g.enemy(owner).hq)
+	Weapon.resolve(g)
+	check(not u.retreating and not b.dock and s.ships.size() == 2 and Save.restore(Save.capture(g)) != null,
+			"Collapse releases repairs without finishing production")
+
+
+func _capture() -> void:
+	var g := _bay()
+	var b := _yard(g, g.player)
+	var ship := g.spawn(g.player, "boat", Harbor.slip(b.pos, b.angle))
+	ship.hp -= 10
+	var squad := g.spawn(g.rival, "engineer", b.pos - Vector2(146, 0))
+	for s in g.sides:
+		g.refresh(s, true)
+	b.hp = 50
+	g.rival.declare_war()
+	check(not g.player.repair(ship.id) and not g.rival.capture([squad.id], b.id), "Order a takeover while repairing")
+	g.update(Game.TICK)
+	check(b.owner == "rival" and not b.dock and not ship.retreating and ship.owner == "player", "A captured yard does not take the ships")

@@ -36,6 +36,8 @@ static func order(g, side, ids: Array, type: String, pos: Vector2, target := 0, 
 		var u: Dictionary = g.find(id)
 		if u.get("owner") != side.id or not u.has("order") or u.inside or u.refitting:
 			return "Choose available units of your own"
+		if u.layer == "sea" and u.retreating and g.Pads.below_line(side, u):
+			return u.why if u.why else "Below the retreat line"
 		selected[id] = u
 	if selected.is_empty():
 		return "Select units first"
@@ -84,6 +86,8 @@ static func order(g, side, ids: Array, type: String, pos: Vector2, target := 0, 
 			return "No room for this formation. Try open ground."
 	for id in group:
 		var u: Dictionary = selected[id]
+		if u.layer == "sea" and u.retreating:
+			g.Dock.leave(g, u)
 		var plan: Dictionary = routes.get(id, {})
 		follow(u, plan.get("path", []))
 		u.breach = plan.get("breach", 0)
@@ -197,6 +201,8 @@ static func step(g, u: Dictionary, breaches: Dictionary) -> void:
 		if (invalid and u.layer == "sea") or not planner.valid_path(u.pos, u.path):
 			var path: Array = planner.route(u.pos, u.destination)
 			if not path and u.layer == "sea":
+				if u.retreating:
+					g.Dock.leave(g, u)
 				stop(u)
 				u.why = "No way through"
 				g.event(side, "blocked", g.describe(u))

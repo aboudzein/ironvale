@@ -158,6 +158,7 @@ static func restore(data: Dictionary, make_commander := Callable()) -> Game:
 	Game.Hack.sync(g)
 	Check.routes(g)
 	if Terrain.coastal:
+		Game.Dock.restore(g)
 		for s in g.sides:
 			Game.Sea.scan(g, s, false)
 	for i in g.player.outposts:

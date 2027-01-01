@@ -1,4 +1,5 @@
 extends RefCounted
+const Dock = preload("jobs/dock.gd")
 const Sea = preload("jobs/sea.gd")
 const Flight = preload("jobs/flight.gd")
 const Pads = preload("jobs/pads.gd")
@@ -315,6 +316,10 @@ func remove(record: Dictionary) -> void:
 			s.lost[passenger.kind] = s.lost.get(passenger.kind, 0) + 1
 			s.orders.lost(passenger)
 			remove(passenger)
+	if record.has("ready") and record.has("dock") and record.dock:
+		Dock.close(self, record)
+	if record.get("layer") == "sea":
+		Dock.leave(self, record)
 	_records.erase(record.id)
 	shooters.erase(record)
 	if record.has("ready"):

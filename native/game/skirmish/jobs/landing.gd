@@ -57,6 +57,8 @@ static func embark(g, s, craft: Dictionary, ids: Array) -> String:
 
 
 static func _order(g, u: Dictionary, action: String, p: Vector2, path: Array, target := 0) -> void:
+	if u.layer == "sea" and u.retreating:
+		g.Dock.leave(g, u)
 	Movement.stop(u)
 	u.route_revision = g.layout_revision
 	u.order = {"type": action, "target": target, "pos": p}
@@ -151,6 +153,7 @@ static func _land(g, s, craft: Dictionary, shore: Dictionary) -> String:
 		u.pos = exits[id]
 		Movement.stop(u)
 	craft.aboard.clear()
+	g.Dock.leave(g, craft)
 	Movement.stop(craft)
 	craft.why = ""
 	s.intel.reset(s)

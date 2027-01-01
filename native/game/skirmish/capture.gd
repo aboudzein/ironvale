@@ -44,6 +44,8 @@ static func arrive(g, u: Dictionary) -> void:
 		old.projects.erase([b.id])
 		b.raising = 0
 		b.work = 1.0
+	if b.has("dock"):
+		g.Dock.close(g, b)
 	if b.jobs.has("pads"):
 		Pads.evacuate(g, b)
 	b.project = ""

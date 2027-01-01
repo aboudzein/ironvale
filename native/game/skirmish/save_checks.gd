@@ -102,6 +102,8 @@ static func ship(row: Dictionary, u: Dictionary, g) -> bool:
 		return false
 	if not point(row.order.get("pos")) or row.order.get("type") not in ["hold", "guard", "move", "attack", "patrol", "repair", "unload"]:
 		return false
+	if row.order.type == "repair" and not row.order.get("automatic", false) is bool:
+		return false
 	if row.order.type == "unload" and not u.has("hold"):
 		return false
 	if row.order.type == "patrol" and not point(row.order.get("to")):
