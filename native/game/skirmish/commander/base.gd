@@ -1,0 +1,148 @@
+extends RefCounted
+## The first eight sites are deployed at match creation. The same search
+## continues a few grid points at a time for the paid part of the base.
+const Rules = preload("res://game/rules.gd")
+const Units = preload("res://game/catalogs/units.gd")
+const Routes = preload("res://game/navigation.gd")
+const Terrain = preload("res://game/terrain.gd")
+const Buildings = preload("res://game/catalogs/structures.gd")
+const OPENING := ["hq", "power", "refinery", "barracks", "factory", "cannon", "gatling", "cannon"]
+const GROWTH := ["district", "refinery", "power", "yard", "bunker", "district",
+	"radar", "depot", "power", "district", "factory", "shield", "bunker", "district"]
+const LIMIT := Rules.LIMITS
+const WIDTH := 13
+const POINTS := WIDTH * WIDTH
+
+
+static func heading(origin: Vector2) -> Vector2:
+	var aim := (Terrain.WORLD * 0.5 - origin) * Terrain.GROUND
+	return aim.normalized() if aim.length() > 10 else Vector2.RIGHT
+
+
+static func local_ore(origin: Vector2) -> Array:
+	var reach := 700 + 295 * (Terrain.regional_scale() - 1)
+	return Terrain.ORE.filter(func(p): return Terrain.distance(origin, p) <= reach)
+
+
+static func clear(p: Vector2, r: float, sites: Array, gap := 12.0) -> bool:
+	if Terrain.blocked(p, r):
+		return false
+	for crate in Terrain.SUPPLIES:
+		if Terrain.distance(p, crate) < r + 40:
+			return false
+	for b in sites:
+		if Terrain.distance(p, b.pos) < r + b.radius + (minf(gap, 64) if b.get("kind") == "hq" else gap):
+			return false
+	return true
+
+
+static func begin(existing: Array, kinds: Array, apron: Vector2, ore: Array) -> Dictionary:
+	var sites := []
+	var pending := kinds.duplicate()
+	for b in existing:
+		sites.append({"kind": b.kind, "pos": b.pos, "radius": b.radius})
+		pending.erase(b.kind)
+	return {"sites": sites, "pending": pending, "apron": apron, "ore": ore.duplicate(),
+		"front": heading(sites[0].pos), "index": 0, "best": 1e9, "point": Vector2.ZERO}
+
+
+static func _score(plan: Dictionary, kind: String, p: Vector2) -> float:
+	var delta: Vector2 = (p - plan.sites[0].pos) * Terrain.GROUND
+	var d := delta.length()
+	var forward := delta.dot(plan.front)
+	var spec := Buildings.spec(kind)
+	if spec.jobs.has("truck"):
+		var best := 2000.0
+		for deposit in plan.ore:
+			best = minf(best, absf(Terrain.distance(p, deposit) - 245))
+		return best + d * 0.12
+	if spec.jobs.has("weapon") or spec.jobs.has("garrison"):
+		return absf(d - 380) - forward * 0.55
+	if spec.jobs.has("produce"):
+		return Terrain.distance(plan.apron, p)
+	if spec.power < 0:
+		return d + forward * 0.7
+	return d + absf(forward) * 0.15
+
+
+static func advance(plan: Dictionary, budget := 16, rejected := []) -> void:
+	if plan.pending.is_empty():
+		return
+	var kind: String = plan.pending.front()
+	var radius: float = Buildings.spec(kind).radius
+	var gap := 97
+	var origin: Vector2 = plan.sites[0].pos
+	var near_outpost := Terrain.distance(origin, Terrain.START[0]) <= 1000
+	for i in range(plan.index, mini(plan.index + budget, POINTS)):
+		var x := i % WIDTH - 6
+		var y := floori(float(i) / WIDTH) - 6
+		var offset := Vector2(x * 0.8660254, y + (0.5 if x % 2 else 0.0))
+		var p: Vector2 = (origin + offset.rotated(plan.front.angle()) * 277 / Terrain.GROUND).round()
+		plan.index += 1
+		# A 40-radius vehicle needs room to turn and find a grid anchor.
+		if Terrain.distance(p, plan.apron) < radius + 91 or not clear(p, radius, plan.sites, gap):
+			continue
+		# Reserve the public outpost and its approaches even if the
+		# opposition actually deployed somewhere else under fog.
+		if not near_outpost:
+			if Terrain.distance(p, Terrain.START[0]) < (600 if plan.sites.size() < 8 else 440):
+				continue
+			if Terrain.START.any(func(q): return Terrain.distance(p, q) < radius + 110):
+				continue
+		if plan.ore.any(func(o): return Terrain.distance(p, o) < radius + 38):
+			continue
+		if Terrain.distance(p, origin) > 695 and not plan.sites.any(
+				func(b): return Terrain.distance(p, b.pos) < 425):
+			continue
+		if p in rejected:
+			continue
+		var score := _score(plan, kind, p)
+		if score < plan.best:
+			plan.best = score
+			plan.point = p
+	if plan.index == POINTS:
+		if plan.best < 1e9:
+			plan.sites.append({"kind": kind, "pos": plan.point, "radius": radius})
+		plan.pending.pop_front()
+		plan.index = 0
+		plan.best = 1e9
+
+
+# Production takes the first free rollout slot, so a reachable exit on
+# the far side of a factory is no help if its near side is a dead end.
+static func rollout_clear(sites: Array, b: Dictionary, apron: Vector2, radius: float) -> bool:
+	var routes := Routes.new(sites, radius)
+	for i in 30:
+		var turn := ceili(i / 2.0) * (-1 if i % 2 else 1)
+		var angle := PI * 0.5 + 0.47 + turn * TAU / 30
+		var p: Vector2 = b.pos + Vector2.from_angle(angle) * (b.radius + radius + 27) / Terrain.GROUND
+		if routes._open(p):
+			return not routes.route(p, apron).is_empty()
+	return false
+
+
+static func opening(origin: Vector2, obstacles: Array) -> Dictionary:
+	var apron := origin + heading(origin) * 230 / Terrain.GROUND
+	if not clear(apron, 40, obstacles):
+		return {}
+	var hq := {"kind": "hq", "pos": origin, "radius": Buildings.spec("hq").radius}
+	var plan := begin([hq], OPENING, apron, local_ore(origin))
+	while plan.pending:
+		var kind: String = plan.pending[0]
+		var rejected := []
+		for attempt in 5:
+			advance(plan, POINTS, rejected)
+			var site: Dictionary = plan.sites.back()
+			if site.kind != kind or kind not in ["factory", "barracks"]:
+				break
+			var radius: float = Units.spec("siege" if kind == "factory" else "rifle").radius
+			if rollout_clear(plan.sites, site, apron, radius):
+				break
+			rejected.append(site.pos)
+			plan.sites.pop_back()
+			if attempt < 4:
+				plan.pending.push_front(kind)
+	for b in plan.sites:
+		if not clear(b.pos, b.radius, obstacles):
+			return {}
+	return plan

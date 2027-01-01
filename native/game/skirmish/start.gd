@@ -6,7 +6,7 @@ const Rules = preload("res://game/rules.gd")
 const Buildings = preload("res://game/catalogs/structures.gd")
 const Deployment = preload("res://game/deployment.gd")
 const Routes = preload("res://game/navigation.gd")
-const UNION := ["hq", "power", "refinery", "barracks", "factory", "cannon", "gatling", "cannon"]
+const Base = preload("commander/base.gd")
 
 
 static func setup(g, site: Vector2) -> String:
@@ -25,18 +25,34 @@ static func setup(g, site: Vector2) -> String:
 	var home: Vector2 = g.structures[0].pos
 	var candidates: Array = Terrain.current.starts.duplicate()
 	var fallback := []
-	for y in range(1, 10):
-		for x in range(1, 10):
-			fallback.append((Terrain.WORLD * Vector2(x, y) / 10).round())
+	for y in range(2, 19):
+		for x in range(2, 19):
+			fallback.append((Terrain.WORLD * Vector2(x, y) / 20).round())
 	var farther := func(a, b): return Terrain.distance(home, a) > Terrain.distance(home, b)
 	candidates.sort_custom(farther)
-	fallback.sort_custom(farther)
-	candidates.append_array(fallback)
+	var scores := {}
+	for p: Vector2 in fallback:
+		var edge := p.min(Terrain.WORLD - p) * Terrain.GROUND
+		var score := Terrain.distance(home, p) + minf(640, minf(edge.x, edge.y))
+		for deposit in Base.local_ore(p):
+			score += maxf(0, 650 - 4 * absf(Terrain.distance(p, deposit) - 465))
+		for i in 16:
+			if not Terrain.blocked(p + Vector2.from_angle(i * TAU / 16) * 500 / Terrain.GROUND, 80):
+				score += 85
+		scores[p] = score
+	fallback.sort_custom(func(a, b): return scores[a] > scores[b])
+	# Prefer a real mining start over an isolated corner on player maps.
+	for mining in [true, false]:
+		for p in fallback:
+			if mining == (not Base.local_ore(p).is_empty()):
+				candidates.append(p)
+	var best := {}
+	var launch := escort
 	for origin in candidates:
-		if Terrain.distance(home, origin) < 1100 or not _clear(origin, 117, g.structures):
+		if Terrain.distance(home, origin) < 1100 or not Base.clear(origin, 117, g.structures):
 			continue
-		var layout := _layout(origin, home, g.structures)
-		if layout.is_empty():
+		var layout := Base.opening(origin, g.structures)
+		if layout.is_empty() or (best and layout.sites.size() <= best.sites.size()):
 			continue
 		var planner := Routes.new(g.structures + layout.sites, 40.0)
 		var start := escort
@@ -46,59 +62,14 @@ static func setup(g, site: Vector2) -> String:
 			start = Deployment.escort(site, func(p): return not planner.route(p, layout.apron).is_empty())
 			if start == Vector2.INF:
 				continue
-		for b in layout.sites:
-			g.structure(g.rival, b.kind, b.pos)
-		g.spawn(g.player, "vanguard", start)
-		g.spawn(g.rival, "vanguard", layout.apron)
-		return ""
-	return "No reachable Union base. Choose another site."
-
-
-static func _clear(p: Vector2, r: float, obstacles: Array) -> bool:
-	if Terrain.blocked(p, r):
-		return false
-	for crate in Terrain.SUPPLIES:
-		if Terrain.distance(p, crate) < r + 40:
-			return false
-	for b in obstacles:
-		if Terrain.distance(p, b.pos) < r + b.radius + 12:
-			return false
-	return true
-
-
-static func _layout(origin: Vector2, home: Vector2, player: Array) -> Dictionary:
-	var heading := ((home - origin) * Terrain.GROUND).normalized()
-	var apron := origin + heading * 230 / Terrain.GROUND
-	if not _clear(apron, 40, player):
-		return {}
-	var sites := [{"kind": "hq", "pos": origin, "radius": 117}]
-	var reserved := player + [{"pos": apron, "radius": 70}]
-	var points := []
-	for r in [265, 475, 670]:
-		for i in 24:
-			points.append((origin + heading.rotated(i * TAU / 24) * r / Terrain.GROUND).round())
-	for kind in UNION.slice(1):
-		var radius: float = Buildings.spec(kind).radius
-		var best := INF
-		var at := Vector2.INF
-		for p in points:
-			if not _clear(p, radius, reserved + sites):
-				continue
-			var cost := Terrain.distance(origin, p)
-			if kind == "refinery":
-				var ore := INF
-				for deposit in Terrain.ORE:
-					if Terrain.distance(origin, deposit) <= 720 + 295 * (Terrain.regional_scale() - 1.0):
-						ore = minf(ore, absf(Terrain.distance(p, deposit) - 240))
-				cost = minf(ore, 2000) + cost * 0.1
-			elif kind in ["cannon", "gatling"]:
-				cost = Terrain.distance(home, p)
-			elif kind in ["factory", "barracks"]:
-				cost = Terrain.distance(apron, p)
-			if cost < best:
-				best = cost
-				at = p
-		if at == Vector2.INF:
-			return {}
-		sites.append({"kind": kind, "pos": at, "radius": radius})
-	return {"sites": sites, "apron": apron}
+		best = layout
+		launch = start
+		if best.sites.size() == Base.OPENING.size():
+			break
+	if best.is_empty():
+		return "No reachable Union base. Choose another site."
+	for b in best.sites:
+		g.structure(g.rival, b.kind, b.pos)
+	g.spawn(g.player, "vanguard", launch)
+	g.spawn(g.rival, "vanguard", best.apron)
+	return ""

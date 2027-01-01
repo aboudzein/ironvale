@@ -18,6 +18,7 @@ run() {
 run native --import
 run native --script res://tests/maps_test.gd -- "$PWD"/examples/maps/*.json
 run native --script res://tests/rival_test.gd -- "$PWD"/examples/maps/*.json
+run native --script res://tests/union_base_test.gd -- "$PWD"/examples/maps/*.json
 run native --script res://tests/skirmish_match_test.gd -- "$PWD/examples/maps/foundry-plains.json"
 # One suite to a line, so that two branches can each add theirs.
 suites=(
