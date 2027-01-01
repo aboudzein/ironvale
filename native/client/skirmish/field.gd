@@ -85,6 +85,8 @@ var _survey_cover: Streets
 var _survey_revision := -1
 var _rehearsal: Rehearsal
 var _rehearsed := 0
+# What the curtain had to do when it came down.
+var _steps := 0
 var _since := 0
 # Where the camera and the pointer were, and since when nothing has happened.
 var _resting := []
@@ -175,8 +177,13 @@ func warm() -> bool:
 		_curtain = Curtain.new()
 		_curtain.camera = _camera
 		add_child(_curtain)
-		if Rehearsal.needed():
-			_rehearsal = Rehearsal.new()
+		_rehearsal = Rehearsal.new()
+		_rehearsal.scenery(Valley.samples())
+		_steps = _rehearsal.left()
+		if _steps == 0:
+			_rehearsal.free()
+			_rehearsal = null
+		else:
 			add_child(_rehearsal)
 			_rehearsed = Rehearsal.done
 			# The menus may have done a part of it already. This bar is about the rest.
@@ -187,11 +194,13 @@ func warm() -> bool:
 	if _curtain.working:
 		var waited := (Time.get_ticks_msec() - _since) / 1000.0
 		if _rehearsal.step(waited >= Rehearsal.patience):
-			var all := Rehearsal.EARLY.size() + Rehearsal.LATE.size()
-			_curtain.share = maxf(_curtain.share, clampf(float(Rehearsal.done - _rehearsed) / (all - _rehearsed), 0.0, 1.0))
+			_curtain.share = maxf(_curtain.share, clampf(1.0 - float(_rehearsal.left()) / _steps, 0.0, 1.0))
 			_curtain.queue_redraw()
 			return true
 		_curtain.working = false
+		if not Rehearsal.needed():
+			_rehearsal.free()
+			_rehearsal = null
 		_curtain.share = 1.0
 		_curtain.queue_redraw()
 	if _curtain.last > 0:

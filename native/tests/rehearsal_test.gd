@@ -37,6 +37,7 @@ func _run() -> void:
 	await _rehearse()
 	await _battle()
 	await _again()
+	await _scenery()
 	print("Rehearsal: %d passed, %d failed, %d ways of drawing" % [_passed, _failed, _known.size()])
 	quit(1 if _failed else 0)
 
@@ -237,6 +238,41 @@ func _again() -> void:
 	_check(fresh.is_empty(), "A second match draws for the first time: %s" % [fresh.values()])
 	field.free()
 	await process_frame
+
+
+## Everything that stands on a map is shown behind the curtain, one shader at a time, and
+## on no map after that.
+func _scenery() -> void:
+	Terrain.use_map(Terrain.decode(load("res://maps/kestrel-sound.json").data))
+	Rehearsal._met.clear()
+	Rehearsal.blind = false
+	var waits := []
+	for round_ in 2:
+		var field := _raise(Skirmish.new({"seed": 4}))
+		var shown := {}
+		var frames := 0
+		var bar := 0.0
+		var fills := true
+		while field.warm() and frames < 60:
+			if field._rehearsal:
+				shown.merge(Looks.of(field._rehearsal))
+			fills = fills and field._curtain.share >= bar
+			bar = field._curtain.share
+			frames += 1
+		waits.append(frames)
+		_check(fills and bar == 1.0, "The bar for the scenery ends at %.2f" % bar)
+		_check(field._rehearsal == null, "The pieces for the rehearsal are kept")
+		if round_ == 0:
+			for piece: MultiMeshInstance3D in field._terrain.find_children("*", "MultiMeshInstance3D", false, false):
+				# The gulls are in every picture from the first one on.
+				if piece.name.begins_with("Gull"):
+					continue
+				for key: Array in Looks.of(piece):
+					_check(shown.has(key), "Drawn for the first time when somebody looks there: " + str(piece.name))
+		field.free()
+		await process_frame
+	Rehearsal.blind = true
+	_check(waits[0] > waits[1] and waits[0] < 10 and waits[1] < 5, "The scenery takes %s frames" % [waits])
 
 
 ## A distant battle must not change which preview is drawn in a quiet frame.

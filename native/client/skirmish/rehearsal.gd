@@ -17,6 +17,9 @@ extends SubViewport
 ##
 ##   while rehearsal.step(): ...      once a frame
 ##
+## What stands on a map has to wait for the map. field.gd hands over one of each kind with
+## scenery(), and those come before all other steps.
+##
 ## Godot compiles four programs for every shader object before it compiles the ones it
 ## really wants, and those four know every kind of light. So the number of shaders is
 ## what costs. Share one wherever only the numbers differ.
@@ -60,9 +63,14 @@ static var patience := 2.7
 const RESTS := 0.35
 const APART := 0.25
 
-## How many steps are done, for as long as the program runs. Without a screen nothing
-## is ever compiled.
-static var done := EARLY.size() + LATE.size() if DisplayServer.get_name() == "headless" else 0
+## Without a screen nothing is ever compiled.
+static var blind := DisplayServer.get_name() == "headless"
+## How many steps are done, for as long as the program runs.
+static var done := EARLY.size() + LATE.size() if blind else 0
+## The ways of drawing that the scenery of any map has shown so far.
+static var _met := {}
+# What is still to be shown of this map: one stage for every shader.
+var _scenes: Array[Node3D] = []
 var _stage: Node3D
 var _flat: Node2D
 var _pointer := Vector2.INF
@@ -72,6 +80,43 @@ var _still := 0.0
 ## Is anything left, or anything that a match can't start without?
 static func needed(early := false) -> bool:
 	return done < EARLY.size() + (0 if early else LATE.size())
+
+
+## How many steps are left to do, with those for the map.
+func left() -> int:
+	return _scenes.size() + EARLY.size() + LATE.size() - done
+
+
+## Take one of everything that stands on this map. What looks like something that an
+## earlier map has shown already is let go at once. This owns the pieces from here on.
+func scenery(pieces: Array[MultiMeshInstance3D]) -> void:
+	var stages := {}
+	for piece in pieces:
+		if blind:
+			piece.free()
+			continue
+		var mesh := piece.multimesh.mesh
+		var fresh := false
+		var shader := 0
+		for i in mesh.get_surface_count():
+			var paint := mesh.surface_get_material(i) as ShaderMaterial
+			shader = paint.shader.get_instance_id() if paint else 0
+			var look := [shader, piece.cast_shadow, piece.multimesh.use_custom_data, (mesh as ArrayMesh).surface_get_format(i)]
+			fresh = fresh or not _met.has(look)
+			_met[look] = true
+		if not fresh:
+			piece.free()
+			continue
+		if not stages.has(shader):
+			stages[shader] = Node3D.new()
+			_scenes.append(stages[shader])
+		stages[shader].add_child(piece)
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE:
+		for scene in _scenes:
+			scene.free()
 
 
 func _ready() -> void:
@@ -97,13 +142,17 @@ func _ready() -> void:
 ## False when nothing is left.
 func step(early := false) -> bool:
 	_clear()
-	if not needed(early):
+	var scene: Node3D = _scenes.pop_front() if _scenes else null
+	if scene == null and not needed(early):
 		render_target_update_mode = SubViewport.UPDATE_DISABLED
 		return false
-	_stage = Node3D.new()
+	_stage = scene if scene else Node3D.new()
 	add_child(_stage)
 	_flat = Node2D.new()
 	add_child(_flat)
+	if scene:
+		render_target_update_mode = SubViewport.UPDATE_ONCE
+		return true
 	call("_" + (EARLY + LATE)[done])
 	render_target_update_mode = SubViewport.UPDATE_ONCE
 	done += 1
