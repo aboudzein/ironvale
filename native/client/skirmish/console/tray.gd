@@ -9,7 +9,8 @@ const Hacks = preload("res://client/skirmish/console/hacks.gd")
 const WIDE := 350.0
 const LEFT := 14.0
 const ROW := 27.0
-const MOST := 5
+## Leave room above the tray for two break-in alerts.
+const CLEAR := 216.0
 ## How long a line says why a connection ended.
 const PARTING := 6.0
 
@@ -30,8 +31,12 @@ static func tick(c) -> void:
 	c.farewells = c.farewells.filter(func(each): return c.alerts.clock() - each.at < PARTING)
 
 
+static func _room(c) -> int:
+	return maxi(2, floori((c.h.size.y - CLEAR - _card(c)) / (ROW + 3)) - c.farewells.size())
+
+
 static func lines(c) -> int:
-	return mini(MOST, busy(c).size()) + c.farewells.size()
+	return mini(_room(c), busy(c).size()) + c.farewells.size()
 
 
 static func _card(c) -> float:
@@ -59,9 +64,10 @@ static func draw(c) -> void:
 		return
 	var list := busy(c)
 	var y: float = h.size.y - 14 - lines(c) * (ROW + 3) + 3
-	for i in mini(MOST, list.size()):
+	var room := _room(c)
+	for i in mini(room, list.size()):
 		var r := Rect2(LEFT, y, WIDE, ROW)
-		if i == MOST - 1 and list.size() > MOST:
+		if i == room - 1 and list.size() > room:
 			_more(c, r, list, i)
 		else:
 			_row(c, r, list[i])
@@ -104,14 +110,14 @@ static func _row(c, r: Rect2, each: Dictionary) -> void:
 	h.button("unhack/%d" % each.id, Rect2(r.end.x-62, r.position.y+2, 60, r.size.y-4), "LEAVE", false, 14)
 
 
-## Too many to list. The line leads to the first that is left out, and its number
-## is the one that runs out first.
+## Too many to list. The countdown and the button both point to the next one due.
 static func _more(c, r: Rect2, list: Array, from: int) -> void:
 	var h = c.h
 	var rest := list.slice(from)
-	var least: float = rest.map(func(each): return c.side.due(each.id)).min()
+	var times := rest.map(func(each): return c.side.due(each.id))
+	var least: int = times.min()
 	_back(h, r, h.MUTED, r.has_point(h.pointer))
-	h.area(r, "hacker/%d" % rest[0].id)
+	h.area(r, "hacker/%d" % rest[times.find(least)].id)
 	h.label("AND %d MORE" % rest.size(), r.position.x+12, r.get_center().y-0.5, 14, h.WHITE)
 	h.label("next in %s" % Rulebook.seconds(least), r.position.x, r.get_center().y-0.5, 12, h.MUTED, r.size.x-10, Sidebar.RIGHT, h.BODY)
 

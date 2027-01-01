@@ -92,6 +92,7 @@ func _run() -> void:
 	await _intruder_left()
 	await _lost_reading()
 	await _signals_on_radar()
+	await _many_connections()
 	await _callsigns()
 	await _refinery()
 	await _several_traces()
@@ -990,3 +991,32 @@ func _callsigns() -> void:
 	_check(sign != Hacks.callsign(hud.console, first.id), "The two hackers need different names")
 	stage.game.player.dismiss(first.id)
 	_check(sign == Hacks.callsign(hud.console, second.id), "Dismissing one hacker must not rename the other")
+
+
+func _many_connections() -> void:
+	var stage := Stage.new("highland-reach", Vector2(2140, 1450))
+	stage.put("player", "hq", -500, 0)
+	stage.put("player", "power", -500, 250, 3)
+	var a := stage.put("player", "bureau", -200, -250, 3)
+	var b := stage.put("player", "bureau", -200, 250, 3)
+	stage.put("rival", "hq", 900, 0)
+	for i in 6:
+		var plant := stage.put("rival", "power", 500, i * 230 - 600)
+		stage.hacker(a if i < 3 else b, "investigate", plant, "connected")
+	stage.open()
+	await _open(stage.game)
+	hud.size = Vector2(1280, 720)
+	await _frames(2)
+	for each in stage.game.player.hackers:
+		var key := "unhack/%d" % each.id
+		_check(_region(key).has_area() and hud.hit(_region(key).get_center()) == key, "Each of six connections should have a way out: " + key)
+	var next := {}
+	for i in 7:
+		var operator := stage.unit("player", "operator", -50, i * 60)
+		var plant := stage.put("rival", "power", 1050, i * 230 - 700)
+		var each := stage.hacker(operator, "investigate", plant, "connected", 1.0, 0.98 if i == 5 else 0.0)
+		if i == 5:
+			next = each
+	stage.open()
+	await _frames(12)
+	_check(_says("tray", "AND ") and _region("hacker/%d" % next.id).has_area(), "The overflow countdown should lead to the next trace")
