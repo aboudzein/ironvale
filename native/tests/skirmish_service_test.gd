@@ -100,6 +100,12 @@ func _repairs(owner: String) -> void:
 	g.update(6)
 	check(b.hp == b.max_hp and patients.all(func(u): return u.hp == u.max_hp), "Building circle and extra bays")
 	check(credits - (s.credits - s.earned) == 669 and alloy - s.alloy == 9, "Vehicle and building bills")
+	var scout := g.spawn(s, "scout", depot.pos + Vector2(0, 160) / Terrain.GROUND)
+	scout.hp = 1
+	s.alloy = 1
+	g.refresh(s, true)
+	g.update(3.2)
+	check(scout.hp == scout.max_hp and s.alloy == 0, "Finish already paid repair pulses")
 
 
 func _capture(owner: String) -> void:

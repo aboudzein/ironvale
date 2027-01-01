@@ -48,8 +48,12 @@ static func _heal(g, side, t: Dictionary, amount: int, automatic: bool, free := 
 		var alloy := _cost(metal, t.hp, t.max_hp, amount)
 		var floor_cash: int = side.orders.reserve if automatic else 0
 		var floor_metal: int = side.orders.alloy if automatic else 0
-		if (cost and side.credits <= floor_cash) or (metal and side.alloy <= floor_metal) \
-				or side.credits - cash < floor_cash or (metal and side.alloy - alloy < floor_metal):
+		# An odd price can reach its last whole alloy before the last
+		# pulse. A fully paid job must still finish at the reserve.
+		var left: int = t.max_hp - t.hp
+		if cost and (side.credits - cash < floor_cash or (side.credits == floor_cash and _cost(cost, t.hp, t.max_hp, left))):
+			return
+		if metal and (side.alloy - alloy < floor_metal or (side.alloy == floor_metal and _cost(metal, t.hp, t.max_hp, left))):
 			return
 		side.credits -= cash
 		side.alloy -= alloy
