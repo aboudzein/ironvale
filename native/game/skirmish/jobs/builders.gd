@@ -15,7 +15,8 @@ static func missing(side, kind: String) -> Array:
 	return result
 
 
-static func problem(g, side, kind: String, pos: Vector2, angle: float, replace: Array, planning := false) -> String:
+static func problem(g, side, kind: String, pos: Vector2, angle: float, replace: Array,
+		planning := false, placing := false) -> String:
 	var spec := Buildings.spec(kind)
 	if g.finished():
 		return "Match complete"
@@ -30,6 +31,7 @@ static func problem(g, side, kind: String, pos: Vector2, angle: float, replace: 
 		return "All construction crews are busy"
 	if not planning and side.credits < spec.price:
 		return "Insufficient credits"
+	var hidden := false
 	var fort := kind in ["wall", "gate"]
 	for p in Wall.slots(kind, pos, angle):
 		if Terrain.blocked(p, spec.radius):
@@ -45,10 +47,24 @@ static func problem(g, side, kind: String, pos: Vector2, angle: float, replace: 
 					continue
 				var spacing: float = 39.99 if fort and b.fort and b.owner == side.id else spec.radius + b.radius + 8
 				if distance < spacing:
+					if b.owner == side.id or side.sees(b.pos):
+						return "Site occupied"
+					hidden = true
+		# A remembered building remains an obstacle until the site is scouted
+		# again, even if it has been sold since the last sighting.
+		for b in side.scouted.values():
+			for q in b.slots:
+				if Terrain.distance(p, q) < spec.radius + b.radius + 8 and not side.sees(b.pos):
 					return "Site occupied"
+		if planning:
+			continue
 		for u in g.units:
-			if not planning and not u.inside and Terrain.distance(u.pos, p) < spec.radius + u.radius:
-				return "Unit in the way"
+			if not u.inside and Terrain.distance(u.pos, p) < spec.radius + u.radius:
+				if u.owner == side.id or side.sees(u.pos):
+					return "Unit in the way"
+				hidden = true
+	if placing and hidden:
+		return "Cannot build here"
 	if not replace.is_empty() and replace.size() != 3:
 		return "Align the gate with three finished wall sections"
 	return ""
@@ -59,7 +75,7 @@ static func place(g, side, kind: String, points: Array, angle: float) -> String:
 		return "Choose an empty section"
 	var replace := []
 	for p in points:
-		var error := problem(g, side, kind, p, angle, replace)
+		var error := problem(g, side, kind, p, angle, replace, false, true)
 		if error != "":
 			return error
 	var cost := Buildings.price(kind) * points.size()
