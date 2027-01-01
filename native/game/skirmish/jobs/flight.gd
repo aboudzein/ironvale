@@ -84,7 +84,7 @@ static func _park(g, u: Dictionary, b: Dictionary) -> void:
 	u.flight = "parked"
 	u.height = 0.0
 	u.armor = "light"
-	u.angle = b.angle
+	u.angle = Pads.heading(b)
 	u.destination = Rules.IDLE
 	u.moving = false
 	u.retreating = false
@@ -113,7 +113,7 @@ static func step(g, s, u: Dictionary) -> void:
 	if u.flight == "rolling":
 		var pad := Pads.spot(b, u.pad)
 		var delta: Vector2 = (u.pos - b.pos) * Terrain.GROUND
-		var lane := Vector2.from_angle(b.angle)
+		var lane := Vector2.from_angle(Pads.heading(b))
 		var turn: Vector2 = b.pos + lane * ((pad - b.pos) * Terrain.GROUND).dot(lane) / Terrain.GROUND
 		var next := turn if absf(delta.dot(lane) - ((turn - b.pos) * Terrain.GROUND).dot(lane)) > 0.01 else pad
 		_move(u, next, 65.0 * g.TICK)

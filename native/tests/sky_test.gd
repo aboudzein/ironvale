@@ -1,8 +1,10 @@
 extends SceneTree
 ## Where an aircraft is drawn is asked by many, so there is one answer.
+const Arsenal = preload("res://client/models/arsenal.gd")
 const Camera = preload("res://client/input/camera.gd")
 const Library = preload("res://client/models/library.gd")
 const Aloft = preload("res://client/skirmish/sky.gd")
+const Pads = preload("res://game/skirmish/jobs/pads.gd")
 const Structures = preload("res://game/catalogs/structures.gd")
 var _passed := 0
 var _failed := 0
@@ -19,6 +21,7 @@ func _check(ok: bool, message: String) -> void:
 func _initialize() -> void:
 	_heights()
 	_views()
+	_pads()
 	print("Sky: %d passed, %d failed" % [_passed, _failed])
 	quit(1 if _failed else 0)
 
@@ -56,3 +59,15 @@ func _views() -> void:
 			var foot := camera.to_screen(jet.pos)
 			var drawn := Aloft.to_screen(camera, jet)
 			_check(absf(drawn.x - foot.x) < 0.01 and foot.y - drawn.y > 30.0 * zoom, "A jet isn't drawn above its shadow, turn %d, zoom %.2f" % [turn, zoom])
+
+
+## The rules know where the pads are, and the library turns the model they belong to.
+func _pads() -> void:
+	var b := {"pos": Vector2(2400, 1700), "angle": 0.0, "stats": Structures.stats("airfield", 3)}
+	for i in 6:
+		var pair: Array = b.stats.spots[i]
+		var drawn := Camera.ground(b.pos) + Vector3(pair[0], 0, pair[1]).rotated(Vector3.UP, Arsenal.YAW) / Camera.UNITS
+		_check(drawn.distance_to(Camera.ground(Pads.spot(b, i))) < 0.001, "Pad %d isn't where the model has it" % i)
+	var way := Vector3.RIGHT.rotated(Vector3.UP, Arsenal.YAW)
+	var nose := Vector3.RIGHT.rotated(Vector3.UP, -Pads.heading(b))
+	_check(way.distance_to(nose) < 0.001, "The runway points somewhere else")

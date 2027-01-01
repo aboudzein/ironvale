@@ -3,15 +3,22 @@ extends RefCounted
 const Terrain = preload("res://game/terrain.gd")
 const Rules = preload("res://game/rules.gd")
 const FUEL := 3600
+## Every building's model stands turned by this much, and its pads with it.
+const TURN := 0.47
+
+
+## Where the runway points, away from the hangar.
+static func heading(b: Dictionary) -> float:
+	return b.angle + TURN
 
 
 static func spot(b: Dictionary, i: int) -> Vector2:
 	var pair: Array = b.stats.spots[i]
-	return b.pos + Vector2(pair[0], pair[1]).rotated(b.angle) / Terrain.GROUND
+	return b.pos + Vector2(pair[0], pair[1]).rotated(heading(b)) / Terrain.GROUND
 
 
 static func door(b: Dictionary) -> Vector2:
-	return b.pos + Vector2(-52, 0).rotated(b.angle) / Terrain.GROUND
+	return b.pos + Vector2(-52, 0).rotated(heading(b)) / Terrain.GROUND
 
 
 static func operating(b: Dictionary) -> bool:
@@ -49,7 +56,7 @@ static func initialize(u: Dictionary) -> void:
 static func roll(g, s, b: Dictionary, kind: String) -> bool:
 	if not b.booked:
 		return false
-	var u: Dictionary = g.spawn(s, kind, door(b), b.angle)
+	var u: Dictionary = g.spawn(s, kind, door(b), heading(b))
 	var i: int = b.booked.pop_front()
 	bind(u, b, i)
 	u.flight = "rolling"
