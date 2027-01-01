@@ -112,6 +112,26 @@ static func _classic_manual(h) -> void:
 	h.button("back", Rect2(p+Vector2(32,719), Vector2(720,51)), "BACK", true, 22)
 
 
+# Keep names whole. Large packs use continuation rows on the same pages
+# as the switches, without adding another menu to discover their contents.
+static func _pack_rows(pack: Dictionary, font: Font) -> Array:
+	var names := PackedStringArray()
+	var lines := []
+	for building in pack.structures.values():
+		var next := names.duplicate()
+		next.append(building.name)
+		if names and font.get_string_size("Buildings   •   " + ", ".join(next), HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x > 605:
+			lines.append("Buildings   •   " + ", ".join(names))
+			names.clear()
+		names.append(building.name)
+	if names:
+		lines.append("Buildings   •   " + ", ".join(names))
+	var rows := [{"pack": pack, "lines": lines.slice(0, 1), "first": true}]
+	for i in range(1, lines.size(), 3):
+		rows.append({"pack": pack, "lines": lines.slice(i, i+3), "first": false})
+	return rows
+
+
 static func _extensions(h) -> void:
 	var p: Vector2 = h.size/2-Vector2(422,347)
 	h.panel(Rect2(p,Vector2(844,694)))
@@ -119,7 +139,9 @@ static func _extensions(h) -> void:
 	h.label("EXTENSIONS",p.x+32,p.y+78,44)
 	h.button("back",Rect2(p+Vector2(764,30),Vector2(46,46)),"×",false,28)
 	h.paragraph("Drop a folder containing extension.json into the extensions folder, then rescan. Changes apply to your next game.",p.x+32,p.y+115,770,2,h.MUTED,19)
-	var entries: Array = h.extensions.packs.duplicate()
+	var entries := []
+	for pack in h.extensions.packs:
+		entries.append_array(_pack_rows(pack, h.BODY))
 	for error in h.extensions.errors:
 		entries.append({"error":error})
 	var pages := maxi(1,ceili(entries.size()/float(PAGE_SIZE)))
@@ -135,10 +157,15 @@ static func _extensions(h) -> void:
 			h.label("SKIPPED",a.x+17,a.y+24,19,h.RED)
 			h.paragraph(str(entry.error),a.x+17,a.y+46,740,2,h.MUTED,17)
 			continue
-		h.label(entry.name,a.x+17,a.y+25,25,h.WHITE,405)
-		h.label("%s   /   v%s" % [entry.origin.to_upper(),entry.version],a.x+399,a.y+25,16,h.MUTED,212,HORIZONTAL_ALIGNMENT_RIGHT)
-		h.paragraph(entry.description,a.x+17,a.y+43,605,2,h.MUTED,17)
-		h.button("toggle/"+entry.id,Rect2(a+Vector2(633,24),Vector2(130,49)),"ENABLED" if entry.enabled else "DISABLED",entry.enabled,19)
+		var pack: Dictionary = entry.pack
+		h.label(pack.name,a.x+17,a.y+19,GameMenu._fit(h.DISPLAY,pack.name,372,23),h.WHITE,372)
+		var version := "%s   /   v%s" % [pack.origin.to_upper(),pack.version]
+		h.label(version,a.x+399,a.y+19,GameMenu._fit(h.DISPLAY,version,212,16),h.MUTED,212,HORIZONTAL_ALIGNMENT_RIGHT)
+		if entry.first:
+			h.paragraph(pack.description,a.x+17,a.y+34,605,2,h.MUTED,16)
+			h.button("toggle/"+pack.id,Rect2(a+Vector2(633,24),Vector2(130,49)),"ENABLED" if pack.enabled else "DISABLED",pack.enabled,19)
+		for j in entry.lines.size():
+			h.label(entry.lines[j],a.x+17,a.y+(81 if entry.first else 42+j*20),15,h.CYAN,605,HORIZONTAL_ALIGNMENT_LEFT,h.BODY)
 	h.button("folder",Rect2(p+Vector2(32,514),Vector2(180,46)),"OPEN FOLDER")
 	h.button("rescan",Rect2(p+Vector2(223,514),Vector2(121,46)),"RESCAN")
 	if pages>1:

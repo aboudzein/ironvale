@@ -132,6 +132,27 @@ class MenuText extends "res://client/ui/skin.gd":
 		pass
 
 
+func _pack_names() -> void:
+	const Screens = preload("res://client/ui/screens.gd")
+	var pack := {"structures": {}}
+	var font: Font = app.hud.BODY
+	_check(Screens._pack_rows(pack, font)[0].lines.is_empty(), "A pack of tips has no building list")
+	var wanted := []
+	for i in 16:
+		var title := "Watchtower model %02d" % i
+		pack.structures[i] = {"name": title}
+		wanted.append(title)
+	var shown := []
+	var buttons := 0
+	for row in Screens._pack_rows(pack, font):
+		buttons += int(row.first)
+		_check(row.lines.size() <= (1 if row.first else 3), "Leave room for the description")
+		for line in row.lines:
+			_check(font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x <= 605, "Keep building names clear of the switch")
+			shown.append_array(line.trim_prefix("Buildings   •   ").split(", "))
+	_check(buttons == 1 and shown == wanted, "Every building appears once, with one switch for the whole pack")
+
+
 func _display() -> void:
 	var hud = app.hud
 	_check(not hud.smooth and hud.camera_shake, "Use Cool and camera shake on first start")
@@ -186,6 +207,7 @@ func _run() -> void:
 	var hud = app.hud
 	_check(hud.game == app.game and hud.menu == "title" and hud.at_title and not hud.has_save, "Missing fresh title screen")
 	_display()
+	_pack_names()
 	_click_action("load")
 	await _drawn()
 	_check(hud.menu == "load" and hud.slots.size() == 5 and not hud.slots[0].occupied, "No empty save browser")
