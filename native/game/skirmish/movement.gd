@@ -93,13 +93,27 @@ static func assault(g, u: Dictionary, target: Dictionary, planners := {}) -> Dic
 	var path: Array = g.planner(u.owner, u.radius, ignore).route(u.pos, target.pos)
 	if not path.is_empty():
 		return {"path": Routes.approach(u.pos, path, target.pos, reach), "breach": 0}
-	if not planners.has(u.radius):
+	# All units moving in this phase see the same structure health.
+	# Share the weighted grid until a shot or capture can change it.
+	var key := Vector3i(ignore, int(u.radius), 0 if u.owner == "player" else 1)
+	if not planners.has(key):
 		var layout := Routes.obstacles(g, u.owner, ignore)
-		planners[u.radius] = Routes.new(layout, u.radius, u.owner)
-	return planners[u.radius].breach(u.pos, target.pos, reach)
+		planners[key] = Routes.new(layout, u.radius, u.owner)
+	return planners[key].breach(u.pos, target.pos, reach)
 
 
-static func step(g, u: Dictionary) -> void:
+static func _replan(g, u: Dictionary, target: Dictionary, changed: bool) -> bool:
+	if not changed:
+		return not u.breach and u.order.pos != target.pos and (g.tick + u.id) % 15 == 0
+	if u.breach or u.order.pos != target.pos:
+		return true
+	if not u.moving:
+		return Terrain.distance(u.pos, target.pos) > u.range
+	var ignore: int = target.id if target.has("ready") else 0
+	return not g.planner(u.owner, u.radius, ignore).valid_path(u.pos, u.path)
+
+
+static func step(g, u: Dictionary, breaches: Dictionary) -> void:
 	var side = g.side(u.owner)
 	var changed: bool = g.layout_revision != u.route_revision
 	u.route_revision = g.layout_revision
@@ -110,8 +124,8 @@ static func step(g, u: Dictionary) -> void:
 			u.post = u.pos
 			u.breach = 0
 			follow(u, [])
-		elif changed or (not u.breach and u.order.pos != target.pos and (g.tick + u.id) % 15 == 0):
-			var plan := assault(g, u, target)
+		elif _replan(g, u, target, changed):
+			var plan := assault(g, u, target, breaches)
 			u.order.pos = target.pos
 			u.breach = plan.get("breach", 0)
 			follow(u, plan.get("path", []))

@@ -140,7 +140,7 @@ static func truck(t: Variant, g, last: int, next_id: int) -> bool:
 		return false
 	if g.fleet.dirty:
 		return true
-	var planner := Haul.new(Routes.obstacles(g, b.owner))
+	var planner := Routes.new(Routes.obstacles(g, b.owner), Haul.RADIUS)
 	return planner.valid_path(r.dock, r.path) and planner.valid_path(r.pos, r.leg)
 
 

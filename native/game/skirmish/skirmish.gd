@@ -300,13 +300,14 @@ func _step() -> void:
 		if not b.queue.is_empty():
 			Produce.step(self, b)
 	var arrivals := []
+	var breaches := {}
 	for u in units:
 		if u.refitting:
 			Refit.step(self, u)
 			continue
 		if not u.inside:
 			if u.moving or u.order.type == "attack" or u.slow > 0:
-				Movement.step(self, u)
+				Movement.step(self, u, breaches)
 			if u.order.type == "enter":
 				Garrison.arrive(self, u)
 			elif u.order.type == "capture" and not u.moving:

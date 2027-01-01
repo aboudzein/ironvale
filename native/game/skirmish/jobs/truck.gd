@@ -17,6 +17,26 @@ class Shuttle extends Planner:
 		return routes.route(origin, goal)
 
 
+	# A layout revision may be on the other side of the map. If berth
+	# selection and the path are unchanged, there is no need to run two
+	# more searches from the moving truck back to its endpoints.
+	func retain(rig: Dictionary, deposits: Array) -> bool:
+		if not rig.path or rig.ore not in deposits:
+			return false
+		var nearest: Vector2 = deposits.front()
+		for p in deposits:
+			if Terrain.distance(rig.home, p) < Terrain.distance(rig.home, nearest):
+				nearest = p
+		if rig.ore != nearest or rig.dock != _dock_side(rig.home, nearest) or rig.mine != _mine_side(nearest, rig.dock):
+			return false
+		var path := routes.route(rig.dock, rig.mine)
+		path.push_front(rig.dock)
+		if path != rig.path or not routes.valid_path(rig.pos, rig.leg):
+			return false
+		_pickups[rig.home] = rig.mine
+		return true
+
+
 func _sync(t: Dictionary) -> void:
 	for key in ["pos", "angle", "state", "progress", "cargo", "dock", "ore", "mine"]:
 		t[key] = t.rig[key]
@@ -92,7 +112,8 @@ func plan(g) -> void:
 		if free != rig.pos:
 			rig.pos = free
 			rig.path = []
-		_assign(rig, pair[0], b.radius)
+		if not pair[0].retain(rig, _deposits):
+			_assign(rig, pair[0], b.radius)
 		if b.lost:
 			if not rig.path or _danger(g, b.owner, rig.path):
 				b.wait = "Truck replacement held: route under fire" if rig.path else "No open route to ore"
