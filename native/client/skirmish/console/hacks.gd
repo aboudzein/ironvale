@@ -389,9 +389,11 @@ static func training(c, r: Rect2, b: Dictionary) -> void:
 		return
 	var rest := Rect2(face.end.x+4, r.position.y, 80, r.size.y)
 	h.button("cancel_job", rest, "")
-	var left: float = Rulebook.units.seconds(b.queue[0]) * (1.0 - (b.progress[0] if not b.progress.is_empty() else 0.0))
 	h.label("UNDO ×%d" % b.queue.size(), rest.position.x, y-5.5, 13, h.WHITE, rest.size.x, Sidebar.CENTER)
-	h.label("%s left" % Rulebook.seconds(left), rest.position.x, y+6, 11, h.CYAN, rest.size.x, Sidebar.CENTER, h.BODY)
+	h.above.append(func():
+		if not b.queue.is_empty():
+			var left: float = Rulebook.units.seconds(b.queue[0]) * (1.0 - (b.progress[0] if not b.progress.is_empty() else 0.0))
+			c.h.label("%s left" % Rulebook.seconds(left), rest.position.x, y+6, 11, c.h.CYAN, rest.size.x, Sidebar.CENTER, c.h.BODY))
 
 
 ## Takes the place of a building's numbers while somebody is in it.

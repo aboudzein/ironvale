@@ -10,7 +10,7 @@ const MOST := 92.0
 
 static func face(c, b: Dictionary) -> Array:
 	var side = c.side
-	return [b.level, b.queue.hash(), b.progress.hash(), side.credits, side.alloy, side.crew_total - side.crew_used, hash(side.get("researched"))]
+	return [b.level, b.queue.hash(), b.progress.size(), side.credits, side.alloy, side.crew_total - side.crew_used, hash(side.get("researched"))]
 
 
 static func draw(c, r: Rect2, b: Dictionary) -> void:
@@ -49,19 +49,26 @@ static func _row(c, r: Rect2, b: Dictionary, kind: String, slot: int) -> void:
 	if not lock:
 		h.glow(bay.grow(-2), Color(0.86,0.92,0.95,0.24))
 	Cards.portrait(h, bay.grow(-2), kind, Color(0.32,0.37,0.4) if lock else Color.WHITE)
-	for job in working(b):
-		if job[0] == kind:
-			Cards.sweep(h, bay, job[1], minf(15, bay.size.y * 0.3))
-			if not tall:
-				break
-			h.label("%d%%" % floori(job[1] * 100), bay.position.x+1, bay.get_center().y+1.5, 17, Color(0,0,0,0.85), bay.size.x, Sidebar.CENTER)
-			h.label("%d%%" % floori(job[1] * 100), bay.position.x, bay.get_center().y+0.5, 17, h.WHITE, bay.size.x, Sidebar.CENTER)
-			break
-	h.keycap(Rect2(bay.position + Vector2(3,3), Vector2(14,14)), str(slot+1))
 	if Rulebook.reaches_up(kind):
 		Cards.skyward(h, Vector2(bay.position.x + 10, bay.end.y - 8), Color(Cards.SKY, 0.6) if lock else Cards.SKY)
-	if ordered > 0:
-		Cards.badge(h, Vector2(bay.end.x-2, bay.position.y+3), "×%d" % ordered, h.CYAN)
+	# The clock of a unit in work runs over its picture by itself, with the key and the
+	# count on top of it.
+	var corner := func(on) -> void:
+		on.keycap(Rect2(bay.position + Vector2(3,3), Vector2(14,14)), str(slot+1))
+		if ordered > 0:
+			Cards.badge(on, Vector2(bay.end.x-2, bay.position.y+3), "×%d" % ordered, on.CYAN)
+	if working(b).any(func(job): return job[0] == kind):
+		h.above.append(func():
+			for job in working(b):
+				if job[0] == kind:
+					Cards.sweep(c.h, bay, job[1], minf(15, bay.size.y * 0.3))
+					if tall:
+						c.h.label("%d%%" % floori(job[1] * 100), bay.position.x+1, bay.get_center().y+1.5, 17, Color(0,0,0,0.85), bay.size.x, Sidebar.CENTER)
+						c.h.label("%d%%" % floori(job[1] * 100), bay.position.x, bay.get_center().y+0.5, 17, c.h.WHITE, bay.size.x, Sidebar.CENTER)
+					break
+			corner.call(c.h))
+	else:
+		corner.call(h)
 
 	var x := bay.end.x + 9
 	var right := r.end.x - 9

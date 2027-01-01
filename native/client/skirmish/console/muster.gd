@@ -16,7 +16,8 @@ static func face(c) -> Array:
 		c.upcoming(), shown.get("kind", ""), shown.get("owner", "")]
 	for kind in Rulebook.producers():
 		for b: Dictionary in c.owned.get(kind, []):
-			list.append([kind, b.ready, b.working, b.queue.size(), b.progress.duplicate()])
+			list.append([kind, b.ready, b.working, b.queue.size()])
+		list.append(_busiest(c.owned.get(kind, [])))
 	return list
 
 
@@ -97,12 +98,18 @@ static func _producer(c, r: Rect2, kind: String, next: bool) -> void:
 	_work(h, r, ready)
 
 
-## The busiest line of the kind, as a hairline along the lower edge.
-static func _work(h, r: Rect2, ready: Array) -> void:
+## How far the busiest line of a kind is, in steps about as wide as a pixel of its
+## hairline. Finer ones would paint the whole row again for nothing to see.
+static func _busiest(ready: Array) -> float:
 	var best := 0.0
 	for b in ready:
 		for value in b.progress:
 			best = maxf(best, value)
+	return ceilf(best * 32) / 32.0
+
+
+static func _work(h, r: Rect2, ready: Array) -> void:
+	var best := _busiest(ready)
 	if best > 0:
 		h.draw_rect(Rect2(r.position.x+2, r.position.y+1.5, r.size.x-4, 2), Color("10181b"))
 		h.draw_rect(Rect2(r.position.x+2, r.position.y+1.5, (r.size.x-4) * best, 2), h.CYAN)
