@@ -11,6 +11,7 @@ const Start = preload("start.gd")
 const Builders = preload("jobs/builders.gd")
 const Power = preload("jobs/power.gd")
 const Wall = preload("jobs/wall.gd")
+const Capture = preload("capture.gd")
 const Mend = preload("jobs/mend.gd")
 const Garrison = preload("jobs/garrison.gd")
 const Weapon = preload("jobs/weapon.gd")
@@ -273,11 +274,16 @@ func _step() -> void:
 	for b in structures:
 		if not b.queue.is_empty():
 			Produce.step(self, b)
+	var arrivals := []
 	for u in units:
 		if not u.inside:
 			Movement.step(self, u)
 			if u.order.type == "enter":
 				Garrison.arrive(self, u)
+			elif u.order.type == "capture" and not u.moving:
+				arrivals.append(u)
+	for u in arrivals:
+		Capture.arrive(self, u)
 	fleet.advance(self)
 	for s in sides:
 		s.intel.advance()

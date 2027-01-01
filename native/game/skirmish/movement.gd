@@ -106,7 +106,7 @@ static func step(g, u: Dictionary) -> void:
 	u.route_revision = g.layout_revision
 	if u.order.type == "attack":
 		var target: Dictionary = g.find(u.order.target)
-		if not target or (not target.has("ready") and not side.sees(target.pos)):
+		if not target or target.owner == u.owner or (not target.has("ready") and not side.sees(target.pos)):
 			u.order = {"type": "hold", "target": 0, "pos": u.pos}
 			u.post = u.pos
 			u.breach = 0

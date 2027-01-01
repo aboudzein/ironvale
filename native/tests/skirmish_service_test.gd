@@ -20,6 +20,7 @@ func _initialize() -> void:
 	for owner in ["player", "rival"]:
 		_bunker(owner)
 		_repairs(owner)
+		_capture(owner)
 	print("Skirmish service: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
 
@@ -97,3 +98,23 @@ func _repairs(owner: String) -> void:
 	g.update(6)
 	check(b.hp == b.max_hp and patients.all(func(u): return u.hp == u.max_hp), "Building circle and extra bays")
 	check(credits - (s.credits - s.earned) == 669 and alloy - s.alloy == 9, "Vehicle and building bills")
+
+
+func _capture(owner: String) -> void:
+	var g := Game.new()
+	var s := g.side(owner)
+	var enemy := g.enemy(owner)
+	var b := g.structure(enemy, "factory", AT)
+	var e := g.spawn(s, "engineer", AT - Vector2(250, 0))
+	for side in g.sides:
+		g.refresh(side, true)
+	check(enemy.train(b.id, "scout") == "", "Opponent starts production")
+	b.hp = 1000
+	s.declare_war()
+	check(s.capture([e.id], b.id) != "" and s.capture([e.id], enemy.hq) != "", "Strict capture threshold")
+	b.hp -= 1
+	check(s.capture([e.id], b.id) == "", "Approach enemy site")
+	g.update(2)
+	check(g.find(b.id).owner == s.id and b.style == ("vale" if s == g.player else "cinder"), "Same site changes hands")
+	check(not g.find(e.id) and b.queue.is_empty() and enemy.crew_used == 0, "Spend squad, release crew")
+	check(b in s.buildings and b not in enemy.buildings and s.train(b.id, "scout") == "", "Operate captured producer")

@@ -35,7 +35,7 @@ static func _choose(g, u: Dictionary, stats: Dictionary, mobile: bool) -> Dictio
 	var foe = g.enemy(u.owner)
 	if mobile and u.order.type == "attack":
 		var focus: Dictionary = g.find(u.breach if u.breach else u.order.target)
-		if focus and focus.hp > 0 and Terrain.distance(u.pos, focus.pos) <= stats.range:
+		if focus and focus.owner != u.owner and focus.hp > 0 and Terrain.distance(u.pos, focus.pos) <= stats.range:
 			return focus
 	var best := {}
 	var rank := -1
