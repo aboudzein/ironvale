@@ -164,6 +164,9 @@ func _run() -> void:
 	await _press("speed")
 	_check(app.hud.speed == 2 and g.phase == "prep", "Speed in ceasefire")
 	await _press("help")
+	for page in [7, 2, 1]:
+		await _press("manual/%d" % page)
+		_check(app.hud.menu == "help" and app.hud.console.chapter == page - 1, "Change field manual chapter")
 	await _press("back")
 	_key(KEY_O)
 	await _drawn()
