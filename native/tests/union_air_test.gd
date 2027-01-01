@@ -10,6 +10,7 @@ func _initialize() -> void:
 	_plans()
 	_orders()
 	_air_losses()
+	_column()
 	print("Union air: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
 
@@ -70,6 +71,10 @@ func _orders() -> void:
 	s.commander = ai
 	g.player.declare_war()
 	ai._observe(g, s)
+	var jet: Dictionary = s.aircraft[1]
+	jet.hp -= 1
+	check(Sorties._ready(s).is_empty(), "No promise before the damaged jet is repaired")
+	jet.hp += 1
 	var a: Dictionary = ai.state.air
 	a.ready = g.tick - 39 * 60
 	Sorties.step(s, ai.state)
@@ -81,6 +86,9 @@ func _orders() -> void:
 	Sorties.step(s, ai.state)
 	var reported := {"size": 3, "by": "air", "in": 20, "pos": target.pos, "target": target.id}
 	check(g.player.reading(spy).get("attack") == reported, "Investigate sees jets and Gunship")
+	var invalid := ai.snapshot()
+	invalid.air.flight.ids.append(invalid.air.flight.ids[0])
+	check(not ai.restore(invalid), "Reject a duplicate aircraft in the saved flight")
 	var raw := Save.capture(g)
 	var twin := Save.restore(bytes_to_var(var_to_bytes(raw)), func(_g, _s): return Commander.new())
 	check(twin != null and twin.rival.commander.next_attack() == reported, "Restore a pending raid")
@@ -137,3 +145,23 @@ func _air_losses() -> void:
 	g._observe()
 	Sorties.step(s, st)
 	check(st.air.losses.is_empty(), "Return after seeing the battery is gone")
+
+
+func _column() -> void:
+	var g := Game.new({"style": "armor"})
+	var s := g.rival
+	var ai: Commander = s.commander
+	var at: Vector2 = ai.state.plan.apron
+	var track := g.spawn(s, "flaktrack", at)
+	var tank := g.spawn(s, "tank", at + Vector2.UP * 120)
+	var target := g.find(g.player.hq)
+	Fog.remember(s, target)
+	g.player.declare_war()
+	ai._send([tank.id, track.id], target.id, target.pos)
+	ai._dispatch(s)
+	check(tank.order.type == "attack" and tank.order.target == target.id, "The Track cannot cancel the tank attack")
+	check(track.order.type == "guard" and track.moving, "Cover the last stretch of the approach")
+	var gun := g.structure(g.player, "skyguard", at + Vector2.UP * 430)
+	gun.working = true
+	Fog.remember(s, gun)
+	check(gun.id not in Base.ground_guns(s).map(func(b): return b.id), "Skyguards cannot block a ground advance")
