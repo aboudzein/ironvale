@@ -4,6 +4,7 @@ const Buildings = preload("res://game/catalogs/structures.gd")
 const Projects = preload("res://game/catalogs/projects.gd")
 const Siege = preload("siege.gd")
 const Units = preload("res://game/catalogs/units.gd")
+const Signals = preload("signals.gd")
 const Terrain = preload("res://game/terrain.gd")
 const RESTORE := ["power", "refinery", "factory", "barracks", "district", "yard",
 	"cannon", "gatling", "tesla", "bunker", "radar", "shield", "depot", "bureau", "veil", "lab", "freight"]
@@ -33,11 +34,9 @@ static func _power(s, plants: Array) -> void:
 
 
 static func _exposed(s, site: Dictionary) -> bool:
-	for b in s.scouted.values():
-		if not b.working or not b.jobs.has("weapon"):
-			continue
+	for b in Signals.guns(s):
 		var d := Terrain.distance(b.pos, site.pos)
-		if d >= b.stats.get("minimum", 0) and d <= b.stats.range:
+		if d >= b.stats.get("minimum", 0) and d <= maxf(b.stats.range, 330 if b.kind == "bunker" else 0):
 			return true
 	return false
 

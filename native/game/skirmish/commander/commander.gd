@@ -5,6 +5,7 @@ const Buildings = preload("res://game/catalogs/structures.gd")
 const Siege = preload("siege.gd")
 const Base = preload("base.gd")
 const Industry = preload("industry.gd")
+const Signals = preload("signals.gd")
 const Terrain = preload("res://game/terrain.gd")
 const STYLES := ["armor", "air", "shadow"]
 var state := {}
@@ -46,7 +47,8 @@ func restore(data: Dictionary) -> bool:
 	if not plan.get("regrouped", false) is bool or not data.get("hook", false) is bool \
 			or not plan.get("switched", false) is bool or not data.get("guarded", false) is bool:
 		return false
-	if not data.get("offensive", false) is bool or not data.get("breached", false) is bool \
+	if not Signals.valid(data) or not data.get("offensive", false) is bool or not data.get("breached", false) is bool \
+			or not plan.get("retry", false) is bool or (data.has("offensive") and not plan.has("retire")) \
 			or not plan.get("retire", []) is Array:
 		return false
 	if not data.get("expected", 0) is int or data.get("expected", 0) < 0:
@@ -171,9 +173,11 @@ func tick(g, s) -> void:
 	# Send small groups on separate ticks, even for a general recall.
 	match g.tick % 60:
 		1: Industry.step(s, state)
+		6: Signals.guard(s, state)
 		11: _observe(g, s)
 		21: _support(s)
 		31: _field(g, s)
+		41: Signals.step(s, state)
 		_:
 			if not state.messengers.is_empty():
 				_dispatch(s)
@@ -339,7 +343,12 @@ func _scout(g, s) -> void:
 func _target(s, strength: int) -> int:
 	var best := INF
 	var id := 0
+	var guns := Signals.guns(s)
 	for b in s.scouted.values():
+		if b.kind == "bureau" and state.get("breached") and state.get("replied", 0) != b.id:
+			return b.id
+		if b.jobs.has("weapon") and b.working and b not in guns:
+			continue
 		if b.kind not in ["hq", "refinery", "power", "bunker"] and not b.jobs.has("weapon"):
 			continue
 		var score := Terrain.distance(b.pos, state.plan.apron)
@@ -368,7 +377,7 @@ func _field(g, s) -> void:
 	var scouts := []
 	var defenders := []
 	for u in s.units:
-		if u.inside or u.retreating or u.refitting or u.order.type == "enter":
+		if u.kind == "operator" or u.inside or u.retreating or u.refitting or u.order.type == "enter":
 			continue
 		available.append(u.id)
 		if u.kind == "siege":
@@ -441,7 +450,9 @@ func _field(g, s) -> void:
 	var late := Siege.active(s, state)
 	if late:
 		state.need = Siege.strength(s, state, siege.size())
-	state.target = state.goal if late else _target(s, siege.size())
+	state.target = _target(s, siege.size())
+	if late and s.scouted.get(state.target, {}).get("kind") != "bureau":
+		state.target = state.goal
 	if not state.target:
 		state.reason = "Scout likely headquarters sites"
 		return
@@ -452,10 +463,14 @@ func _field(g, s) -> void:
 		state.reason = "Reserve crew and upgrade siege vehicles for a two-sided assault"
 	if g.phase != "combat" or g.tick < state.rest or siege.size() < state.need:
 		return
-	if state.limit == 8 and not state.sortie and g.time < 1200 and s.crew_total == s.crew_used:
+	if state.limit == 8 and not state.sortie and g.time < 1200 and (s.crew_total == s.crew_used or
+			(state.offensive and s.buildings.any(func(b): return b.kind == "district"))):
 		if not Industry.can_replace(s):
 			state.reason = "Cover the cost of replacing the garrison and its Vehicle Works"
 			return
+	if s.scouted[state.target].kind != "bureau" and Signals.awaiting_report(s, state):
+		state.reason = "Wait for a report on the enemy base"
+		return
 	if Siege.committed(s, state):
 		s.orders.change("auto/retreat/0")
 	state.expected = 0
@@ -470,10 +485,12 @@ func _field(g, s) -> void:
 	state.sortie += 1
 	state.raid.clear()
 	var target: Dictionary = s.scouted[state.target]
+	if target.kind == "bureau":
+		state.replied = target.id
 	state.commit = 0
 	state.erase("wings")
 	state.forming = state.limit > 8 and target.kind == "hq"
-	if late:
+	if late and target.kind == "hq":
 		Siege.assemble(g, s, state, _send)
 	elif state.forming:
 		state.approach = _approach(g, s, target.pos)
@@ -492,9 +509,8 @@ func _track_losses(s, available: Array) -> void:
 	for id in state.last_positions:
 		if positions.has(id):
 			continue
-		for b in s.scouted.values():
-			if b.working and (b.kind == "bunker" or b.jobs.has("weapon")) and \
-					Terrain.distance(b.pos, state.last_positions[id]) < maxf(b.stats.range, 330) + 180:
+		for b in Signals.guns(s):
+			if Terrain.distance(b.pos, state.last_positions[id]) < maxf(b.stats.range, 330) + 180:
 				state.cause = b.kind
 	state.wave = positions.keys()
 	state.last_positions = positions
@@ -507,15 +523,15 @@ func _approach(g, s, target: Vector2) -> Vector2:
 	var best := INF
 	var result := target
 	var radius := clampf(Terrain.distance(target, state.plan.apron) * 0.45, 760, 1350)
+	var guns := Signals.guns(s)
 	var signum := 1 if (g.config.seed + state.sortie) % 2 else -1
 	for turn in [2.05, -2.05, 1.65, -1.65, 1.1, -1.1, 0.6, -0.6, 0.0]:
 		var p := target + back.rotated(turn * signum) * radius / Terrain.GROUND
 		if Terrain.blocked(p, 115):
 			continue
 		var cost := 0.0
-		for b in s.scouted.values():
-			if b.working and (b.jobs.has("weapon") or b.kind == "bunker"):
-				cost += maxf(0, radius + 300 - Terrain.distance(b.pos, p))
+		for b in guns:
+			cost += maxf(0, radius + 300 - Terrain.distance(b.pos, p))
 		if cost < best:
 			result = p
 			best = cost
@@ -625,7 +641,6 @@ func _raid(g, s, scouts: Array) -> void:
 
 func _cover(s, pos: Vector2) -> float:
 	var risk := 0.0
-	for gun in s.scouted.values():
-		if gun.working and (gun.jobs.has("weapon") or gun.kind == "bunker"):
-			risk += maxf(0, maxf(gun.stats.range, 330) + 200 - Terrain.distance(gun.pos, pos))
+	for gun in Signals.guns(s):
+		risk += maxf(0, maxf(gun.stats.range, 330) + 200 - Terrain.distance(gun.pos, pos))
 	return risk

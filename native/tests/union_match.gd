@@ -22,6 +22,9 @@ class Timed:
 	func _init(brain) -> void:
 		ai = brain
 
+	func next_attack() -> Dictionary:
+		return ai.next_attack()
+
 	func tick(g, s) -> void:
 		var wait: int = clock.call() if clock.is_valid() else 0
 		var start := Time.get_ticks_usec()

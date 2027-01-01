@@ -4,6 +4,7 @@ const Fog = preload("res://game/skirmish/fog.gd")
 const Industry = preload("res://game/skirmish/commander/industry.gd")
 const Terrain = preload("res://game/terrain.gd")
 const Base = preload("res://game/skirmish/commander/base.gd")
+const Signals = preload("res://game/skirmish/commander/signals.gd")
 const Commander = preload("res://game/skirmish/commander/commander.gd")
 var passed := 0
 var failed := 0
@@ -21,6 +22,8 @@ func _initialize() -> void:
 	_announcements()
 	_plans()
 	_projects()
+	_breach()
+	_support()
 	print("Union signals: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
 
@@ -37,6 +40,7 @@ func _announcements() -> void:
 			g.spawn(s, "siege", ai.state.plan.apron)
 		g.spawn(s, "tank", ai.state.plan.apron)
 		g.spawn(s, "engineer", ai.state.plan.apron)
+		g.spawn(s, "operator", ai.state.plan.apron)
 		ai._field(g, s)
 		var reading := ai.next_attack()
 		g.player.declare_war()
@@ -106,3 +110,108 @@ func _projects() -> void:
 		s.alloy = 30
 		Industry._services(s, s.commander.state)
 		_check(terminal.trade == "hold", "Keep the next three vehicles' alloy")
+
+
+func _bureau(g, s) -> Dictionary:
+	var home: Vector2 = g.find(s.hq).pos
+	g.structure(s, "power", home)
+	var b: Dictionary = g.structure(s, "bureau", home + Vector2.RIGHT * 330)
+	g.refresh(s, true)
+	return b
+
+
+func _breach() -> void:
+	var g := Game.new({"style": "armor", "seed": 13})
+	var s := g.rival
+	var ai: Commander = s.commander
+	# Isolate the alert and the trace from normal scouting.
+	s.commander = null
+	var source := _bureau(g, g.player)
+	var victim: Dictionary = s.buildings[2]
+	Fog.remember(g.player, victim)
+	g.player.recruit(source.id)
+	var spy: Dictionary = g.player.hackers[0]
+	_check(g.player.hack(spy.id, "investigate", victim.id) == "", "Breach the refinery")
+	g.update(1)
+	Signals.guard(s, ai.state)
+	_check(not victim.on and not spy.op and ai.state.breached, "Interrupt a probe without knowing its operation")
+	var copy := Commander.new()
+	_check(copy.restore(ai.snapshot()), "Remember when to restore power")
+	g.update(3)
+	Signals.guard(s, copy.state)
+	_check(victim.working, "Restart the disconnected site")
+	_bureau(g, s)
+	var money := s.credits
+	Signals.guard(s, copy.state)
+	_check(s.hackers.size() == 1 and s.hackers[0].op == "defend" and s.credits == money - 300,
+			"Hire a defender after the first breach")
+	Fog.remember(g.player, g.find(s.hq))
+	_check(g.player.hack(spy.id, "investigate", s.hq) == "" and g.player.due(spy.id) == 16, "Double the next break-in")
+	g.update(62)
+	_check(spy.rest and s.scouted.has(source.id), "Locate the attacker by tracing the connection")
+	s.declare_war()
+	for i in copy.state.need:
+		g.spawn(s, "siege", copy.state.plan.apron)
+	copy._field(g, s)
+	_check(copy.next_attack().get("target") == source.id and copy.state.wave, "Dispatch against the traced Bureau")
+
+
+func _support() -> void:
+	for style in Commander.STYLES:
+		var g := Game.new({"style": style, "seed": 13})
+		var s := g.rival
+		var state: Dictionary = s.commander.state
+		state.offensive = true
+		var b := _bureau(g, s)
+		s.credits = 600
+		Signals.step(s, state)
+		_check(not s.hackers, "A hidden base offers no target")
+		var hq := g.find(g.player.hq)
+		Fog.remember(s, hq)
+		state.target = hq.id
+		Signals.step(s, state)
+		_check(s.hackers.size() == 1 and s.hackers[0].op == "investigate" and s.credits == 300,
+				"Pay to investigate before marching")
+		var h: Dictionary = s.hackers[0]
+		s.commander = null
+		g.update(21)
+		Signals.step(s, state)
+		_check(state.has("report"), "Complete a reading in the ceasefire")
+		s.unhack(h.id)
+		g.player.declare_war()
+		for site in g.player.buildings:
+			Fog.remember(s, site)
+		s.credits = 200
+		Signals.step(s, state)
+		_check(h.op == "siphon", "Steal to replenish an empty treasury")
+		g.update(21)
+		_check(s.flows.siphoned == 60, "The siphon actually pays")
+		s.unhack(h.id)
+		g.update(18)
+		var works := g.structure(g.player, "factory", hq.pos + Vector2.RIGHT * 280)
+		g.refresh(g.player, true)
+		Fog.remember(s, works)
+		state.wave = [s.vanguard]
+		s.credits = 0
+		Signals.step(s, state)
+		var expected: String = {"armor":"blackout", "air":"lock", "shadow":"takeover"}[style]
+		_check(h.op == expected, style + " supports its column with " + expected + " got " + h.op)
+		s.unhack(h.id)
+		if style == "shadow":
+			var gate := g.structure(g.player, "gate", hq.pos + Vector2.RIGHT * 460)
+			g.refresh(g.player, true)
+			s.scouted.clear()
+			Fog.remember(s, hq)
+			Fog.remember(s, gate)
+			Signals.step(s, state)
+			_check(h.op == "open" and h.target == gate.id, "Open the gate by the attack")
+			s.unhack(h.id)
+			for site in g.player.buildings:
+				Fog.remember(s, site)
+		state.counter = "cannon"
+		Signals.step(s, state)
+		_check(h.op == "blackout", "Cut power after being repelled by guns")
+		g.update(12)
+		_check(g.player.buildings[3].spell.has("blackout"), "The outage reaches the plant")
+		g.remove(b)
+		_check(not s.hackers and not g.player.buildings[3].spell, "Destroying the Bureau ends the attack")

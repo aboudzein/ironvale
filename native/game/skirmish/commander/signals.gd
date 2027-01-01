@@ -1,0 +1,205 @@
+extends RefCounted
+## Decide from our own alerts, crew, and the buildings on our map.
+const Base = preload("base.gd")
+const Terrain = preload("res://game/terrain.gd")
+
+
+# Core supplies the effective weapon owners once guns can change sides.
+static func guns(s) -> Array:
+	if s.has_method("hostile_guns"):
+		return s.hostile_guns()
+	return s.scouted.values().filter(func(b): return b.working and (b.jobs.has("weapon") or b.kind == "bunker"))
+
+
+static func valid(state: Dictionary) -> bool:
+	for key in ["replied", "report", "retry_hack", "next_move", "next_switch", "surplus", "wait_until"]:
+		if not state.get(key, 0) is int:
+			return false
+	if not state.get("restart", {}) is Dictionary:
+		return false
+	for id in state.get("restart", {}):
+		if not id is int or not state.restart[id] is int:
+			return false
+	return true
+
+
+static func _defend(s) -> bool:
+	if s.hackers.any(func(h): return h.op == "defend"):
+		return true
+	for b in s.buildings:
+		if b.kind == "bureau" and b.working and not s.hackers.any(func(h): return h.seat and h.state == "idle"):
+			if s.recruit(b.id) == "":
+				break
+	# A second seat may cost more than we have. Recall an investigator.
+	for h in s.hackers:
+		if not h.seat or h.rest:
+			continue
+		if h.op and s.hackers.any(func(other): return other.seat and other.state == "idle"):
+			continue
+		if h.op:
+			s.unhack(h.id)
+		if s.hack(h.id, "defend") == "":
+			return true
+	return false
+
+
+static func guard(s, state: Dictionary) -> void:
+	var now: int = s.game.tick
+	var restart: Dictionary = state.get("restart", {})
+	for id in restart.keys():
+		if now >= restart[id]:
+			for b in s.buildings:
+				if b.id == id and not b.on:
+					s.switch(id)
+			restart.erase(id)
+	var victim := {}
+	for b in s.buildings:
+		if b.breaches and (not victim or b.spell.has("takeover")):
+			victim = b
+	if victim and not state.get("breached"):
+		state.breached = true
+		if not state.offensive:
+			Base.modernize(state, false)
+	if not state.get("breached"):
+		return
+	var defended := _defend(s)
+	if not victim or victim.id == s.hq or now < state.get("next_switch", 0):
+		return
+	# Do not drop the grid or stop a busy line to interrupt a mere probe
+	# if a defender can trace it. A turned gun is an immediate threat.
+	if defended and not victim.spell.has("takeover") and (victim.queue or victim.kind in ["bureau", "power", "veil"]):
+		return
+	if victim.on and s.switch(victim.id) == "":
+		restart[victim.id] = now + 180
+		state.restart = restart
+		state.next_switch = now + 900
+
+
+static func _staff(s, state: Dictionary, objective: Dictionary) -> void:
+	for b in s.buildings:
+		if b.kind != "bureau" or not b.working:
+			continue
+		if Terrain.distance(b.pos, objective.pos) > b.stats.reach:
+			if not b.queue and not s.hackers.any(func(h): return h.unit) and s.credits >= 650:
+				s.train(b.id, "operator")
+		else:
+			var wanted := 2 if state.style == "shadow" or state.get("breached") else 1
+			var seats: int = s.hackers.filter(func(h): return h.seat == b.id).size()
+			if seats < wanted and s.credits >= (1000 if seats else 300):
+				s.recruit(b.id)
+		return
+
+
+# Stop on the near side of the target, just inside signal range. A route
+# that ends inside a known field of fire is a poor place to stand still.
+static func _approach(s, state: Dictionary, u: Dictionary, b: Dictionary) -> void:
+	if u.moving or u.inside or u.retreating or s.game.tick < state.get("next_move", 0):
+		return
+	state.next_move = s.game.tick + 600
+	var back: Vector2 = ((u.pos - b.pos) * Terrain.GROUND).normalized()
+	var danger := guns(s)
+	for turn in [0.0, 0.5, -0.5, 1.0, -1.0, 1.5, -1.5]:
+		var p: Vector2 = b.pos + back.rotated(turn) * (u.hack_reach - 35) / Terrain.GROUND
+		if Terrain.blocked(p, u.radius) or danger.any(func(gun):
+				return Terrain.distance(gun.pos, p) < maxf(330, gun.stats.range) + 100):
+			continue
+		if s.move([u.id], p) == "":
+			break
+
+
+# Allow the first column to wait for a real report, including an operator's
+# journey. Cutting off the Bureau must not freeze the army indefinitely.
+static func awaiting_report(s, state: Dictionary) -> bool:
+	if state.sortie or not state.offensive or state.has("report") or state.danger:
+		return false
+	if not state.has("wait_until"):
+		if not s.buildings.any(func(b): return b.kind in ["district", "radar", "bureau"]):
+			return false
+		state.wait_until = s.game.tick + 150 * 60
+	return s.game.tick < state.wait_until
+
+
+static func _near(s, state: Dictionary) -> bool:
+	if not state.wave or not s.scouted.has(state.target):
+		return false
+	var target: Vector2 = s.scouted[state.target].pos
+	var count := 0
+	for u in s.units:
+		if u.id in state.wave and Terrain.distance(u.pos, target) <= 1500:
+			count += 1
+	return count * 3 >= state.wave.size()
+
+
+static func _support(s, state: Dictionary, h: Dictionary, target: Dictionary) -> bool:
+	var priority := ["takeover", "open", "blackout", "lock"]
+	if state.style == "armor" or state.counter in ["cannon", "tesla", "gatling", "mortar"]:
+		priority = ["blackout", "open", "takeover", "lock"]
+	elif state.style == "air":
+		priority = ["lock", "takeover", "blackout", "open"]
+	for op in priority:
+		if op == "blackout" and state.get("surplus", 0) >= 150 and s.game.tick - state.get("report", 0) < 3600:
+			continue
+		var best := INF if op == "blackout" else 800.0
+		var chosen := 0
+		for b in s.scouted.values():
+			if not b.working or s.hackable(h.id, op, b.id):
+				continue
+			var d := Terrain.distance(b.pos, target.pos)
+			if d < best:
+				best = d
+				chosen = b.id
+		if chosen and s.hack(h.id, op, chosen) == "":
+			return true
+	return false
+
+
+static func step(s, state: Dictionary) -> void:
+	if not state.offensive or not s.scouted:
+		return
+	var objective: Dictionary = s.scouted.get(state.target, s.scouted.get(state.goal, {}))
+	if not objective:
+		objective = s.scouted.values()[0]
+	_staff(s, state, objective)
+	if not s.hackers:
+		return
+	var now: int = s.game.tick
+	var close := _near(s, state)
+	var poor: bool = s.game.phase == "combat" and s.credits < (900 if state.style == "shadow" else 500)
+	for h in s.hackers:
+		if h.rest or h.op == "defend":
+			continue
+		if h.op == "investigate" and h.state == "connected":
+			var intel: Dictionary = s.reading(h.id)
+			if intel:
+				state.surplus = intel.supply - intel.demand
+			if h.held >= 600:
+				state.report = now
+		if h.op:
+			if h.trace >= 0.85 or (h.op == "investigate" and (close or h.held >= 1200)) \
+					or (h.op == "siphon" and (close or s.credits >= 1500)):
+				s.unhack(h.id)
+			else:
+				continue
+		if h.trace > 0.35:
+			continue
+		if h.unit:
+			var u: Dictionary = s.game.find(h.unit)
+			if Terrain.distance(u.pos, objective.pos) > u.hack_reach:
+				_approach(s, state, u, objective)
+				continue
+		if close:
+			_support(s, state, h, objective)
+			continue
+		if now < state.get("retry_hack", 0):
+			continue
+		if poor and state.has("report"):
+			for b in s.scouted.values():
+				if b.working and s.hack(h.id, "siphon", b.id) == "":
+					break
+		if not h.op and now - state.get("report", -3600) >= 3600:
+			if s.hack(h.id, "investigate", objective.id) != "":
+				for b in s.scouted.values():
+					if b.working and s.hack(h.id, "investigate", b.id) == "":
+						break
+		if h.op:
+			state.retry_hack = now + 1200
