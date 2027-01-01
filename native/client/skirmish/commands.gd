@@ -30,6 +30,7 @@ var _last_recall := 0
 var _truck := 0
 var _preview_orders
 var _desk: WeakRef
+var _dismissal: WeakRef
 
 
 func _init(match_game, viewport) -> void:
@@ -73,6 +74,13 @@ func disarm() -> void:
 
 
 func cancel() -> void:
+	# Picking on the field bypasses console.act(). A confirmation must
+	# never survive closing the desk and coming back to the same seat.
+	if _dismissal:
+		var console = _dismissal.get_ref()
+		if console:
+			console.act("cancel")
+		_dismissal = null
 	camera.release_inspection()
 	disarm()
 	view.army.clear()
@@ -705,6 +713,7 @@ func _sites(key: String) -> void:
 
 func action(key: String, console) -> bool:
 	_prune()
+	_dismissal = null
 	var what := key.get_slice("/", 0)
 	var arg := key.get_slice("/", 1) if "/" in key else ""
 	if what == "hacker":
@@ -715,6 +724,8 @@ func action(key: String, console) -> bool:
 		disarm()
 	var confirming: bool = key == "cancel" and console.has_method("parting") and console.parting() != 0
 	if console.act(key) or confirming:
+		if what == "dismiss":
+			_dismissal = weakref(console)
 		if view.aim == "hack":
 			disarm()
 		return true
