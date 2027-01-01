@@ -402,7 +402,11 @@ func _field(g, s) -> void:
 		commit_guard = false
 	state.escort = defenders.size() - (1 if not commit_guard and s.vanguard in defenders else 0)
 	var forward := Siege.forward(s, state)
-	if g.phase == "combat" and hq.hp * 2 < hq.max_hp:
+	# Once the guard has cleared a long approach, do not sit on a full
+	# battery for the entire repair. Abort the counterattack on contact.
+	var counterattack: bool = forward and g.time >= Siege.REINFORCE and not state.danger \
+			and hq.hp * 4 >= hq.max_hp and (siege.size() >= full_column or state.wave)
+	if g.phase == "combat" and hq.hp * 2 < hq.max_hp and not counterattack:
 		state.reason = "Recall every column to protect headquarters"
 		state.wave.clear()
 		state.raid.clear()
@@ -448,7 +452,9 @@ func _field(g, s) -> void:
 			_send(siege, 0, state.plan.battery)
 		state.failed = true
 		state.initial = 0
-		state.rest = g.tick + 1800
+		# Give a small garrison time to regroup after repeated losses.
+		# Sending each pair straight back pins both armies at the same gun.
+		state.rest = g.tick + (10800 if state.limit == 8 and state.sortie >= 2 else 1800)
 		state.raid.clear()
 	if state.limit > 8 and g.time >= 720 and s.crew_total - s.crew_used < 3 and siege.size() >= 4 and not s.builders_used \
 			and not s.buildings.any(func(b): return "siege" in b.queue):
@@ -457,7 +463,10 @@ func _field(g, s) -> void:
 	if late:
 		state.need = Siege.strength(s, state, siege.size())
 	state.target = _target(s, siege.size())
-	if late and s.scouted.get(state.target, {}).get("kind") != "bureau":
+	# A small raid can still silence a traced Bureau. A full battery
+	# in the final push has a better chance of taking headquarters.
+	var decisive: bool = g.time >= Siege.REINFORCE and siege.size() >= 5
+	if late and (decisive or s.scouted.get(state.target, {}).get("kind") != "bureau"):
 		state.target = state.goal
 	if not state.target:
 		state.reason = "Scout likely headquarters sites"

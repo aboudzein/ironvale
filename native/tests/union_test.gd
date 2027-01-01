@@ -34,6 +34,7 @@ func _initialize() -> void:
 	_wings()
 	_lakeside()
 	_standoff()
+	_counterattack()
 	_services()
 	_lost_target()
 	_change_flank()
@@ -322,7 +323,13 @@ func _lakeside() -> void:
 		g.time = Siege.REINFORCE
 		g.tick = Siege.REINFORCE * 60
 		st.launched = g.tick - 1800
+		g.player.scouted[st.goal].hp = 0.05 * g.player.scouted[st.goal].max_hp
 		_check(Siege.strength(g.player, st, 2) == 2, "Release the reserve against a nearly ruined HQ")
+		g.player.scouted[st.goal].hp *= 5
+		_check(Siege.strength(g.player, st, 2) == 3, "Send a third gun past a recalled guard")
+		g.player.lost.engineer = 2
+		_check(Industry._exhausted(g.player, st, "engineer") and not Industry._exhausted(g.player, st, "siege"),
+				"Stop feeding engineers into the contested lane without cutting siege production")
 
 
 func _standoff() -> void:
@@ -516,3 +523,26 @@ func _change_flank() -> void:
 	g.time = Siege.REINFORCE
 	Siege.assemble(g, s, st, ai._send)
 	_check(st.forming and st.has("wings"), "An unescorted pair keeps to the flank")
+
+
+func _counterattack() -> void:
+	var g := Game.new({"rival_size": "medium"})
+	var s := g.rival
+	g.update(16)
+	g.player.declare_war()
+	g.time = Siege.REINFORCE
+	g.tick = Siege.REINFORCE * 60
+	var ai: Commander = s.commander
+	var st: Dictionary = ai.state
+	st.plan.erase("threat")
+	st.sortie = 3
+	var hq := g.find(s.hq)
+	hq.hp = hq.max_hp / 3
+	for i in 8:
+		g.spawn(s, "siege", st.plan.apron)
+	g.refresh(s, true)
+	ai._field(g, s)
+	_check(st.wave.size() >= 7, "Counterattack with a full battery while headquarters repairs")
+	st.danger = {"pos": hq.pos}
+	ai._field(g, s)
+	_check(not st.wave and st.reason.begins_with("Recall"), "Recall the counterattack when the guard sees a threat")

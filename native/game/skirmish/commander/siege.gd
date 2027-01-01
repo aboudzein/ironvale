@@ -140,8 +140,19 @@ static func strength(s, state: Dictionary, ready: int) -> int:
 	if s.game.time >= REINFORCE and active(s, state):
 		var hq: Dictionary = s.scouted[state.goal]
 		wanted = mini(wanted, 5)
-		if hq.hp * 4 < hq.max_hp:
+		# Two guns can finish the last sliver. Against a recalled guard
+		# and ongoing repairs, sending pairs only feeds the defenders.
+		# Forward armor already turns straight in, bypassing the long
+		# detour. Keep up the pressure while the defenders are repairing.
+		var direct: bool = forward(s, state) and state.style == "armor"
+		if hq.hp * (4 if direct else 10) < hq.max_hp:
 			wanted = 2
+		elif reserve(s, state) and hq.hp * 3 < hq.max_hp:
+			wanted = 3
+		elif not direct and forward(s, state) and hq.hp * 2 < hq.max_hp and state.sortie >= 4:
+			# The guard has been recalled. Break through together instead
+			# of losing another small group on the long approach.
+			wanted = 7
 	if s.crew_total - s.crew_used < 3 and not s.buildings.any(func(b): return "siege" in b.queue) \
 			and not s.units.any(func(u): return u.kind == "siege" and u.refitting):
 		wanted = mini(wanted, maxi(4, ready))
