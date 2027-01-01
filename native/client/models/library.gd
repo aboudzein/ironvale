@@ -15,6 +15,8 @@ const HEIGHT := {
 	"refinery": [1.13], "radar": [1.55], "shield": [1.05], "barrage": [0.94], "mortar": [0.98],
 	"gatling": [0.76], "district": [0.66, 1.03, 1.65], "factory": [0.95, 1.22, 1.49],
 }
+## A pack can reuse a built-in weapon model under its own id.
+static var sprites := {}
 static var _files := {}
 static var _parts := {}
 
@@ -30,6 +32,7 @@ static func _file(folder: String, id: String) -> GDScript:
 ## frame, with positive Z at the front, and the whole model turns to the camera.
 ## Walls and gates turn with their line instead, so their owner sets the angle.
 static func structure(kind: String, level := 1, style := "vale") -> Node3D:
+	kind = sprites.get(kind, kind)
 	var file := _file(STRUCTURES, kind)
 	if file == null:
 		return Cinder.building(kind, level) if style == CINDER else Arsenal.building(kind, level)
@@ -57,6 +60,7 @@ static func unit(kind: String, level := 1, style := "vale") -> Node3D:
 
 
 static func height(kind: String, level := 1) -> float:
+	kind = sprites.get(kind, kind)
 	var file := _file(STRUCTURES, kind)
 	var roofs: Array = file.HEIGHT if file else HEIGHT.get(kind, [1.0])
 	return roofs[mini(level, roofs.size()) - 1]

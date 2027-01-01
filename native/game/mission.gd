@@ -29,6 +29,8 @@ const IDLE := Vector2(-1, -1)
 var factions: Roster
 var catalog: Dictionary
 var no_rush := false
+var mode: String:
+	get: return "no_rush" if no_rush else "classic"
 var defenses := Defenses.new()
 var hauling := Hauling.new()
 var industry := Industry.new()

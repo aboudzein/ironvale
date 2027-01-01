@@ -2,13 +2,16 @@ extends RefCounted
 ## Full-map deployment preview. Choosing a site is reversible until Deploy.
 const Terrain = preload("res://game/terrain.gd")
 const Sides = preload("res://game/factions/sides.gd")
-const Base = preload("res://game/factions/rival_base.gd")
+const Skirmish = preload("res://game/skirmish/skirmish.gd")
+const Start = preload("res://game/skirmish/start.gd")
+const Rules = preload("res://game/rules.gd")
 const Deployment = preload("res://game/deployment.gd")
 const Camera = preload("res://client/input/camera.gd")
 const Ink = preload("res://client/world/ink.gd")
 const NONE := Vector2(-1, -1)
 ## How far the rival may grow before war is declared, in buildings.
-const SIZES := {"small": 8, "medium": 14, "large": 22}
+const SIZES := Rules.LIMITS
+var seed := 1
 var camera := Camera.new()
 var no_rush := true
 var skirmish := false
@@ -83,11 +86,14 @@ func preview_rival() -> void:
 	rival_hq = NONE
 	if not skirmish:
 		return
-	var base := Base.locate(site if site != NONE else Terrain.START[0])
-	if not base.is_empty():
-		rival_hq = base.sites[0].pos
+	# Use the same seeded opening without constructing route caches or
+	# advancing either side. An outpost can have several equally good rivals.
+	var preview_game := Skirmish.new({"seed": seed, "commander": false}, NONE, true)
+	var issue := Start.setup(preview_game, site)
+	if issue == "":
+		rival_hq = preview_game.find(preview_game.rival.hq).pos
 	elif message.is_empty():
-		message = "No reachable rival base. Try another start."
+		message = issue
 
 
 func ready() -> bool:

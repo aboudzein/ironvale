@@ -45,12 +45,8 @@ func _initialize() -> void:
 	_orders()
 	_base()
 	_wall()
-	# The simulation is landing independently of the command layer.
-	var player := Game.new().player
-	if player.has_method("refit_cost"):
-		_support()
-	if player.orders.has_method("plan"):
-		_plans()
+	_support()
+	_plans()
 	print("Skirmish commands: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
 
@@ -320,6 +316,6 @@ func _plans() -> void:
 	cmd.click(at, false)
 	_check(not cmd.aiming() and book.rally == at, "Set a global rally point")
 	cmd.action("auto/clear_rally", self)
-	cmd.action("auto/bunkers", self)
+	cmd.action("auto/fill", self)
 	cmd.action("auto/more/retreat", self)
 	_check(book.rally != at and book.fill and book.retreat == 45, "Standing orders through console keys")

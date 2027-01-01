@@ -208,6 +208,7 @@ func _draw() -> void:
 		return
 	if console and menu != "survey":
 		console.draw()
+		Radar.markers(self)
 		if menu == "":
 			_receipt()
 			console.hint()

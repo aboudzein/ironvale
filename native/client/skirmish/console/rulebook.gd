@@ -21,6 +21,10 @@ static var units = Soldiers:
 static var _kept := {}
 
 
+static func reset() -> void:
+	_kept.clear()
+
+
 static func spec(kind: String) -> Dictionary:
 	return structures.spec(kind)
 

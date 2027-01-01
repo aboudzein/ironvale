@@ -50,7 +50,7 @@ static func title(h) -> void:
 
 
 static func mission_label(h) -> String:
-	if h.console or h.game.factions:
+	if h.console:
 		return "%s     /     SKIRMISH     /     %s" % [h.map_title(220,18), "CEASEFIRE" if h.game.phase == "prep" else "AT WAR"]
 	var mode := "NO RUSH" if h.game.no_rush else "CLASSIC"
 	return "%s     /     %s     /     WAVE %02d" % [h.map_title(255,18), mode, h.game.wave]
@@ -144,7 +144,10 @@ static func _slot(h, r: Rect2, index: int, entry: Dictionary, saving: bool, newe
 	var detail := "%s    •    Wave %02d    •    " % [mode, entry.get("wave", 1)]
 	var state := "In combat" if fighting else "Between waves"
 	if mode == "Skirmish":
+		var seconds := int(entry.get("time", 0))
 		detail = "Skirmish    •    "
+		if entry.get("wave", 0) == 0:
+			detail += "%02d:%02d    •    " % [seconds / 60, seconds % 60]
 		state = "At war" if fighting else "Ceasefire"
 	h.label(detail, left, y+65, 17, Color("c9cfcd"), -1, HORIZONTAL_ALIGNMENT_LEFT, h.BODY)
 	var offset: float = h.BODY.get_string_size(detail, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x

@@ -8,16 +8,18 @@ const Standing = preload("res://client/skirmish/console/standing.gd")
 const Ledger = preload("res://client/skirmish/console/ledger.gd")
 const Rulebook = preload("res://client/skirmish/console/rulebook.gd")
 const TOPICS := [
-	["BUILD", "Pick a card, then click scouted ground. A crew raises it, and the card counts down. Yards add crews, up to three."],
-	["POWER", "When demand passes supply, buildings go dark one after another. You choose the order under standing orders."],
-	["MONEY", "Trucks earn most of it. Keep the way to the ore short and safe. A refinery earns nothing until its truck unloads."],
-	["UNITS", "Select a Barracks or Vehicle Works and pick a unit. B jumps from one to the next. Every unit needs crew."],
-	["ORDERS", "Right-click to move or attack. X holds. A and a click fights along the way. Ctrl and a number saves a group, Alt and the number recalls it."],
-	["REPAIRS", "Damaged buildings burn and work on. Engineers, a Repair Depot or the headquarters’ crew restore them. Engineers also capture."],
-	["WALLS", "Drag to draw a line of wall. A gate lets your own units through. Right-click a Bunker to send squads inside."],
-	["ALERTS", "Trouble shows at the left edge. Click an alert, or press Backspace, to go there."],
-	["CAMERA", "Arrow keys or the edges of the map move it. Scroll to zoom, Q and R rotate, Home returns to the headquarters."],
-	["WAR", "Nothing attacks during the ceasefire. Press Space to declare war, and again to aim an airstrike."],
+	["BUILD", "Pick a card or press 1–9, then click scouted ground. Shift repeats, Esc cancels. [ and ] turn pages. U upgrades a site or refits a unit."],
+	["POWER AND CREWS", "Keep power above demand. O sets the order of cuts. Yards add builders. Districts provide crew. C opens the ledger."],
+	["INCOME", "Keep a short, safe route to ore. The refinery pays when a truck unloads. L marks future building sites for standing orders."],
+	["TRAIN", "B cycles through Barracks and Vehicle Works. Pick a unit card to train. Right-click the ground to set a rally point."],
+	["SELECT", "Click or drag a box. Shift toggles members. Double-click a unit for its kind in view. G selects the army, T selects Vanguard."],
+	["GROUPS", "Ctrl + 1–9 saves a selection. Alt + the number recalls it. Recall twice to go there. I inspects your selection and returns."],
+	["ORDERS", "Right-click the field or map to move or attack. A or V, then click to fight along the way. X holds position. J sends squads into a Bunker."],
+	["SUPPORT", "With Engineers, press K and click to repair or Y and click to capture a weak enemy building. Send damaged vehicles to a Repair Depot."],
+	["WALLS AND ALERTS", "Drag a wall, then place a gate on it for your units. Click an alert to go there. Backspace jumps to the newest alert."],
+	["WAR", "Space ends the ceasefire. Press it again and click visible ground to strike. F changes speed. P pauses and opens Save and Load."],
+	["CAMERA", "Pan with arrows or middle-drag. Scroll or use + and − to zoom. Q and R rotate. Home returns to headquarters."],
+	["SHORTCUTS", "N opens New Game. H opens this manual. E manages extensions. M mutes sound. F11 switches fullscreen. Esc goes back."],
 ]
 
 
@@ -38,7 +40,7 @@ static func draw(c) -> void:
 
 static func _manual(c) -> void:
 	var h = c.h
-	var size := Vector2(980, 690)
+	var size := Vector2(980, 790)
 	var p: Vector2 = ((h.size - size) / 2).floor()
 	h.panel(Rect2(p, size))
 	h.label("SKIRMISH    /    FIELD MANUAL", p.x+32, p.y+32, 18, h.GOLD)

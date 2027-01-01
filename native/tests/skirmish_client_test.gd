@@ -1,5 +1,8 @@
 extends SceneTree
 ## Exercise the same sidebar, minimap, menu and input routes as a human player.
+const Game = preload("res://game/skirmish/skirmish.gd")
+const Buildings = preload("res://game/catalogs/structures.gd")
+const Weapon = preload("res://game/skirmish/jobs/weapon.gd")
 const Main = preload("res://app/main.tscn")
 const Maps = preload("res://kernel/maps.gd")
 const Store = preload("res://app/city_store.gd")
@@ -32,6 +35,9 @@ func _click(at: Vector2, button := MOUSE_BUTTON_LEFT) -> void:
 
 
 func _drawn() -> void:
+	# Pause automatic processing. Advance the camera and battle by explicit
+	# intervals so a slow render never moves the target of the next click.
+	app._process(0.0)
 	await process_frame
 	await process_frame
 
@@ -53,11 +59,12 @@ func _press(key: String) -> void:
 
 
 func _switch_to_waves(mode: String) -> void:
-	await _press("survey")
+	_key(KEY_N)
+	await _drawn()
 	await _press(mode)
 	await _press("outpost")
 	var g = app.game
-	_check(g.factions == null and g.no_rush == (mode == "no_rush") and not _control("rival").has_area(),
+	_check(g.mode == mode and g.no_rush == (mode == "no_rush") and not _control("rival").has_area(),
 			mode + " retained Skirmish controls or started in the wrong mode")
 	var command := _control("primary")
 	await _press("primary")
@@ -71,87 +78,149 @@ func _switch_to_waves(mode: String) -> void:
 			and app.hud.hit(command.get_center()) == "primary", mode + " did not restore Start Wave")
 
 
+func _key(key: Key, ctrl := false, alt := false) -> void:
+	var event := InputEventKey.new()
+	event.pressed = true
+	event.keycode = key
+	event.ctrl_pressed = ctrl
+	event.alt_pressed = alt
+	app._input(event)
+
+
+func _settle() -> void:
+	for i in 45:
+		app.camera.advance(1.0 / 30, root.get_visible_rect().size, Vector2.ZERO)
+
+
 func _run() -> void:
 	var scratch := DirAccess.create_temp("ironvale_skirmish_client")
 	var path := scratch.get_current_dir()
 	app = Main.instantiate()
 	app.maps = Maps.new("res://maps", path.path_join("maps"))
 	app.cities = Store.new(path.path_join("slots.iv"))
-	app.extensions = Extensions.new("res://extensions", path.path_join("packs"), path.path_join("prefs.json"))
+	app.extensions = Extensions.new(path.path_join("empty"), path.path_join("packs"), path.path_join("prefs.json"))
 	root.add_child(app)
+	app.set_process(false)
 	await _drawn()
 	await _press("survey")
-	_check(app.hud.survey.skirmish, "New game default")
-	await _press("classic")
-	await _press("skirmish")
+	await _press("rival_size/small")
 	await _press("map_start")
-	var chosen: Vector2 = app.hud.survey.site
-	var preview: Vector2 = app.hud.survey.rival_hq
+	var site: Vector2 = app.hud.survey.site
+	var rival: Vector2 = app.hud.survey.rival_hq
 	await _press("deploy")
 	var g = app.game
-	_check(g.factions != null and g.phase == "prep" and g.buildings[0].pos == chosen, "Start as a faction at selected HQ")
-	var home: Vector2 = g.factions.rival.sites[0].pos
-	_check(not g.intel.visible(home) and preview == home, "Rival base preview or initial scouting incorrect")
-	var command := _control("primary")
-	var speed := _control("speed")
-	_check(not command.intersects(speed) and command.position.x >= app.camera.field_rect().end.x,
-			"Skirmish controls overlap or cover the map")
-	await _press("speed")
-	_check(app.hud.speed == 2 and g.phase == "prep", "Changing speed triggered war")
-	await _press("speed")
-	await _press("speed")
-	_check(app.hud.speed == 1, "Speed cycle failed")
-	await _press("rival")
-	for i in 45:
-		app.camera.advance(1.0/30, app.hud.size, Vector2.ZERO)
-	_check(app.camera.field_rect().has_point(app.camera.to_screen(home)), "Locate HQ missed the target")
-	await _press("primary")
-	_check(g.phase == "combat" and g.strike_ready and g.enemies.is_empty(), "Declaration immediately generated a convoy")
-	_check(_control("primary") == command and _control("speed") == speed, "Commands moved on declaration")
-	await _press("primary")
-	_check(app.orders.view.targeting, "Airstrike did not arm")
-	await _press("primary")
-	_check(not app.orders.view.targeting and g.strike_ready, "Cancelling a strike used its charge")
-	await _press("tank")
-	_click(app.camera.to_screen(home), MOUSE_BUTTON_RIGHT)
-	_check(g.factions.focus == "hq" and g.tank.moving, "Right-click objective did not launch an assault")
+	_check(g is Game and g.find(g.player.hq).pos == site and g.find(g.rival.hq).pos == rival, "Deploy previewed bases")
+	_check(g.config.rival_size == "small" and g.rival.commander.state.limit == 8, "Survey size reaches commander")
+	var seed_value: int = g.config.seed
 	await _press("pause")
+	await _press("restart")
+	await _press("new")
+	g = app.game
+	_check(g.config.seed != seed_value and g.config.rival_size == "small" and g.find(g.player.hq).pos == site, "Fresh restart at the same site")
+	_key(KEY_N)
+	await _drawn()
+	await _press("rival_size/large")
+	rival = app.hud.survey.rival_hq
+	await _press("outpost")
+	g = app.game
+	_check(g.config.outpost and g.rival.commander.state.limit == 22 and g.find(g.rival.hq).pos == rival, "Outpost preview and size")
+	await _press("speed")
+	_check(app.hud.speed == 2 and g.phase == "prep", "Speed in ceasefire")
 	await _press("help")
 	await _press("back")
+	_key(KEY_O)
+	await _drawn()
+	await _press("auto/fill")
+	_check(g.player.orders.fill, "Standing orders change through the panel")
+	await _press("auto/plan")
+	_check(app.orders.view.planning and app.hud.menu == "", "Return to map planning")
+	_key(KEY_ESCAPE)
+	await _drawn()
+	await _press("military")
+	await _press("build/barracks")
+	var at := Terrain.START[0] - Vector2(0, 245)
+	_click(app.camera.to_screen(at))
+	var barracks: Dictionary = g.player.buildings.back()
+	_check(barracks.kind == "barracks" and not barracks.ready, "Two-click construction")
+	g.update(14)
+	await _drawn()
+	_check(barracks.ready and app.hud.console.alerts.notes.size() > 0, "Completion reaches alerts")
+	_key(KEY_B)
+	_settle()
+	await _drawn()
+	_check(app.orders.view.sites == [barracks.id], "B selects the next producer")
+	await _press("train/rifle")
+	g.update(6)
+	await _drawn()
+	_key(KEY_G)
+	_key(KEY_3, true)
+	_key(KEY_T)
+	_key(KEY_3, false, true)
+	_check(app.orders.view.army.size() == 2, "Recall Vanguard and a trained squad")
+	_key(KEY_A)
+	_click(app.camera.to_screen(at + Vector2(300, 0)))
+	_check(g.player.units.all(func(u): return u.order.type == "guard"), "Mixed attack-move")
+	_key(KEY_X)
+	_key(KEY_SPACE)
+	await _drawn()
+	_check(g.phase == "combat" and not g.player.strike_ticks, "War declared")
+	_key(KEY_SPACE)
+	_click(app.camera.to_screen(at))
+	_check(g.player.strike_ticks > 0, "Airstrike used")
+	await _press("pause")
 	await _press("save")
 	await _press("slot/1")
 	var slot: Dictionary = app.cities.list_slots()[1]
-	_check(slot.valid and slot.mode == "Skirmish" and slot.phase == "combat", "Skirmish slot summary")
+	_check(slot.valid and slot.mode == "Skirmish" and slot.phase == "combat" and slot.time == g.time, "Saved time and phase")
 	await _press("pause")
 	await _press("title")
 	await _press("leave_ok")
 	await _press("continue")
+	_check(app.game is Game and app.game.phase == "combat" and app.game.tick == g.tick
+			and app.game.rival.commander != g.rival.commander, "Continue restores a separate commander")
 	g = app.game
-	_check(g.factions != null and g.phase == "combat" and g.factions.focus == "hq" and g.tank.moving, "Resume lost attack orders")
-	g.update(55)
+	await _press("pause")
+	await _press("load")
+	await _press("slot/1")
+	await _press("restore_ok")
+	_check(app.game != g and app.game.player.strike_ticks == g.player.strike_ticks, "Load restores spent airstrike")
+	g = app.game
+	# Put the final shot within one strike, then issue it through the field.
+	var enemy: Dictionary = g.find(g.rival.hq)
+	g.spawn(g.player, "scout", enemy.pos + Vector2(195, 0))
+	g.refresh(g.player, true)
+	g.player.strike_ticks = 0
+	Weapon.hit(g, enemy, enemy.hp - 50, g.player.hq)
+	await _press("rival")
+	_settle()
+	_key(KEY_SPACE)
+	_click(app.camera.to_screen(enemy.pos))
 	await _drawn()
-	_check(g.intel.visible(home) and not g.tank.moving, "Scouting did not reveal the objective")
-	_check(g.factions.rival.sites[0].hp < g.factions.rival.sites[0].max_hp, "Attack did not damage rival")
-	app.camera.focus(home)
-	for i in 40:
-		app.camera.advance(1.0/30, app.hud.size, Vector2.ZERO)
-	await _press("primary")
-	_click(app.camera.to_screen(home))
-	await _drawn()
-	_check(not g.strike_ready and g.factions.strike_ticks > 0, "Aimed strike not spent")
-	_check(app.hud.hit(command.get_center()) == "block" and _control("speed") == speed,
-			"Recharging strike still responds or moved the speed button")
-	_click(command.get_center())
-	await _drawn()
-	_check(not app.orders.view.targeting and not g.strike_ready, "Spent strike rearmed")
-	g.update(240)
-	await _drawn()
-	_check(app.hud.menu in ["won", "lost"], "Battle did not open the results screen")
+	_check(g.phase == "won" and app.hud.menu == "won", "Victory after the final airstrike")
 	await _press("new")
-	_check(app.game.factions != null and app.game.phase == "prep" and app.game.buildings[0].pos == chosen, "Restart lost start or mode")
-	_check(app.game.factions.rival.produced == 0 and app.game.hp == app.game.MAX_HP, "Restart carried over the old war")
+	_check(app.game.phase == "prep" and app.game.config.outpost, "Play again from results")
 	await _switch_to_waves("no_rush")
 	await _switch_to_waves("classic")
+	_key(KEY_N)
+	await _drawn()
+	await _press("skirmish")
+	await _press("outpost")
+	_check(app.game is Game and app.hud.console != null, "Back to Skirmish")
+	var legacy := "res://tests/fixtures/skirmish-010/war.iv"
+	_check(DirAccess.copy_absolute(legacy, app.cities._file(4)) == OK, "Copy legacy slot")
+	await _press("pause")
+	await _press("load")
+	await _press("slot/4")
+	await _press("restore_ok")
+	_check(app.game is Game and app.game.phase == "combat" and Terrain.current.id == "twin-lakes"
+			and app.game.rival.commander != null, "0.10 save becomes a playable war")
+	var home: Dictionary = app.game.find(app.game.player.hq)
+	Weapon.hit(app.game, home, home.hp, app.game.rival.hq)
+	Weapon.resolve(app.game)
+	await _drawn()
+	_check(app.hud.menu == "lost", "Defeat results")
+	await _press("leave_ok")
+	_check(app.hud.at_title, "Leave results for title")
 	app.free()
 	print("Skirmish client: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)

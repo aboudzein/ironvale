@@ -123,6 +123,7 @@ var _tolls := {}
 
 
 func _init(hud) -> void:
+	Rulebook.reset()
 	h = hud
 
 

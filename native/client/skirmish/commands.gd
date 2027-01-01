@@ -325,8 +325,8 @@ func choose(kind: String) -> void:
 
 
 func _automatic(key: String) -> void:
-	if key not in ["auto/plan", "auto/rally"] or not side.orders.has_method("plan"):
-		_report(side.orders.change("auto/fill" if key == "auto/bunkers" else key))
+	if key not in ["auto/plan", "auto/rally"]:
+		_report(side.orders.change(key))
 		return
 	var leaving: bool = view.planning and key == "auto/plan"
 	var kind: String = view.placing
@@ -485,7 +485,7 @@ func action(key: String, console) -> bool:
 	_prune()
 	if console.act(key):
 		return true
-	var arg := key.get_slice("/", 1)
+	var arg := key.get_slice("/", 1) if "/" in key else ""
 	match key.get_slice("/", 0):
 		"auto": _automatic(key)
 		"build": choose(arg)

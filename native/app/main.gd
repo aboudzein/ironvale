@@ -4,7 +4,11 @@ const CityStore = preload("res://app/city_store.gd")
 const Extensions = preload("res://kernel/extensions.gd")
 const Maps = preload("res://kernel/maps.gd")
 const Modules = preload("res://kernel/modules.gd")
-const Sides = preload("res://game/factions/sides.gd")
+const Skirmish = preload("res://game/skirmish/skirmish.gd")
+const Commander = preload("res://game/skirmish/commander/commander.gd")
+const Buildings = preload("res://game/catalogs/structures.gd")
+const Commands = preload("res://client/skirmish/commands.gd")
+const Field = preload("res://client/skirmish/field.gd")
 const Mission = preload("res://game/mission.gd")
 const Terrain = preload("res://game/terrain.gd")
 const Battlefield = preload("res://client/world/battlefield.gd")
@@ -23,9 +27,10 @@ var modules := Modules.new()
 var hud := Hud.new()
 var controls := Controls.new()
 var camera: Camera
-var orders: Orders
-var game: Mission
-var world: Battlefield
+var orders
+var game
+var world
+var _warming := false
 var _pages: Array[String] = []
 
 
@@ -52,37 +57,45 @@ func _main_menu() -> void:
 
 
 func _start(site := Mission.IDLE, no_rush := true, skirmish := false) -> void:
-	var next := Mission.new(extensions.structures(), site, no_rush, skirmish)
+	var next
+	if skirmish:
+		var previous := Buildings.use_packs(extensions.structures())
+		next = Skirmish.new({"seed": hud.survey.seed, "rival_size": hud.survey.rival_size}, site)
+		if next.deployment_error != "":
+			Buildings.use_packs(previous)
+	else:
+		next = Mission.new(extensions.structures(), site, no_rush)
 	if next.deployment_error != "":
 		hud.survey.message = next.deployment_error
 		return
 	_activate(next)
 
 
-func _activate(next: Mission) -> void:
+func _activate(next) -> void:
 	if world:
 		world.free()
 	_live_map = Terrain.current
 	game = next
 	camera = Camera.new()
-	camera.headquarters = game.buildings[0].pos
+	_warming = game is Skirmish
+	camera.headquarters = game.find(game.player.hq).pos if game is Skirmish else game.buildings[0].pos
 	camera.center = camera.headquarters
 	camera.advance(0, get_viewport().get_visible_rect().size, Vector2.ZERO)
-	orders = Orders.new(game, camera)
+	orders = Commands.new(game, camera) if game is Skirmish else Orders.new(game, camera)
 	orders.message.connect(_notify)
-	world = Battlefield.new()
+	world = Field.new() if game is Skirmish else Battlefield.new()
 	add_child(world)
 	move_child(world, 0)
 	world.setup(game, camera)
-	orders.model_for_pick = world.model_for_pick
+	if game is Mission:
+		orders.model_for_pick = world.model_for_pick
 	hud.size = camera.size
 	hud.setup(game, orders, camera, extensions)
 	hud.at_title = false
 	hud.save_error = ""
 	controls.reset()
 	_pages.clear()
-	var mode := "skirmish" if game.factions else ("no_rush" if game.no_rush else "classic")
-	modules.dispatch("start", {"mode": mode, "wave": game.wave})
+	modules.dispatch("start", {"mode": game.mode, "wave": 1 if game is Skirmish else game.wave})
 
 
 func _exit_tree() -> void:
@@ -135,18 +148,22 @@ func _process(dt: float) -> void:
 		world.backdrop()
 		hud.queue_redraw()
 		return
+	if _warming:
+		_warming = world.warm()
 	var active := hud.menu.is_empty()
 	var elapsed := minf(dt, 0.1) if active else 0.0
-	camera.advance(elapsed, size, controls.direction(hud.pointer, camera) if active else Vector2.ZERO)
+	camera.advance(elapsed, size, controls.direction(hud.pointer, camera, game is Skirmish) if active else Vector2.ZERO)
 	hud.order_time = maxf(0, hud.order_time - elapsed)
 	hud.alert_time = maxf(0, hud.alert_time - elapsed)
 	var field := active and hud.hit(hud.pointer).is_empty()
-	var sim_dt := elapsed * (hud.speed if game.phase == "combat" or game.no_rush else 1)
+	var sim_dt := elapsed * (hud.speed if game is Skirmish or game.phase == "combat" or game.no_rush else 1)
 	if active:
 		game.update(sim_dt)
 	orders.track(camera.to_world(hud.pointer) if field else Mission.IDLE)
-	var events := game.events.duplicate()
+	var events: Array = game.events.duplicate()
 	game.events.clear()
+	if hud.console:
+		hud.console.hear(events)
 	if not events.is_empty():
 		_report(events)
 		modules.dispatch("combat", {"events": events})
@@ -157,19 +174,16 @@ func _process(dt: float) -> void:
 
 func _report(events: Array) -> void:
 	for event in events:
+		if event.get("side") == "rival" and event.type != "war":
+			continue
 		match event.type:
 			"rally_blocked": _notify("Rally blocked    •    " + event.text, true)
 			"automatic": hud.record_order(event.text)
-			"blocked": _notify("Factory exit blocked    •    Move vehicles away from the doors", true)
+			"blocked": _notify("Exit blocked    •    Clear the doorway" if game is Skirmish else "Factory exit blocked    •    Move vehicles away from the doors", true)
 			"capture": _notify("Lookout secured    •    Permanent radar coverage")
 			"pickup": _notify("Supply cache recovered    +%d credits" % event.amount)
 			"breach": _notify("Headquarters hit    −%d HP" % event.amount, true)
-			"war": _notify("War declared    •    Destroy the %s HQ" % Sides.NAMES[Sides.RIVAL])
-			"rival_destroyed":
-				if event.kind == "factory":
-					_notify("Rival factory destroyed    •    Production and HQ repairs stopped")
-				elif event.kind == "refinery":
-					_notify("Rival refinery destroyed    •    Income cut off")
+			"war": _notify("War declared    •    Destroy the %s HQ" % game.rival.name)
 			"clear":
 				orders.cancel()
 				if game.no_rush:
@@ -191,7 +205,10 @@ func _open(page: String) -> void:
 		_refresh_slots()
 	if page == "survey":
 		maps.discover()
-		hud.survey.skirmish = hud.at_title or game.factions != null
+		hud.survey.seed = randi()
+		hud.survey.skirmish = hud.at_title or game is Skirmish
+		if game is Skirmish:
+			hud.survey.change_size(game.config.rival_size)
 		hud.survey.no_rush = hud.survey.skirmish or game.no_rush
 		_preview_map(_live_map)
 	if page == "extensions":
@@ -238,9 +255,17 @@ func action(key: String) -> void:
 	if key == "" or key == "block":
 		return
 	modules.dispatch("cue", {"name": "select"})
+	if key.begins_with("rival_size/") and hud.menu == "survey":
+		hud.survey.change_size(key.get_slice("/", 1))
+		return
+	if hud.console and hud.menu in ["", "directives"]:
+		if key in ["auto/plan", "auto/rally"] and hud.menu == "directives":
+			_resume_play()
+		if orders.action(key, hud.console):
+			return
 	match key:
 		"directives":
-			if game.no_rush and hud.menu == "":
+			if (hud.console or game.no_rush) and hud.menu == "":
 				if orders.view.planning or orders.view.rallying:
 					orders.cancel()
 				_open("directives")
@@ -271,8 +296,12 @@ func action(key: String) -> void:
 			if not _pages.is_empty():
 				hud.menu = _pages.pop_back()
 		"new":
-			var site: Vector2 = game.buildings[0].pos if game.factions and not game.factions.outpost_start else Mission.IDLE
-			_start(site, game.no_rush, game.factions != null)
+			if game is Skirmish:
+				hud.survey.seed = randi()
+				hud.survey.change_size(game.config.rival_size)
+				_start(Mission.IDLE if game.config.outpost else camera.headquarters, true, true)
+			else:
+				_start(Mission.IDLE, game.no_rush)
 		"save", "load": _open(key)
 		"continue":
 			_open("load")
@@ -298,9 +327,6 @@ func action(key: String) -> void:
 			hud.muted = not hud.muted
 			modules.dispatch("mute", {"muted": hud.muted})
 		"home": camera.home()
-		"rival":
-			if game.factions:
-				camera.focus(game.factions.rival.sites[0].pos)
 		"in", "out": camera.zoom_by(1.22 if key == "in" else 1 / 1.22, camera.anchor())
 		"prev", "next":
 			hud.switch_page(hud.page + (1 if key == "next" else -1))
@@ -328,7 +354,7 @@ func action(key: String) -> void:
 			if key.begins_with("slot/") and hud.menu in ["save", "load"]:
 				_choose_slot(key.trim_prefix("slot/").to_int())
 			elif key.begins_with("auto/") and hud.menu == "directives" and game.no_rush:
-				var issue := game.directives.change(key)
+				var issue: String = game.directives.change(key)
 				if not issue.is_empty():
 					_notify(issue, true)
 			elif key.begins_with("train/"):
@@ -374,7 +400,7 @@ func _choose_slot(index: int) -> void:
 
 
 func _progress() -> String:
-	if game.factions:
+	if game is Skirmish:
 		return "Skirmish · Ceasefire" if game.phase == "prep" else "Skirmish · At war"
 	return "Wave %02d" % game.wave
 
@@ -387,8 +413,12 @@ func _save_game() -> void:
 		_slot_error()
 
 
+func _commander(_match, _side) -> Commander:
+	return Commander.new()
+
+
 func _load_game() -> void:
-	var restored := cities.resume(extensions.structures(), maps, hud.chosen_slot)
+	var restored := cities.resume_match(extensions.structures(), maps, hud.chosen_slot, _commander)
 	if restored:
 		_activate(restored)
 		_notify("Game loaded    •    Slot %d    •    %s" % [hud.chosen_slot + 1, _progress()])

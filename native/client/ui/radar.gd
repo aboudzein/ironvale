@@ -158,7 +158,8 @@ static func _flag(h, p: Vector2, tint: Color) -> void:
 
 
 static func markers(h) -> void:
-	h.marker_positions.clear()
+	if not h.console:
+		h.marker_positions.clear()
 	if h.menu != "":
 		return
 	var providers: Array = h.get_tree().get_nodes_in_group("ironvale_markers")
@@ -168,12 +169,24 @@ static func markers(h) -> void:
 	var bounds := field.grow(-43)
 	var mid := bounds.get_center()
 	var hostiles := PackedVector2Array()
-	for enemy in h.game.enemies:
-		if h.game.intel.visible(enemy.pos):
-			hostiles.append(enemy.pos)
+	var hq: Vector2
+	var tank: Vector2
+	if h.console:
+		var side = h.game.player
+		hq = h.game.find(side.hq).get("pos", h.camera.headquarters)
+		tank = h.game.find(side.vanguard).get("pos", hq)
+		for enemy in h.game.rival.units:
+			if not enemy.inside and side.sees(enemy.pos):
+				hostiles.append(enemy.pos)
+	else:
+		hq = h.game.buildings[0].pos
+		tank = h.game.tank.pos
+		for enemy in h.game.enemies:
+			if h.game.intel.visible(enemy.pos):
+				hostiles.append(enemy.pos)
 	var targets := []
 	for provider in providers:
-		var state := {"hq": h.game.buildings[0].pos, "tank": h.game.tank.pos, "hostiles": hostiles.duplicate()}
+		var state := {"hq": hq, "tank": tank, "hostiles": hostiles.duplicate()}
 		targets.append_array(provider.map_markers(state))
 	var occupied := PackedVector2Array()
 	for i in targets.size():
@@ -193,6 +206,8 @@ static func markers(h) -> void:
 		occupied.append(at)
 		var key := "jump/%d" % i
 		var r := Rect2(at - Vector2(22,20), Vector2(44,40))
+		if h.console and h.hit(at) != "":
+			continue
 		var col: Color = marker.get("color", h.CYAN)
 		h.box(r, h.INK.lerp(col, 0.27), col, 4, 4)
 		h.draw_set_transform(at, d.angle())

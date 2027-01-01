@@ -13,6 +13,8 @@ extends Node3D
 ##   crowd.gd    people at work between the buildings
 ##   grounds.gd  concrete, roads and equipment that join a base
 ##   marks.gd    selection, health, orders and the building ghost's labels
+const Buildings = preload("res://game/catalogs/structures.gd")
+const Library = preload("res://client/models/library.gd")
 const Camera = preload("res://client/input/camera.gd")
 const Cargo = preload("res://client/world/cargo.gd")
 const Daylight = preload("res://client/world/daylight.gd")
@@ -57,6 +59,11 @@ var _survey_revision := -1
 
 func setup(game, camera: Camera) -> void:
 	_game = game
+	Library.sprites.clear()
+	for id in Buildings.ids():
+		var rule := Buildings.spec(id)
+		if rule.has("sprite"):
+			Library.sprites[id] = rule.sprite
 	_camera = camera
 	_stamp = game.time
 	clock = game.time
@@ -101,8 +108,7 @@ func model_for_pick(id: Variant) -> Node3D:
 	return model if model else ranks.model_for_pick(id)
 
 
-## Prepare the next model a match can need. Returns false when all are ready. The
-## field also does this by itself while the game is paused.
+## Prepare the next model a match can need. Returns false when all are ready.
 func warm() -> bool:
 	return estate.warm()
 
@@ -162,8 +168,6 @@ func present(view: Dictionary, events: Array, dt: float) -> void:
 	crowd.present(estate, clock)
 	_land()
 	_ghost.present(view)
-	if dt == 0.0 and Engine.get_process_frames() % 4 == 0:
-		estate.warm()
 	shroud.present(_game.intel, _camera)
 	marks.present(view, events, clock)
 
