@@ -99,6 +99,9 @@ func _rollout() -> void:
 		factory.level = 3
 		s.credits = 750
 		_check(s.train(factory.id, "siege") == "", "Pay for the last siege vehicle")
+		factory.progress[0] = 1.0
+		_check(Industry.arriving(s, 20) == 0, "A completed vehicle stuck at the door cannot join the column")
+		factory.progress[0] = 0.0
 		var strength: int = ai.state.need
 		for i in strength - 1:
 			g.spawn(s, "siege", ai.state.plan.apron)

@@ -268,7 +268,7 @@ static func arriving(s, seconds: int) -> int:
 		if not b.working or b.spell.has("lock") or "siege" not in b.queue:
 			continue
 		for i in mini(b.queue.size(), b.progress.size()):
-			if b.queue[i] == "siege" and (1.0 - b.progress[i]) * Units.seconds("siege") <= seconds:
+			if b.queue[i] == "siege" and b.progress[i] < 1.0 and (1.0 - b.progress[i]) * Units.seconds("siege") <= seconds:
 				guns += 1
 	return guns
 
