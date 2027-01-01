@@ -98,6 +98,7 @@ func _run() -> void:
 	await _intruder_left()
 	await _lost_reading()
 	await _signals_on_radar()
+	await _fuel()
 	await _hidden_pursuit()
 	await _flight_keys()
 	await _lost_strike()
@@ -1486,3 +1487,24 @@ func _hidden_pursuit() -> void:
 	g.remove(tank)
 	await _frames(15)
 	_check(hud.console.stack.get_node("panel").texts == before, "A hidden loss changed the pursuit panel")
+
+
+func _fuel() -> void:
+	var stage := Stage.new("highland-reach")
+	stage.put("player", "hq", -900, 0)
+	stage.put("rival", "hq", 4200, 0)
+	var jet := stage.craft("player", "jet", 0, 0, {"flight": "circling", "left": 600})
+	var drone := stage.craft("player", "drone", 500, 0, {"flight": "circling", "left": 1200})
+	stage.open(true)
+	await _open(stage.game)
+	var c = hud.console
+	var alarms = c.alerts
+	_check(c.place_of("alert") == jet.pos, "The first aircraft runs out in ten seconds")
+	alarms._beat = 0
+	jet.hp = 0
+	stage.game.remove(jet)
+	await _frame()
+	_check(c.place_of("alert") == drone.pos and alarms.notes[0].id == drone.id, "The fuel alarm still goes to a lost jet")
+	drone.left = 0
+	await _frame()
+	_check(alarms.notes.is_empty(), "Stop the clock when a pad becomes free")

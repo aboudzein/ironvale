@@ -48,13 +48,14 @@ func tick(c) -> void:
 		if note.kind == "traced":
 			return not c.game.find(note.id).is_empty()
 		if note.kind == "fuel":
-			return _circling(c).size() > 0
+			return _stranded(c, note)
 		return note.kind == "lost" or not note.id or c.game.find(note.id).get("owner") == c.side.id)
 	_beat = (_beat + 1) % BEAT
 	if _beat == 0 or _rows.is_empty() or notes.any(func(note):
 			return note.kind == "breach" and c.game.find(note.id).get("breaches", []).size() != note.count):
 		_watch(c)
-		_stranded(c)
+		if not notes.any(func(note): return note.kind == "fuel"):
+			_stranded(c)
 	var now := Time.get_ticks_msec()
 	if c.h.menu == "" and _last > 0:
 		advance(minf((now - _last) / 1000.0, 0.1))
@@ -87,25 +88,25 @@ func _watch(c) -> void:
 	_guard = [c.hackers().any(func(each): return each.op == "defend"), c.defenseless()] if notes.any(func(note): return note.kind == "breach") else []
 
 
-## Aircraft that circle without a pad, the one with the least time first.
-static func _circling(c) -> Array:
-	var list: Array = c.army.filter(func(u): return u.get("left", 0) > 0 and u.hp > 0)
-	list.sort_custom(func(a, b): return a.left < b.left if a.left != b.left else a.id < b.id)
-	return list
-
-
-## One row for all of them, because they wait for the same thing.
-func _stranded(c) -> void:
-	var list := _circling(c)
-	if list.is_empty():
-		return
-	var first: Dictionary = list[0]
-	if not notes.any(func(note): return note.kind == "fuel"):
-		_add(c, {"type": "alert", "kind": "fuel", "id": first.id, "pos": first.pos})
-	for note: Dictionary in notes:
-		if note.kind == "fuel":
-			note.merge({"id": first.id, "pos": first.pos, "count": list.size()}, true)
-			note.text = _wording(c, note)
+## One row for all of them. Follow the shortest clock on the very frame a
+## plane falls or finds a pad, even before the next count of the army.
+func _stranded(c, note := {}) -> bool:
+	var first := {}
+	var count := 0
+	for u: Dictionary in c.game.units:
+		if u.get("left", 0) <= 0 or u.hp <= 0 or u.owner != c.side.id:
+			continue
+		count += 1
+		if not first or u.left < first.left or u.left == first.left and u.id < first.id:
+			first = u
+	if not first:
+		return false
+	if not note:
+		_add(c, {"type": "alert", "kind": "fuel", "id": first.id, "pos": first.pos, "count": count})
+		return true
+	note.merge({"id": first.id, "pos": first.pos, "count": count}, true)
+	note.text = _wording(c, note)
+	return true
 
 
 ## Hand out the places from the top, as far as the tray below leaves room.
@@ -179,13 +180,12 @@ func hear(c, events: Array) -> void:
 			event = event.merged({"signs": found.get(id, [])})
 		if event.kind == "breach" and c.game.find(id).get("breaches", []).is_empty():
 			continue
-		if event.kind == "fuel" and c.game.find(id).get("left", 0) <= 0:
+		if event.kind == "fuel":
+			_stranded(c)
 			continue
 		_add(c, event)
 		if event.kind == "breach":
 			_watch(c)
-		elif event.kind == "fuel":
-			_stranded(c)
 
 
 func _add(c, event: Dictionary) -> void:
