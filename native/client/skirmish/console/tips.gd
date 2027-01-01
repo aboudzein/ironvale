@@ -28,8 +28,8 @@ const ORDERS := {
 	"mark": "Pick scouted enemy buildings. With automation on, spare jets bomb them in pairs. Click a marked one to remove it.",
 }
 const SIGHTS := {
-	"ground": "Aims at the ground only", "air": "Aims at aircraft only", "ground air": "Aims at the ground first, then at aircraft",
-	"air ground": "Aims at aircraft first, then at the ground", "hull": "Aims at ships and rigs only",
+	"ground": "Hits {land}, but no aircraft", "air": "Hits aircraft only", "ground air": "Hits {land} first, then aircraft",
+	"air ground": "Hits aircraft first, then {land}", "hull": "Hits ships and rigs only",
 }
 const LINES := {
 	"economy": "Ledger with income, trucks, power by group, crew and losses",
@@ -78,7 +78,7 @@ static func draw(c) -> void:
 			var why: String = c.defenseless()
 			_line(h, why if why != "" else "Break-ins take twice as long, and intruders are found twice as fast", true, BESIDE)
 		"incoming": _line(h, "Go to where they will strike", true)
-		"aims": _line(h, SIGHTS.get(" ".join(Rulebook.aims(parts[1])), ""))
+		"aims": _line(h, SIGHTS.get(" ".join(Rulebook.aims(parts[1])), "").format({"land": "land and sea" if Rulebook.coastal() else "the ground"}))
 		"pad": _pad(c, parts[1].to_int())
 		"berth": _berth(c, parts[1].to_int())
 		"auto": _line(h, "With automation on, spare jets bomb marked buildings in pairs")
@@ -252,7 +252,7 @@ static func _unit(c, kind: String) -> void:
 	]
 	_aims(h, kind, blocks)
 	if spec.has("hold"):
-		blocks.append(["row", [["CARRIES", "%d GROUND UNITS" % spec.hold, h.CYAN]]])
+		blocks.append(["row", [["CARRIES", "%d LAND UNITS" % spec.hold, h.CYAN]]])
 	if spec.get("hack_reach", 0) > 0:
 		blocks.append(["row", [["HACKS WITHIN", str(roundi(spec.hack_reach)), h.CYAN]]])
 	var trouble := ""
@@ -289,7 +289,7 @@ static func _berth(c, id: int) -> void:
 
 static func _aims(h, kind: String, blocks: Array) -> void:
 	if not Rulebook.aims(kind).is_empty():
-		blocks.append(["row", [["AIMS AT", Rulebook.sights(kind), Cards.SKY if Rulebook.reaches_up(kind) else h.WHITE]]])
+		blocks.append(["row", [["HITS", Rulebook.sights(kind), Cards.SKY if Rulebook.reaches_up(kind) else h.WHITE]]])
 
 
 ## Whoever owns a pad, on it or away.
@@ -421,6 +421,9 @@ static func _upgrade(c) -> void:
 	if b.level >= Rulebook.LEVELS:
 		_line(h, "This building has every upgrade")
 		return
+	if c.missing(b.kind):
+		_line(h, "The next level needs %s. Build that first." % Hacks.article(Rulebook.name(c.missing(b.kind)[0])))
+		return
 	var rules := Rulebook.spec(b.kind)
 	var price: int = Rulebook.structures.price(b.kind, b.level+1)
 	var demand: int = Rulebook.structures.stats(b.kind, b.level+1).power - b.stats.power
@@ -449,7 +452,10 @@ static func _refit(c) -> void:
 
 static func _sell(c) -> void:
 	var b: Dictionary = c.building()
-	if not b.is_empty():
+	var kept := Selection.unsellable(c, b) if not b.is_empty() else ""
+	if kept != "":
+		_line(c.h, "It can’t be sold now. %s." % kept)
+	elif not b.is_empty():
 		_line(c.h, "Sell it and get %s credits back. Damage lowers the price." % Sidebar.grouped(Selection.refund(b)))
 
 
@@ -517,7 +523,7 @@ static func _strike(c) -> void:
 	var rows := [["READY", str(jets.ready), h.GREEN if jets.ready >= 2 else h.RED], ["JETS", str(jets.jets), h.WHITE]]
 	if jets.ready < 2 and jets.wait > 0:
 		rows.append(["TWO ARMED IN", Rulebook.seconds(jets.wait), h.GOLD])
-	var blocks := [["row", rows], ["text", "Two armed jets take off from their pads, drop twelve bombs on ground in sight and fly home. Whoever shoots them down stops the strike."]]
+	var blocks := [["row", rows], ["text", "Two armed jets take off from their pads, drop twelve bombs on a place in sight and fly home. Whoever shoots them down stops the strike."]]
 	if c.game.phase == "combat" and c.side.strike_ready() != "":
 		blocks.append(["note", "%s. This takes you to %s." % ["Airfield offline" if jets.grounded else ("Jets need repairs" if jets.hurt else c.side.strike_ready()), "the Airfield" if Wing.based(c) else "its card"], h.GOLD])
 	card(h, "AIRSTRIKE    /    SPACE", blocks)

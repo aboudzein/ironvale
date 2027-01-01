@@ -9,7 +9,7 @@ static func face(c) -> Array:
 	var side = c.side
 	var keep: Dictionary = c.game.find(side.hq)
 	return [side.credits, side.per_minute, side.alloy, side.crew_used, side.crew_total, side.builders_used, side.builders_total,
-		side.demand, side.supply, side.dark.size(), keep.get("hp", 0), keep.get("max_hp", 0)]
+		side.demand, side.supply, side.dark.size(), keep.get("hp", 0), keep.get("max_hp", 0), c.game.phase == "lost"]
 
 
 static func draw(c, r: Rect2) -> void:
@@ -83,8 +83,11 @@ static func _people(c, r: Rect2) -> void:
 	var tint: Color = h.GREEN if ratio > 0.5 else (h.GOLD if ratio > 0.25 else h.RED)
 	h.shield(Vector2(x+12, y), 6.6, tint)
 	Sidebar.caption(h, "HQ", x+24, y, h.MUTED, -1, Sidebar.LEFT, 12)
-	h.meter(Rect2(x+42, y-2, 46, 4), ratio, tint)
-	Sidebar.figure(h, "%d%%" % ceili(ratio * 100), right, y, 15, h.WHITE if ratio > 0.25 else h.RED, 30)
+	if c.game.phase == "lost":
+		h.label("FALLEN", x, y, 14, h.RED, right - x, Sidebar.RIGHT)
+	else:
+		h.meter(Rect2(x+42, y-2, 46, 4), ratio, tint)
+		Sidebar.figure(h, "%d%%" % ceili(ratio * 100), right, y, 15, h.WHITE if ratio > 0.25 else h.RED, 30)
 	c.zone(Rect2(x, r.position.y + step*2, r.size.x, step), "base")
 
 

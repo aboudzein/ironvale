@@ -8,11 +8,12 @@ const Cards = preload("res://client/skirmish/console/cards.gd")
 const Keys = preload("res://client/skirmish/console/keys.gd")
 const Hacks = preload("res://client/skirmish/console/hacks.gd")
 const Wing = preload("res://client/skirmish/console/wing.gd")
+const Refit = preload("res://game/skirmish/refit.gd")
 const Fleet = preload("res://client/skirmish/console/fleet.gd")
 ## What a unit can do, as its rules file names it, and the order that asks for it.
 const SPECIAL := {"garrison": "enter", "mend": "mend", "capture": "capture"}
 const WORDS := {"hold": "HOLD", "guard": "GUARD", "enter": "ENTER", "mend": "MEND", "capture": "CAPTURE",
-	"patrol": "PATROL", "land": "LAND", "mark": "MARK", "unload": "UNLOAD"}
+	"patrol": "PATROL", "land": "LAND", "mark": "MARK", "unload": "UNLOAD", "refit": "REFIT"}
 ## A single row of orders gets too narrow to read with more than these.
 const ROW := 5
 
@@ -26,15 +27,19 @@ static func draw(c, r: Rect2) -> void:
 
 
 ## The orders that somebody in the group can carry out. Landing is how an aircraft
-## holds, so aircraft by themselves have one button for both. Ships patrol as well.
+## holds, so aircraft by themselves have one button for both. Nobody guards or patrols
+## without a weapon, except a drone, whose eyes are its weapon.
 static func orders(units: Array) -> Array:
 	var kinds := []
 	for u: Dictionary in units:
 		if u.kind not in kinds:
 			kinds.append(u.kind)
 	var wing := kinds.filter(func(kind): return Rulebook.units.spec(kind).get("layer") == "air")
-	var keys := ["guard"] if wing.size() == kinds.size() else ["hold", "guard"]
-	if kinds.any(func(kind): return Rulebook.units.spec(kind).get("layer", "ground") != "ground"):
+	var keys := [] if wing.size() == kinds.size() else ["hold"]
+	var watchful := kinds.filter(func(kind): return Rulebook.units.spec(kind).damage > 0 or kind in wing)
+	if not watchful.is_empty():
+		keys.append("guard")
+	if watchful.any(func(kind): return Rulebook.units.spec(kind).get("layer", "ground") != "ground"):
 		keys.append("patrol")
 	if not wing.is_empty():
 		keys.append("land")
@@ -124,7 +129,7 @@ static func _one(c, r: Rect2, u: Dictionary) -> void:
 	var h = c.h
 	var m: Dictionary = Bezel.measure(r)
 	var wing := Wing.flies(u)
-	Bezel.heading(c, r, Rulebook.name(u.kind).to_upper(), h.CYAN, "" if wing else "MK %d" % u.level, h.CYAN, true, true, u.kind)
+	Bezel.heading(c, r, Rulebook.name(u.kind).to_upper(), h.CYAN, "MK %d" % u.level if refits(u) or Rulebook.units.spec(u.kind).price <= 0 else "", h.CYAN, true, true, u.kind)
 	var x := r.position.x + 8
 	var w := r.size.x - 16
 	var rows: float = m.row if m.short else m.row * 2 + m.gap
@@ -183,14 +188,18 @@ static func _one(c, r: Rect2, u: Dictionary) -> void:
 		else:
 			_refit(c, row, u)
 		row.position.y += m.row + m.gap
-	_orders(c, row, orders([u]))
+	# A low panel has no row of its own for a refit, so it stands with the orders.
+	_orders(c, row, orders([u]) + (["refit"] if m.short and not quote(c, u).is_empty() and not u.refitting else []))
 
 
 static func _traits(c, r: Rect2, u: Dictionary) -> void:
 	var h = c.h
 	var spec: Dictionary = Rulebook.units.spec(u.kind)
 	var now: Dictionary = Rulebook.unit_stats(c.side, u.kind, u.level)
-	var facts := [["DMG", now.damage], ["RNG", roundi(now.range)], ["SPD", roundi(now.speed)], ["REACH", roundi(spec.get("hack_reach", 0))]].filter(func(fact): return fact[1] > 0)
+	var facts := [["DMG", now.damage], ["RNG", roundi(now.range)], ["SPD", roundi(now.speed)], ["REACH", roundi(spec.get("hack_reach", 0))], ["SONAR", roundi(spec.get("sonar", 0))]].filter(func(fact): return fact[1] > 0)
+	# A low panel has no other place for it, and who hunts submarines is fast anyway.
+	if facts.size() > 3:
+		facts.remove_at(2)
 	var w := r.size.x / maxi(1, facts.size())
 	for i in facts.size():
 		var x := r.position.x + i * w
@@ -204,7 +213,7 @@ static func _traits(c, r: Rect2, u: Dictionary) -> void:
 static func _gains(c, r: Rect2, u: Dictionary, keys := ["damage", "range", "speed"]) -> void:
 	var h = c.h
 	var now: Dictionary = Rulebook.unit_stats(c.side, u.kind, u.level)
-	var next: Dictionary = Rulebook.unit_stats(c.side, u.kind, u.level+1) if u.level < Rulebook.LEVELS and now.price > 0 and not Wing.flies(u) else now
+	var next: Dictionary = Rulebook.unit_stats(c.side, u.kind, u.level+1) if u.level < Rulebook.LEVELS and refits(u) else now
 	var y := r.get_center().y
 	for key in keys:
 		if now[key] <= 0:
@@ -223,7 +232,12 @@ static func _gains(c, r: Rect2, u: Dictionary, keys := ["damage", "range", "spee
 
 ## The side may quote a refit. Until it does the button carries no price.
 static func quote(c, u: Dictionary) -> Dictionary:
-	return c.side.refit_cost(u.id) if c.side.has_method("refit_cost") else {}
+	return c.side.refit_cost(u.id)
+
+
+## Whether the rules know better marks of this unit at all. Only vehicles have them.
+static func refits(u: Dictionary) -> bool:
+	return not Refit.cost(u.merged({"level": 1}, true)).is_empty()
 
 
 static func _refit(c, r: Rect2, u: Dictionary) -> void:
@@ -238,6 +252,15 @@ static func _refit(c, r: Rect2, u: Dictionary) -> void:
 	if spec.price <= 0:
 		h.well(r)
 		h.label("Upgrade the %s for a stronger gun" % Rulebook.name(spec.from), r.position.x, r.get_center().y-0.5, 12, h.MUTED, r.size.x, Sidebar.CENTER, h.BODY)
+		return
+	if not refits(u):
+		# The room belongs to what it is good for.
+		h.well(r)
+		var text := Fleet.strength(u, spec)
+		if Sidebar.span(text, 13, h.BODY) > r.size.x - 12 and " and " in text:
+			# The first half is a sentence too, and the orders below say the rest.
+			text = text.get_slice(" and ", 0)
+		h.label(Sidebar.cut(text, r.size.x-12, 13, h.BODY), r.position.x, r.get_center().y-0.5, 13, Cards.SKY if Fleet.sails(u) else h.MUTED, r.size.x, Sidebar.CENTER, h.BODY)
 		return
 	if u.level >= Rulebook.LEVELS:
 		h.well(r)

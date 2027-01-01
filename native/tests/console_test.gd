@@ -143,12 +143,14 @@ func _run() -> void:
 	await _old_alerts()
 	await _producers()
 	await _crew_lines()
+	await _endings()
 	_table()
 	await _new_game()
 	await _real_match()
 	await _real_signals()
 	await _real_air()
 	await _real_sea()
+	await _promises()
 	await _wave_modes()
 	hud.free()
 	Rulebook.structures = Rulebook.Buildings
@@ -844,7 +846,7 @@ func _wing() -> void:
 	await _drawn()
 	_check(_says("NOTHING TAKES OFF") and not _says("PADS FREE"), "A dark Airfield says so first")
 	# Who can aim up, in words everywhere and as a mark on the cards.
-	for pair in [["skyguard", "AIR"], ["cannon", "GROUND"], ["gatling", "GROUND + AIR"]]:
+	for pair in [["skyguard", "HITS AIR"], ["cannon", "HITS GROUND"], ["gatling", "HITS GROUND + AIR"]]:
 		hud.view.sites = [g.of(pair[0]).id]
 		await _drawn()
 		_check(hud.texts.any(func(item): return item[0] == pair[1]), "%s should say that it aims at %s" % [pair[0], pair[1]])
@@ -1283,11 +1285,11 @@ func _ships() -> void:
 	_check(_says("FOUND") and not _says("SEEN FOR"), "While they hear it no clock helps")
 	var frigate: Dictionary = _own(g, "frigate")[0]
 	await show.call(frigate)
-	_check(_says("IN REACH") and _says("NOTHING"), "A Frigate without a target says so")
+	_check(_says("TARGET") and _says("NONE IN REACH"), "A Frigate without a target says so")
 	var target: Dictionary = g.build(g.rival, "coastal", 2, frigate.pos + Vector2(200, 0))
 	g.scouted[target.id] = target.duplicate(true)
 	await show.call(frigate)
-	_check(_says("IN REACH") and _says("COASTAL BATTERY"), "A Frigate names what it can hit")
+	_check(_says("TARGET") and _says("COASTAL BATTERY"), "A Frigate names what it can hit")
 	var craft := _own(g, "lander")
 	await show.call(craft[0])
 	_check("unload" in _keys() and _says("UNLOAD"), "A craft with units on board can unload")
@@ -1302,12 +1304,37 @@ func _ships() -> void:
 	craft[0].aboard.append(g.of("rifle").id)
 	hud.view.army = [g.of("tank").id, craft[0].id]
 	await _drawn()
-	_check("unload" in _keys() and "hold" in _keys() and "patrol" in _keys(), "Tanks and craft together keep their orders")
+	_check("unload" in _keys() and "hold" in _keys() and "guard" in _keys() and "patrol" not in _keys(), "Tanks and craft together keep the orders that make sense")
 	_check(hud.texts.filter(func(item): return item[0] == "J").is_empty(), "With tanks in hand J means boarding")
 	hud.pointer = _region("unload").get_center()
 	await _drawn()
 	_check(_says("Put everyone ashore") and not _says("UNLOAD    /    J"), "The mixed selection hint must not promise J will unload")
 	hud.pointer = Vector2(-1, -1)
+	# Every ship under every order, without a word that only fits what flies or drives.
+	for kind in Rulebook.Soldiers.ids("shipyard"):
+		for aim in ["", "guard", "patrol", "patrol to", "hold", "move", "repair", "unload"]:
+			var u: Dictionary = _own(g, kind)[0]
+			hud.view.army = [u.id]
+			hud.view.aim = aim.get_slice(" ", 0) if aim in ["guard", "patrol", "patrol to"] else ""
+			hud.view.patrol = Vector2(5000, 5600) if aim == "patrol to" else Vector2(-1, -1)
+			u.order = {"type": aim if aim in ["hold", "move", "repair", "unload"] else "hold", "target": 0, "pos": Vector2(5000, 5600)}
+			await _drawn()
+			var panel: Rect2 = c.places().panel
+			for item in hud.texts:
+				if panel.encloses(item[1]):
+					for word in str(item[0]).to_lower().replace(".", "").replace(",", "").split(" ", false):
+						_check(word not in ["fly", "flies", "drive", "drives", "walk", "walks", "vehicle", "vehicles", "train", "training", "ground", "mk", "refit"], "%s, %s: %s" % [kind, aim, item[0]])
+			_check("refit" not in _keys() and "upgrade" not in _keys(), "A ship can't be refitted")
+	hud.view.merge({"aim": "", "patrol": Vector2(-1, -1)}, true)
+	await show.call(_own(g, "boat")[0])
+	_check(_says("Finds submarines within 350") and _says("HITS LAND + SEA") and _says("PATROL BOAT"), "A Patrol Boat says what it is for")
+	await show.call(subs[0])
+	_check(_says("HITS SHIPS") and _says("Attacks ships and rigs unseen"), "So does a submarine")
+	hud.view.army = []
+	hud.view.sites = [g.of("coastal").id]
+	await _drawn()
+	_check(_says("HITS SHIPS") and _says("HEARS") and _says("600") and _says("Watching the sea"), "So does a Coastal Battery")
+	hud.view.sites = []
 	# How many don't go, in the right word, with a clock where there is no room for more.
 	hud.view.army = _ids(_own(g))
 	await _drawn()
@@ -1565,6 +1592,188 @@ func _real_sea() -> void:
 		for key in pair[2]:
 			_check(pair[0].has(key) and pair[1].has(key), "The stand-in invents " + key)
 	StandIn.new("base")
+
+
+## Every kind of unit and building of the real game, selected one after another. A
+## button that looks as if it could be pressed has to be one that the rules accept,
+## and what the rules offer has to have a button.
+func _promises() -> void:
+	var land: Dictionary = Terrain.current
+	Terrain.use_map(Terrain.decode(load("res://tests/fixtures/bay.json").data))
+	var kinds := Rulebook.Soldiers.ids().duplicate()
+	if "vanguard" not in kinds:
+		kinds.append("vanguard")
+	for kind in kinds:
+		for state in ["new", "hurt", "trained"]:
+			await _promise(kind, state)
+	for kind in Rulebook.Buildings.ids():
+		for state in ["new", "hurt", "level 3", "busy", "full", "raising", "site"]:
+			await _promise(kind, state)
+	Terrain.use_map(land)
+	StandIn.new("base")
+
+
+const WEST := Vector2(1740, 1820)
+const DEEP := Vector2(330, 60)
+
+
+## A base with everything a command could need, and money for it.
+func _arena() -> Skirmish:
+	var g := Skirmish.new({"commander": false, "seed": 5})
+	var side := g.player
+	for i in 6:
+		g.structure(side, "power", WEST + Vector2(-1050, -950 + i * 160))
+	for row in [["factory", -440, 600], ["radar", -300, 0], ["barracks", -760, 420], ["district", -420, -480], ["district", -620, -480], ["district", -620, -660], ["yard", -760, 200], ["bunker", -260, 330]]:
+		g.structure(side, row[0], WEST + Vector2(row[1], row[2]))
+	side.credits = 90000
+	side.alloy = 900
+	g.refresh(side, true)
+	_check(side.declare_war() == "", "No war in the arena")
+	return g
+
+
+func _arrange(g, kind: String, state: String) -> Dictionary:
+	var side = g.player
+	if Rulebook.Buildings.spec(kind).is_empty():
+		var u: Dictionary = side.units.filter(func(each): return each.kind == "vanguard")[0] if kind == "vanguard" else g.spawn(side, kind, WEST + (DEEP if Rulebook.Soldiers.spec(kind).layer == "sea" else Vector2(-420, 250)))
+		if u.has("aboard") and state != "new":
+			var guest: Dictionary = g.spawn(side, "rifle", u.pos)
+			guest.inside = u.id
+			u.aboard.append(guest.id)
+			u.pos = WEST + Vector2(60, 0)
+		if u.has("flight"):
+			var field: Dictionary = g.structure(side, "airfield", WEST + Vector2(-500, 1000))
+			g.Pads.bind(u, field, 0)
+			g.Flight._park(g, u, field)
+		if state == "hurt":
+			u.hp = ceili(u.max_hp * 0.5)
+		if state == "trained" and not side.refit_cost(u.id).is_empty():
+			u.level = 3
+		g.refresh(side, true)
+		return u
+	if kind == "hq":
+		return g.find(side.hq)
+	var at := WEST + Vector2(-500, 1000)
+	var angle := 0.0
+	match Rulebook.Buildings.spec(kind).get("site", ""):
+		"shore": at = WEST
+		"coast": at = WEST + Vector2(-90, 420)
+		"deposit": at = Terrain.DEPOSITS[0]
+	var b: Dictionary = g.structure(side, kind, at, angle, state != "site")
+	if state == "site":
+		b.work = 0.4
+		side.projects.append([b.id])
+	if state in ["level 3", "busy", "full"]:
+		for next in [2, 3]:
+			b.raising = next
+			g.finish_site(b)
+	g.refresh(side, true)
+	match state:
+		"hurt": b.hp = ceili(b.max_hp * 0.5)
+		"raising": side.upgrade(b.id)
+		"busy":
+			if not Rulebook.trained(kind).is_empty():
+				side.train(b.id, Rulebook.trained(kind)[0])
+			elif b.jobs.has("research"):
+				side.research(b.id, "mining")
+		"full":
+			if b.jobs.has("garrison"):
+				var guest: Dictionary = g.spawn(side, "rifle", b.pos)
+				guest.inside = b.id
+				b.garrison.append(guest.id)
+			elif b.jobs.has("pads"):
+				var u: Dictionary = g.spawn(side, "jet", b.pos)
+				g.Pads.bind(u, b, 0)
+				g.Flight._park(g, u, b)
+			elif b.jobs.has("hack"):
+				side.recruit(b.id)
+	g.refresh(side, true)
+	return b
+
+
+## What the rules say to a button, in place of the click that would follow it.
+func _answer(g, it: Dictionary, key: String) -> String:
+	var side = g.player
+	var on_land := WEST + Vector2(-380, 300)
+	var goal: Vector2 = it.pos + Vector2(60, 90) if it.get("layer", "") == "sea" else on_land
+	var what := key.get_slice("/", 0)
+	match what:
+		"hold": return side.hold([it.id])
+		"guard": return side.guard([it.id], goal)
+		"patrol": return side.patrol([it.id], it.pos, goal)
+		"land": return side.home([it.id])
+		"unload": return side.unload(it.id, it.pos)
+		"enter": return side.enter([it.id], side.buildings.filter(func(b): return b.kind == "bunker")[0].id)
+		"mend":
+			var hurt: Dictionary = side.buildings.filter(func(b): return b.kind == "radar")[0]
+			hurt.hp = 300
+			return side.mend([it.id], hurt.id)
+		"capture":
+			var weak: Dictionary = g.structure(g.rival, "district", on_land + Vector2(0, 260))
+			weak.hp = 20
+			g.refresh(side, true)
+			side.scouted[weak.id] = weak.duplicate(true)
+			return side.capture([it.id], weak.id)
+		"mark":
+			side.scouted[g.rival.hq] = g.find(g.rival.hq).duplicate(true)
+			return side.mark(g.rival.hq)
+		"refit": return side.refit(it.id)
+		"upgrade": return side.upgrade(it.id)
+		"sell": return side.sell(it.id)
+		"switch": return side.switch(it.id)
+		"repair": return side.repair(it.id)
+		"leave": return side.leave(it.id)
+		"halt": return side.cancel(it.id)
+		"cancel_job": return side.untrain(it.id)
+		"rally": return side.rally(it.id, goal if it.get("kind") != "shipyard" else WEST + DEEP)
+		"recruit": return side.recruit(it.id)
+		"abandon": return side.abandon(it.id)
+		"trade": return side.trade(it.id, key.get_slice("/", 1))
+	return "?"
+
+
+## Keys that only move the view or pick something, or that keep working while they are
+## dark, so that they can say what is missing.
+const HARMLESS := ["inspect", "cancel", "site", "pad", "hacker", "train", "op", "research", "block", "city", "military", "defense", "build", "dismiss"]
+const OFFERS := ["refit", "upgrade", "sell", "switch", "repair", "leave", "unload", "land", "recruit", "cancel_job", "halt", "rally"]
+
+
+func _promise(kind: String, state: String) -> void:
+	# The rules don't know how high a window is, so each of them is asked once.
+	var g := _arena()
+	var rules := _arena()
+	var it := _arrange(g, kind, state)
+	var answers := {}
+	var ask := func(key: String) -> String:
+		if not answers.has(key):
+			# There is only one of these, and construction crews are few.
+			var alone: bool = kind in ["hq", "vanguard"] or state in ["raising", "site", "busy"]
+			var ground: Skirmish = _arena() if alone else rules
+			answers[key] = _answer(ground, _arrange(ground, kind, state), key)
+		return answers[key]
+	for height in [720, 900, 1200]:
+		var c := _open(g, height)
+		hud.view[("army" if it.has("order") else "sites")] = [it.id]
+		await _drawn()
+		if it.has("order") and g.player.refit_cost(it.id).is_empty():
+			# Nothing to come means no better number either.
+			var panel: Rect2 = c.places().panel
+			var gains: Array = hud.texts.filter(func(item): return panel.encloses(item[1]) and str(item[0]).begins_with("+")).map(func(item): return item[0])
+			_check(gains.is_empty(), "%s, %s at %d promises %s from a refit it can't have" % [kind, state, height, gains])
+		var at: Dictionary = c.places()
+		var keys := []
+		for region in hud.regions:
+			var middle: Vector2 = region[0].get_center()
+			if (at.panel.has_point(middle) or c.desk() != "" and at.deck.has_point(middle)) and region[1] not in keys:
+				keys.append(region[1])
+		for key: String in keys:
+			if key.get_slice("/", 0) not in HARMLESS:
+				_check(ask.call(key) == "", "%s, %s at %d offers %s, and the rules say: %s" % [kind, state, height, key, ask.call(key)])
+		for key in OFFERS:
+			# A rally point can wait until the building stands.
+			if (key in ["refit", "land", "unload"]) == it.has("order") and not (key == "rally" and state == "site") and not keys.any(func(each): return each.get_slice("/", 0) == key):
+				_check(ask.call(key) != "", "%s, %s at %d could %s, and there is no button" % [kind, state, height, key])
+		_clean("%s, %s at %d" % [kind, state, height])
 
 
 ## New Game for every kind of map, mode, text and height. An imported map brings its
@@ -2035,6 +2244,25 @@ func _crew_lines() -> void:
 		await _drawn()
 		var lines: Array = hud.texts.map(func(item): return str(item[0])).filter(func(text): return "crew needs" in text)
 		_check(lines == [["Another crew needs an Engineering Yard", "A third crew needs two Yards"], ["A third crew needs a second Yard"], []][total - 1], "With %d crews the panel says %s" % [total, lines])
+
+
+## After the last shot nobody quotes the health from before it.
+func _endings() -> void:
+	for phase in ["won", "lost"]:
+		for height in [720, 900]:
+			var g := StandIn.new("base")
+			var c := _open(g, height)
+			var fallen: Dictionary = g.of("hq", "rival" if phase == "won" else "player")
+			g.scouted[g.rival.hq] = g.of("hq", "rival").merged({"hp": 9900}, true)
+			g.structures.erase(fallen)
+			g.phase = phase
+			await _drawn()
+			if phase == "won":
+				_check(_says("VICTORY") and _says("RIVAL HQ FALLEN") and not hud.texts.any(func(item): return "RIVAL HQ" in str(item[0]) and "%" in str(item[0])), "A victory at %d still quotes their headquarters" % height)
+				_check("rival" not in _keys(), "There is no place left to go to")
+			else:
+				_check(_says("DEFEAT") and _says("FALLEN") and not _says("100%"), "A defeat at %d still quotes our headquarters" % height)
+			_clean("The end at %d: %s" % [height, phase])
 
 
 func _producers() -> void:

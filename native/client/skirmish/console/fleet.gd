@@ -162,6 +162,13 @@ static func _order(c, r: Rect2, b: Dictionary, kind: String, slot: int, layers: 
 
 # --- One ship --------------------------------------------------------------------
 
+## What a unit without refits is good for, in one line.
+static func strength(u: Dictionary, spec: Dictionary) -> String:
+	if spec.get("sonar", 0) > 0:
+		return "Finds submarines within %d" % roundi(spec.sonar)
+	return str(spec.text).trim_suffix(".")
+
+
 ## Everything about a ship that stands still while its clocks run.
 static func ship_face(c, u: Dictionary) -> Array:
 	var list := [stuck(u), u.get("hidden"), u.get("heard"), u.get("shown", 0) > 0, reach(c, u)]
@@ -201,11 +208,10 @@ static func _target(c, r: Rect2, u: Dictionary) -> void:
 	var h = c.h
 	var y := r.get_center().y
 	var found := reach(c, u)
-	# Beside a tall picture there is less room for it.
-	var word := "IN REACH" if r.size.x > 160 else "HITS"
+	var word := "TARGET"
 	Sidebar.caption(h, word, r.position.x, y, h.MUTED, -1, Sidebar.LEFT, 12)
 	var from := r.position.x + Sidebar.span(word, 12, Sidebar._spaced()) + 8
-	var text := (found if found != "" else "nothing").to_upper()
+	var text := (found if found != "" else "none in reach").to_upper()
 	h.label(text, from, y, h.fitted(text, r.end.x - from, 14, 10), h.RED if found != "" else h.MUTED, r.end.x - from, Sidebar.RIGHT)
 
 

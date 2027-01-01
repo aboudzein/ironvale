@@ -32,7 +32,7 @@ static func heading(c, r: Rect2, title: String, accent: Color, badge := "", tint
 		h.draw_circle(eye.get_center() - Vector2(0,0.5), 2.2, h.CYAN if h.camera.inspecting else h.WHITE, true, -1, true)
 		right = eye.position.x - 4
 	var tag := Sidebar.span(badge, 13) + 10 + clock if badge != "" else 0.0
-	var sights := alarm if alarm != "" else (Rulebook.sights(weapon) if weapon != "" else "")
+	var sights := alarm if alarm != "" else ("HITS " + Rulebook.sights(weapon) if weapon != "" and not Rulebook.aims(weapon).is_empty() else "")
 	var eyes := Sidebar.span(sights, 12) + 14 if sights != "" else 0.0
 	var w := Sidebar.title(h, title, x, y, right - x - tag - eyes - (6 if tag > 0 else 0), h.WHITE, 18, 13)
 	var held := Rect2(x + w + 7, y-7.5, tag, 15)

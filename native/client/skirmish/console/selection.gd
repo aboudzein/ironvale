@@ -18,11 +18,11 @@ const HEAD := Bezel.HEAD
 const SIDE := 8.0
 const QUEUE := 5
 const AIMS := {
-	"guard": ["GUARD", "Click the ground to guard", "Units fight whatever they meet on the way and hold the place."],
+	"guard": ["GUARD", "Click a place to guard", "Units fight whatever they meet on the way and hold the place."],
 	"enter": ["ENTER", "Click a Bunker with room", "Squads inside are under cover and reach farther."],
 	"mend": ["REPAIR", "Click a damaged building or unit", "Engineers restore health while they stand beside it."],
 	"capture": ["CAPTURE", "Click an enemy building", "It has to be below a quarter of its health."],
-	"patrol": ["PATROL", "Click where it begins", "Then click where it ends. They fly between both points."],
+	"patrol": ["PATROL", "Click where it begins", "Then click where it ends. They move between both points."],
 	"mark": ["MARK FOR JETS", "Click a scouted enemy building", "Use automation (O) to send jet pairs. Hold Shift for more marks."],
 }
 
@@ -74,6 +74,8 @@ static func face(c) -> Array:
 				list.append([c.truck_state(truck), truck.cargo])
 			for t: Dictionary in Freight.trucks(c, b) if b.stats.has("trucks") else []:
 				list.append(c.truck_state(t))
+			if b.owner == c.side.id and b.ready:
+				list.append([unsellable(c, b), c.missing(b.kind)])
 			if b.stats.has("projects"):
 				list.append(c.side.researched.hash())
 			if b.stats.has("seats"):
@@ -126,13 +128,13 @@ static func draw(c, r: Rect2) -> void:
 	elif view.rallying and c.building().has("dock"):
 		_mode(c, r, "RALLY POINT", c.h.CYAN, "Click open water", "New ships sail there as soon as they leave the slip.")
 	elif view.rallying:
-		_mode(c, r, "RALLY POINT", c.h.CYAN, "Click explored ground", "New units go there as soon as they are ready.")
+		_mode(c, r, "RALLY POINT", c.h.CYAN, "Click an explored place", "New units go there as soon as they are ready.")
 	elif view.targeting:
-		_mode(c, r, "AIRSTRIKE", c.h.RED, "Click ground in sight", "Two jets fly one pass and drop twelve bombs.")
+		_mode(c, r, "AIRSTRIKE", c.h.RED, "Click a place in sight", "Two jets fly one pass and drop twelve bombs.")
 	elif aim == "hack":
 		_break_in(c, r, view.hack)
 	elif aim == "patrol" and view.get("patrol", c.NOWHERE) != c.NOWHERE:
-		_mode(c, r, AIMS.patrol[0], c.h.CYAN, "Click where it ends", "They fly between both points until you order something else.")
+		_mode(c, r, AIMS.patrol[0], c.h.CYAN, "Click where it ends", "They move between both points until you order something else.")
 	elif aim == "enter" and Rulebook.coastal():
 		var squads: bool = c.squad().any(func(u): return "garrison" in u.can)
 		var ask := "Click a Bunker or Landing Craft" if squads else "Click a Landing Craft"
@@ -234,10 +236,14 @@ static func _status(c, b: Dictionary) -> Array:
 		return ["%d hacker%s at work" % [busy, "" if busy == 1 else "s"] if busy > 0 else "Ready for orders", h.CYAN if busy > 0 else h.GREEN]
 	if b.stats.has("projects"):
 		return ["Working on %s" % Rulebook.Projects.spec(b.project).name if b.project != "" else "No project under way", h.CYAN if b.project != "" else h.GOLD]
-	if b.get("rounds") is int:
-		return ["Watching the sky", h.GREEN] if b.rounds > 0 else ["Empty until it has reloaded", h.GOLD]
+	if b.get("rounds") is int and b.rounds <= 0:
+		return ["Empty until it has reloaded", h.GOLD]
+	if Rulebook.aims(b.kind) == ["air"]:
+		return ["Watching the sky", h.GREEN]
 	if b.has("dock") and not b.dock.is_empty():
 		return ["%d ship%s at the quay" % [b.dock.size(), "" if b.dock.size() == 1 else "s"], h.CYAN]
+	if Rulebook.aims(b.kind) == ["hull"]:
+		return ["Watching the sea", h.GREEN]
 	if Rulebook.marine(b.kind) and b.stats.get("income", 0) > 0:
 		return ["Earning %s a minute" % Sidebar.grouped(b.stats.income), h.GREEN]
 	return ["Ready for orders" if not Rulebook.trained(b.kind).is_empty() else "Working", h.GREEN]
@@ -302,7 +308,7 @@ static func _queue(c, r: Rect2, b: Dictionary) -> void:
 	var room := r.end.x - x - 5
 	if queue.is_empty():
 		h.label("LINE IDLE", x, r.get_center().y-7, 14, h.WHITE, room, Sidebar.CENTER)
-		h.label("Pick a unit", x, r.get_center().y+8, 12, h.MUTED, room, Sidebar.CENTER, h.BODY)
+		h.label("Pick a ship" if b.has("dock") else ("Pick an aircraft" if b.has("pads") else "Pick a unit"), x, r.get_center().y+8, 12, h.MUTED, room, Sidebar.CENTER, h.BODY)
 		return
 	var extra := " +%d" % (queue.size() - slots) if queue.size() > slots else ""
 	h.button("cancel_job", Rect2(x, r.position.y+4, room, r.size.y-8), "")
@@ -377,6 +383,18 @@ static func refund(b: Dictionary) -> int:
 	return floori(b.get("spent", spent) * 0.75 * b.hp / maxf(1, b.max_hp))
 
 
+## Why the rules won't buy a building back now, or "". They only answer when asked to
+## do it, so this has to say the same. A test compares both for every building.
+static func unsellable(c, b: Dictionary) -> String:
+	if b.has("pads") and c.army.any(func(u): return Wing.flies(u) and u.home == b.id and u.armor == "light"):
+		return "Aircraft are on the pads"
+	if b.raising or b.project or not b.queue.is_empty() or not b.garrison.is_empty():
+		return "Cancel work and empty the building first"
+	if b.working and b.stats.has("crew") and c.side.crew_total - b.stats.crew < c.side.crew_used:
+		return "Provide housing for the displaced crew first"
+	return ""
+
+
 static func _commands(c, r: Rect2, b: Dictionary, m: Dictionary) -> void:
 	var home: bool = b.id == c.side.hq
 	var second := Rect2(r.position + Vector2(0, r.size.y + m.gap), r.size)
@@ -392,24 +410,29 @@ static func _commands(c, r: Rect2, b: Dictionary, m: Dictionary) -> void:
 		extras.append(["rally", "RALLY"])
 	if jobs.has("garrison"):
 		extras.append(["leave", "LEAVE"])
+	var kept := "" if home else unsellable(c, b)
+	var idle := func(key: String) -> bool:
+		return key == "repair" and b.hp >= b.max_hp or key == "leave" and b.garrison.is_empty()
 	if short:
 		# Glyphs replace the words, and each keeps its hint.
 		var x := r.position.x + wide + 4
 		if not home:
-			Bezel.command(c, "sell", Rect2(x, r.position.y, 54, r.size.y), "SELL", "", -1, false)
+			Bezel.command(c, "sell", Rect2(x, r.position.y, 54, r.size.y), "SELL", "", -1, false, kept != "")
+			c.zone(Rect2(x, r.position.y, 54, r.size.y), "sell")
 			x += 58
 		var w := (r.end.x - x + 3) / extras.size() - 3
 		for extra in extras:
-			_glyph_button(c, extra[0], Rect2(x, r.position.y, w, r.size.y), b)
+			_glyph_button(c, extra[0], Rect2(x, r.position.y, w, r.size.y), b, idle.call(extra[0]))
 			x += w + 3
 		return
 	if not home:
-		Bezel.command(c, "sell", Rect2(r.position.x + wide + 4, r.position.y, r.size.x - wide - 4, r.size.y), "SELL", "", refund(b), false)
+		var sell := Rect2(r.position.x + wide + 4, r.position.y, r.size.x - wide - 4, r.size.y)
+		Bezel.command(c, "sell", sell, "SELL", "", refund(b) if kept == "" else -1, false, kept != "")
+		c.zone(sell, "sell")
 	var w := (second.size.x + 4) / extras.size() - 4
 	for i in extras.size():
 		var cell := Rect2(second.position.x + i * (w + 4), second.position.y, w, second.size.y)
-		var idle: bool = (extras[i][0] == "repair" and b.hp >= b.max_hp) or (extras[i][0] == "leave" and b.garrison.is_empty())
-		_word_button(c, extras[i][0], cell, extras[i][1], b, idle)
+		_word_button(c, extras[i][0], cell, extras[i][1], b, idle.call(extras[i][0]))
 
 
 ## Upgrade, or how far the upgrade has come and a way to call it off.
@@ -426,6 +449,13 @@ static func _raise(c, r: Rect2, b: Dictionary) -> void:
 	if b.level >= Rulebook.LEVELS:
 		Bezel.command(c, "upgrade", r, "HIGHEST LEVEL", "", -1, false, true)
 		return
+	var lacks: Array = c.missing(b.kind)
+	if lacks:
+		# What it was built with has to stand for the next level as well.
+		var text := "NEEDS " + Rulebook.short(lacks[0], r.size.x - 50, 14)
+		Bezel.command(c, "upgrade", r, text, "", -1, false, true)
+		c.zone(r, "upgrade")
+		return
 	var price: int = Rulebook.structures.price(b.kind, b.level+1)
 	var demand: int = Rulebook.structures.stats(b.kind, b.level+1).power - b.stats.power
 	Bezel.command(c, "upgrade", r, "UPGRADE", "U", price, c.side.credits >= price, false, demand)
@@ -441,9 +471,9 @@ static func _word_button(c, key: String, r: Rect2, text: String, b: Dictionary, 
 	h.label(text, x+17, r.get_center().y-0.5, 14, tint)
 
 
-static func _glyph_button(c, key: String, r: Rect2, b: Dictionary) -> void:
-	c.h.button(key, r, "")
-	_glyph(c.h, key, r.get_center() - Vector2(0,0.5), b, c.h.WHITE)
+static func _glyph_button(c, key: String, r: Rect2, b: Dictionary, idle: bool) -> void:
+	c.h.button(key, r, "", false, 14, idle)
+	_glyph(c.h, key, r.get_center() - Vector2(0,0.5), b, c.h.WHITE if not idle else Color("7c8485"))
 
 
 static func _glyph(h, key: String, at: Vector2, b: Dictionary, tint: Color) -> void:
@@ -745,7 +775,7 @@ static func _group(c, r: Rect2) -> void:
 	var bottom: float = r.end.y - 5 - (m.row if m.short else m.row * 2 + m.gap)
 	var top := r.position.y + HEAD + 4
 	Bezel.kinds(c, Rect2(x, top, w, bottom - top - 5), tally, {}, Cards.structure)
-	var able := mine.filter(func(b): return b.ready and b.raising == 0 and b.level < Rulebook.LEVELS)
+	var able := mine.filter(func(b): return b.ready and b.raising == 0 and b.level < Rulebook.LEVELS and c.missing(b.kind).is_empty())
 	var cost := 0
 	var demand := 0
 	for b in able:
@@ -754,7 +784,11 @@ static func _group(c, r: Rect2) -> void:
 	var row := Rect2(x, bottom, w, m.row)
 	if able.is_empty():
 		var busy := mine.any(func(b): return not b.ready or b.raising)
-		Bezel.command(c, "upgrade", row, "WORK IN PROGRESS" if busy else "ALL AT THE HIGHEST LEVEL", "", -1, false, true)
+		var held := mine.filter(func(b): return b.level < Rulebook.LEVELS and not c.missing(b.kind).is_empty())
+		var why := "WORK IN PROGRESS" if busy else "ALL AT THE HIGHEST LEVEL"
+		if not busy and not held.is_empty():
+			why = "NEEDS " + Rulebook.short(c.missing(held[0].kind)[0], w - 60, 14)
+		Bezel.command(c, "upgrade", row, why, "", -1, false, true)
 	else:
 		Bezel.command(c, "upgrade", row, "UPGRADE %d" % able.size() if able.size() == mine.size() else "UPGRADE %d OF %d" % [able.size(), mine.size()], "U", cost, c.side.credits >= cost, false, demand)
 	if not m.short:

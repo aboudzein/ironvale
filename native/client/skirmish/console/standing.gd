@@ -200,7 +200,7 @@ static func _army(c, r: Rect2, d: Dictionary) -> void:
 		var met: bool = target > 0 and total >= target
 		if roomy:
 			Sidebar.title(h, title, x, y-11, room, h.WHITE if active else h.MUTED, 18, 13)
-			var note := "%d in the field" % field
+			var note := "%d %s" % [field, "at sea" if Rulebook.marine(kind) else "in the field"]
 			if target > 0:
 				note = "Target met" if met else "%d to go" % (target - total)
 			if queued > 0:

@@ -38,14 +38,19 @@ static func _front(c, r: Rect2) -> void:
 	h.label(FRONT[g.phase], x+1, y+11, 24, h.GREEN if g.phase in ["prep", "won"] else h.RED)
 	var keep := _keep(c)
 	var known: float = float(keep.hp) / keep.max_hp if not keep.is_empty() else -1.0
+	# What was last seen of it is from before the last shot.
+	var fallen: bool = g.phase == "won"
 	var text := "RIVAL HQ"
-	if g.phase != "prep" and known >= 0:
+	if fallen:
+		known = 0.0
+		text = "RIVAL HQ FALLEN"
+	elif g.phase != "prep" and known >= 0:
 		text += " %d%%" % clampi(ceili(100.0 * known), 0, 100)
 	var w := Sidebar.span(text, 14) + 38
 	var locate := Rect2(r.end.x - w, y, w, 22)
-	h.button("rival", locate, "")
+	h.button("rival", locate, "", false, 20, fallen)
 	Radar.rival(h, locate.position + Vector2(14,10.5), 5.5)
-	h.label(text, locate.position.x+26, y+10.5, 14)
+	h.label(text, locate.position.x+26, y+10.5, 14, h.WHITE if not fallen else h.GREEN)
 	if g.phase == "prep":
 		Sidebar._restart(h, locate.position.x - 6, y)
 	elif g.phase == "combat":

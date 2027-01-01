@@ -18,6 +18,7 @@ const Projects = preload("res://game/catalogs/projects.gd")
 const Recon = preload("res://game/recon.gd")
 const Terrain = preload("res://game/terrain.gd")
 const Pads = preload("res://game/skirmish/jobs/pads.gd")
+const Refit = preload("res://game/skirmish/refit.gd")
 const NOWHERE := Vector2(-1, -1)
 const UNION := Vector2(9030, 1700)
 const BASE := [
@@ -266,10 +267,7 @@ class Party extends RefCounted:
 		return "Jets armed in %d s" % times[1] if times[1] else ""
 
 	func refit_cost(unit: int) -> Dictionary:
-		var u: Dictionary = game.find(unit)
-		var spec: Dictionary = game.roster.spec(u.kind)
-		var part := 0.5 if u.level == 1 else 1.0
-		return {"credits": ceili(spec.price * part), "alloy": ceili(spec.alloy * part), "seconds": 4}
+		return Refit.cost(game.find(unit))
 	func declare_war() -> String: return _do(["declare_war"])
 	func strike(pos: Vector2) -> String: return _do(["strike", pos])
 

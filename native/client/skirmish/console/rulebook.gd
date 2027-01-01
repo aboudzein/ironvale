@@ -116,9 +116,14 @@ static func reaches_up(kind: String) -> bool:
 	return "air" in aims(kind)
 
 
-## The same in words, or "" without a weapon.
+## The same in words, or "" without a weapon. One word for one thing, wherever it
+## stands. What the rules call ground is everything on the surface, so at a coast it
+## has two names, and a boat isn't taken for something that drives.
 static func sights(kind: String) -> String:
-	return " + ".join(aims(kind)).to_upper().replace("HULL", "SHIPS")
+	var words := []
+	for layer: String in aims(kind):
+		words.append_array({"ground": ["LAND", "SEA"] if coastal() else ["GROUND"], "air": ["AIR"], "hull": ["SHIPS"]}.get(layer, [layer.to_upper()]))
+	return ", ".join(words.slice(0, -1)) + (" + " if words.size() > 1 else "") + words[-1] if words else ""
 
 
 ## The group a building belongs to when power runs short.
