@@ -177,6 +177,8 @@ func draw(h) -> void:
 	var rules := "Build a city, train an army and start each of 12 waves when ready. Earn income every 10 seconds." if no_rush else "Build towers and defend HQ with Vanguard. Collect income after each wave."
 	if skirmish:
 		rules = "Lead Vale Command against the Cinder Union. Build in peace, declare war and destroy their HQ."
+		if Terrain.coastal:
+			rules = "Destroy the Cinder Union HQ. This map has a sea: launch ships, earn from offshore rigs and land troops behind their base."
 	h.paragraph(rules, x, 337, 282, 4, h.WHITE, 17)
 	var below := 528.0
 	if skirmish:

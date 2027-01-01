@@ -11,6 +11,7 @@ const Keys = preload("res://client/skirmish/console/keys.gd")
 const Hacks = preload("res://client/skirmish/console/hacks.gd")
 const Freight = preload("res://client/skirmish/console/freight.gd")
 const Wing = preload("res://client/skirmish/console/wing.gd")
+const Fleet = preload("res://client/skirmish/console/fleet.gd")
 const WIDTH := 356.0
 const PAD := 16.0
 ## Right of the buttons that belong to an alert.
@@ -21,13 +22,14 @@ const ORDERS := {
 	"enter": "Pick a Bunker with room. Only squads can go inside.",
 	"mend": "Pick a damaged building or unit. Engineers repair it on the spot.",
 	"capture": "Pick an enemy building below a quarter of its health.",
-	"patrol": "Pick two places. Aircraft fly between them, arm at home when they have to and come back.",
+	"patrol": "Pick two places. They go back and forth between them and fight whatever they meet.",
+	"unload": "Put everyone ashore at once. The craft has to lie at a beach. Right-click a beach to send it there first.",
 	"land": "Fly home and stay on the pad until the next order.",
 	"mark": "Pick scouted enemy buildings. With automation on, spare jets bomb them in pairs. Click a marked one to remove it.",
 }
 const SIGHTS := {
 	"ground": "Aims at the ground only", "air": "Aims at aircraft only", "ground air": "Aims at the ground first, then at aircraft",
-	"air ground": "Aims at aircraft first, then at the ground",
+	"air ground": "Aims at aircraft first, then at the ground", "hull": "Aims at ships and rigs only",
 }
 const LINES := {
 	"economy": "Ledger with income, trucks, power by group, crew and losses",
@@ -78,6 +80,7 @@ static func draw(c) -> void:
 		"incoming": _line(h, "Go to where they will strike", true)
 		"aims": _line(h, SIGHTS.get(" ".join(Rulebook.aims(parts[1])), ""))
 		"pad": _pad(c, parts[1].to_int())
+		"berth": _berth(c, parts[1].to_int())
 		"auto": _line(h, "With automation on, spare jets bomb marked buildings in pairs")
 		"rebuild": _line(h, "Rebuild it on the same spot with an Engineering Yard crew", true)
 		"page": _line(h, "Page %s of %s" % [parts[2], parts[1].capitalize()])
@@ -90,7 +93,9 @@ static func draw(c) -> void:
 		"directives": _orders_strip(c)
 		"grid", "crew", "builders", "base", "primary", "rival": _reading(c, parts[0])
 		_:
-			if ORDERS.has(key):
+			if key == "enter" and Rulebook.coastal():
+				card(h, "ENTER    /    J", [["text", "Pick a Bunker with room, or a Landing Craft. Only squads can go into a Bunker. A craft carries vehicles as well."]])
+			elif ORDERS.has(key):
 				card(h, Squad.WORDS[key] + "    /    " + Keys.SPOKEN.get(Keys.LETTERS[key], Keys.LETTERS[key]), [["text", ORDERS[key]]])
 			elif LINES.has(key):
 				_line(h, LINES[key])
@@ -201,13 +206,17 @@ static func _building(c, kind: String) -> void:
 	for level in Rulebook.LEVELS:
 		var price := "" if level == 0 else Sidebar.grouped(Rulebook.structures.price(kind, level+1))
 		blocks.append(["level", "LV %d" % (level+1), str(rules.adds[level]), price])
-	if not rules.needs.is_empty():
+	if not rules.needs.is_empty() or Selection.SITES.has(rules.get("site", "")):
 		blocks.append(["rule"])
+		if Selection.SITES.has(rules.get("site", "")):
+			blocks.append(["level", "SITE", _place(rules.site), "", h.CYAN])
 		for need in rules.needs:
 			var have: bool = need not in now.missing
 			blocks.append(["level", "NEEDS", Rulebook.name(need), "READY" if have else "MISSING", h.GREEN if have else h.RED])
 	var trouble := ""
-	if not now.locked and c.side.builders_used >= c.side.builders_total:
+	if not now.locked and rules.get("site") == "deposit" and c.side.offshore_deposits().is_empty():
+		trouble = "No free deposit in sight yet. Scout the sea first."
+	elif not now.locked and c.side.builders_used >= c.side.builders_total:
 		trouble = "Every construction crew is busy." + (" An Engineering Yard adds one." if c.side.builders_total < 3 else "")
 	elif not now.locked and not now.funded:
 		trouble = "%s more credits needed." % Sidebar.grouped(rules.price - c.side.credits)
@@ -240,6 +249,8 @@ static func _unit(c, kind: String) -> void:
 			["RANGE", str(roundi(stats.range)) if spec.range > 0 else "–", h.WHITE], ["SPEED", str(roundi(spec.speed)), h.WHITE]]],
 	]
 	_aims(h, kind, blocks)
+	if spec.has("hold"):
+		blocks.append(["row", [["CARRIES", "%d GROUND UNITS" % spec.hold, h.CYAN]]])
 	if spec.get("hack_reach", 0) > 0:
 		blocks.append(["row", [["HACKS WITHIN", str(roundi(spec.hack_reach)), h.CYAN]]])
 	var trouble := ""
@@ -255,7 +266,23 @@ static func _unit(c, kind: String) -> void:
 		trouble = "No crew left. Build or upgrade Housing."
 	if trouble != "":
 		blocks.append(["note", trouble, h.GOLD])
-	card(h, spec.name.to_upper(), blocks, "MK 1" if spec.get("layer") != "air" else "AIRCRAFT", h.CYAN)
+	card(h, spec.name.to_upper(), blocks, {"air": "AIRCRAFT", "sea": "SHIP"}.get(spec.get("layer"), "MK 1"), h.CYAN)
+
+
+## "On the shore", from the sentence that asks for it.
+static func _place(site: String) -> String:
+	var words: String = Selection.SITES[site][0].trim_prefix("Build it ")
+	return words.left(1).to_upper() + words.substr(1)
+
+
+## A ship at the quay: whether it is its turn, and if not, why.
+static func _berth(c, id: int) -> void:
+	var h = c.h
+	var u: Dictionary = c.game.find(id)
+	if u.is_empty():
+		return
+	var text: String = "Being repaired" if u.mending else (u.why if u.why != "" else "Waits for its turn")
+	card(h, Rulebook.name(u.kind).to_upper(), [["row", [["HEALTH", "%d/%d" % [ceili(u.hp), u.max_hp], h.WHITE]]], ["text", text + "."], ["note", "Click to select it. With an order it leaves as soon as it can sail.", h.MUTED]], "AT THE QUAY", h.CYAN)
 
 
 static func _aims(h, kind: String, blocks: Array) -> void:
@@ -380,7 +407,7 @@ static func _producer(c, kind: String) -> void:
 	var text := "None built yet. This opens its card."
 	if not owned.is_empty():
 		text = "Click again for the next one. B cycles through everything that trains units."
-	card(c.h, Rulebook.name(kind).to_upper(), [["text", ("Builds " if Rulebook.spec(kind).jobs.has("pads") else "Trains ") + ", ".join(names) + "."], ["note", text, c.h.MUTED]], "%d OWNED" % owned.size(), c.h.CYAN)
+	card(c.h, Rulebook.name(kind).to_upper(), [["text", ("Builds " if Rulebook.spec(kind).jobs.has("pads") or Rulebook.marine(kind) else "Trains ") + ", ".join(names) + "."], ["note", text, c.h.MUTED]], "%d OWNED" % owned.size(), c.h.CYAN)
 
 
 static func _upgrade(c) -> void:

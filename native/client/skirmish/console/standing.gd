@@ -19,6 +19,7 @@ extends RefCounted
 ##   watch_at                   where a drone keeps watch, or (-1, -1)
 ##   marks                      enemy buildings for jets, the first one first
 ##   cover                      armed jets that stay home for an airstrike, 0 to 6
+##   rigs                       how many Offshore Rigs to keep, on a map with a sea
 ##   notes                      one short line about each of these
 ##
 ## and sends these to `player.orders.change()`:
@@ -28,7 +29,7 @@ extends RefCounted
 ##   auto/cut/<group>/<up|down>  auto/undo  auto/clear_rally
 ##   auto/hack/<watch|guard|strike>  auto/hack/<count|siphon>/<n>
 ##   auto/stock/<low|high>/<n>  auto/project/<id>
-##   auto/watch_at/clear  auto/cover/<n>  auto/mark/<enemy building>
+##   auto/watch_at/clear  auto/cover/<n>  auto/mark/<enemy building>  auto/rigs/<n>
 ## The place to watch is picked on the map, so auto/watch_at belongs to whoever owns
 ## input. console.gd has that key, and orders/<n> for the pages.
 const Sidebar = preload("res://client/ui/sidebar.gd")
@@ -36,6 +37,7 @@ const Old = preload("res://client/ui/standing_panel.gd")
 const Rulebook = preload("res://client/skirmish/console/rulebook.gd")
 const Cards = preload("res://client/skirmish/console/cards.gd")
 const Wing = preload("res://client/skirmish/console/wing.gd")
+const Terrain = preload("res://game/terrain.gd")
 const MARGIN := 24.0
 const PAGES := ["ARMY AND BASE", "AIR, HACKERS, TRADE"]
 const COVER := 6
@@ -86,7 +88,11 @@ static func draw(c) -> void:
 		_cuts(c, Rect2(r.position + Vector2(0, rules + 10), Vector2(r.size.x, tall - rules - 10)), d)
 	else:
 		_air(c, columns[0], d)
-		_signals(c, Rect2(columns[1].position, Vector2(columns[1].size.x, minf(tall, 420))), d)
+		var wires := minf(tall, 420)
+		if Rulebook.coastal():
+			wires = minf(tall - 98, 420)
+			_sea(c, Rect2(columns[1].position + Vector2(0, wires + 10), Vector2(columns[1].size.x, 88)), d)
+		_signals(c, Rect2(columns[1].position, Vector2(columns[1].size.x, wires)), d)
 		var first := roundf((tall - 10) * 0.58)
 		_projects(c, Rect2(r.position, Vector2(r.size.x, first)), d)
 		_stock(c, Rect2(r.position + Vector2(0, first + 10), Vector2(r.size.x, minf(tall - first - 10, 180))), d)
@@ -101,13 +107,14 @@ static func _header(c, r: Rect2, d: Dictionary) -> void:
 	h.label("PAUSED", x, y+14, 14, h.GOLD, 292, Sidebar.RIGHT)
 	var left := x
 	for i in PAGES.size():
-		var tab := Rect2(left, y + 31, Sidebar.span(PAGES[i], 15) + 32, 29)
+		var title: String = PAGES[i] if i == 0 or not Rulebook.coastal() else "AIR, SEA, HACKERS, TRADE"
+		var tab := Rect2(left, y + 31, Sidebar.span(title, 15) + (32 if not Rulebook.coastal() else 20), 29)
 		var here: bool = c.policy == i
 		left = tab.end.x + 5
 		h.plate(tab, Color("5c6569") if here else (Color("566064") if tab.has_point(h.pointer) else h.STEEL), Color("3b4447") if here else (Color("363e41") if tab.has_point(h.pointer) else h.STEEL_LOW))
 		if here:
 			h.draw_rect(Rect2(tab.position.x+2, tab.end.y-4, tab.size.x-4, 3), h.GOLD)
-		h.label(PAGES[i], tab.position.x, tab.get_center().y - (2.0 if here else 1.0), 15, h.WHITE if here else h.MUTED, tab.size.x, Sidebar.CENTER)
+		h.label(title, tab.position.x, tab.get_center().y - (2.0 if here else 1.0), 15, h.WHITE if here else h.MUTED, tab.size.x, Sidebar.CENTER)
 		h.area(tab, "orders/%d" % (i + 1))
 	var on: bool = d.enabled
 	var master := Rect2(r.end.x - 270, y+1, 270, 58)
@@ -346,6 +353,19 @@ static func _air(c, r: Rect2, d: Dictionary) -> void:
 	_steps(h, keep, "auto/cover/%d" % maxi(0, cover - 1), "auto/cover/%d" % mini(COVER, cover + 1), str(cover) if cover > 0 else "NONE", cover <= 0, cover >= COVER, h.WHITE)
 	row.position.y += step
 	_marks(c, Rect2(row.position, Vector2(row.size.x, body.end.y - row.position.y)), d)
+
+
+static func _sea(c, r: Rect2, d: Dictionary) -> void:
+	var h = c.h
+	var most := Terrain.DEPOSITS.size()
+	var have := 0
+	for b: Dictionary in c.mine:
+		have += int(Rulebook.spec(b.kind).get("site") == "deposit")
+	var body := _box(h, r, "SEA", "%d OF %d DEPOSITS HELD" % [have, most])
+	var keep := Rect2(body.end.x - 12 - 137, body.get_center().y - 15, 137, 30)
+	var rigs: int = d.rigs
+	_order(h, body, "KEEP RIGS", str(d.notes.get("rigs", "")) if rigs > 0 and d.notes.get("rigs", "") != "" else "On free deposits near a Shipyard", keep.position.x - body.position.x, rigs > 0)
+	_steps(h, keep, "auto/rigs/%d" % maxi(0, rigs - 1), "auto/rigs/%d" % mini(most, rigs + 1), str(rigs) if rigs > 0 else "NONE", rigs <= 0, rigs >= most, h.WHITE)
 
 
 static func _marks(c, r: Rect2, d: Dictionary) -> void:
