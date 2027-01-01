@@ -1,6 +1,7 @@
 extends RefCounted
 ## Only public map landmarks, the side's own records and its observations
 ## enter the plan. Orders in transit are part of the checkpoint too.
+const Sorties = preload("sorties.gd")
 const Air = preload("air.gd")
 const Buildings = preload("res://game/catalogs/structures.gd")
 const Siege = preload("siege.gd")
@@ -53,6 +54,8 @@ func restore(data: Dictionary) -> bool:
 	if not Air.valid(data.get("air", {})) or not Signals.valid(data) or not data.get("offensive", false) is bool or not data.get("breached", false) is bool \
 			or not plan.get("retry", false) is bool or (data.has("offensive") and not plan.has("retire")) \
 			or not plan.get("retire", []) is Array:
+		return false
+	if not Sorties.valid(data.get("air", {})):
 		return false
 	if not data.get("expected", 0) is int or data.get("expected", 0) < 0:
 		return false
@@ -115,6 +118,9 @@ func intent() -> String:
 
 
 func next_attack() -> Dictionary:
+	var air: Dictionary = state.get("air", {})
+	if air.has("flight") and not state.has("countdown") and (air.flight["in"] or not state.wave or air.get("launched", 0) > state.launched):
+		return Sorties.reading(air)
 	# Old saves may contain a speculative size without a departure time.
 	if not state.target or not state.has("aim") or (not state.wave and not state.has("countdown")):
 		return {}
@@ -181,12 +187,16 @@ func tick(g, s) -> void:
 		Base.advance(state.plan)
 	# A route request has a much higher cost than a bookkeeping pass.
 	# Send small groups on separate ticks, even for a general recall.
+	if g.tick % 15 == 0 and state.get("air", {}).has("ready"):
+		Sorties.track(s, state.air)
 	match g.tick % 60:
 		1: Industry.step(s, state)
 		6: _guard(s)
 		11: _observe(g, s)
 		21: _support(s)
-		31: _field(g, s)
+		31:
+			_field(g, s)
+			Sorties.step(s, state)
 		41: Signals.step(s, state)
 		_:
 			if not state.messengers.is_empty():
@@ -518,6 +528,8 @@ func _field(g, s) -> void:
 	if late:
 		state.reason = "Reserve crew and upgrade siege vehicles for a two-sided assault"
 	if g.phase != "combat" or g.tick + NOTICE * 60 < state.rest:
+		return
+	if state.get("air", {}).get("flight", {}).get("in", 0):
 		return
 	if not _muster(s, target, siege.size(), defenders.size(), remaining):
 		return
