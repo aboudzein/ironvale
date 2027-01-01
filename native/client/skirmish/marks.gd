@@ -85,6 +85,8 @@ var _sight := Transform2D.IDENTITY
 var _window := Rect2()
 # Where the next sign over a building in somebody's hands goes, by its id.
 var _tops := {}
+# Aircraft that are running out of fuel: where their dial goes, and the ticks left.
+var _dials: Array[Array] = []
 # The answers to "can this be hacked", for one hacker and one operation.
 var _answers := {}
 var _question := []
@@ -547,6 +549,7 @@ func _blueprints() -> void:
 
 func _standing() -> void:
 	_tops.clear()
+	_dials.clear()
 	for record: Dictionary in _game.structures:
 		if record.owner == "player" or _game.sees(record.pos):
 			_building(record)
@@ -556,6 +559,7 @@ func _standing() -> void:
 	for record: Dictionary in _game.trucks:
 		if Terrain.inside(record.pos) and (record.owner == "player" or _game.sees(record.pos)):
 			_mobile(record)
+	_clocks()
 	var hover := _record(_view.hover)
 	if not hover.is_empty() and not _game.sees(hover.pos) and hover.owner != "player" and _game.scouted.has(hover.id):
 		_name(hover, _camera.to_screen(hover.pos, _roof(hover)) - Vector2(0, 14), "LAST SEEN")
@@ -671,7 +675,7 @@ func _mobile(record: Dictionary) -> void:
 		_progress(Vector2(top.x, y), wide, craft.arms if craft else record.arms, GOLD)
 		y -= 9.0
 	if record.get("left", 0) > 0 and own:
-		_dial(Vector2(top.x, y - 13), record.left)
+		_dials.append([Vector2(top.x, y - 13).round(), record.left])
 		y -= 32.0
 	if record.has("rig") and focus and record.cargo > 0.0:
 		_progress(Vector2(top.x, y), wide, record.cargo, GOLD)
@@ -807,18 +811,20 @@ func _bar(at: Vector2, width: float, share: float, own: bool, sore: float) -> vo
 			_brush.draw_rect(Rect2(roundf(r.size.x * i / notches), 0, 1, 4), Color("0b121899")))
 
 
-## What is left of the minute an aircraft has without a pad.
-func _dial(at: Vector2, left: int) -> void:
-	at = at.round()
+## What is left of the minute an aircraft has without a pad. All dials first and then all
+## numbers, because every shape over a text costs a layer.
+func _clocks() -> void:
 	var r := clampf(13.0 * sqrt(_camera.zoom), 10.0, 15.0)
-	var late := left < LAST
-	var tint := RED if late else AMBER
-	if late:
-		tint = tint.lerp(Color.WHITE, (0.5 + 0.5 * sin(_clock * 9.0)) * 0.5)
-	_brush.draw_circle(at, r + 2.5, DARK, true, -1, true)
-	_brush.draw_arc(at, r, 0, TAU, 30, Color(tint, 0.28), 2.6, true)
-	_brush.draw_arc(at, r, -PI * 0.5, -PI * 0.5 + TAU * clampf(left / FUEL, 0.0, 1.0), 30, tint, 3.0, true)
-	_brush.draw_string(FONT, at + Vector2(-r, 5), str(ceili(left / 60.0)), HORIZONTAL_ALIGNMENT_CENTER, r * 2.0, 15, Color.WHITE)
+	for dial: Array in _dials:
+		var at: Vector2 = dial[0]
+		var tint := RED if dial[1] < LAST else AMBER
+		if dial[1] < LAST:
+			tint = tint.lerp(Color.WHITE, (0.5 + 0.5 * sin(_clock * 9.0)) * 0.5)
+		_brush.draw_circle(at, r + 2.5, DARK, true, -1, true)
+		_brush.draw_arc(at, r, 0, TAU, 30, Color(tint, 0.28), 2.6, true)
+		_brush.draw_arc(at, r, -PI * 0.5, -PI * 0.5 + TAU * clampf(dial[1] / FUEL, 0.0, 1.0), 30, tint, 3.0, true)
+	for dial: Array in _dials:
+		_brush.draw_string(FONT, dial[0] + Vector2(-r, 5), str(ceili(dial[1] / 60.0)), HORIZONTAL_ALIGNMENT_CENTER, r * 2.0, 15, Color.WHITE)
 
 
 func _progress(at: Vector2, width: float, share: float, tint: Color) -> void:

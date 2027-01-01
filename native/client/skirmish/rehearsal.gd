@@ -30,7 +30,8 @@ const CELL := Vector2(185, 165)
 const COLUMNS := 14
 ## Buildings that go up on one frame.
 const BATCH := 3
-static var played := false
+## Without a screen nothing is ever compiled.
+static var played := DisplayServer.get_name() == "headless"
 
 var _field
 var _game: Skirmish

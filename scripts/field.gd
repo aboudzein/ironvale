@@ -12,7 +12,7 @@ extends SceneTree
 ##   yaw     camera turns of 45 degrees               at      x,y offset of the view in map units
 ##   level   of every building in `held`, `hurt` and `taken`        owner   whose they are
 ##   hackers how many of them have somebody inside, in `held`
-##   air     how many aircraft fly in `swarm`
+##   air     how many aircraft fly in `swarm`, and army=0 leaves out the ground forces
 ##   map     a bundled map id                         stats   1 prints the cost of a frame
 const Camera = preload("res://client/input/camera.gd")
 const Field = preload("res://client/skirmish/field.gd")
@@ -24,7 +24,7 @@ const STEP := 1.0 / 30.0
 ## Level ground with room for a whole base and ore beside it.
 const OPEN := {"highland-reach": Vector2(2140, 1450)}
 var _options := {"scene": "base", "zoom": "0.97", "run": "1.0", "frames": "1", "gap": "6", "yaw": "0", "at": "0,0",
-	"map": "highland-reach", "stats": "0", "level": "2", "owner": "player", "hackers": "99", "air": "60", "out": "user://field.png"}
+	"map": "highland-reach", "stats": "0", "level": "2", "owner": "player", "hackers": "99", "air": "60", "army": "1", "out": "user://field.png"}
 var _stage: Stage
 var _view := {}
 # Things that happen during the run, as [seconds, what].
@@ -718,7 +718,8 @@ func raid() -> void:
 
 ## As many aircraft as a match can have over two armies, with twenty guns on them.
 func swarm() -> void:
-	_stage.battlefield()
+	if _options.army != "0":
+		_stage.battlefield()
 	if _options.air != "0":
 		_stage.scramble(_options.air.to_int())
 	_stage.explore("player")

@@ -30,8 +30,8 @@ func _initialize() -> void:
 
 
 func _run() -> void:
-	for test: Callable in [_smooth, _rollout, _asleep, _fog, _turret, _pass, _missiles, _shot_down, _dry, _sides, _still, _many]:
-		test.call()
+	for test: Callable in [_smooth, _rollout, _asleep, _fog, _turret, _pass, _missiles, _shot_down, _dry, _sides, _still, _many, _marks]:
+		await test.call()
 		await process_frame
 	print("Wing: %d passed, %d failed" % [_passed, _failed])
 	quit(1 if _failed else 0)
@@ -380,4 +380,30 @@ func _many() -> void:
 	_play(stage, field, 22.0)
 	_check(field.fire.count() == 0 and field.wing.herd.rows() == 0 and field.estate.wear.air.count() == 0,
 		"Left over: %d rounds, %d rows, %d puffs" % [field.fire.count(), field.wing.herd.rows(), field.estate.wear.air.count()])
+	field.free()
+
+
+## The marks of sixty aircraft stay a handful of calls, whoever is selected.
+func _marks() -> void:
+	var stage := Stage.new("highland-reach", OPEN)
+	stage.put("player", "hq", -1700, 900)
+	stage.put("rival", "hq", 1700, 900)
+	stage.scramble(60)
+	stage.explore("player")
+	stage.open(true)
+	var field := _raise(stage)
+	field._camera.zoom = 0.97
+	var all := Marks.blank()
+	all.selected = stage.game.player.aircraft.map(func(u: Dictionary) -> int: return u.id)
+	for view: Dictionary in [Marks.blank(), all]:
+		var most := 0
+		for i in 12:
+			stage.game.update(TICK)
+			var events: Array = stage.game.events.duplicate()
+			stage.game.events.clear()
+			field.present(view, events, TICK)
+			field.marks.queue_redraw()
+			await process_frame
+			most = maxi(most, field.marks._brush.calls)
+		_check(most > 0 and most <= 16, "The marks of sixty aircraft take %d calls" % most)
 	field.free()

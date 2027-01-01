@@ -51,19 +51,21 @@ func _raise(game, zoom := 0.97, center := Vector2.INF) -> Field:
 
 
 func _rehearse() -> void:
-	_check(not Rehearsal.played, "Something was rehearsed before the first match")
+	Rehearsal.played = false
 	var game := Skirmish.new({"seed": 3})
 	var before := [game.tick, game.units.size(), game.structures.size(), game.rng.state, game.player.credits]
 	var field := _raise(game)
 	var frames := 0
+	var covered := true
 	while field.warm():
 		field.present(Marks.blank(), [], TICK)
 		_known.merge(Looks.of(field))
-		_check(field._curtain != null and field._curtain.visible, "The rehearsal can be seen") if field._curtain == null else null
+		covered = covered and field._curtain != null and field._curtain.visible and field.get_child(-1) == field._curtain
 		frames += 1
 		await process_frame
 		if frames > 400:
 			break
+	_check(covered, "The rehearsal can be seen")
 	_check(frames > 10 and frames < 90, "The rehearsal takes %d frames" % frames)
 	_check(before == [game.tick, game.units.size(), game.structures.size(), game.rng.state, game.player.credits], "The rehearsal changed the match")
 	_check(field._rehearsal == null and field._curtain == null and field.estate.visible and field.lens.current, "The curtain never opens")

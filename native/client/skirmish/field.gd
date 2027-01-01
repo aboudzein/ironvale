@@ -75,6 +75,8 @@ var _survey_cover: Streets
 var _survey_revision := -1
 var _rehearsal: Rehearsal
 var _curtain: Curtain
+# Building models that no match has needed yet are still to be made.
+var _shelf := false
 
 
 func setup(game, camera: Camera) -> void:
@@ -164,6 +166,8 @@ func warm() -> bool:
 			_reveal(false)
 			_rehearsal = Rehearsal.new()
 			add_child(_rehearsal)
+			# Its marks are drawn on the same canvas, so the curtain has to come last.
+			move_child(_curtain, -1)
 			return true
 	if _rehearsal:
 		_curtain.share = _rehearsal.progress()
@@ -181,6 +185,7 @@ func warm() -> bool:
 		return true
 	_curtain.free()
 	_curtain = null
+	_shelf = true
 	return false
 
 
@@ -241,8 +246,8 @@ func present(view: Dictionary, events: Array, dt: float) -> void:
 		_survey_land = null
 		_survey_revision = -1
 		_reveal(true)
-	if _curtain == null and not bare:
-		estate.warm()
+	if _shelf:
+		_shelf = estate.warm()
 	if _game.phase in ["won", "lost"]:
 		# Results stop the mission on the last shot. Let the headquarters burn
 		# and come down behind them.
