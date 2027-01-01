@@ -92,6 +92,7 @@ func _run() -> void:
 	await _intruder_left()
 	await _lost_reading()
 	await _signals_on_radar()
+	await _callsigns()
 	await _refinery()
 	await _several_traces()
 	await _freight_history()
@@ -971,3 +972,21 @@ func _refinery() -> void:
 	for key in ["load", "alloy"]:
 		var gain := Rulebook.gain(key, current[key], mine.stats[key])
 		_check(facts.any(func(f): return f.key == key and f.gain == gain), "The level preview should include Deep Mining for " + key)
+
+
+func _callsigns() -> void:
+	const Hacks = preload("res://client/skirmish/console/hacks.gd")
+	var stage := Stage.new("highland-reach")
+	stage.put("player", "hq", -500, 0)
+	stage.put("player", "power", -500, 250)
+	var desk := stage.put("player", "bureau", -200, 0)
+	stage.put("rival", "hq", 900, 0)
+	stage.open()
+	var first := stage.hacker(desk)
+	stage.game._next_id = first.id + Hacks.SIGNS.size()
+	var second := stage.hacker(desk)
+	await _open(stage.game)
+	var sign := Hacks.callsign(hud.console, second.id)
+	_check(sign != Hacks.callsign(hud.console, first.id), "The two hackers need different names")
+	stage.game.player.dismiss(first.id)
+	_check(sign == Hacks.callsign(hud.console, second.id), "Dismissing one hacker must not rename the other")

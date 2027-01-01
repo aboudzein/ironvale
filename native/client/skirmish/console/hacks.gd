@@ -36,9 +36,9 @@ const EVERY := ["Hire a hacker first", "The Bureau has no power", "Leave the cur
 # --- Words -----------------------------------------------------------------------
 
 ## Always the same name for the same hacker. Two of a kind count upwards.
-static func callsign(c, id: int) -> String:
+static func callsign(_c, id: int) -> String:
 	var title: String = SIGNS[id % SIGNS.size()]
-	var twins: int = c.hackers().filter(func(each): return each.id < id and each.id % SIGNS.size() == id % SIGNS.size()).size()
+	var twins := id / SIGNS.size()
 	return title if twins == 0 else "%s %d" % [title, twins + 1]
 
 
