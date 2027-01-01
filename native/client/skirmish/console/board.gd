@@ -96,7 +96,7 @@ static func _empty(h, body: Rect2, title: String, note: String) -> void:
 
 
 static func _named(job: String) -> String:
-	var kinds := Rulebook.structures.ids().filter(func(kind): return Rulebook.spec(kind).jobs.has(job) and Rulebook.spec(kind).price > 0)
+	var kinds := Rulebook.kinds().filter(func(kind): return Rulebook.spec(kind).jobs.has(job) and Rulebook.spec(kind).price > 0)
 	return " or ".join(kinds.slice(0, 2).map(func(kind): return Rulebook.name(kind)))
 
 

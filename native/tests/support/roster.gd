@@ -6,6 +6,7 @@ const Buildings = preload("res://game/catalogs/structures.gd")
 const Soldiers = preload("res://game/catalogs/units.gd")
 const RATE := 30.0
 const HEALTH := {"city": 1600, "military": 4000, "defense": 2000}
+## Those planned for 0.15.
 const BUILDINGS := {
 	"reactor": {"name": "Fusion Reactor", "tab": "city", "order": 80, "price": 2000, "power": -400, "radius": 100.0, "sight": 450.0,
 		"class": "city", "needs": ["lab"], "text": "Powers a huge base. Deals 1,500 damage around it when it is destroyed.",
@@ -78,7 +79,8 @@ class Units extends Book:
 		return spec(id).price / RATE
 
 
-## `complete` adds every building planned after 0.14, which makes 32.
+## The rules files know the sea on every map. `complete` adds every building planned
+## after 0.14, which makes 32.
 static func structures(complete := false) -> Structures:
 	var book := Structures.new()
 	for id in Buildings.ids():
@@ -88,7 +90,7 @@ static func structures(complete := false) -> Structures:
 	return book
 
 
-static func units(_complete := false) -> Units:
+static func units() -> Units:
 	var book := Units.new()
 	book.field = "from"
 	for id in Soldiers.ids():

@@ -3,6 +3,7 @@ extends RefCounted
 ## Cards, tooltips, panels and pages never name a kind, so a new rules file is
 ## enough to appear on all of them. Tests hand in books of their own.
 const Sidebar = preload("res://client/ui/sidebar.gd")
+const Terrain = preload("res://game/terrain.gd")
 const Buildings = preload("res://game/catalogs/structures.gd")
 const Soldiers = preload("res://game/catalogs/units.gd")
 const Operations = preload("res://game/catalogs/operations.gd")
@@ -40,6 +41,23 @@ static func name(kind: String) -> String:
 	return found.get("name", kind.capitalize())
 
 
+## Whether the map has a sea. Without one nothing of it is on the screen.
+static func coastal() -> bool:
+	return Terrain.coastal
+
+
+## A building that stands at the water or in it, or a unit that sails.
+static func marine(kind: String) -> bool:
+	var rules := spec(kind)
+	return rules.has("site") if not rules.is_empty() else units.spec(kind).get("layer") == "sea"
+
+
+## The kinds of this map, in the order of the books. Every list on the screen starts
+## here, so that a map without a sea never mentions a ship.
+static func kinds(tab := "") -> Array:
+	return structures.ids(tab).filter(func(kind): return coastal() or not marine(kind))
+
+
 ## The cards of a tab in order. A gate shares the card of the wall it goes in,
 ## and a kind without a price, such as the headquarters, is never for sale.
 static func cards(tab: String) -> Array:
@@ -47,6 +65,7 @@ static func cards(tab: String) -> Array:
 
 
 static func _keep(key: String, make: Callable) -> Array:
+	key += "/sea" if coastal() else ""
 	if not _kept.has(key):
 		_kept[key] = make.call()
 	return _kept[key]
@@ -55,7 +74,7 @@ static func _keep(key: String, make: Callable) -> Array:
 static func _deal(tab: String) -> Array:
 	var list := []
 	var wall := -1
-	for kind in structures.ids(tab):
+	for kind in kinds(tab):
 		var rules := spec(kind)
 		if rules.price <= 0:
 			continue
@@ -117,12 +136,12 @@ static func group(kind: String) -> String:
 static func raisable() -> Array:
 	var list := []
 	for tab in TABS:
-		list.append_array(structures.ids(tab).filter(func(kind): return structures.price(kind, 2) > 0))
+		list.append_array(kinds(tab).filter(func(kind): return structures.price(kind, 2) > 0))
 	return list
 
 
 static func producers() -> Array:
-	return _keep("producers", func(): return structures.ids().filter(func(kind: String) -> bool: return spec(kind).jobs.has("produce")))
+	return _keep("producers", func(): return kinds().filter(func(kind: String) -> bool: return spec(kind).jobs.has("produce")))
 
 
 static func trained(kind: String) -> Array:
@@ -142,7 +161,7 @@ static func desk(kind: String) -> String:
 static func targets(op: String) -> Array:
 	var on: Array = Operations.spec(op).on
 	return _keep("targets/" + op, func():
-		return structures.ids().filter(func(kind): return kind != "hq" and on.any(func(job): return spec(kind).jobs.has(job))))
+		return kinds().filter(func(kind): return kind != "hq" and on.any(func(job): return spec(kind).jobs.has(job))))
 
 
 ## What an operation works on, as "Refinery or Freight Terminal". More than two

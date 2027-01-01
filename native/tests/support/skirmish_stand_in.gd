@@ -1,14 +1,17 @@
 extends RefCounted
 ## A Skirmish that stands still. It answers every field and command the contracts
-## from 0.11 to 0.13 list for the screen, with a believable base on Highland
+## from 0.11 to 0.14 list for the screen, with a believable base on Highland
 ## Reach, so the console can be drawn and tested without the real simulation.
 ##
 ## Scenes: "opening" is the first minute, "base" a busy war with 30 buildings,
 ## "blackout" the same base after losing its plants, "poor" the same with an
 ## empty bank, "signals" the base with a Bureau, a Lab, a Terminal and hackers
 ## at work on both sides, "air" the base with two Airfields, a wing in every
-## state of flight and guns that aim up. `complete` adds every building planned
-## after 0.13.
+## state of flight and guns that aim up, "sea" the base with a harbor, ships, a
+## landing and a hidden enemy. `complete` adds every building planned after 0.14.
+##
+## Only "sea" and the complete roster lie at a coast. `coast()` puts a sea into the
+## map or takes it away. Everything that belongs to it is in the books either way.
 const Roster = preload("res://tests/support/roster.gd")
 const Operations = preload("res://game/catalogs/operations.gd")
 const Projects = preload("res://game/catalogs/projects.gd")
@@ -27,7 +30,12 @@ const BASE := [
 	["shield", 2, 700, 230], ["bunker", 2, 1060, -210], ["depot", 1, 280, 90], ["gate", 1, 1150, 0], ["cannon", 1, -880, 80],
 ]
 ## Kinds that arrive after 0.11, so a complete roster has some of each to show.
-const MORE := [["lab", 1, -760, 330], ["shipyard", 1, -860, -330], ["bureau", 1, -300, -620], ["satellite", 1, -980, -120]]
+const MORE := [["lab", 1, -760, 330], ["bureau", 1, -300, -620], ["satellite", 1, -980, -120]]
+## What stands at the water, and a sea for it south of the first start.
+const HARBOR := [["shipyard", 3, -200, 1400], ["offshore", 2, 500, 2050], ["offshore", 1, -900, 2250], ["coastal", 2, 700, 1290],
+	["power", 3, -900, 420], ["power", 3, -1050, 300], ["power", 3, -900, -420], ["district", 3, -700, -600], ["district", 3, -860, -560]]
+const SEA := [[-300, 4870], [2400, 4790], [4700, 4830], [5600, 4770], [6600, 4760], [8800, 4880], [11800, 4800], [11800, 7980], [-300, 7980]]
+const DEPOSITS := [[6090, 5210], [5160, 5340], [3900, 5500], [8100, 5600], [7000, 6400]]
 const SIGNALS := [["bureau", 3, -300, -620], ["lab", 2, -760, 330], ["freight", 2, -560, 620], ["veil", 1, -60, -520], ["power", 3, -900, 420], ["power", 3, -1050, 300]]
 
 const WING := [["airfield", 3, -620, 760], ["airfield", 1, -1020, 620], ["flak", 2, 1080, 340], ["skyguard", 2, 200, -520], ["skyguard", 1, 980, -560],
@@ -41,7 +49,7 @@ class Orders extends RefCounted:
 		"enabled": true, "reserve": 300, "alloy": 10, "priority": "city", "targets": {}, "levels": {},
 		"rebuild": true, "repair": true, "replace": false, "fill": true, "retreat": 40,
 		"hackers": 2, "watch": true, "guard": true, "strike": false, "siphon": 1500, "stock": [40, 200], "projects": ["mining", "ghost"],
-		"watch_at": Vector2(7600, 2400), "marks": [], "cover": 2,
+		"watch_at": Vector2(7600, 2400), "marks": [], "cover": 2, "rigs": 2,
 		"marked": [], "cuts": GROUPS.duplicate(), "plans": 2, "rally": Vector2(6500, 3700), "last": "Queued Tank    −450 credits    −6 alloy",
 	}
 
@@ -70,6 +78,7 @@ class Orders extends RefCounted:
 			"hackers": "Waiting for a Signals Bureau", "watch": "Inside Headquarters", "guard": "Waiting for a free hacker",
 			"strike": "", "siphon": "Bank is above the limit", "stock": "Selling above 200", "projects": "Saving for Ghost Protocols",
 			"air_watch": "A drone is on its way", "marks": "Two jets on their way", "cover": "2 armed jets stay home",
+			"rigs": "Waiting for a free crew",
 		}
 		data.reason = "Saving 240 more credits for Radar Station" if data.enabled else "Spending paused. Paid orders still finish."
 		return data
@@ -100,6 +109,7 @@ class Orders extends RefCounted:
 			"preset": state.enabled = true
 			"watch_at": state.watch_at = NOWHERE
 			"cover": state.cover = clampi(int(which), 0, 6)
+			"rigs": state.rigs = clampi(int(which), 0, Terrain.DEPOSITS.size())
 			"mark":
 				if int(which) in state.marks:
 					state.marks.erase(int(which))
@@ -231,6 +241,18 @@ class Party extends RefCounted:
 			return 0
 		var field: Dictionary = game.find(u.home)
 		return ceili((u.cooldown if u.kind == "jet" else (1.0 - u.arms) * u.arm) - 1e-9) if field.get("working", false) and not field.spell.has("lock") else -1
+
+	func load(craft: int, ids: Array) -> String: return _do(["load", craft, ids])
+	func unload(craft: int, pos: Vector2) -> String: return _do(["unload", craft, pos])
+
+	## Free places for a rig that the player has seen.
+	func offshore_deposits() -> Array:
+		return range(mini(4, Terrain.DEPOSITS.size())).filter(func(i): return not game.structures.any(func(b): return b.pos.distance_to(Terrain.DEPOSITS[i]) < 120))
+
+	func in_reach(unit: int) -> int:
+		var u: Dictionary = game.find(unit)
+		var found: Array = game.structures.filter(func(b): return b.owner != id and Terrain.distance(b.pos, u.pos) < u.range + b.radius)
+		return found[0].id if found else 0
 
 	func strike_ready() -> String:
 		if game.phase == "prep":
@@ -393,9 +415,29 @@ var outposts := [0]
 var _ids := 0
 
 
-func _init(scene := "base", complete := false) -> void:
+## The same map with a sea or without one. Ships and harbors belong to the first kind.
+static func coast(on: bool) -> void:
+	var now: Dictionary = Terrain.current
+	if on == Terrain.coastal:
+		return
+	if not on:
+		Terrain.use_map(_inland)
+		return
+	_inland = now
+	var data: Dictionary = now.duplicate()
+	data.digest = str(now.digest) + " with a sea"
+	data.sea = [Terrain._points(SEA)]
+	data.deposits = Terrain._points(DEPOSITS)
+	Terrain.use_map(data)
+
+
+static var _inland := {}
+
+
+func _init(scene := "base", complete := false, sea := complete or scene == "sea") -> void:
+	coast(sea)
 	book = Roster.structures(complete)
-	roster = Roster.units(complete)
+	roster = Roster.units()
 	player = Party.new(self, "player", "Vale Command")
 	rival = Party.new(self, "rival", "Cinder Union")
 	for kind in book.ids():
@@ -422,6 +464,8 @@ func _init(scene := "base", complete := false) -> void:
 			_signals()
 		"air":
 			_air()
+		"sea":
+			_harbor()
 	_scout()
 
 
@@ -438,6 +482,11 @@ func find(id: int) -> Dictionary:
 
 func sees(pos: Vector2) -> bool:
 	return intel.visible(pos)
+
+
+## Whether the player may know of a record as it is now.
+func shows(record: Dictionary) -> bool:
+	return record.owner == player.id or sees(record.pos) and not record.get("hidden", false)
 
 
 func detected(pos: Vector2) -> bool:
@@ -469,6 +518,8 @@ func build(side: Party, kind: String, level: int, pos: Vector2) -> Dictionary:
 		b.merge({"pads": range(stats.pads).map(func(_i): return 0), "booked": []})
 	if stats.has("rounds"):
 		b.rounds = stats.rounds
+	if book.spec(kind).get("site") == "shore":
+		b.dock = []
 	structures.append(b)
 	if kind == "hq":
 		side.hq = b.id
@@ -497,6 +548,12 @@ func spawn(side: Party, kind: String, pos: Vector2, level := 1) -> Dictionary:
 	u.merge(s)
 	if s.layer == "air":
 		u.merge({"home": 0, "pad": -1, "flight": "flying", "arms": 1.0, "height": 1.0, "left": 0, "run": {}, "cooldown": 0.0, "why": ""})
+	elif s.layer == "sea":
+		u.merge({"why": "", "cooldown": 0.0})
+		if s.weapon == "torpedo":
+			u.merge({"hidden": true, "shown": 0, "heard": false})
+		if s.has("hold"):
+			u.aboard = []
 	units.append(u)
 	return u
 
@@ -598,9 +655,50 @@ func _air() -> void:
 	events.append({"type": "alert", "side": "player", "kind": "fuel", "id": lost.id, "pos": lost.pos})
 
 
+## A harbor with a hull on the slip and two ships in the dock. One submarine hides,
+## one has just fired, a craft is half full, and a Frigate has something in reach.
+func _harbor() -> void:
+	var home: Vector2 = Terrain.START[0]
+	_place(player, HARBOR, home)
+	var yard := of("shipyard")
+	yard.queue = ["frigate", "boat"]
+	yard.progress = [0.35]
+	var out := home + Vector2(300, 1900)
+	var at := func(kind: String, x: float, y: float, more := {}) -> Dictionary:
+		var u := spawn(player, kind, out + Vector2(x, y))
+		u.merge(more, true)
+		return u
+	at.call("boat", 0, 0, {"order": {"type": "patrol", "target": 0, "pos": out, "to": out + Vector2(900, 0)}})
+	at.call("submarine", 300, 200)
+	at.call("submarine", 500, 100, {"hidden": false, "shown": 252, "order": {"type": "attack", "target": of("hq", "rival").id, "pos": out}})
+	at.call("frigate", -300, 100)
+	var craft: Dictionary = at.call("lander", -500, 0)
+	for kind in ["rifle", "rocket", "tank"]:
+		var u := spawn(player, kind, craft.pos)
+		u.inside = craft.id
+		craft.aboard.append(u.id)
+	at.call("lander", -700, 60)
+	for hull in [[0.35, "Too damaged to sail"], [0.6, "Repairs wait for credits"]]:
+		var u: Dictionary = at.call("boat", -500, -400, {"order": {"type": "repair", "target": yard.id, "pos": yard.pos}})
+		u.merge({"hp": roundi(u.max_hp * hull[0]), "why": hull[1], "mending": hull[0] < 0.5}, true)
+		yard.dock.append(u.id)
+	var foe := spawn(rival, "submarine", home + Vector2(200, 1700))
+	foe.hidden = true
+	spawn(rival, "boat", home + Vector2(900, 1750))
+	for kind in ["shipyard", "offshore"]:
+		scouted[build(rival, kind, 1, rival_home() + Vector2(0, 1300)).id] = structures.back().duplicate(true)
+	refresh()
+	alert("sea", of("offshore"))
+
+
+func rival_home() -> Vector2:
+	return of("hq", "rival").pos
+
+
 func collapse(b: Dictionary) -> void:
 	structures.erase(b)
-	ruins.append({"id": b.id, "kind": b.kind, "owner": b.owner, "pos": b.pos, "radius": b.radius, "angle": 0.0, "level": b.level, "at": time})
+	ruins.append({"id": b.id, "kind": b.kind, "owner": b.owner, "pos": b.pos, "radius": b.radius, "angle": 0.0, "level": b.level, "at": time,
+		"burn": 2400 if book.spec(b.kind).get("site") == "deposit" else 0})
 	alert("lost", b)
 
 
@@ -719,7 +817,7 @@ func _base(complete: bool) -> void:
 	of("shield").charge = 1
 	var army := ["rifle", "rifle", "rifle", "rocket", "rocket", "engineer", "scout", "scout", "tank", "tank", "tank", "tank", "siege"]
 	if complete:
-		army.append_array(["flaktrack", "drone", "jet", "gunship", "patrol", "operator"])
+		army.append_array(["flaktrack", "drone", "jet", "gunship", "boat", "operator"])
 	spawn(player, "vanguard", home + Vector2(1240, 40), 2)
 	for i in army.size():
 		var u := spawn(player, army[i], home + Vector2(1200 + (i % 4) * 90, -150 + floori(i / 4.0) * 90), 1 + int(i % 5 == 4))

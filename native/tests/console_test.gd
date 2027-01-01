@@ -105,6 +105,7 @@ func _run() -> void:
 	hud = Probe.new()
 	hud.sound_available = true
 	root.add_child(hud)
+	await _inland()
 	for height in HEIGHTS:
 		_modules(height)
 		for complete in [false, true]:
@@ -187,6 +188,94 @@ func _press(key: String) -> bool:
 	if not r.has_area() or hud.hit(r.get_center()) != key:
 		return false
 	return hud.console.act(key)
+
+
+# --- A map without a sea -----------------------------------------------------------
+
+## Words that only make sense where there is water to sail on.
+const WET := ["ship", "sea", "shore", "coast", "boat", "submarine", "frigate", "craft", "deposit", "harbor", "slip", "sail", "torpedo", "offshore", "beach"]
+
+
+## The rules files know ships on every map. On one without a sea the screen must not
+## have a card, a unit, an order, a hint or a line of help about them.
+func _inland() -> void:
+	for height in [720, 900, 1200]:
+		for scene in ["opening", "base", "signals", "air"]:
+			var g := StandIn.new(scene, false, false)
+			_check(not g.book.spec("shipyard").is_empty() and not g.roster.spec("boat").is_empty(), "The books should have ships, or this proves nothing")
+			var c := _open(g, height)
+			c.look()
+			for tab in Rulebook.TABS:
+				for page in c.pages(tab):
+					c.open(tab, page)
+					await _drawn()
+					_dry("%s %s %d at %d" % [scene, tab, page + 1, height])
+			if scene in ["base", "air"]:
+				await _dry_selections(g, height)
+			for page in ["orders/1", "orders/2", "economy", "help"]:
+				hud.menu = "directives" if page.begins_with("orders") else page
+				c.act(page)
+				await _drawn()
+				_dry("%s, page %s at %d" % [scene, page, height])
+			hud.menu = ""
+	# Every button explains itself, and no hint may mention them either.
+	var g := StandIn.new("air", false, false)
+	var c := _open(g)
+	for kind in ["", "barracks", "factory", "airfield", "cannon", "bunker"]:
+		hud.view.sites = [g.of(kind).id] if kind else []
+		for tab in Rulebook.TABS if kind == "" else ["city"]:
+			c.open(tab)
+			hud.pointer = Vector2(-1, -1)
+			await _drawn()
+			var places: Array = hud.regions.duplicate()
+			for part in c.stack._parts:
+				places.append_array(part.hints)
+			for place in places:
+				if place[1] in ["block", "minimap"]:
+					continue
+				hud.pointer = place[0].get_center()
+				await _drawn()
+				_dry("The hint of %s" % place[1])
+	hud.pointer = Vector2(-1, -1)
+	_check(Rulebook.producers().size() == 4 and Rulebook.cards("military").size() == 6, "Without a sea there are four producers")
+	StandIn.new("sea")
+	_check(Rulebook.producers().size() == 5 and Rulebook.cards("military").size() == 7 and "frigate" in Rulebook.soldiers(), "At a coast the lists grow at once")
+	StandIn.new("base")
+
+
+func _dry_selections(g, height: int) -> void:
+	for kind in ["barracks", "factory", "bunker", "radar", "power", "refinery"]:
+		hud.view.sites = [g.of(kind).id]
+		await _drawn()
+		_dry("%s at %d" % [kind, height])
+	hud.view.sites = []
+	for army in [[g.of("rifle").id], [g.of("engineer").id], [g.of("vanguard").id], g.player_units()]:
+		hud.view.army = army
+		await _drawn()
+		_dry("%d units at %d" % [army.size(), height])
+	for aim in ["guard", "enter", "capture"]:
+		hud.view.aim = aim
+		await _drawn()
+		_dry("%s at %d" % [aim, height])
+	hud.view.aim = ""
+	hud.view.army = []
+	hud.view.placing = "cannon"
+	await _drawn()
+	_dry("Placing at %d" % height)
+	hud.view.placing = ""
+
+
+func _dry(what: String) -> void:
+	var said := []
+	for item in hud.texts:
+		for word in str(item[0]).to_lower().replace(".", " ").replace(",", " ").split(" ", false):
+			if word in WET or word.trim_suffix("s") in WET or word.trim_suffix("es") in WET:
+				said.append(item[0])
+	for region in hud.regions:
+		for id in Roster.SEA.keys() + Roster.SHIPS.keys() + ["unload", "rigs"]:
+			if id in region[1].split("/"):
+				said.append(region[1])
+	_check(said.is_empty(), "%s talks about the sea: %s" % [what, ", ".join(said.slice(0, 5))])
 
 
 # --- Nothing overlaps --------------------------------------------------------------
@@ -1216,7 +1305,7 @@ func _reach(height: int, complete: bool) -> void:
 	for kind in Rulebook.priced():
 		_check(found.has(kind), "%s takes more than two clicks at %d" % [kind, height])
 	_check(not found.has("hq"), "The headquarters is for sale")
-	_check(found.size() == (32 if complete else 25) + int(complete), "%d cards at %d" % [found.size(), height])
+	_check(found.size() == (33 if complete else 25), "%d cards at %d" % [found.size(), height])
 	if height >= 900:
 		_check(c.pages("city") == 1 and c.pages("military") == 1, "City and Military fit one page at %d" % height)
 	# Brackets walk through every page of every tab and come back.

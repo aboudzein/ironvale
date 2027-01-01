@@ -85,7 +85,7 @@ static func _income(c, r: Rect2) -> void:
 	var h = c.h
 	var body := Standing._box(h, r, "INCOME", "CURRENT RATES / MIN")
 	var rows := []
-	for kind in Rulebook.structures.ids():
+	for kind in Rulebook.kinds():
 		var sum := 0
 		var count := 0
 		for b: Dictionary in c.owned.get(kind, []):
@@ -188,7 +188,7 @@ static func _crew(c, r: Rect2) -> void:
 	# Where they live on the left, where they serve on the right.
 	var left := Rect2(body.position, Vector2(body.size.x * 0.34, body.size.y))
 	var homes := []
-	for kind in Rulebook.structures.ids():
+	for kind in Rulebook.kinds():
 		var beds := 0
 		var count := 0
 		for b: Dictionary in c.owned.get(kind, []):
