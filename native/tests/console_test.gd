@@ -1102,8 +1102,21 @@ func _own(g, kind := "") -> Array:
 	return g.units.filter(func(u): return u.owner == g.player.id and u.layer == "sea" and kind in ["", u.kind])
 
 
-## Why a ship stays where it is, in the words of the rules.
-const MOORED := ["Too damaged to sail", "Repairs wait for credits", "Out of reach from the water", "No way through for this ship"]
+## Why a ship stays where it is. The sentences come from the rules files, so that a new
+## one is tried at every height as soon as somebody writes it.
+var _moored := _reasons()
+
+
+static func _reasons() -> Array:
+	var found := ["No beach here"]
+	var quoted := RegEx.create_from_string("\"([A-Z][^\"]+)\"")
+	for file in ["movement", "jobs/dock", "jobs/sea"]:
+		for line in FileAccess.get_file_as_string("res://game/skirmish/%s.gd" % file).split("\n"):
+			if "why = " in line or "\"why\": " in line or line.begins_with("const "):
+				for sentence in quoted.search_all(line):
+					if sentence.get_string(1) not in found:
+						found.append(sentence.get_string(1))
+	return found
 
 
 ## Every state a harbor, a ship, a landing or a place at the water can be in.
@@ -1147,7 +1160,7 @@ func _waters() -> Dictionary:
 		"a crowd of two hundred with everything wrong": func(g, view):
 			for i in 190: g.spawn(g.player, ["jet", "boat", "tank"][i % 3], Terrain.START[0])
 			for u in _flock(g, "jet").slice(0, 12): u.merge({"flight": "circling", "left": 3590}, true)
-			for u in _own(g): u.why = MOORED[0]
+			for u in _own(g): u.why = _moored[0]
 			view.army = g.player_units(),
 		"an Offshore Rig": func(g, view): view.sites = [g.of("offshore").id],
 		"a Coastal Battery": func(g, view): view.sites = [g.of("coastal").id],
@@ -1159,7 +1172,10 @@ func _waters() -> Dictionary:
 			_sink(g, _own(g, "lander")[0], ["rocket", "engineer", "operator", "flaktrack"])
 			g.collapse(g.of("offshore")),
 	}
-	for why in MOORED:
+	# An exported game has no sources to read.
+	if FileAccess.file_exists("res://game/skirmish/movement.gd"):
+		_check("Needs a spotter" in _moored and "Waiting for the repair slip" in _moored, "The sentences of the rules: %s" % [_moored])
+	for why in _moored:
 		scenes["a boat that stays: " + why] = func(g, view):
 			one.call(g, view, "boat", 0)
 			_own(g, "boat")[0].why = why

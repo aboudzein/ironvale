@@ -6,7 +6,7 @@ const Terrain = preload("res://game/terrain.gd")
 const Rules = preload("res://game/rules.gd")
 const UNREACHABLE := "Cannot reach that target"
 const LEASH := 250.0
-const SPOTTER := "Needs somebody who sees the target"
+const SPOTTER := "Needs a spotter"
 
 
 static func follow(u: Dictionary, path: Array) -> void:
