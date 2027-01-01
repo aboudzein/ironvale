@@ -1,6 +1,7 @@
 extends RefCounted
 ## Standing orders for the whole roster, on two pages. The first has the army and the
-## base, the second aircraft, hackers, research and freight. Rows come from the rule
+## base, the second aircraft, ships, hackers, research, freight and what the third tier
+## may do by itself. Rows come from the rule
 ## books, so a page holds six units or fifteen and keeps every control in the same
 ## column.
 ##
@@ -20,6 +21,8 @@ extends RefCounted
 ##   marks                      enemy buildings for jets, the first one first
 ##   cover                      armed jets that stay home for an airstrike, 0 to 6
 ##   rigs                       how many Offshore Rigs to keep, on a map with a sea
+##   scan                       when the station looks: "off", "hq" or "attack"
+##   dome                       what the shield covers: "off", "hq", "army" or "both"
 ##   notes                      one short line about each of these
 ##
 ## and sends these to `player.orders.change()`:
@@ -29,6 +32,7 @@ extends RefCounted
 ##   auto/cut/<group>/<up|down>  auto/undo  auto/clear_rally
 ##   auto/hack/<watch|guard|strike>  auto/hack/<count|siphon>/<n>
 ##   auto/stock/<low|high>/<n>  auto/project/<id>
+##   auto/scan/<off|hq|attack>  auto/dome/<off|hq|army|both>
 ##   auto/watch_at/clear  auto/cover/<n>  auto/mark/<enemy building>  auto/rigs/<n>
 ## The place to watch is picked on the map, so auto/watch_at belongs to whoever owns
 ## input. console.gd has that key, and orders/<n> for the pages.
@@ -37,9 +41,10 @@ const Old = preload("res://client/ui/standing_panel.gd")
 const Rulebook = preload("res://client/skirmish/console/rulebook.gd")
 const Cards = preload("res://client/skirmish/console/cards.gd")
 const Wing = preload("res://client/skirmish/console/wing.gd")
+const Arsenal = preload("res://client/skirmish/console/arsenal.gd")
 const Terrain = preload("res://game/terrain.gd")
 const MARGIN := 24.0
-const PAGES := ["ARMY AND BASE", "AIR, HACKERS, TRADE"]
+const PAGES := ["ARMY AND BASE", "AIR, HACKERS AND MORE"]
 const COVER := 6
 const HEAD := 34.0
 const MOST := {"unit": 99, "reserve": 10000, "alloy": 500, "retreat": 80}
@@ -54,6 +59,15 @@ const HACKERS := [
 	["watch", "INVESTIGATE", "Keep one in their headquarters"],
 	["guard", "DEFEND", "Keep one against intruders"],
 	["strike", "SUPPORT ATTACKS", "Power, gates and guns as I arrive"],
+]
+## What may happen by itself: the word of its key, its name, the job it needs, what
+## there is to choose from, what each choice means, and the building.
+const STRATEGIC := [
+	["scan", "SCAN", "scan", [["off", "OFF"], ["hq", "THEIR HQ"], ["attack", "MY ATTACKS"]],
+		{"off": "Only where you aim it yourself", "hq": "Looks at their headquarters whenever it can", "attack": "Looks at the target 10 seconds before I arrive"}, "Satellite Station"],
+	["dome", "SHIELD", "bastion", [["off", "OFF"], ["hq", "MY HQ"], ["army", "ARMY"], ["both", "BOTH"]],
+		{"off": "Only where you place it yourself", "hq": "Over the HQ when a missile will land near it", "army": "Over my largest group when an attack comes under fire",
+			"both": "Over the HQ under a missile, or a group under fire"}, "Bastion Projector"],
 ]
 const STEPS := {"siphon": 250, "stock": 10}
 const GROUPS := {
@@ -93,9 +107,13 @@ static func draw(c) -> void:
 			wires = minf(tall - 98, 420)
 			_sea(c, Rect2(columns[1].position + Vector2(0, wires + 10), Vector2(columns[1].size.x, 88)), d)
 		_signals(c, Rect2(columns[1].position, Vector2(columns[1].size.x, wires)), d)
-		var first := roundf((tall - 10) * 0.58)
+		# Three boxes share the last column. The one with sentences takes what it needs.
+		var orders := 212.0
+		var goods := minf((tall - orders - 20) * 0.42, 132)
+		var first := tall - orders - goods - 20
 		_projects(c, Rect2(r.position, Vector2(r.size.x, first)), d)
-		_stock(c, Rect2(r.position + Vector2(0, first + 10), Vector2(r.size.x, minf(tall - first - 10, 180))), d)
+		_stock(c, Rect2(r.position + Vector2(0, first + 10), Vector2(r.size.x, goods)), d)
+		_strategic(c, Rect2(r.position + Vector2(0, tall - orders), Vector2(r.size.x, orders)), d)
 	_footer(c, Rect2(p.x + MARGIN, p.y + size.y - 66, inner, 52), d)
 
 
@@ -107,7 +125,7 @@ static func _header(c, r: Rect2, d: Dictionary) -> void:
 	h.label("PAUSED", x, y+14, 14, h.GOLD, 292, Sidebar.RIGHT)
 	var left := x
 	for i in PAGES.size():
-		var title: String = PAGES[i] if i == 0 or not Rulebook.coastal() else "AIR, SEA, HACKERS, TRADE"
+		var title: String = PAGES[i] if i == 0 or not Rulebook.coastal() else "AIR, SEA AND MORE"
 		var tab := Rect2(left, y + 31, Sidebar.span(title, 15) + (32 if not Rulebook.coastal() else 20), 29)
 		var here: bool = c.policy == i
 		left = tab.end.x + 5
@@ -490,6 +508,58 @@ static func _stock(c, r: Rect2, d: Dictionary) -> void:
 		_line(h, body.position.x+13, y, body.end.x-140, ["BUY BELOW", "SELL ABOVE"][i], "")
 		_steps(h, Rect2(body.end.x - 12 - 128, y - high * 0.5, 128, high), "auto/stock/%s/%d" % [which, now - STEPS.stock], "auto/stock/%s/%d" % [which, now + STEPS.stock], str(now),
 			now - STEPS.stock < (0 if i == 0 else low + 10), now + STEPS.stock > (top - 10 if i == 0 else 500), Sidebar.ALLOY)
+
+
+## What the station and the Projector may do by themselves. The missile isn't on the
+## list, and the box says so, because whoever looks for it should not have to wonder.
+static func _strategic(c, r: Rect2, d: Dictionary) -> void:
+	var h = c.h
+	var body := _box(h, r, "STRATEGIC WEAPONS")
+	var row := Rect2(body.position, Vector2(body.size.x, 60))
+	for each in STRATEGIC:
+		var now: String = d.get(each[0], "off")
+		var on := now != "off"
+		var title: String = each[1]
+		h.label(title, row.position.x + 13, row.position.y + 20, 16, h.WHITE if on else h.MUTED)
+		var wide: float = 58.0 * each[3].size() + 46
+		var choices := []
+		for pair in each[3]:
+			choices.append(["auto/%s/%s" % [each[0], pair[0]], pair[1], now == pair[0], pair[0] != "off"])
+		_choices(h, Rect2(row.end.x - 12 - wide, row.position.y + 6, wide, 28), choices)
+		var note := str(d.notes.get(each[0], ""))
+		var mine: bool = c.mine.any(func(b): return b.ready and b.jobs.has(each[2]))
+		if not on or note == "":
+			note = each[4].get(now, "")
+		if on and not mine:
+			note = "Needs a %s" % each[5]
+		h.label(Sidebar.cut(note, row.size.x - 26, 13, h.BODY), row.position.x + 13, row.position.y + 47, 13, (h.CYAN if mine else h.GOLD) if on else h.MUTED, -1, Sidebar.LEFT, h.BODY)
+		row.position.y += row.size.y
+		h.draw_rect(Rect2(row.position.x+12, row.position.y, row.size.x-24, 1), Color("2c3437"))
+	Arsenal.rocket(h, row.position + Vector2(24, 29), h.RED, 1.35)
+	h.label("A missile is never fired by an order.", row.position.x + 44, row.position.y + 19, 15, h.WHITE, -1, Sidebar.LEFT, h.BODY)
+	h.label("Launch it from the Silo. Interceptors save rounds one by one.", row.position.x + 44, row.position.y + 40, 13, h.MUTED, -1, Sidebar.LEFT, h.BODY)
+
+
+## One of several, each as wide as its word needs.
+static func _choices(h, r: Rect2, options: Array) -> void:
+	h.well(r)
+	var spare := r.size.x - 4
+	for option in options:
+		spare -= Sidebar.span(option[1], 14)
+	var x := r.position.x + 2
+	for option in options:
+		var cell := Rect2(x, r.position.y + 2, Sidebar.span(option[1], 14) + spare / options.size(), r.size.y - 4)
+		x = cell.end.x
+		var hover: bool = cell.has_point(h.pointer)
+		var tint: Color = h.WHITE if hover else h.MUTED
+		if option[2]:
+			h.plate(cell, Color("5c6569"), Color("3b4447"))
+			h.draw_rect(Rect2(cell.position.x+2, cell.end.y-4, cell.size.x-4, 3), h.GOLD if option[3] else h.MUTED)
+			tint = h.GOLD if option[3] else h.WHITE
+		elif hover:
+			h.box(cell.grow(-1), Color("2b3235"), Color.TRANSPARENT, 2)
+		h.label(option[1], cell.position.x, cell.get_center().y - 1.0, 14, tint, cell.size.x, Sidebar.CENTER)
+		h.area(cell, option[0])
 
 
 ## The list reads downward: the first line goes dark first, the last one never
