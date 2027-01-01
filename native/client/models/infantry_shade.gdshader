@@ -6,7 +6,8 @@ varying float shown;
 void vertex() {
 	float fell = INSTANCE_CUSTOM.z;
 	shown = INSTANCE_CUSTOM.w;
-	if (INSTANCE_CUSTOM.y > 4.5) {
+	if (abs(INSTANCE_CUSTOM.y - 5.0) < 0.5) {
+		// The trolley stands behind whoever pulls it.
 		VERTEX = VERTEX * vec3(1.5, 1.0, 1.1) + vec3(-0.165, 0.0, 0.0);
 	} else if (fell >= 0.0) {
 		VERTEX.xz *= 1.0 + 0.5 * smoothstep(0.1, 0.6, fell);

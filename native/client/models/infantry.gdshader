@@ -22,10 +22,15 @@ const int WHEEL = 17;
 const int WARHEAD = 18;
 const int ARC = 19;
 const int CASE = 20;
+const int DISH = 21;
+const int FEED = 22;
+const int POLE = 23;
+const int RIFLE = 1;
 const int LAUNCHER = 2;
 const int WELDER = 3;
 const int MECHANIC = 4;
 const int TROLLEY = 5;
+const int OPERATOR = 6;
 
 const float LEG = 0.0405;
 const float REACH = 0.036;
@@ -37,7 +42,7 @@ const float AXLE = 0.024;
 
 // Metres walked, running, crouching to enter a bunker, heading.
 instance uniform vec4 gait : instance_index(0) = vec4(0.0);
-// Aiming, mending, seconds since the last shot, animation clock. A negative clock
+// Aiming, mending or hacking, seconds since the last shot, animation clock. A negative clock
 // means the one all squads on the field share.
 uniform float tempo = 0.0;
 instance uniform vec4 act : instance_index(1) = vec4(0.0, 0.0, 100.0, 0.0);
@@ -160,6 +165,8 @@ void vertex() {
 		} else if (role == MECHANIC) {
 			arms[1] = vec4(0.0, 0.0, 1.0, 1.0);
 			arms[3] = vec4(0.004 + 0.008 * beat, -0.016, 0.046, 0.0);
+		} else if (role == OPERATOR) {
+			arms[1] = vec4(0.0, 0.0, 1.0, 1.0);
 		}
 
 		// Standing easy, each with a different footing and gaze ----------------
@@ -176,7 +183,7 @@ void vertex() {
 		} else if (role == WELDER) {
 			rest[1] = vec4(0.0, 0.0, 1.0, 1.0);
 			rest[3] = tows ? vec4(-0.026, -0.008, 0.032, 0.0) : rest[3];
-		} else if (role == MECHANIC) {
+		} else if (role == MECHANIC || role == OPERATOR) {
 			// Hands on hips beside the open case, or arms loose.
 			rest[1] = vec4(0.0, 0.0, 1.0, 1.0);
 		}
@@ -208,6 +215,16 @@ void vertex() {
 		if (role == WELDER) {
 			work[1] = vec4(0.34, 0.0, 0.30, 0.0);
 			tool[0] += vec4(0.003 * sin(clock * 1.9 + seed * 9.0), 0.004 * sin(clock * 1.3 + seed * 5.0), 0.005 * sin(clock * 0.9), 0.0);
+		} else if (role == OPERATOR) {
+			// On one knee over a screen held in both hands.
+			work[1] = vec4(0.16, 0.0, 0.42 + 0.05 * sin(clock * 0.8 + seed * 9.0), 0.0);
+			tool[0] = vec4(0.050, 0.012 + 0.0015 * sin(clock * 9.0), 0.020, 0.45);
+			tool[1] = vec4(0.0);
+		} else if (role == RIFLE) {
+			// Whoever goes along covers the other side, rifle at the ready.
+			work[1] = vec4(0.08, gaze * 0.2, 0.05, gaze * 0.7);
+			tool[0] = vec4(0.032, 0.026, 0.018, -0.16);
+			tool[1] = vec4(0.10 + gaze * 0.25, 0.0, 0.0, 0.0);
 		} else {
 			float pull = sin(clock * 4.2 + seed * TAU);
 			work = brace;
@@ -249,7 +266,7 @@ void vertex() {
 		float lean = body[1].x;
 		float spine = body[1].y + body[0].w * 0.4;
 		vec3 gun = waist + turned(pitched(arms[0].xyz, lean), spine);
-		vec3 second = role == LAUNCHER ? vec3(0.036, -0.002, -0.006) : vec3(0.046, 0.001, -0.002);
+		vec3 second = role == LAUNCHER ? vec3(0.036, -0.002, -0.006) : (role == OPERATOR ? vec3(0.0, 0.0, -0.038) : vec3(0.046, 0.001, -0.002));
 		float side = 1.0;
 		if (bone >= THIGH && bone <= FOREARM) {
 			side = (bone - THIGH) % 2 == 0 ? -1.0 : 1.0;
@@ -305,8 +322,43 @@ void vertex() {
 			} else {
 				hang(joint, end, vec3(0.2, 1.0, 0.0), p, n);
 			}
+		} else if (bone >= DISH) {
+			// The dish rides folded on the pack. At work it rises over the operator's
+			// head, opens petal by petal length and tilts toward the target.
+			float raised = smoothstep(0.0, 0.55, busy);
+			float open = smoothstep(0.35, 1.0, busy);
+			vec3 foot = waist + turned(pitched(vec3(-0.050, 0.084, 0.0), lean), spine);
+			float rise = 0.054 * raised;
+			if (bone == POLE) {
+				p.y *= max(rise, 0.0005);
+				p = foot + turned(pitched(p, lean * (1.0 - raised)), spine);
+			} else {
+				if (bone == DISH) {
+					float fold = (1.0 - open) * 1.36;
+					float r = length(p.xz);
+					vec2 out_way = r > 0.0001 ? p.xz / r : vec2(1.0, 0.0);
+					float away = max(r - 0.012, 0.0);
+					float inside = min(r, 0.012);
+					float c = cos(fold);
+					float s = sin(fold);
+					p = vec3(out_way.x * (inside + away * c - p.y * s * step(0.012, r)), p.y * mix(1.0, c, step(0.012, r)) + away * s,
+						out_way.y * (inside + away * c - p.y * s * step(0.012, r)));
+					float nr = dot(n.xz, out_way);
+					vec2 rest_n = n.xz - out_way * nr;
+					vec2 bent = rest_n + out_way * (nr * c - n.y * s);
+					n = vec3(bent.x, n.y * c + nr * s, bent.y);
+				} else {
+					float pulse = step(0.45, fract(clock * 1.25 + seed)) * open;
+					p = vec3(0.0, 0.062, 0.0) + (p - vec3(0.0, 0.062, 0.0)) * (0.45 + 1.0 * pulse);
+					glow = 0.35 + 1.5 * pulse;
+				}
+				float tilt = mix(lean, 0.60, open);
+				float scan = 0.16 * sin(clock * 0.7 + seed * TAU) * open;
+				p = foot + vec3(0.0, rise, 0.0) + turned(pitched(p, tilt), mix(spine, scan, raised));
+				n = turned(pitched(n, tilt), mix(spine, scan, raised));
+			}
 		} else {
-			if (role == WELDER || role == MECHANIC) {
+			if (role == WELDER || role == MECHANIC || role == OPERATOR) {
 				// Hand tools come out only for the job.
 				p *= smoothstep(0.1, 0.7, busy);
 			}
@@ -339,7 +391,7 @@ void vertex() {
 		} else {
 			// At ease they face outward, each their own way.
 			float easy = (1.0 - gait.y) * (1.0 - aim) * (1.0 - mend);
-			float heading = gait.w + easy * ((seed - 0.5) * 2.6 + 0.25 * sin(clock * 0.13 + other * TAU)) + (third - 0.5) * 0.12;
+			float heading = gait.w + easy * ((seed - 0.5) * 2.6 + 0.25 * sin(clock * 0.13 + other * TAU)) + (third - 0.5) * 0.12 + (role == RIFLE ? busy * 2.4 : 0.0);
 			p = turned(p, heading);
 			n = turned(n, heading);
 		}

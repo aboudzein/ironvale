@@ -7,12 +7,12 @@ extends "res://client/models/forge.gd"
 ## still reads beside a tank from the tactical camera. Each part is modelled around
 ## its own joint with +X forward, +Y up and +Z to the right.
 ##
-## Files in units/ choose the trades. Nothing here is random: a squad's phase
-## decides how its five figures stand and when each of them steps.
+## Files in units/ choose the trades, and with them how many figures there are.
+## Nothing here is random: a squad's phase decides how they stand and when each of
+## them steps.
 
-enum { PELVIS, CHEST, HEAD, THIGH, SHIN = 5, FOOT = 7, ARM = 9, FOREARM = 11, WEAPON = 13, COAT, CART = 16, WHEEL, WARHEAD, ARC, CASE }
-enum { RIFLE = 1, LAUNCHER, WELDER, MECHANIC, TROLLEY }
-const FIGURES := 5
+enum { PELVIS, CHEST, HEAD, THIGH, SHIN = 5, FOOT = 7, ARM = 9, FOREARM = 11, WEAPON = 13, COAT, CART = 16, WHEEL, WARHEAD, ARC, CASE, DISH, FEED, POLE }
+enum { RIFLE = 1, LAUNCHER, WELDER, MECHANIC, TROLLEY, OPERATOR }
 const SHADER = preload("res://client/models/infantry.gdshader")
 const SHADE = preload("res://client/models/infantry_shade.gdshader")
 const CINDER := "cinder"
@@ -22,6 +22,8 @@ const FALL := 3.0
 const LOOSE: Array[Vector2] = [Vector2(0.16, 0.02), Vector2(0.04, -0.15), Vector2(0.02, 0.16), Vector2(-0.11, 0.01), Vector2(-0.145, -0.17)]
 ## Engineers leave room behind the first of them, who pulls the trolley.
 const CONVOY: Array[Vector2] = [Vector2(0.15, 0.0), Vector2(0.10, -0.155), Vector2(0.05, 0.16), Vector2(-0.10, -0.155), Vector2(-0.15, 0.15)]
+## Two who work close together.
+const PAIR: Array[Vector2] = [Vector2(0.065, 0.045), Vector2(-0.065, -0.080)]
 const GUN_STEEL := Color("4a4543", 0.98)
 const RUST_BAND := Color("8a4a2c", 0.93)
 const YELLOW := Color("eab42c", 0.93)
@@ -53,9 +55,14 @@ static func squad(trades: Array, team: Color, style: String, convoy := false) ->
 	var key := [trades, team, style]
 	if not _meshes.has(key):
 		var figure := new(team, style == CINDER)
-		figure._engineer() if WELDER in trades else figure._soldier()
+		if WELDER in trades:
+			figure._engineer()
+		elif OPERATOR in trades:
+			figure._operative()
+		else:
+			figure._soldier()
 		# Two figures of one trade share their gear.
-		for trade: int in [RIFLE, LAUNCHER, WELDER, MECHANIC]:
+		for trade: int in [RIFLE, LAUNCHER, WELDER, MECHANIC, OPERATOR]:
 			if trade in trades:
 				figure._equip(trade)
 		if convoy:
@@ -71,7 +78,7 @@ static func squad(trades: Array, team: Color, style: String, convoy := false) ->
 	crowd.use_colors = true
 	crowd.use_custom_data = true
 	crowd.mesh = _meshes[key]
-	crowd.instance_count = FIGURES + int(convoy)
+	crowd.instance_count = trades.size() + int(convoy)
 	for i in crowd.instance_count:
 		crowd.set_instance_color(i, Color.WHITE)
 	figures.multimesh = crowd
@@ -97,6 +104,7 @@ class Crew:
 	var _model: Node3D
 	var _figures: MultiMeshInstance3D
 	var _trades: Array
+	var _count := 0
 	var _convoy: bool
 	var _phase := INF
 	var _alive := -1
@@ -122,12 +130,13 @@ class Crew:
 		_model = model
 		_figures = model.get_child(0)
 		_trades = trades
+		_count = trades.size()
 		_convoy = convoy
-		_fell.resize(FIGURES)
+		_fell.resize(_count)
 		_fell.fill(-1.0)
-		_shown.resize(FIGURES)
+		_shown.resize(_count)
 		_shown.fill(1.0)
-		_grave.resize(FIGURES)
+		_grave.resize(_count)
 
 
 	func pose(state: Dictionary, time: float, dt: float) -> void:
@@ -141,7 +150,7 @@ class Crew:
 		var ease := 1.0 if fresh else 1.0 - exp(-9.0 * dt)
 		_run = lerpf(_run, moving, ease)
 		_aim = lerpf(_aim, firing, 1.0 if fresh else 1.0 - exp(-14.0 * dt))
-		_mend = lerpf(_mend, 1.0 if doing == "mend" else 0.0, ease)
+		_mend = lerpf(_mend, 1.0 if doing == "mend" or doing == "hack" else 0.0, ease)
 		_duck = lerpf(_duck, 1.0 if doing == "enter" else 0.0, ease)
 		# Soldiers turn on their heels. The ground they hold doesn't turn with them,
 		# so a new order never swings the whole group around its middle.
@@ -164,7 +173,7 @@ class Crew:
 		if twist != _twist:
 			_twist = twist
 			_figures.set_instance_shader_parameter(&"twist", twist)
-		_muster(clampi(state.get("alive", FIGURES), 0, FIGURES), state.get("phase", 0.0), fresh, dt)
+		_muster(clampi(state.get("alive", _count), 0, _count), state.get("phase", 0.0), fresh, dt)
 
 
 	## Stand the living in place and lay the fallen where they dropped.
@@ -178,7 +187,7 @@ class Crew:
 		var moved := changed or frame != _frame
 		_frame = frame
 		var falling := false
-		for i in FIGURES:
+		for i in _count:
 			if i < alive:
 				if _fell[i] >= 0.0:
 					# A replacement walks in. Nobody rises from the dead.
@@ -205,13 +214,13 @@ class Crew:
 		if not changed:
 			if falling:
 				for i in crowd.instance_count:
-					if i < FIGURES and _fell[i] >= 0.0:
+					if i < _count and _fell[i] >= 0.0:
 						crowd.set_instance_custom_data(i, Color(_seed(i), _trade(i), _fell[i], shown(i)))
 			return
 		var far := 0.5
 		for i in crowd.instance_count:
 			var at := place(i)
-			var fell := _fell[i] if i < FIGURES else -1.0
+			var fell := _fell[i] if i < _count else -1.0
 			crowd.set_instance_transform(i, at)
 			crowd.set_instance_custom_data(i, Color(_seed(i), _trade(i), fell, shown(i)))
 			far = maxf(far, at.origin.length() + 0.3)
@@ -219,20 +228,20 @@ class Crew:
 
 
 	## Where a figure stands or lies, as seen from the squad's own drawing node.
-	## Number five of an engineer squad is the trolley. It belongs to the first
-	## engineer and goes when they do.
+	## The one after the last engineer is the trolley. It belongs to the first of them
+	## and goes when they do.
 	func place(i: int) -> Transform3D:
-		var owner := i if i < FIGURES else 0
+		var owner := i if i < _count else 0
 		if _fell[owner] >= FALL:
 			return Transform3D(Basis.from_scale(Vector3.ZERO), _post(owner))
 		if _fell[owner] < 0.0:
 			return Transform3D(Basis.IDENTITY, _post(owner))
-		return (_model.transform * _figures.transform).affine_inverse() * (_grave[i] if i < FIGURES else _parked)
+		return (_model.transform * _figures.transform).affine_inverse() * (_grave[i] if i < _count else _parked)
 
 
 	## How much of a figure is left to see, from zero to one.
 	func shown(i: int) -> float:
-		var owner := i if i < FIGURES else 0
+		var owner := i if i < _count else 0
 		return _shown[owner] * (1.0 - smoothstep(1.7, FALL, _fell[owner]))
 
 
@@ -242,14 +251,14 @@ class Crew:
 
 	## A welder with both hands free is marked by a fraction. The first one tows.
 	func _trade(i: int) -> float:
-		if i == FIGURES:
+		if i == _count:
 			return TROLLEY
 		return _trades[i] + (0.25 if _trades[i] == WELDER and i > 0 else 0.0)
 
 
 	## Where a figure belongs, before the whole group turns or moves.
 	func _post(i: int) -> Vector3:
-		var spot: Vector2 = CONVOY[i] if _convoy else LOOSE[i].rotated(fposmod(_phase * 2.4, TAU))
+		var spot: Vector2 = CONVOY[i] if _convoy else (PAIR if _count == 2 else LOOSE)[i].rotated(fposmod(_phase * 2.4, TAU))
 		if i > 0 or not _convoy:
 			spot += Vector2.from_angle(_phase * 5.0 + i * 2.4) * 0.016
 		return Vector3(spot.x, 0, spot.y)
@@ -420,6 +429,18 @@ func _engineer() -> void:
 	_head()
 
 
+## Field Operators wear cool grey over dark webbing, with a lit visor. Nothing on
+## them is yellow, which belongs to the engineers.
+func _operative() -> void:
+	suit = Color("a9b9ba", 0.93) if not union else Color("8b8f92", 0.93)
+	legs = Color("5f7076", 0.93) if not union else Color("4d5054", 0.93)
+	vest = Color("27343c", 0.93) if not union else Color("2b2a2e", 0.93)
+	straps = Color("3f5660", 0.93) if not union else Color("5a4a48", 0.93)
+	_soldier()
+	_hang(HEAD)
+	_block(Vector3(0.0195, 0.0165, 0), Vector3(0.006, 0.011, 0.030), lens(Color("7fe6ff") if not union else Color("ff9a3c")))
+
+
 # Equipment --------------------------------------------------------------------
 
 func _equip(trade: int) -> void:
@@ -429,6 +450,7 @@ func _equip(trade: int) -> void:
 		WELDER: _torch()
 		MECHANIC: _wrench()
 		TROLLEY: _trolley()
+		OPERATOR: _station()
 
 
 func _rifle() -> void:
@@ -523,3 +545,49 @@ func _trolley() -> void:
 		tube(Vector3(0, 0, s * 0.040), Vector3(0, 0, s * 0.0535), AXLE * 0.55, PAPER.darkened(0.15), 8)
 		for spin in 2:
 			_block(Vector3(0, 0, s * 0.054), Vector3(AXLE * 1.3, 0.005, 0.002), frame, 0, 0, Basis(Z, spin * PI / 2))
+
+
+## A pack as tall as a torso, with a dish folded into a bud on top of it. The shader
+## opens the petals around the dish's own axis, which is +Y here, and raises it on
+## its pole above the operator's head.
+func _station() -> void:
+	var shell := Color("e4e6df", 0.99) if not union else Color("d6cebf", 0.99)
+	var glow := Color("7fe6ff") if not union else Color("ff8a2e")
+	_hang(CHEST, OPERATOR)
+	_block(Vector3(-0.050, 0.034, 0), Vector3(0.036, 0.088, 0.058), shell, 0.0, 0.006)
+	_block(Vector3(-0.050, 0.026, 0), Vector3(0.038, 0.014, 0.060), badge)
+	_block(Vector3(-0.0695, 0.054, 0), Vector3(0.004, 0.020, 0.036), vest)
+	for i in 3:
+		_block(Vector3(-0.072, 0.054, (i - 1) * 0.011), Vector3(0.003, 0.006, 0.006), lens(glow))
+	_block(Vector3(-0.050, 0.080, 0), Vector3(0.026, 0.010, 0.032), vest)
+	tube(Vector3(-0.056, 0.068, 0.020), Vector3(-0.064, 0.170, 0.024), 0.0026, gun, 5, 0.0014)
+	_block(Vector3(-0.064, 0.171, 0.024), Vector3.ONE * 0.007, lens(BEACON))
+	_hang(POLE, OPERATOR)
+	tube(Vector3.ZERO, Y, 0.0065, STEEL, 6)
+	_hang(DISH, OPERATOR)
+	drum(Y * 0.002, 0.013, 0.010, vest, 8)
+	const PETALS := 8
+	for i in PETALS:
+		var out := Basis(Y, i * TAU / PETALS).x
+		var side := Basis(Y, i * TAU / PETALS).z
+		var last := Vector3(0.012, 0.004, 0.005)
+		for next: Vector3 in [Vector3(0.052, 0.014, 0.0205), Vector3(0.094, 0.038, 0.0340)]:
+			var low := [out * last.x + Y * last.y - side * last.z, out * last.x + Y * last.y + side * last.z]
+			var high := [out * next.x + Y * next.y + side * next.z, out * next.x + Y * next.y - side * next.z]
+			var inner := PackedVector3Array([low[0], low[1], high[0], high[1]])
+			if (inner[2] - inner[0]).cross(inner[1] - inner[0]).y < 0.0:
+				inner.reverse()
+			_face(inner, shell)
+			var outer := inner.duplicate()
+			for k in 4:
+				outer[k] -= Y * 0.0025
+			outer.reverse()
+			_face(outer, shell.darkened(0.06) if last.x > 0.02 else badge)
+			last = next
+	tube(Y * 0.006, Y * 0.056, 0.0035, gun, 5)
+	_hang(FEED, OPERATOR)
+	drum(Y * 0.062, 0.0105, 0.017, lens(glow), 7)
+	# A handheld screen, out only while they work.
+	_hang(WEAPON, OPERATOR)
+	_block(Vector3(0.004, 0.0, -0.018), Vector3(0.030, 0.006, 0.046), vest)
+	_block(Vector3(0.004, 0.0036, -0.018), Vector3(0.024, 0.003, 0.038), lens(glow))
