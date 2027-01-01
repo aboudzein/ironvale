@@ -274,7 +274,7 @@ func action(key: String) -> void:
 		hud.survey.change_size(key.get_slice("/", 1))
 		return
 	if hud.console and hud.menu in ["", "directives"]:
-		if key in ["auto/plan", "auto/rally"] and hud.menu == "directives":
+		if key in ["auto/plan", "auto/rally", "auto/watch_at"] and hud.menu == "directives":
 			_resume_play()
 		if orders.action(key, hud.console):
 			return

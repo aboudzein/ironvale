@@ -31,6 +31,7 @@ var _last_group := 0
 var _last_recall := 0
 var _truck := 0
 var _preview_orders
+var _watching := false
 var _desk: WeakRef
 var _dismissal: WeakRef
 
@@ -63,6 +64,7 @@ func at_desk(over_panel: bool) -> bool:
 
 func disarm() -> void:
 	_preview_orders = null
+	_watching = false
 	view.placing = ""
 	view.aim = ""
 	view.patrol = Rules.IDLE
@@ -432,7 +434,7 @@ func choose(kind: String) -> void:
 
 
 func _automatic(key: String) -> void:
-	if key not in ["auto/plan", "auto/rally"]:
+	if key not in ["auto/plan", "auto/rally", "auto/watch_at"]:
 		_report(side.orders.change(key))
 		return
 	var leaving: bool = view.planning and key == "auto/plan"
@@ -443,6 +445,7 @@ func _automatic(key: String) -> void:
 	# Rehearse the real commands on a private order book. Hovering must
 	# never change the player's plan or rally point, even for a frame.
 	_preview_orders = side.orders.get_script().new(side)
+	_watching = key == "auto/watch_at"
 	view.planning = key == "auto/plan"
 	view.rallying = not view.planning
 	if view.planning:
@@ -450,6 +453,8 @@ func _automatic(key: String) -> void:
 
 
 func _mark(book, pos: Vector2) -> String:
+	if _watching:
+		return book.watch_over(pos)
 	if view.rallying:
 		return book.set_rally(pos) if Terrain.inside(pos) else "Outside the map"
 	if view.placing == "":
@@ -746,7 +751,9 @@ func track(pos: Vector2, map_size := Vector2.ZERO) -> void:
 		view.site_issue = _mark(_preview_orders, view.pointer)
 		view.issue = view.site_issue
 		view.valid = view.issue == ""
-		if view.rallying:
+		if _watching:
+			view.hint = "Choose a place for a drone to watch"
+		elif view.rallying:
 			view.hint = "Choose a rally point for new units"
 		elif view.placing == "":
 			view.hint = "Choose a card or click a marked site to remove it"
