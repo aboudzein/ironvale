@@ -1,6 +1,8 @@
 extends RefCounted
-## Standing orders for the whole roster. Rows come from the rule books, so the
-## page holds six units or fifteen and keeps every control in the same column.
+## Standing orders for the whole roster, on two pages. The first has the army and the
+## base, the second aircraft, hackers, research and freight. Rows come from the rule
+## books, so a page holds six units or fifteen and keeps every control in the same
+## column.
 ##
 ## It draws `player.orders.report()`:
 ##   enabled, reserve, alloy, priority ("city" or "army"), reason, last, plans, rally
@@ -14,6 +16,9 @@ extends RefCounted
 ##   siphon                     bank below which to steal, 0 is never
 ##   stock                      [buy below, sell above] for Terminals on AUTO
 ##   projects                   research in this order
+##   watch_at                   where a drone keeps watch, or (-1, -1)
+##   marks                      enemy buildings for jets, the first one first
+##   cover                      armed jets that stay home for an airstrike, 0 to 6
 ##   notes                      one short line about each of these
 ##
 ## and sends these to `player.orders.change()`:
@@ -23,11 +28,17 @@ extends RefCounted
 ##   auto/cut/<group>/<up|down>  auto/undo  auto/clear_rally
 ##   auto/hack/<watch|guard|strike>  auto/hack/<count|siphon>/<n>
 ##   auto/stock/<low|high>/<n>  auto/project/<id>
+##   auto/watch_at/clear  auto/cover/<n>  auto/mark/<enemy building>
+## The place to watch is picked on the map, so auto/watch_at belongs to whoever owns
+## input. console.gd has that key, and orders/<n> for the pages.
 const Sidebar = preload("res://client/ui/sidebar.gd")
 const Old = preload("res://client/ui/standing_panel.gd")
 const Rulebook = preload("res://client/skirmish/console/rulebook.gd")
 const Cards = preload("res://client/skirmish/console/cards.gd")
+const Wing = preload("res://client/skirmish/console/wing.gd")
 const MARGIN := 24.0
+const PAGES := ["ARMY AND BASE", "AIR, HACKERS, TRADE"]
+const COVER := 6
 const HEAD := 34.0
 const MOST := {"unit": 99, "reserve": 10000, "alloy": 500, "retreat": 80}
 const RULES := [
@@ -59,25 +70,26 @@ static func draw(c) -> void:
 	_header(c, Rect2(p + Vector2(MARGIN, 14), Vector2(inner, 62)), d)
 	var top := p.y + 88
 	var tall := size.y - 88 - 78
-	# Four columns: units, buildings, signals and everything that holds money back.
 	var columns := []
 	var x := p.x + MARGIN
-	for part in [0.26, 0.336, 0.198, 0.206]:
-		var w := roundf((inner - 36) * part)
+	for part in [0.27, 0.48, 0.25] if c.policy == 0 else [0.37, 0.33, 0.3]:
+		var w := roundf((inner - 24) * part)
 		columns.append(Rect2(x, top, w, tall))
 		x += w + 12
-	_army(c, columns[0], d)
-	_levels(c, columns[1], d)
 	var r: Rect2 = columns[2]
-	var first := roundf((tall - 20) * 0.5)
-	var second := roundf((tall - 20) * 0.28)
-	_signals(c, Rect2(r.position, Vector2(r.size.x, first)), d)
-	_projects(c, Rect2(r.position + Vector2(0, first + 10), Vector2(r.size.x, second)), d)
-	_stock(c, Rect2(r.position + Vector2(0, first + second + 20), Vector2(r.size.x, tall - first - second - 20)), d)
-	r = columns[3]
-	var rules := roundf(tall * 0.59)
-	_rules(c, Rect2(r.position, Vector2(r.size.x, rules)), d)
-	_cuts(c, Rect2(r.position + Vector2(0, rules + 10), Vector2(r.size.x, tall - rules - 10)), d)
+	if c.policy == 0:
+		# Units, buildings, and everything that holds money back.
+		_army(c, columns[0], d)
+		_levels(c, columns[1], d)
+		var rules := roundf(tall * 0.59)
+		_rules(c, Rect2(r.position, Vector2(r.size.x, rules)), d)
+		_cuts(c, Rect2(r.position + Vector2(0, rules + 10), Vector2(r.size.x, tall - rules - 10)), d)
+	else:
+		_air(c, columns[0], d)
+		_signals(c, Rect2(columns[1].position, Vector2(columns[1].size.x, minf(tall, 420))), d)
+		var first := roundf((tall - 10) * 0.58)
+		_projects(c, Rect2(r.position, Vector2(r.size.x, first)), d)
+		_stock(c, Rect2(r.position + Vector2(0, first + 10), Vector2(r.size.x, minf(tall - first - 10, 180))), d)
 	_footer(c, Rect2(p.x + MARGIN, p.y + size.y - 66, inner, 52), d)
 
 
@@ -85,11 +97,21 @@ static func _header(c, r: Rect2, d: Dictionary) -> void:
 	var h = c.h
 	var x := r.position.x
 	var y := r.position.y
-	h.label("COMMAND POLICY    /    PAUSED", x, y+8, 15, h.GOLD)
-	h.label("STANDING ORDERS", x, y+40, 38)
+	h.label("STANDING ORDERS", x, y+12, 30)
+	h.label("PAUSED", x, y+14, 14, h.GOLD, 292, Sidebar.RIGHT)
+	var left := x
+	for i in PAGES.size():
+		var tab := Rect2(left, y + 31, Sidebar.span(PAGES[i], 15) + 32, 29)
+		var here: bool = c.policy == i
+		left = tab.end.x + 5
+		h.plate(tab, Color("5c6569") if here else (Color("566064") if tab.has_point(h.pointer) else h.STEEL), Color("3b4447") if here else (Color("363e41") if tab.has_point(h.pointer) else h.STEEL_LOW))
+		if here:
+			h.draw_rect(Rect2(tab.position.x+2, tab.end.y-4, tab.size.x-4, 3), h.GOLD)
+		h.label(PAGES[i], tab.position.x, tab.get_center().y - (2.0 if here else 1.0), 15, h.WHITE if here else h.MUTED, tab.size.x, Sidebar.CENTER)
+		h.area(tab, "orders/%d" % (i + 1))
 	var on: bool = d.enabled
 	var master := Rect2(r.end.x - 270, y+1, 270, 58)
-	var state := Rect2(x + 268, y+1, master.position.x - x - 282, 58)
+	var state := Rect2(x + 308, y+1, master.position.x - x - 322, 58)
 	h.well(state)
 	Sidebar.lamp(h, state.position + Vector2(20, 19), h.GREEN, on)
 	h.label("NEXT", state.position.x+36, state.position.y+19, 14, h.GOLD if on else h.MUTED)
@@ -193,7 +215,7 @@ static func _levels(c, r: Rect2, d: Dictionary) -> void:
 	var body := _box(h, r, "BUILDING LEVELS", "UPGRADE TO")
 	if kinds.is_empty():
 		return
-	var columns := 2
+	var columns := 3
 	var lines := ceili(kinds.size() / float(columns))
 	var step := minf(body.size.y / lines, 62)
 	var w := body.size.x / columns
@@ -292,6 +314,78 @@ static func _line(h, x: float, y: float, right: float, title: String, note: Stri
 static func _aside(h, note: String, x: float, y: float, room: float) -> void:
 	if Sidebar.span(note, 13, h.BODY) <= room:
 		h.label(note, x, y, 13, h.MUTED, -1, Sidebar.LEFT, h.BODY)
+
+
+# --- Air -------------------------------------------------------------------------
+
+## A place for a drone, the jets that stay home, and the buildings the others bomb.
+static func _air(c, r: Rect2, d: Dictionary) -> void:
+	var h = c.h
+	var pads := 0
+	var left := 0
+	for b: Dictionary in c.mine:
+		if b.ready and b.jobs.has("pads"):
+			pads += b.pads.size()
+			left += Wing.vacant(b)
+	var body := _box(h, r, "AIR", "%d OF %d PADS TAKEN" % [pads - left, pads] if pads > 0 else "NO AIRFIELD YET")
+	var notes: Dictionary = d.notes
+	var step := 48.0
+	var high := 30.0
+	var row := Rect2(body.position, Vector2(body.size.x, step))
+	var set_at: bool = d.watch_at.x >= 0
+	var clear := Rect2(row.end.x - 12 - 66, row.get_center().y - high * 0.5, 66, high)
+	var place := Rect2(clear.position.x - 5 - 66, clear.position.y, 66, high)
+	_order(h, row, "WATCH A PLACE", str(notes.get("air_watch", "")) if set_at and notes.get("air_watch", "") != "" else "A drone circles over it and is replaced", place.position.x - row.position.x, set_at)
+	h.button("auto/watch_at", place, "MOVE" if set_at else "SET", false, 15)
+	h.button("auto/watch_at/clear", clear, "CLEAR", false, 15, not set_at)
+	row.position.y += step
+	h.draw_rect(Rect2(row.position.x+12, row.position.y, row.size.x-24, 1), Color("2c3437"))
+	var cover: int = d.cover
+	var keep := Rect2(row.end.x - 12 - 137, row.get_center().y - high * 0.5, 137, high)
+	_order(h, row, "JETS STAY HOME", str(notes.get("cover", "")) if cover > 0 and notes.get("cover", "") != "" else "Armed, for your airstrike", keep.position.x - row.position.x, cover > 0)
+	_steps(h, keep, "auto/cover/%d" % maxi(0, cover - 1), "auto/cover/%d" % mini(COVER, cover + 1), str(cover) if cover > 0 else "NONE", cover <= 0, cover >= COVER, h.WHITE)
+	row.position.y += step
+	_marks(c, Rect2(row.position, Vector2(row.size.x, body.end.y - row.position.y)), d)
+
+
+static func _marks(c, r: Rect2, d: Dictionary) -> void:
+	var h = c.h
+	var marks: Array = d.marks
+	var lid := Rect2(r.position + Vector2(1, 0), Vector2(r.size.x - 2, 26))
+	h.gradient(lid, Color("262d30"), Color("1c2225"))
+	Wing.jet(h, lid.position + Vector2(19, 13), h.GOLD if marks else h.MUTED, 0.72)
+	h.label("MARKED FOR JETS", lid.position.x + 34, lid.get_center().y - 0.5, 15, h.WHITE if marks else h.MUTED)
+	var note := str(d.notes.get("marks", "")) if marks else ""
+	h.label(note, lid.position.x, lid.get_center().y, 13, h.CYAN, lid.size.x - 12, Sidebar.RIGHT, h.BODY)
+	var body := Rect2(r.position + Vector2(0, 28), r.size - Vector2(0, 30))
+	if marks.is_empty():
+		h.paragraph("Select jets or an Airfield, press the period key and click enemy buildings you have scouted. Armed jets without another order bomb the first one, two at a time, until it is gone.",
+			body.position.x + 13, body.position.y + 12, body.size.x - 26, 5, h.MUTED, 14)
+		return
+	var room := floori(body.size.y / 32.0)
+	var step := minf(body.size.y / mini(room, marks.size()), 40)
+	for i in mini(room, marks.size()):
+		var row := Rect2(body.position + Vector2(0, i * step), Vector2(body.size.x, step))
+		var y := row.get_center().y
+		if i > 0:
+			h.draw_rect(Rect2(row.position.x+12, row.position.y, row.size.x-24, 1), Color("2c3437"))
+		if i == room - 1 and marks.size() > room:
+			h.label("And %d more after these" % (marks.size() - i), row.position.x, y, 14, h.MUTED, row.size.x, Sidebar.CENTER, h.BODY)
+			return
+		# What the player knows of it, which may be long out of date.
+		var b: Dictionary = c.game.scouted.get(marks[i], {})
+		h.label(str(i + 1), row.position.x + 10, y - 0.5, 15, h.GOLD if i == 0 else h.MUTED, 18, Sidebar.CENTER, Sidebar.figures())
+		var off := Rect2(row.end.x - 12 - 30, y - 12, 30, 24)
+		h.button("auto/mark/%d" % marks[i], off, "×", false, 18)
+		if b.is_empty():
+			h.label("Unknown building", row.position.x + 88, y, 14, h.MUTED, -1, Sidebar.LEFT, h.BODY)
+			continue
+		Cards.structure(h, Rect2(row.position.x + 34, row.position.y + 2, 46, step - 4), b.kind, Color.WHITE, b.get("level", 1), "cinder")
+		var live: Dictionary = c.game.find(marks[i]) if c.game.sees(b.pos) else {}
+		var known: Dictionary = live if not live.is_empty() else b
+		var state := "%d%% health" % ceili(100.0 * known.hp / maxf(1, known.max_hp)) + ("" if not live.is_empty() else " when last seen")
+		h.label(state, row.position.x, y, 13, h.MUTED, off.position.x - row.position.x - 10, Sidebar.RIGHT, h.BODY)
+		Sidebar.title(h, Rulebook.name(b.kind).to_upper(), row.position.x + 88, y - 0.5, off.position.x - row.position.x - 106 - Sidebar.span(state, 13, h.BODY), h.WHITE, 16, 12)
 
 
 # --- Hackers, research and freight -----------------------------------------------
