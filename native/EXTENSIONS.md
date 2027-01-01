@@ -120,7 +120,9 @@ Every event has a `side`, either `player` or `rival`. Both sides send the same e
 | `power` | `low` is true when buildings start to switch off and false when all are back. |
 | `shot`, `hit`, `shield`, `strike` | A shot goes `from` one place `to` another and has the shooter's `id`, its `target`, the weapon's look in `kind` and its `flight` in seconds. A hit has the `id` of what was hit, the `amount` and the shooter in `from`. A shield absorbed a hit at `pos`. A strike is the airstrike at `pos`. |
 | `destroy`, `collapse`, `truck_lost` | A unit, a building and a truck were lost. |
-| `alert` | What the sidebar warns about. `kind` is `attack`, `lost`, `power`, `ready` or `blocked`, with `id` and `pos`. |
+| `hack` | A hacker's work changed. `id` is the hacker, with `op`, `target`, `pos` and `state`: `breaking`, `connected`, `left` or `cut`. `why` says what ended it. |
+| `siphon`, `trade`, `project` | Credits taken from the other side (`amount`), freight delivered (`way`, `amount`, `alloy`), and a finished research `project`. |
+| `alert` | What the sidebar warns about. `kind` is `attack`, `lost`, `power`, `ready`, `blocked`, `breach` or `traced`, with `id` and `pos`. |
 | `automatic` | Standing orders spent something, described in `text`. |
 | `war`, `victory`, `defeat` | The ceasefire ended, or the match did. |
 

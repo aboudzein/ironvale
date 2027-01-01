@@ -9,8 +9,8 @@ Skirmish grows from 12 placeable buildings to 32 over five releases. Each releas
 | Release | What the player gets |
 | --- | --- |
 | **0.11 · A base worth defending** · done | Buildings that rise, burn, fall and get rebuilt. Soldiers, Bunkers, walls and gates, an Engineering Yard, a Repair Depot, and a rival with a real base under the same rules |
-| **0.12 · Hackers** | A Signals Bureau whose agents spy, steal, jam and seize. A Veil Tower that hides your base and traces them. A Research Lab and a Freight Terminal |
-| **0.13 · Air** | An Airfield with fighters, bombers and transports. Flak Batteries, Skyguard missiles and a flak vehicle that can keep up with your tanks |
+| **0.12 · Hackers** · done | A Signals Bureau whose hackers investigate, steal, black out, lock and take over. A Veil Tower that hides your base. A Research Lab and a Freight Terminal. The Union uses all of them |
+| **0.13 · Air** | An Airfield with drones, jets and gunships. Flak Batteries, Skyguard missiles and a flak vehicle that can keep up with your tanks |
 | **0.14 · Sea** | A coastal map, a Shipyard, warships, a Coastal Battery and an Offshore Rig |
 | **0.15 · Strategic weapons** | A Fusion Reactor, a Satellite Station, a Missile Silo and the two buildings that stop it. Extensions can add buildings with any of the jobs above |
 
@@ -35,8 +35,10 @@ A release is finished when two computer commanders play full matches with it on 
 - [x] Lose and repair things. Every building and unit has health. Damage shows as soot, fire and smoke, and buildings fall into ruins you can rebuild.
 - [x] Run low on power. Buildings switch off in the order you choose and come back when supply does.
 - [x] Seal the base with walls and gates, put squads in Bunkers and capture weakened buildings with Engineers.
-- [x] Give [standing orders](README.md#standing-orders) for army targets, building levels, repairs, rebuilding, retreat and reserves.
-- [x] Save and load at any moment, and open Skirmish games from 0.10.
+- [x] [Hack](README.md#hack-and-be-hacked) what you have scouted: read the next attack, take credits, cut power, lock factories, turn guns and open gates. Get traced if you stay too long, and defend against the same.
+- [x] Research upgrades for the whole army and trade alloy by road.
+- [x] Give [standing orders](README.md#standing-orders) for army targets, building levels, repairs, rebuilding, retreat, reserves, hackers, trade and research.
+- [x] Save and load at any moment, and open Skirmish games from every version since 0.10.
 
 **No Rush and Classic**
 

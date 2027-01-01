@@ -1,10 +1,10 @@
 # Ironvale
 
-[Play on desktop](#play-on-desktop) · [Skirmish](#play-a-skirmish) · [Buildings](#what-you-can-build) · [How a base works](#how-a-base-works) · [Standing orders](#standing-orders) · [Wave modes](#no-rush-and-classic) · [Controls](#controls) · [Maps](MAPS.md) · [Roadmap](ROADMAP.md) · [Make an extension](native/EXTENSIONS.md) · [Architecture](ARCHITECTURE.md) · [Contribute](CONTRIBUTING.md)
+[Play on desktop](#play-on-desktop) · [Skirmish](#play-a-skirmish) · [Buildings](#what-you-can-build) · [How a base works](#how-a-base-works) · [Hackers](#hack-and-be-hacked) · [Standing orders](#standing-orders) · [Wave modes](#no-rush-and-classic) · [Controls](#controls) · [Maps](MAPS.md) · [Roadmap](ROADMAP.md) · [Make an extension](native/EXTENSIONS.md) · [Architecture](ARCHITECTURE.md) · [Contribute](CONTRIBUTING.md)
 
 ![A Vale Command base in Skirmish, with its sidebar, guns on the west side and tanks forming up](.github/skirmish.jpg)
 
-Ironvale is an open-source 3D real-time strategy game built in Godot. Build a base, wall it in, run it with standing orders and destroy the Cinder Union before it destroys you. It runs offline on Linux and Apple silicon Macs.
+Ironvale is an open-source 3D real-time strategy game built in Godot. Build a base, wall it in, run it with standing orders, hack your rival and destroy the Cinder Union before it destroys you. It runs offline on Linux and Apple silicon Macs.
 
 To start, choose **New Game → Skirmish → Start with Outpost**. You get a headquarters, a power plant, a refinery with its truck, two guns and your command tank, Vanguard. Nobody attacks until you declare war.
 
@@ -15,12 +15,13 @@ You lead **Vale Command**. Across the map, the **Cinder Union** has a base of it
 1. **Choose how far the rival may grow.** New Game offers Small (8 buildings), Medium (14) and Large (22). The Union stops at that size until war starts, so you can take your time.
 2. **Build during the ceasefire.** A Barracks trains soldiers. A Vehicle Works builds scouts, tanks and siege vehicles. Housing brings crew and taxes. An Engineering Yard lets you build two things at once.
 3. **Put guns where the roads come in.** The Union scouts, raids trucks and then sends an army. Two tanks will not beat it. Walls hold attackers in range of your guns.
-4. **Declare war with Space.** During war, Space calls an airstrike on ground you can see. It recharges in 60 seconds.
-5. **Take their base apart.** Their buildings go dark when they lose their power plants. Siege vehicles outrange Cannons and Tesla Coils. Engineers can capture a building below 25% health. The match ends when a headquarters falls.
+4. **Find out what they plan.** A Signals Bureau sends hackers into buildings you have scouted. One who investigates tells you what the next attack aims at and how big it is.
+5. **Declare war with Space.** During war, Space calls an airstrike on ground you can see. It recharges in 60 seconds.
+6. **Take their base apart.** Their buildings go dark when they lose their power plants. Siege vehicles outrange Cannons and Tesla Coils. Engineers can capture a building below 25% health. The match ends when a headquarters falls.
 
 ![Union armor and soldiers breaking into the west side of a walled base](.github/siege.jpg)
 
-Most matches take 15 to 40 minutes. You can save at any point, including in the middle of a battle. Skirmish games saved in 0.10 open in 0.11 with every building and vehicle at full health.
+Most matches take 15 to 40 minutes. You can save at any point, including in the middle of a battle. Games from earlier versions still open. A Skirmish saved in 0.10 comes back with every building and vehicle at full health.
 
 ## What you can build
 
@@ -33,12 +34,15 @@ Each building has three levels. An upgrade adds a job, a bigger number or both, 
 | Housing | 300 | Power Plant | Crew for your units, and taxes |
 | Engineering Yard | 1,000 | Refinery | One more construction crew, up to three. Rebuilds what you lose |
 | Repair Depot | 800 | Vehicle Works | Repairs 2, 4 or 6 vehicles at once. At level 3 it also repairs buildings nearby |
+| Freight Terminal | 800 | Radar Station | Sells 10 alloy for 120 credits or buys 10 for 160. The goods go by road to the edge of the map |
 
 | Military | Credits | Needs | What it does |
 | --- | ---: | --- | --- |
 | Barracks | 400 | Power Plant | Rifle Squads, then Rocket and Engineer Squads, then two squads at a time |
 | Vehicle Works | 1,000 | Refinery | Scouts, then tanks, then siege vehicles |
 | Radar Station | 700 | Refinery | Shows movement in the fog and aims your mortars |
+| Signals Bureau | 1,200 | Radar Station | Seats for two, three or four hackers. Trains Field Operators, who hack on foot |
+| Research Lab | 2,200 | Radar Station, Vehicle Works | One project for each level, for the whole army |
 
 | Defense | Credits | Needs | Use it against |
 | --- | ---: | --- | --- |
@@ -52,6 +56,7 @@ Each building has three levels. An upgrade adds a job, a bigger number or both, 
 | Tesla Coil | 700 | Radar Station | Up to three targets at once, which it also slows |
 | Heavy Mortar | 800 | Radar Station | Distant groups that a unit or radar has spotted. It can't hit anything close |
 | Shield Array | 800 | Radar Station | Each charge absorbs one whole hit on a building it covers |
+| Veil Tower | 800 | Radar Station | Enemy radar and hackers. It hides what stands in its circle from radar, and breaking in there takes twice as long |
 
 Rifles are good against soldiers and poor against armor. Rockets and shells are the other way round. Siege shells do one and a half times their damage to buildings. Soldiers in a Bunker get a little more range and walk out if it falls.
 
@@ -65,6 +70,29 @@ Rifles are good against soldiers and poor against armor. Rockets and shells are 
 - **Ruins remember what stood there.** With an Engineering Yard, one click rebuilds a lost building in the same spot.
 - **Vanguard comes back.** If you lose it, headquarters builds a new one for free in a minute. It collects supply crates and captures lookouts.
 
+- **Research lasts.** Each level of a Lab offers two projects, and you pick one. A second Lab can take the other. What you have finished stays, even if the Lab falls.
+- **Freight can be robbed.** A freight truck that is destroyed on the road pays nothing.
+
+## Hack and be hacked
+
+![Lines of light run from a Signals Bureau to five Union buildings](.github/hackers.jpg)
+
+Select a **Signals Bureau**, hire a hacker for 300 credits, pick an operation and click a building you have scouted. The same works on the minimap. A Bureau reaches 2,400 units. A **Field Operator** on foot reaches 700 and has to stand still.
+
+| Operation | Works on | While connected | Found after |
+| --- | --- | --- | ---: |
+| Investigate | Any building | You see what it makes, their credits and power, and the next attack. Every 10 seconds another building of theirs appears on your map | 90 s |
+| Siphon | Refinery, Freight Terminal | 60 credits move to you every 10 seconds | 45 s |
+| Blackout | Power Plant | It gives no power | 20 s |
+| Lock | Barracks, Vehicle Works, Signals Bureau | Nothing is made and nobody leaves | 30 s |
+| Take over | A powered gun | It fires at its owner | 12 s |
+| Open | A gate | It stays open, for both sides | 20 s |
+| Defend | Your own base | Break-ins take twice as long and are found twice as fast | Never |
+
+- **Breaking in takes 8 to 15 seconds.** Before war is declared, only Investigate and Defend are allowed.
+- **Leave in time.** Red creeps back along the line as they trace you. When it arrives, your hacker is cut off for a minute and your Bureau appears on their map. Leave early and the trace fades.
+- **They do it too.** A red outline and an alert show which building they are in. Switch it off and they are out at once, put a hacker on Defend, or find their Bureau and destroy it.
+
 ## Standing orders
 
 Press **O** and the base looks after itself while you fight.
@@ -77,6 +105,8 @@ Press **O** and the base looks after itself while you fight.
 - **Reserves.** Automatic spending leaves alone the credits and alloy you hold back. Replacing a lost truck is the one exception.
 - **Marked sites.** Press **L** to mark where future buildings go. Crews start on them when the money arrives.
 - **What goes dark first.** Put the groups in the order you can do without them.
+- **Hackers.** Keep one watching the rival and one on defense, cut their power when your attack arrives, and siphon when your bank runs low.
+- **Trade and research.** Keep alloy between two numbers, and list the projects you want in order.
 
 **Industry**, **Army** and **Defense** fill in sensible targets with one click. The top of the page says what happens next and why something is waiting. Automatic orders cost the same as your own and use the same crews.
 
@@ -139,6 +169,7 @@ These work in every mode unless the table says otherwise. Press **H** in the gam
 | Hold, enter, repair, capture | `X`, `J`, `K`, `Y`. Any squad can enter a Bunker. Repairs and captures need Engineers. Skirmish only. |
 | Train | `B` picks the next Barracks or Vehicle Works. Click a unit card. In Skirmish, right-click ground to set where its new units gather. |
 | Upgrade | `U` upgrades the selected buildings or refits the selected unit. |
+| Hack | With a Signals Bureau or a Field Operator selected, `1`–`7` pick an operation and `8` leaves. Then click a target. `Shift` keeps the operation for the next free hacker. Skirmish only. |
 | Look inside | `I` moves close to the selection and back. |
 | War | `Space` declares war, then calls airstrikes. In No Rush and Classic it starts the next wave. |
 | Alerts | Click one to go there, or press `Backspace` for the newest. Skirmish only. |
