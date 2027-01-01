@@ -119,7 +119,7 @@ Build an **Airfield** and train aircraft there. They fly straight over walls, hi
 
 ## Fight at sea
 
-![Frigates shell a coast while Landing Craft cross Kestrel Sound](.github/sea.jpg)
+![Frigates shell a Union port while two Landing Craft put tanks and siege vehicles ashore beside it](.github/sea.jpg)
 
 **Kestrel Sound** has a sea through its middle. By land you have to go around it and over one of two passes, almost twice as far as straight across. Build a **Shipyard** on the shore, and it builds, launches and repairs your ships.
 
