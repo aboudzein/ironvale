@@ -190,3 +190,12 @@ func _alerts() -> void:
 	_check(camera._aim == hud.places["alert/silo"], "Jump to a scouted Silo")
 	action("alert/unknown")
 	_check(camera._aim == hud.places["alert/silo"], "An unscouted Silo cannot move the camera")
+	hud.places["silo/31"] = CENTER + Vector2(500, 80)
+	hud.places["missile/72"] = CENTER - Vector2(200, 90)
+	for key in ["silo/31", "missile/72"]:
+		hud.card = key
+		_click(BUTTON)
+		_check(camera._aim == hud.places[key], "Follow the clock for " + key)
+	hud.card = "silo/99"
+	_click(BUTTON)
+	_check(camera._aim == hud.places["missile/72"], "A clock without a location cannot move the camera")

@@ -1157,7 +1157,7 @@ func action(key: String, console) -> bool:
 		"refit": _report(side.refit(_single()))
 		"rebuild": _report(side.rebuild(arg.to_int()))
 		"site", "pad": _focus(arg.to_int())
-		"alert", "rival", "incoming":
+		"alert", "rival", "incoming", "silo", "missile":
 			var pos: Vector2 = console.place_of(key)
 			if pos != Rules.IDLE:
 				camera.focus(pos)

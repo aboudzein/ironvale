@@ -425,6 +425,9 @@ func action(key: String) -> void:
 	if key.begins_with("rival_size/") and hud.menu == "survey":
 		hud.survey.change_size(key.get_slice("/", 1))
 		return
+	if hud.console and hud.menu == "help" and key.begins_with("manual/"):
+		hud.console.act(key)
+		return
 	if hud.console and hud.menu in ["", "directives"]:
 		if key in ["auto/plan", "auto/rally", "auto/watch_at"] and hud.menu == "directives":
 			_resume_play()
