@@ -91,7 +91,7 @@ static func _markets(s, home: Vector2) -> Array:
 	if cache.has(home):
 		return cache[home]
 	var far := Terrain.WORLD - EDGE
-	var points := []
+	var points: Array = Terrain.FRONTS.duplicate()
 	for axis in 2:
 		for bound in [EDGE[axis], far[axis]]:
 			var p := home.clamp(EDGE, far)
@@ -117,7 +117,7 @@ static func _edges(s, home: Vector2) -> Array:
 
 static func at_edge(p: Vector2) -> bool:
 	var d := p.min(Terrain.WORLD - p)
-	return is_equal_approx(d.x, EDGE.x) or is_equal_approx(d.y, EDGE.y)
+	return p in Terrain.FRONTS or is_equal_approx(d.x, EDGE.x) or is_equal_approx(d.y, EDGE.y)
 
 
 static func _berths(g, b: Dictionary, t: Dictionary, planner: Routes) -> Array:
@@ -131,6 +131,39 @@ static func _berths(g, b: Dictionary, t: Dictionary, planner: Routes) -> Array:
 		if planner._open(p) and not docks.any(func(q): return Terrain.distance(p, q) < 2 * Haul.RADIUS):
 			berths.append(p)
 	return berths
+
+
+# A scout can see an exit from inland even when its larger footprint
+# cannot stand on the truck lane itself. Never dispatch by reading UI text.
+static func lead(s, b: Dictionary, scout := {}) -> Vector2:
+	if not b.jobs.has("trade") or not b.working or _way(s, b) == "hold":
+		return Vector2.INF
+	var g = s.game
+	var waiting := {}
+	for id in b.freight:
+		var t: Dictionary = g.find(id)
+		if t.state == "blocked" and t.rig.resume in ["idle", "loading", "outbound"]:
+			waiting = t
+			break
+	if not waiting and not b.replacements:
+		return Vector2.INF
+	var planner: Routes = g.planner(s.id, Haul.RADIUS)
+	var docks := _berths(g, b, waiting if waiting else {"id": 0}, planner)
+	if waiting and waiting.rig.resume == "outbound":
+		docks = [waiting.pos]
+	if not docks or planner.road(docks, _edges(s, b.pos)):
+		return Vector2.INF
+	var road := planner.road(docks, _markets(s, b.pos))
+	if not road:
+		return Vector2.INF
+	var exit: Vector2 = road[1]
+	var vehicle: Routes = g.planner(s.id, scout.get("radius", 40.0))
+	for distance in [0, 100, 240, 400]:
+		for i in (16 if distance else 1):
+			var p: Vector2 = exit + Vector2.from_angle(TAU * i / 16) * distance / Terrain.GROUND
+			if vehicle._open(p) and (not scout or vehicle.road([scout.pos], [p])):
+				return p
+	return Vector2.INF
 
 
 static func _way(s, b: Dictionary) -> String:
@@ -250,7 +283,7 @@ static func _plan(g, s, b: Dictionary, t: Dictionary) -> void:
 	if returning:
 		_block(r, b, s, "Road back to Terminal blocked")
 	else:
-		_block(r, b, s, "Scout a map edge" if not points else "Road to the edge blocked")
+		_block(r, b, s, "Scout a way to the edge of the map" if not points else "Road to the edge blocked")
 
 
 static func _load(g, s, b: Dictionary, t: Dictionary, way: String) -> void:

@@ -12,6 +12,7 @@ func _initialize() -> void:
 		_budget(owner)
 		_auto(owner)
 	_coincide()
+	_markets()
 	print("Skirmish freight: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
 
@@ -216,3 +217,23 @@ func _budget(owner: String) -> void:
 	_round_trip(f.g, "waiting for a search")
 	check(f.s.alloy == 80 and f.b.freight.all(func(id): return f.g.find(id).state == "loading"),
 			"Plan the second truck on the following tick")
+
+
+func _markets() -> void:
+	for file in ["res://maps/twin-lakes.json", "res://maps/highland-reach.json", "../examples/maps/foundry-plains.json"]:
+		var path: String = file if file.begins_with("res://") else ProjectSettings.globalize_path("res://") + file
+		Terrain.use_map(Terrain.parse(FileAccess.get_file_as_string(path)))
+		for pos in Terrain.current.starts + [Terrain.START[0]]:
+			var g := Game.new({}, Game.Rules.IDLE, true)
+			var s := g.player
+			var b := g.structure(s, "freight", pos)
+			g.structure(s, "power", pos + Vector2(210, 0))
+			g.refresh(s, true)
+			s.alloy = 20
+			s.trade(b.id, "sell")
+			s.intel.coverage.fill(105)
+			g.fleet.advance(g)
+			var t := g.find(b.freight[0])
+			check(t.state == "loading" and Trade.at_edge(t.mine) and s.alloy == 10, "Market from %s %s" % [file, pos])
+			if file.ends_with("twin-lakes.json"):
+				check(t.mine in Terrain.FRONTS, "Use a map approach behind the cliffs")

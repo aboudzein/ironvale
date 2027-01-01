@@ -25,6 +25,7 @@ func _initialize() -> void:
 	_breach()
 	_support()
 	_freight()
+	_twin_lakes()
 	_forward_bureau()
 	print("Union signals: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
@@ -253,13 +254,13 @@ func _freight() -> void:
 	Terrain.use_map(Terrain.decode(preload("res://maps/highland-reach.json").data))
 	var g := Game.new({"commander": false, "seed": 42})
 	var s := g.rival
-	var terminal := g.structure(s, "freight", Vector2(5800, 840))
-	var scout := g.spawn(s, "scout", Vector2(5600, 980))
+	var terminal := g.structure(s, "freight", Vector2(4900, 840))
+	var scout := g.spawn(s, "scout", Vector2(4700, 980))
 	g.refresh(s, true)
 	s.alloy = 60
 	Industry._services(s, {"danger": {}})
 	g.update(2)
-	_check(terminal.wait == "Scout a map edge" and Industry.explore_trade_route(s, scout), "Send a scout when trucks lack a known market")
+	_check(terminal.wait == "Scout a way to the edge of the map" and Industry.explore_trade_route(s, scout), "Send a scout when trucks lack a known market")
 	g.update(50)
 	_check(s.flows.sold >= 120, "Freight reached the edge and paid for the alloy")
 
@@ -299,3 +300,22 @@ func _forward_bureau() -> void:
 			"Seat a defender first after a breach")
 	Signals._staff(s, copy.state, target)
 	_check(s.hackers.size() == 2 and s.credits == 0, "Fund the missing reading after two operator losses")
+
+
+func _twin_lakes() -> void:
+	Terrain.use_map(Terrain.decode(preload("res://maps/twin-lakes.json").data))
+	for pos in Terrain.current.starts + [Terrain.START[0]]:
+		var g := Game.new({}, Game.Rules.IDLE, true)
+		var s := g.rival
+		var terminal := g.structure(s, "freight", pos)
+		g.structure(s, "power", pos + Vector2.RIGHT * 205)
+		var scout := g.spawn(s, "scout", pos + Vector2.LEFT * 165)
+		g.refresh(s, true)
+		s.alloy = 60
+		Industry._services(s, {"danger": {}})
+		g.update(1)
+		_check(terminal.why == "Scout a way to the edge of the map" and Industry.explore_trade_route(s, scout),
+				"The Union scouts a reachable approach from " + str(pos))
+		g.update(65)
+		_check(s.flows.sold >= 120 and not Industry.explore_trade_route(s, scout),
+				"Sell the first Twin Lakes shipment from " + str(pos))

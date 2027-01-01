@@ -151,18 +151,13 @@ static func _convert(s, plan: Dictionary, site: Dictionary) -> bool:
 	return true
 
 
-# A freight truck needs an explored edge. Send a scout down the
-# shortest lane from the Terminal before sending it on another raid.
+# Find an unexplored trade exit before sending the scout on another raid.
 static func explore_trade_route(s, scout: Dictionary) -> bool:
+	const Trade = preload("../jobs/trade.gd")
 	for b in s.buildings:
-		if b.kind != "freight" or not b.working or b.wait != "Scout a map edge":
-			continue
-		var edges := [Vector2(145, b.pos.y), Vector2(Terrain.WORLD.x - 145, b.pos.y),
-			Vector2(b.pos.x, 145), Vector2(b.pos.x, Terrain.WORLD.y - 145)]
-		edges.sort_custom(func(a, c): return Terrain.distance(a, b.pos) < Terrain.distance(c, b.pos))
-		for p in edges:
-			if not Terrain.blocked(p, scout.radius) and s.move([scout.id], p) == "":
-				return true
+		var lead := Trade.lead(s, b, scout)
+		if lead.is_finite() and s.move([scout.id], lead) == "":
+			return true
 	return false
 
 
