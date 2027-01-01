@@ -259,6 +259,7 @@ func _step() -> void:
 		if s.last_cuts != s.orders.cuts:
 			refresh(s)
 		Builders.step(self, s)
+		s.orders.step()
 		if tick % 60 == 0:
 			Income.step(self, s)
 			if s.buildings.any(func(b): return b.lost and not b.truck and b.working and s.credits >= 250):

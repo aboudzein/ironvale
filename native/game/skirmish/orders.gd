@@ -1,11 +1,316 @@
 extends RefCounted
+## Once per second, spend through the same commands as a human. The report
+## runs the same checks without issuing orders or changing any counters.
 const Rules = preload("res://game/rules.gd")
+const Buildings = preload("res://game/catalogs/structures.gd")
+const Units = preload("res://game/catalogs/units.gd")
+const Terrain = preload("res://game/terrain.gd")
+const Builders = preload("jobs/builders.gd")
+const Wall = preload("jobs/wall.gd")
+const FLAGS := ["enabled", "repair", "rebuild", "replace", "fill"]
+const FIELDS := ["enabled", "reserve", "alloy", "priority", "targets", "levels", "plans",
+	"rally", "rebuild", "repair", "retreat", "replace", "fill", "cuts", "last", "ticks"]
+var _owner: WeakRef
+var side:
+	get: return _owner.get_ref()
+var enabled := false
+var reserve := 300
+var alloy := 0
+var priority := "city"
+var targets := {}
+var levels := {}
+var plans := []
+var rally := Rules.IDLE
+var rebuild := false
+var repair := false
+var retreat := 40
+var replace := true
+var fill := false
 var cuts := Rules.CUTS.duplicate()
+var last := ""
+var ticks := 0
+
+
+func _init(owner) -> void:
+	_owner = weakref(owner)
+	for id in Buildings.ids():
+		levels[id] = 1
+	for id in Units.ids():
+		if Units.spec(id).price > 0:
+			targets[id] = 0
+
+
+func change(command: String) -> String:
+	var parts := command.split("/")
+	var bad := "Unknown standing order"
+	if parts.size() < 2 or parts[0] != "auto" or side.game.finished():
+		return bad
+	var action := parts[1]
+	var key := parts[2] if parts.size() >= 3 else ""
+	if action == "toggle":
+		action = "enabled" if key == "" else key
+		key = ""
+	if action in FLAGS and key in ["", "on", "off"]:
+		set(action, not get(action) if key == "" else key == "on")
+	elif action == "undo":
+		if plans.is_empty():
+			return "No marked sites"
+		plans.pop_back()
+	elif action == "clear_rally":
+		rally = Rules.IDLE
+	elif action == "priority" and key in ["city", "army"]:
+		priority = key
+	elif action in ["tier", "level"] and parts.size() == 4 and levels.has(key) and parts[3] in ["1", "2", "3"]:
+		levels[key] = int(parts[3])
+	elif action == "target" and parts.size() == 4 and targets.has(key) and parts[3].is_valid_int():
+		targets[key] = clampi(int(parts[3]), 0, 99)
+	elif action in ["reserve", "alloy", "retreat"] and key.is_valid_int():
+		set(action, clampi(int(key), 0, {"reserve": 10000, "alloy": 500, "retreat": 80}[action]))
+	elif action in ["more", "less"]:
+		var delta := 1 if action == "more" else -1
+		if targets.has(key):
+			targets[key] = clampi(targets[key] + delta, 0, 99)
+		elif key in ["reserve", "alloy", "retreat"]:
+			return change("auto/%s/%d" % [key, get(key) + delta * (100 if key == "reserve" else 5)])
+		else:
+			return bad
+	elif action in ["cut", "cuts", "power"] and key in cuts:
+		var i := cuts.find(key)
+		var j := 0
+		if parts.size() == 4:
+			if parts[3] not in ["up", "down"]:
+				return bad
+			j = clampi(i + (-1 if parts[3] == "up" else 1), 0, cuts.size() - 1)
+		cuts.remove_at(i)
+		cuts.insert(j, key)
+		side.game.refresh(side)
+	elif action == "preset" and key in ["industry", "army", "defense"]:
+		enabled = true
+		priority = "army" if key == "army" else "city"
+		for id in targets:
+			targets[id] = {"scout": 2, "tank": 3, "siege": 1}.get(id, 0) if key == "army" else 0
+		for id in levels:
+			var tab: String = Buildings.spec(id).tab
+			levels[id] = 3 if tab == {"industry": "city", "army": "military", "defense": "defense"}[key] else 1
+	else:
+		return bad
+	return ""
+
+
+func plan(kind: String, pos: Vector2, angle := 0.0) -> String:
+	if plans.size() >= 128:
+		return "Too many marked sites"
+	var issue := Builders.problem(side.game, side, kind, pos, angle, [], true)
+	if issue != "":
+		return issue
+	for p in Wall.slots(kind, pos, angle):
+		for other in plans:
+			for q in Wall.slots(other.kind, other.pos, other.angle):
+				var gap: float = Buildings.spec(kind).radius + Buildings.spec(other.kind).radius + 8
+				if kind in ["wall", "gate"] and other.kind in ["wall", "gate"]:
+					gap = 40
+				if Terrain.distance(p, q) < gap:
+					return "Overlaps another marked site"
+	plans.append({"kind": kind, "pos": pos, "angle": angle})
+	return ""
+
+
+func mark(kind: String, pos: Vector2, angle := 0.0) -> String:
+	return plan(kind, pos, angle)
+
+
+func cancel_plan(pos: Vector2) -> String:
+	for site in plans:
+		if Terrain.distance(pos, site.pos) <= Buildings.spec(site.kind).radius:
+			plans.erase(site)
+			return ""
+	return "Select a marked site"
+
+
+func set_rally(pos: Vector2) -> String:
+	if pos != Rules.IDLE and (not side.intel.known(pos) or Terrain.blocked(pos, 40)):
+		return "Choose open, explored ground"
+	rally = pos
+	return ""
+
+
+func lost(record: Dictionary) -> void:
+	if record.has("ready") and rebuild and record.kind != "hq":
+		plans.append({"kind": record.kind, "pos": record.pos, "angle": record.angle, "ruin": record.id})
+	elif not replace and targets.has(record.kind):
+		targets[record.kind] = maxi(0, targets[record.kind] - 1)
+
+
+func built(b: Dictionary) -> void:
+	for site in plans.duplicate():
+		if Terrain.distance(site.pos, b.pos) < 1.0:
+			plans.erase(site)
+
+
+func _record(note: String) -> void:
+	last = note
+	side.game.event(side, "automatic", {"text": note})
+
+
+func _funds(cost: int, title: String, metal := 0) -> String:
+	if side.credits < cost + reserve:
+		return "Saving %d more credits for %s" % [cost + reserve - side.credits, title]
+	if metal and side.alloy < metal + alloy:
+		return "Waiting for %d more alloy for %s" % [metal + alloy - side.alloy, title]
+	return ""
+
+
+func _issue(site: Dictionary) -> String:
+	var missing: Array = side.missing(site.kind)
+	if missing:
+		return "Requires " + Buildings.spec(missing[0]).name
+	if site.has("ruin") and not side.buildings.any(func(b): return b.id != side.hq and b.working and b.jobs.has("builders")):
+		return "Requires a working Engineering Yard"
+	var spec := Buildings.spec(site.kind)
+	var issue := _funds(spec.price, spec.name)
+	return issue if issue else side.problem(site.kind, site.pos, site.angle)
+
+
+func _city(execute: bool) -> String:
+	var waiting := ""
+	for site in plans:
+		if site.has("ruin") and not rebuild:
+			continue
+		var issue := _issue(site)
+		if not issue:
+			var text := "Build " + str(Buildings.spec(site.kind).name)
+			if not execute:
+				return text
+			if site.has("ruin") and side.game.ruins.any(func(r): return r.id == site.ruin):
+				issue = side.rebuild(site.ruin)
+			else:
+				issue = side.place(site.kind, site.pos, site.angle)
+			if not issue:
+				_record(text)
+				return ""
+		if not waiting:
+			waiting = issue
+	for b in side.buildings:
+		if b.raising or levels[b.kind] <= b.level:
+			continue
+		var title: String = Buildings.spec(b.kind).name
+		var issue := _funds(Buildings.price(b.kind, b.level + 1), title)
+		if side.builders_used >= side.builders_total:
+			issue = "Waiting for a construction crew"
+		var needs: Array = side.missing(b.kind)
+		if needs:
+			issue = "Requires " + Buildings.spec(needs[0]).name
+		if not issue:
+			var text := "Upgrade %s to level %d" % [title, b.level + 1]
+			if not execute:
+				return text
+			issue = side.upgrade(b.id)
+			if not issue:
+				_record(text)
+				return ""
+		if not waiting:
+			waiting = issue
+	return waiting
+
+
+func _counts() -> Dictionary:
+	var active := {}
+	var queued := {}
+	var sites := {}
+	for kind in targets:
+		active[kind] = 0
+		queued[kind] = 0
+	for kind in levels:
+		sites[kind] = 0
+	for u in side.units:
+		if active.has(u.kind):
+			active[u.kind] += 1
+	for b in side.buildings:
+		sites[b.kind] += 1
+		for kind in b.queue:
+			queued[kind] += 1
+	return {"active": active, "queued": queued, "sites": sites}
+
+
+func _army(counts: Dictionary, execute: bool) -> String:
+	var waiting := ""
+	for kind in targets:
+		if counts.active[kind] + counts.queued[kind] >= targets[kind]:
+			continue
+		var spec := Units.spec(kind)
+		var issue := "Requires " + str(Buildings.spec(spec.from).name)
+		for b in side.buildings:
+			if kind not in b.stats.get("units", []):
+				continue
+			if not b.working or b.wait:
+				issue = b.why
+				continue
+			if b.level < spec.level:
+				issue = "Requires level %d %s" % [spec.level, Buildings.spec(b.kind).name]
+				continue
+			if b.queue.size() >= b.progress.size():
+				issue = "Waiting for a free production line"
+				continue
+			issue = _funds(spec.price, spec.name, spec.alloy)
+			if side.crew_total - side.crew_used < spec.crew:
+				issue = "Build or upgrade Housing for more crew"
+			if issue:
+				continue
+			var text := "Train " + str(spec.name)
+			if not execute:
+				return text
+			issue = side.train(b.id, kind)
+			if not issue:
+				_record(text)
+				return ""
+		if not waiting:
+			waiting = issue
+	return waiting
+
+
+func step() -> void:
+	if not enabled:
+		return
+	ticks = (ticks + 1) % 60
+	if ticks:
+		return
+	if priority == "army":
+		_army(_counts(), true)
+	_city(true)
+	if priority == "city":
+		_army(_counts(), true)
+	for b in side.buildings:
+		if repair and b.ready and b.hp < b.max_hp and not b.mending:
+			side.repair(b.id)
+		if fill and b.working and b.jobs.has("garrison") and b.garrison.size() < b.stats.slots:
+			for u in side.units:
+				if not u.inside and u.order.type == "hold" and "garrison" in u.can:
+					if side.enter([u.id], b.id) == "":
+						break
+
+
+func snapshot() -> Dictionary:
+	var data := {}
+	for key in FIELDS:
+		data[key] = get(key)
+	return data.duplicate(true)
 
 
 func report() -> Dictionary:
-	return {"cuts": cuts.duplicate(), "why": "Standing orders are not available yet"}
-
-
-func change(_key: String) -> String:
-	return "Standing orders are not available yet"
+	var result := snapshot()
+	var counts := _counts()
+	result.merge(counts)
+	var city := _city(false)
+	var army := _army(counts, false)
+	var reason := army if priority == "army" and army else city
+	if not reason:
+		reason = army if army else ("Paid orders in progress" if side.builders_used or counts.queued.values().any(func(n): return n > 0) else "Targets met")
+	if not enabled:
+		reason = "Standing orders paused"
+	result.reason = reason
+	result.why = reason
+	result.marked = result.plans
+	for site in result.marked:
+		site.why = _issue(site)
+	result.plans = plans.size()
+	return result

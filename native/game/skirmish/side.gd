@@ -36,7 +36,7 @@ var tax := 0
 var tax_remainder := 0
 var history := [0]
 var deposits := []
-var orders := Orders.new()
+var orders: Orders
 var size := 0
 var commander
 var buildings := []
@@ -59,6 +59,7 @@ var recovery := 0
 
 func _init(g, owner: String, title: String) -> void:
 	_match = weakref(g)
+	orders = Orders.new(self)
 	id = owner
 	name = title
 

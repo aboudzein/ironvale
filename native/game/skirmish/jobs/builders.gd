@@ -15,7 +15,7 @@ static func missing(side, kind: String) -> Array:
 	return result
 
 
-static func problem(g, side, kind: String, pos: Vector2, angle: float, replace: Array) -> String:
+static func problem(g, side, kind: String, pos: Vector2, angle: float, replace: Array, planning := false) -> String:
 	var spec := Buildings.spec(kind)
 	if g.finished():
 		return "Match complete"
@@ -24,11 +24,11 @@ static func problem(g, side, kind: String, pos: Vector2, angle: float, replace: 
 	if not side.intel.known(pos):
 		return "Scout this area first"
 	var needs := missing(side, kind)
-	if not needs.is_empty():
+	if not planning and not needs.is_empty():
 		return "Requires " + Buildings.spec(needs[0]).name
-	if side.builders_used >= side.builders_total:
+	if not planning and side.builders_used >= side.builders_total:
 		return "All construction crews are busy"
-	if side.credits < spec.price:
+	if not planning and side.credits < spec.price:
 		return "Insufficient credits"
 	var fort := kind in ["wall", "gate"]
 	for p in Wall.slots(kind, pos, angle):
@@ -47,7 +47,7 @@ static func problem(g, side, kind: String, pos: Vector2, angle: float, replace: 
 				if distance < spacing:
 					return "Site occupied"
 		for u in g.units:
-			if not u.inside and Terrain.distance(u.pos, p) < spec.radius + u.radius:
+			if not planning and not u.inside and Terrain.distance(u.pos, p) < spec.radius + u.radius:
 				return "Unit in the way"
 	if not replace.is_empty() and replace.size() != 3:
 		return "Align the gate with three finished wall sections"
@@ -72,6 +72,7 @@ static func place(g, side, kind: String, points: Array, angle: float) -> String:
 	for p in points:
 		var b: Dictionary = g.structure(side, kind, p, angle, false)
 		line.append(b.id)
+		side.orders.built(b)
 		g.event(side, "build", g.describe(b))
 	side.projects.append(line)
 	g.refresh(side, true)

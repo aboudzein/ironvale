@@ -69,7 +69,8 @@ static func rollout(g, side, b: Dictionary, kind: String) -> bool:
 		var data: Dictionary = g.describe(u)
 		data.site = b.id
 		g.event(side, "trained", data)
-		if b.rally != Rules.IDLE and side.move([u.id], b.rally) != "":
+		var point: Vector2 = b.rally if b.rally != Rules.IDLE else side.orders.rally
+		if point != Rules.IDLE and side.move([u.id], point) != "":
 			g.event(side, "blocked", g.describe(b))
 			g.alert("blocked", b)
 		return true
