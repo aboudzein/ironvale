@@ -240,7 +240,7 @@ static func step(s, state: Dictionary) -> void:
 	var reserve := 250
 	var seats := 0
 	if by_kind.has("radar") and state.plan.sites.any(func(site): return site.kind == "bureau"):
-		if not by_kind.has("bureau"):
+		if not by_kind.has("bureau") or Signals.saving_for_move(s, state, by_kind.bureau[0]):
 			reserve += Buildings.price("bureau")
 		seats = maxi(0, (2 if state.get("breached") and state.offensive else 1) - s.hackers.size())
 	for kind in goals:

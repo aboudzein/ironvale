@@ -106,6 +106,13 @@ static func _relocate(s, state: Dictionary, b: Dictionary, target: Vector2) -> b
 	return false
 
 
+# After losing both approaches twice, let Shadow save for a Bureau
+# within reach instead of paying a fifth operator to cross the same guns.
+static func saving_for_move(s, state: Dictionary, bureau: Dictionary) -> bool:
+	return state.style == "shadow" and not state.has("report") and s.lost.get("operator", 0) >= 4 \
+			and s.scouted.has(state.goal) and Terrain.distance(bureau.pos, s.scouted[state.goal].pos) > bureau.stats.reach
+
+
 static func _staff(s, state: Dictionary, objective: Dictionary) -> void:
 	for b in s.buildings:
 		if b.kind != "bureau" or not b.working:
@@ -115,6 +122,8 @@ static func _staff(s, state: Dictionary, objective: Dictionary) -> void:
 				return
 			# Do not keep paying for an operator to scout the same defended lane.
 			if state.has("report") and s.lost.get("operator", 0) >= 2 and not state.wave:
+				continue
+			if saving_for_move(s, state, b) and s.credits < Buildings.price("bureau"):
 				continue
 			if not b.queue and not s.hackers.any(func(h): return h.unit) and s.credits >= 650:
 				s.train(b.id, "operator")

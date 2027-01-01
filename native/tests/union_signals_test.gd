@@ -366,13 +366,20 @@ func _forward_bureau() -> void:
 	var count := s.size
 	_check(not Signals._relocate(s, ai.state, b, target.pos) and g.find(b.id) == b,
 			"Keep the Bureau while both approaches are unexplored")
+	Fog.remember(s, target)
+	s.lost.operator = 4
+	s.credits = 800
+	Signals._staff(s, ai.state, target)
+	_check(not b.queue and s.credits == 800 and Signals.saving_for_move(s, ai.state, b),
+			"Save for the Bureau after repeated operator losses")
+	s.credits = 1300
 	var back: Vector2 = ((b.pos - target.pos) * Terrain.GROUND).normalized()
 	for turn in [0.0, 0.4, -0.4, 0.8, -0.8]:
 		s.intel.scout(target.pos + back.rotated(turn) * 2320 / Terrain.GROUND)
 	Signals._staff(s, ai.state, target)
 	var replacement: Dictionary = s.buildings.back()
 	_check(not g.find(b.id) and replacement.kind == "bureau" and not replacement.ready and s.size == count,
-			"Replace the distant Bureau in the same slot after losing two operators")
+			"Replace the distant Bureau in the same slot after losing operators")
 	_check(s.credits == 1000 and Terrain.distance(replacement.pos, target.pos) <= b.stats.reach,
 			"Pay the difference between sale and new construction within reach of headquarters")
 	var copy := Commander.new()
