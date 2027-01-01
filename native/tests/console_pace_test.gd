@@ -92,6 +92,7 @@ func _run() -> void:
 	await _intruder_left()
 	await _lost_reading()
 	await _signals_on_radar()
+	await _freight_history()
 	await _lab_clock()
 	await _dark_hire()
 	await _more_readings()
@@ -899,3 +900,25 @@ func _lab_clock() -> void:
 	g.finish_site(lab)
 	await _frames(6)
 	_check(_says("panel", "PICK A PROJECT") and _says("bench", "IN ANOTHER LAB"), "The upgraded Lab should offer this level and show the other Lab’s work")
+
+
+func _freight_history() -> void:
+	const Trade = preload("res://game/skirmish/jobs/trade.gd")
+	var stage := Stage.new("highland-reach")
+	stage.put("player", "hq", -500, 0)
+	stage.put("player", "power", -500, 250)
+	var yard := stage.put("player", "freight", -200, 0)
+	stage.put("rival", "hq", 900, 0)
+	stage.open()
+	stage.explore("player")
+	var g := stage.game
+	await _open(g)
+	var truck := stage.freight(yard, 0, -225, 0, "returning", "sell")
+	Trade.deliver(g, truck, truck.rig.bill)
+	hud.console.hear(g.events)
+	g.events.clear()
+	_check(hud.console.trips.has(yard.id), "The sale goes on the Terminal's ledger")
+	_check(g.player.sell(yard.id) == "", "Sell the Terminal")
+	hud.console.hear(g.events)
+	await _frames(12)
+	_check(hud.console.trips.is_empty(), "A sold Terminal should leave no trip history behind")

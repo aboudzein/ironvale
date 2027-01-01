@@ -558,6 +558,8 @@ func hear(events: Array) -> void:
 			stack.answer()
 		elif event.type == "trade" and event.get("side", side.id) == side.id:
 			Freight.hear(self, event)
+		elif event.type in ["sell", "collapse", "taken"]:
+			trips.erase(event.get("id", 0))
 		if event.type in ["destroy", "collapse", "truck_lost"] and event.has("side"):
 			if not _tolls.has(event.side):
 				_tolls[event.side] = {}
