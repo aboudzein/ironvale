@@ -5,7 +5,11 @@ extends "res://client/models/running_gear.gd"
 ## truck shares all meshes and only differs by its instance parameters.
 ##
 ## animate() is a pure function of its arguments. Holding time holds the pose.
+##
+## Two meshes draw all of it: Body, whose parts rig.gd swings on the GPU, and Load,
+## the heap on the bed with the stones that are on their way in or out.
 
+const Rig = preload("res://client/models/rig.gd")
 const YELLOW := Color("e8a51f")
 const CHASSIS := Color("4b4a45")
 const COBALT := Color("2c5fb4")
@@ -36,11 +40,14 @@ const ORE_COAT := """
 shader_type spatial;
 render_mode diffuse_burley, specular_schlick_ggx;
 
+// The heap on the bed and the stones in the air are one mesh, posed apart.
+instance uniform vec4 ride = vec4(0.0);
 instance uniform float fill = 0.0;
 instance uniform float slump = 0.0;
 instance uniform float cycle = 0.0;
 instance uniform float strength = 0.0;
 instance uniform float tilt = 0.0;
+instance uniform float pour = 0.0;
 uniform vec3 foot;
 uniform vec3 head;
 uniform vec3 pivot;
@@ -104,9 +111,15 @@ vec3 dumped(float t, vec2 at) {
 	return vec3(lip.x - 0.13 * q * (0.35 + at.y), mix(lip.y, 0.022, q * q), at.x * mix(0.145, 0.185, q));
 }
 
+vec2 turned(vec2 v, float angle) {
+	float c = cos(angle);
+	float s = sin(angle);
+	return vec2(c * v.x - s * v.y, s * v.x + c * v.y);
+}
+
 void vertex() {
-	rest = VERTEX;
 	int kind = int(CUSTOM0.w + 0.5);
+	rest = kind < 3 ? VERTEX - pivot : VERTEX;
 	if (kind == 0) {
 		VERTEX = heap(UV, UV2.x);
 	} else if (kind == 1) {
@@ -120,10 +133,23 @@ void vertex() {
 		float t = fract(cycle + UV.x);
 		float size = smoothstep(0.0, 0.05, t) * (1.0 - smoothstep(0.94, 1.0, t)) * step(fract(UV2.x * 7.31), strength);
 		vec2 at = vec2(UV.y, UV2.x);
-		vec3 place = slump > 0.5 ? dumped(t, at) : mined(t, at, UV2.y);
-		float roll = slump > 0.5 ? 9.0 : (UV2.y > 0.72 ? 8.0 : 5.0 * smoothstep(0.7, 1.0, t));
-		size *= slump > 0.5 ? 1.35 : (UV2.y > 0.72 ? 0.6 : 1.0);
+		vec3 place = pour > 0.5 ? dumped(t, at) : mined(t, at, UV2.y);
+		float roll = pour > 0.5 ? 9.0 : (UV2.y > 0.72 ? 8.0 : 5.0 * smoothstep(0.7, 1.0, t));
+		size *= pour > 0.5 ? 1.35 : (UV2.y > 0.72 ? 0.6 : 1.0);
 		VERTEX = place + tumble(CUSTOM0.xyz * size, t * roll + UV.x * 6.3, t * roll * 0.7);
+	}
+	if (kind < 3) {
+		VERTEX.xy = turned(VERTEX.xy, tilt);
+		NORMAL.xy = turned(NORMAL.xy, tilt);
+		VERTEX += pivot;
+	}
+	VERTEX.xy = turned(VERTEX.xy, ride.y);
+	NORMAL.xy = turned(NORMAL.xy, ride.y);
+	VERTEX.yz = turned(VERTEX.yz, ride.x);
+	NORMAL.yz = turned(NORMAL.yz, ride.x);
+	VERTEX.y += ride.z;
+	if (kind < 3 ? fill <= 0.004 : strength <= 0.01) {
+		VERTEX = vec3(0.0, 0.1, 0.0);
 	}
 }
 
@@ -185,29 +211,26 @@ static func create(level: int = 1) -> Node3D:
 		var part := MeshInstance3D.new()
 		part.name = label
 		part.mesh = _models[level][label]
-		# Shader driven parts travel beyond the bounds of their resting mesh.
-		if label in ["Load", "Loose", "Ram"]:
-			part.extra_cull_margin = 0.3
+		# The GPU moves tools and ore beyond the bounds of their resting mesh.
+		part.extra_cull_margin = 0.3
 		model.add_child(part)
 	animate(model, 0.0, 0.0, "idle", 0.0, 0.0, 0.0)
 	return model
 
 
 static func _assemble(level: int) -> Dictionary:
-	var parts := {}
-	for label: String in ["Body", "Gear", "Bed", "Gate", "Boom", "Ram"]:
+	var pieces := []
+	for part in 6:
 		var piece := new(BLUE, level)
-		match label:
-			"Body": piece._body()
-			"Gear": piece._wheels()
-			"Bed": piece._bed()
-			"Gate": piece._gate()
-			"Boom": piece._boom()
-			"Ram": piece._ram()
-		parts[label] = piece.finish()
-	parts["Load"] = _heap_mesh()
-	parts["Loose"] = _loose_mesh()
-	return parts
+		match part:
+			Rig.BODY: piece._body()
+			Rig.GEAR: piece._wheels()
+			Rig.BED: piece._bed()
+			Rig.GATE: piece._gate()
+			Rig.BOOM: piece._boom()
+			Rig.RAM: piece._ram()
+		pieces.append(piece)
+	return {"Body": Rig.join(pieces, [Vector3.ZERO, Vector3.ZERO, TAIL_PIVOT, TAIL_PIVOT + GATE_HINGE, BOOM_PIVOT, RAM_FOOT]), "Load": _ore_mesh()}
 
 
 ## distance is cumulative metres, speed metres per second, time simulated seconds.
@@ -233,53 +256,37 @@ static func animate(model: Node3D, distance: float, speed: float, state: String,
 	# A laden truck rides lower and rocks less on its springs.
 	var soft := pace * lerpf(1.0, 0.6, cargo)
 	var shake := reach * 0.0016 * sin(time * 47.0)
-	var rock := Vector3(
-		(sin(distance * 7.3) + 0.6 * sin(distance * 12.7)) * 0.007 * soft + shake, 0.0,
-		(sin(distance * 5.1 + 0.8) + 0.5 * sin(distance * 10.9)) * 0.007 * soft - lift * 0.008)
-	var ride := Vector3(0, sin(distance * 9.7) * 0.0022 * soft - cargo * 0.004 + shake, 0)
-	var sprung := Transform3D(Basis.from_euler(rock), ride)
+	var ride := Vector4((sin(distance * 7.3) + 0.6 * sin(distance * 12.7)) * 0.007 * soft + shake,
+		(sin(distance * 5.1 + 0.8) + 0.5 * sin(distance * 10.9)) * 0.007 * soft - lift * 0.008,
+		sin(distance * 9.7) * 0.0022 * soft - cargo * 0.004 + shake, Rig.ALL)
 
-	var body := model.get_node("Body") as GeometryInstance3D
-	body.transform = sprung
-	body.set_instance_shader_parameter("recoil", fposmod(time * 6.6, 1.0) if feeding else 0.0)
-	body.set_instance_shader_parameter("clock", time if loading or unloading or pace > 0.0 else 0.0)
-	(model.get_node("Gear") as GeometryInstance3D).set_instance_shader_parameter("travel", distance)
-
-	var bed := Transform3D(Basis(Z, tip), TAIL_PIVOT)
-	(model.get_node("Bed") as Node3D).transform = sprung * bed
 	# The gate hangs plumb from its top hinge and the escaping ore pushes it out.
 	var push := 0.80 * smoothstep(0.3, 0.8, lift) * smoothstep(0.0, 0.25, cargo)
-	(model.get_node("Gate") as Node3D).transform = sprung * bed * Transform3D(Basis(Z, -tip - push), GATE_HINGE)
-
-	var eye := bed * RAM_EYE - RAM_FOOT
+	# The ram follows the eye under the bed.
+	var eye := Transform3D(Basis(Z, tip), TAIL_PIVOT) * RAM_EYE - RAM_FOOT
 	var closed := (TAIL_PIVOT + RAM_EYE - RAM_FOOT).length()
-	var ram := model.get_node("Ram") as GeometryInstance3D
-	ram.transform = sprung * Transform3D(Basis(Z, atan2(eye.y, eye.x)), RAM_FOOT)
-	ram.set_instance_shader_parameter("recoil", eye.length() - closed)
-
 	# While feeding, the drum shears slowly up and down the face.
 	var shear := reach * 0.075 * (0.5 + 0.5 * sin(time * 1.9))
-	var boom := model.get_node("Boom") as GeometryInstance3D
-	boom.transform = sprung * Transform3D(Basis(Z, lerpf(TRAVEL_ANGLE, 0.0, reach) + shear), BOOM_PIVOT)
-	boom.set_instance_shader_parameter("travel", time * 8.5 if loading else 0.0)
 
-	var load_ := model.get_node("Load") as GeometryInstance3D
-	var slump := smoothstep(0.35, 0.95, lift)
-	load_.visible = cargo > 0.004
-	load_.transform = sprung * bed
-	load_.set_instance_shader_parameter("fill", cargo)
-	load_.set_instance_shader_parameter("slump", slump)
+	var body := model.get_node(^"Body") as GeometryInstance3D
+	body.set_instance_shader_parameter(&"ride", ride)
+	body.set_instance_shader_parameter(&"tools", Vector4(tip, -tip - push, lerpf(TRAVEL_ANGLE, 0.0, reach) + shear, atan2(eye.y, eye.x)))
+	body.set_instance_shader_parameter(&"run", Vector4(distance, time * 8.5 if loading else 0.0, fposmod(time * 6.6, 1.0) if feeding else 0.0, eye.length() - closed))
+	body.set_instance_shader_parameter(&"clock", time if loading or unloading or pace > 0.0 else 0.0)
 
 	var pour := smoothstep(0.45, 0.8, lift) * smoothstep(0.0, 0.12, cargo)
 	var flow := smoothstep(0.6, 1.0, reach) if loading else pour
-	var loose := model.get_node("Loose") as GeometryInstance3D
-	loose.visible = flow > 0.01
-	loose.transform = sprung
-	loose.set_instance_shader_parameter("fill", cargo)
-	loose.set_instance_shader_parameter("slump", 1.0 if unloading else 0.0)
-	loose.set_instance_shader_parameter("tilt", tip)
-	loose.set_instance_shader_parameter("strength", flow)
-	loose.set_instance_shader_parameter("cycle", fposmod(time * (1.25 if unloading else 0.72), 1.0))
+	var ore := model.get_node(^"Load") as GeometryInstance3D
+	ore.visible = cargo > 0.004 or flow > 0.01
+	if not ore.visible:
+		return
+	ore.set_instance_shader_parameter(&"ride", ride)
+	ore.set_instance_shader_parameter(&"fill", cargo)
+	ore.set_instance_shader_parameter(&"slump", smoothstep(0.35, 0.95, lift))
+	ore.set_instance_shader_parameter(&"tilt", tip)
+	ore.set_instance_shader_parameter(&"strength", flow)
+	ore.set_instance_shader_parameter(&"pour", 1.0 if unloading else 0.0)
+	ore.set_instance_shader_parameter(&"cycle", fposmod(time * (1.25 if unloading else 0.72), 1.0))
 
 
 # --- Chassis ----------------------------------------------------------------
@@ -729,10 +736,21 @@ static func _heaped(p: Vector2, lump: float) -> Vector3:
 	return Vector3(lerpf(-0.086, 0.408, p.x * 0.5 + 0.5), y, p.y * (0.158 + minf(y, 0.175) * 0.27))
 
 
-static func _heap_mesh() -> ArrayMesh:
+static func _ore_mesh() -> ArrayMesh:
+	var rubble := Rubble.new()
+	_heap(rubble)
+	# The heap rests on the bed. What is in the air belongs to the truck.
+	for i in rubble.points.size():
+		rubble.points[i] += TAIL_PIVOT
+	_loose(rubble)
+	var mesh := rubble.finish()
+	mesh.surface_set_material(0, _ore())
+	return mesh
+
+
+static func _heap(rubble: Rubble) -> void:
 	const COLUMNS := 16
 	const ROWS := 12
-	var rubble := Rubble.new()
 	rubble.random.seed = 4103
 	var lumps := PackedFloat32Array()
 	for i in (COLUMNS + 1) * (ROWS + 1):
@@ -774,13 +792,9 @@ static func _heap_mesh() -> ArrayMesh:
 		var size := rubble.random.randf_range(0.013, 0.031) * (1.0 - 0.25 * uv.length_squared() * 0.5)
 		var seed_ := rubble.random.randf()
 		rubble.chunk(_heaped(uv, 0.5) + Y * (seed_ - 0.35) * 0.012, size, uv, Vector2(seed_, ripe), 2.0)
-	var mesh := rubble.finish()
-	mesh.surface_set_material(0, _ore())
-	return mesh
 
 
-static func _loose_mesh() -> ArrayMesh:
-	var rubble := Rubble.new()
+static func _loose(rubble: Rubble) -> void:
 	rubble.random.seed = 977
 	for i in LOOSE_CHUNKS:
 		var uv := Vector2((i + rubble.random.randf()) / LOOSE_CHUNKS, rubble.random.randf_range(-0.95, 0.95))
@@ -788,6 +802,3 @@ static func _loose_mesh() -> ArrayMesh:
 		# At rest the pieces lie along the belt, inside the vehicle's silhouette.
 		var at := BELT_FOOT.lerp(BELT_HEAD, uv.x) + Z * uv.y * 0.035
 		rubble.chunk(at, rubble.random.randf_range(0.009, 0.019), uv, extra, 3.0)
-	var mesh := rubble.finish()
-	mesh.surface_set_material(0, _ore())
-	return mesh

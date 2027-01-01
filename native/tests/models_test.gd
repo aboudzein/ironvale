@@ -60,27 +60,35 @@ func _factory(model: Node3D, other: Node3D, tier: int) -> void:
 	_check(not trolley.visible and gate.visible and roof.transform.is_equal_approx(parked), "Idle factories close the bay")
 
 
+## One of the numbers a truck's parts are swung by on the GPU.
+func _told(truck: Node3D, part: String, key: String) -> Variant:
+	return truck.get_node(part).get_instance_shader_parameter(key)
+
+
 func _harvester(tier: int) -> void:
 	var truck := Harvester.create(tier)
 	var other := Harvester.create(tier)
 	_inspect(truck, other)
-	var bed: Node3D = truck.get_node("Bed")
-	var boom: Node3D = truck.get_node("Boom")
-	var rest := bed.transform
-	var parked := boom.transform
+	_check(truck.get_child_count() <= 2, "An ore truck takes more than two draw calls and a shadow")
+	# The bed's angle, the gate's, the boom's and the ram's.
+	var rest: Vector4 = _told(truck, "Body", "tools")
 	_check(not truck.get_node("Load").visible, "Empty harvester carries a load")
 	Harvester.animate(truck, 1.2, 0.0, "loading", 0.5, 0.5, 4.0)
-	_check(boom.transform != parked and truck.get_node("Loose").visible, "Mining head did not engage")
+	_check(_told(truck, "Body", "tools").z < rest.z - 0.1 and _told(truck, "Load", "strength") > 0.9, "Mining head did not engage")
+	_check(_told(truck, "Body", "run").y > 1.0 and _told(truck, "Body", "run").z > 0.0, "Cutter and belt stand still over the ore")
 	_check(truck.get_node("Load").visible and not other.get_node("Load").visible, "Shared meshes leaked cargo between trucks")
 	Harvester.animate(truck, 1.2, 0.7, "returning", 0.3, 1.0, 6.0)
-	_check(not truck.get_node("Loose").visible and truck.get_node("Load").visible, "Laden truck spilled ore on the road")
+	_check(_told(truck, "Load", "strength") == 0.0 and _told(truck, "Load", "fill") == 1.0, "Laden truck spilled ore on the road")
+	_check(is_equal_approx(_told(truck, "Body", "run").x, 1.2) and _told(truck, "Body", "ride") != Vector4(0, 0, 0, 255), "Wheels or springs ignore the road")
 	Harvester.animate(truck, 0.0, 0.0, "unloading", 0.5, 0.5, 9.0)
-	var tipping := bed.transform
-	_check(tipping.basis != rest.basis and truck.get_node("Loose").visible, "Bed did not tip into the grate")
+	var tipping: Vector4 = _told(truck, "Body", "tools")
+	_check(tipping.x > 0.5 and _told(truck, "Load", "strength") > 0.5, "Bed did not tip into the grate")
+	_check(tipping.y < -tipping.x and _told(truck, "Body", "run").w > 0.1, "Gate or ram does not follow the bed")
+	_check(is_equal_approx(_told(truck, "Load", "tilt"), tipping.x) and _told(truck, "Load", "ride") == _told(truck, "Body", "ride"), "The ore leaves its bed")
 	Harvester.animate(truck, 0.0, 0.0, "unloading", 0.5, 0.5, 9.0)
-	_check(tipping == bed.transform, "Dump mechanism moved while paused")
+	_check(tipping == _told(truck, "Body", "tools"), "Dump mechanism moved while paused")
 	Harvester.animate(truck, 0.0, 0.0, "outbound", 0.0, 0.0, 10.0)
-	_check(bed.transform == rest and not truck.get_node("Load").visible, "Empty bed did not reset")
+	_check(_told(truck, "Body", "tools") == rest and not truck.get_node("Load").visible, "Empty bed did not reset")
 	truck.free()
 	other.free()
 

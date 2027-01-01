@@ -10,19 +10,26 @@ extends RefCounted
 ## Every pose follows from the arguments alone, so a held clock holds the truck.
 
 const Gear = preload("res://client/models/running_gear.gd")
+const Rig = preload("res://client/models/rig.gd")
 ## For the shadow where it meets the ground, as details.gd takes it.
 const CONTACT := 0.47
 const CINDER := "cinder"
 
+## Everything is one mesh. These are its parts in rig.gd's order, and the cargo
+## among them shows or hides.
+const PARTS := ["Body", "Gear", "Box0", "Box1", "Alloy", "Credits"]
+const BARE := 3
+
 static var _models := {}
 
 
-## Every child is a MeshInstance3D, as portraits and wrecks expect.
+## One MeshInstance3D, as portraits and wrecks expect.
 static func create(team: Color, style := "vale") -> Node3D:
 	var key := [team, style]
 	if not _models.has(key):
-		var parts := {}
-		for label: String in ["Body", "Gear", "Box0", "Box1", "Alloy", "Credits"]:
+		var pieces := []
+		var joints := PackedVector3Array()
+		for label: String in PARTS:
 			var piece := Kit.new(team, style == CINDER)
 			match label:
 				"Body": piece._body()
@@ -31,16 +38,16 @@ static func create(team: Color, style := "vale") -> Node3D:
 				"Box1": piece._container(1)
 				"Alloy": piece._ingots()
 				"Credits": piece._coin()
-			parts[label] = piece.finish()
-		_models[key] = parts
+			pieces.append(piece)
+			joints.append(Vector3.ZERO)
+		_models[key] = Rig.join(pieces, joints)
 	var model := Node3D.new()
 	model.name = "Freighter"
-	for label: String in _models[key]:
-		var part := MeshInstance3D.new()
-		part.name = label
-		part.mesh = _models[key][label]
-		model.add_child(part)
-	_stow(model, 0.0, "")
+	var body := MeshInstance3D.new()
+	body.name = "Body"
+	body.mesh = _models[key]
+	model.add_child(body)
+	model.set_meta(&"shown", BARE)
 	drive(model, 0.0, 0.0, 0.0)
 	return model
 
@@ -48,32 +55,33 @@ static func create(team: Color, style := "vale") -> Node3D:
 ## Show the cargo. Containers are on the bed or gone: one from the first bit of a
 ## load, both from more than half of it. `goods` is "alloy", "credits" or "".
 static func load(model: Node3D, amount: float, goods := "alloy") -> void:
-	_stow(model, amount, goods)
+	var parts := BARE + (4 if amount > 0.001 else 0) + (8 if amount > 0.5 else 0)
+	parts += 16 if goods == "alloy" else (32 if goods == "credits" else 0)
+	if parts == model.get_meta(&"shown"):
+		return
+	model.set_meta(&"shown", parts)
+	var body := model.get_node(^"Body") as GeometryInstance3D
+	var ride: Vector4 = body.get_instance_shader_parameter(&"ride")
+	ride.w = parts
+	body.set_instance_shader_parameter(&"ride", ride)
 
 
-# GDScript reads a plain load() in this file as its own.
-static func _stow(model: Node3D, amount: float, goods: String) -> void:
-	(model.get_node(^"Box0") as Node3D).visible = amount > 0.001
-	(model.get_node(^"Box1") as Node3D).visible = amount > 0.5
-	(model.get_node(^"Alloy") as Node3D).visible = goods == "alloy"
-	(model.get_node(^"Credits") as Node3D).visible = goods == "credits"
+## Whether a truck shows one of its parts.
+static func shows(model: Node3D, part: String) -> bool:
+	return int(model.get_meta(&"shown")) >> PARTS.find(part) & 1 == 1
 
 
 ## `walked` is the distance covered in metres. It turns the wheels and rocks the
 ## springs, less so under a load. The clock only keeps the engine shaking.
 static func drive(model: Node3D, walked: float, speed: float, time: float) -> void:
-	var laden := (model.get_node(^"Box0") as Node3D).visible
+	var shown: int = model.get_meta(&"shown")
+	var laden := shown & 4 != 0
 	var pace := clampf(absf(speed) / 1.6, 0.0, 1.0) * (0.55 if laden else 1.0)
-	(model.get_node(^"Gear") as GeometryInstance3D).set_instance_shader_parameter(&"travel", walked)
-	var roll := (sin(walked * 6.1) + 0.5 * sin(walked * 11.3)) * 0.008 * pace
-	var nod := (sin(walked * 4.7 + 0.6) + 0.5 * sin(walked * 9.1)) * 0.005 * pace
-	var lift := sin(walked * 8.3) * 0.0022 * pace + sin(time * 41.0) * 0.0006 * pace - (0.003 if laden else 0.0)
-	var sprung := Transform3D(Basis.from_euler(Vector3(roll, 0.0, nod)), Vector3(0.0, lift, 0.0))
-	for i in model.get_child_count():
-		var part := model.get_child(i) as Node3D
-		if part.name == &"Gear" or part.name == &"Contact":
-			continue
-		part.transform = sprung
+	var body := model.get_node(^"Body") as GeometryInstance3D
+	body.set_instance_shader_parameter(&"run", Vector4(walked, 0.0, 0.0, 0.0))
+	body.set_instance_shader_parameter(&"ride", Vector4((sin(walked * 6.1) + 0.5 * sin(walked * 11.3)) * 0.008 * pace,
+		(sin(walked * 4.7 + 0.6) + 0.5 * sin(walked * 9.1)) * 0.005 * pace,
+		sin(walked * 8.3) * 0.0022 * pace + sin(time * 41.0) * 0.0006 * pace - (0.003 if laden else 0.0), shown))
 
 
 # Modelling --------------------------------------------------------------------
@@ -109,6 +117,19 @@ class Kit extends Gear:
 		for x in AXLES:
 			for s: float in [-1.0, 1.0]:
 				_tyre(Vector3(x, RADIUS, s * TRACK), RADIUS, WIDTH, s)
+
+
+	## A plain road tyre: a rounded tread, a dished rim and five dark hand holes that
+	## show it turning.
+	func _tyre(at: Vector3, r: float, width: float, s: float) -> void:
+		_move(Motion.WHEEL, r, Vector2(at.x, at.y))
+		var out := Basis(X, Z * s, X.cross(Z * s))
+		var w := width * 0.5
+		lathe(at, [Vector2(r * 0.70, -w), Vector2(r * 0.97, -w * 0.72), Vector2(r, w * 0.55), Vector2(r * 0.90, w), Vector2(r * 0.62, w), Vector2(r * 0.52, w * 0.52), Vector2(r * 0.20, w * 0.70)],
+			[TYRE, TYRE, TYRE, TYRE, GUNMETAL, shade], 14, out)
+		for i in 5:
+			_spot(at + Vector3.RIGHT.rotated(Z, i * TAU / 5) * r * 0.40 + Z * s * (w * 0.60 + 0.001), Z * s, r * 0.085, VOID, 5)
+		_still()
 
 
 	func _body() -> void:
