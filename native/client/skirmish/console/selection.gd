@@ -11,6 +11,8 @@ const Squad = preload("res://client/skirmish/console/squad.gd")
 const Hacks = preload("res://client/skirmish/console/hacks.gd")
 const Lab = preload("res://client/skirmish/console/lab.gd")
 const Freight = preload("res://client/skirmish/console/freight.gd")
+const Wing = preload("res://client/skirmish/console/wing.gd")
+const Keys = preload("res://client/skirmish/console/keys.gd")
 const HEAD := Bezel.HEAD
 const SIDE := 8.0
 const QUEUE := 5
@@ -19,6 +21,8 @@ const AIMS := {
 	"enter": ["ENTER", "Click a Bunker with room", "Squads inside are under cover and reach farther."],
 	"mend": ["REPAIR", "Click a damaged building or unit", "Engineers restore health while they stand beside it."],
 	"capture": ["CAPTURE", "Click an enemy building", "It has to be below a quarter of its health."],
+	"patrol": ["PATROL", "Click where it begins", "Then click where it ends. They fly between both points."],
+	"mark": ["MARK FOR JETS", "Click a scouted enemy building", "Free jets bomb the first mark two at a time. Hold Shift for more."],
 }
 
 
@@ -28,22 +32,30 @@ static func face(c) -> Array:
 	var view: Dictionary = c.h.view
 	var list := [_purse(c), view.placing, view.planning, view.rallying, view.targeting, view.get("aim", ""),
 		view.get("site_issue", ""), view.valid, c.h.camera.inspecting, c.side.get("rate"),
-		c.brief().get("plans", 0) if view.planning else 0, c.missing(view.placing) if view.placing != "" else [], view.get("hack", {}).hash(), Hacks.safe(c, view.hack.op) if view.get("aim", "") == "hack" else 0.0]
+		c.brief().get("plans", 0) if view.planning else 0, c.missing(view.placing) if view.placing != "" else [], view.get("hack", {}).hash(), view.get("patrol"), Hacks.safe(c, view.hack.op) if view.get("aim", "") == "hack" else 0.0]
 	for b: Dictionary in c.picked:
 		list.append([_state(b), c.game.sees(b.pos)] if c.picked.size() == 1 else [b.id, b.hp, b.level, b.raising, b.ready, b.on, b.mending])
 	var units: Array = c.squad()
 	for u: Dictionary in units:
 		list.append([u.id, u.hp, u.level])
 	if units.size() == 1:
-		list.append([units[0].hash(), c.game.find(units[0].order.get("target", 0)).get("kind", "")])
+		if Wing.flies(units[0]):
+			list.append([Wing.aircraft_face(c, units[0]), c.game.find(units[0].home).get("kind", "")])
+		else:
+			list.append([units[0].hash(), c.game.find(units[0].order.get("target", 0)).get("kind", "")])
 		for each: Dictionary in c.seated():
 			list.append([each.state, each.op, each.target])
-	elif units.is_empty() and c.picked.size() < 2:
+	elif not units.is_empty():
+		var wing := units.filter(Wing.flies)
+		list.append([Wing.armed(wing), wing.filter(func(u): return u.left > 0).map(func(u): return u.id)])
+	elif c.picked.size() < 2:
 		# A site counts in the rest of its line, and no site at all shows every job.
 		if c.picked.is_empty() or not c.picked[0].ready:
 			for b: Dictionary in c.raising:
 				list.append([b.id, c.now(b), b.why, b.raising, c.crewed(b)])
 		for b: Dictionary in c.picked:
+			if b.owner != c.side.id:
+				list.append([c.side.orders.marks.find(b.id), Wing.based(c)])
 			for id in b.get("garrison", []):
 				list.append(c.game.find(id).get("hp", 0))
 			var truck: Dictionary = c.truck(b.id)
@@ -77,9 +89,13 @@ static func _purse(c) -> Array:
 
 ## A record as a whole, except for the bars that run by themselves.
 static func _state(b: Dictionary) -> Variant:
+	var still := b
+	if b.get("rounds") is int:
+		still = b.duplicate()
+		still.erase("cooldown")
 	if b.get("breaches", []).is_empty():
-		return b.hash()
-	var still := b.duplicate()
+		return still.hash()
+	still = still.duplicate()
 	still.breaches = Hacks.foremost(b.breaches).op
 	return [still.hash(), Hacks.countdown(Hacks.foremost(b.breaches)).length()]
 
@@ -94,9 +110,11 @@ static func draw(c, r: Rect2) -> void:
 	elif view.rallying:
 		_mode(c, r, "RALLY POINT", c.h.CYAN, "Click explored ground", "New units go there as soon as they are ready.")
 	elif view.targeting:
-		_mode(c, r, "AIRSTRIKE", c.h.RED, "Click ground in sight", "Bombs hit every enemy close to the mark.")
+		_mode(c, r, "AIRSTRIKE", c.h.RED, "Click ground in sight", "Two jets fly one pass and drop twelve bombs.")
 	elif aim == "hack":
 		_break_in(c, r, view.hack)
+	elif aim == "patrol" and view.get("patrol", c.NOWHERE) != c.NOWHERE:
+		_mode(c, r, AIMS.patrol[0], c.h.CYAN, "Click where it ends", "They fly between both points until you order something else.")
 	elif AIMS.has(aim):
 		_mode(c, r, AIMS[aim][0], c.h.CYAN, AIMS[aim][1], AIMS[aim][2])
 	elif c.picked.size() > 1:
@@ -120,7 +138,7 @@ static func draw(c, r: Rect2) -> void:
 static func _building(c, r: Rect2, b: Dictionary) -> void:
 	var h = c.h
 	var m := Bezel.measure(r)
-	Bezel.heading(c, r, Rulebook.name(b.kind).to_upper(), h.GOLD, "LV %d" % b.level, h.GOLD, true)
+	Bezel.heading(c, r, Rulebook.name(b.kind).to_upper(), h.GOLD, "LV %d" % b.level, h.GOLD, true, true, b.kind)
 	var x := r.position.x + SIDE
 	var w := r.size.x - SIDE * 2
 	var y := r.position.y + HEAD + 4
@@ -186,7 +204,7 @@ static func _status(c, b: Dictionary) -> Array:
 	if b.raising > 0:
 		return ["Raising to level %d" % b.raising, h.CYAN]
 	if not b.queue.is_empty():
-		return ["Training %s" % Rulebook.name(b.queue[0]), h.CYAN]
+		return ["%s %s" % ["Building" if b.has("pads") else "Training", Rulebook.name(b.queue[0])], h.CYAN]
 	if b.mending:
 		return ["Repairs under way", h.GREEN]
 	if b.stats.has("seats"):
@@ -194,6 +212,8 @@ static func _status(c, b: Dictionary) -> Array:
 		return ["%d hacker%s at work" % [busy, "" if busy == 1 else "s"] if busy > 0 else "Ready for orders", h.CYAN if busy > 0 else h.GREEN]
 	if b.stats.has("projects"):
 		return ["Working on %s" % Rulebook.Projects.spec(b.project).name if b.project != "" else "No project under way", h.CYAN if b.project != "" else h.GOLD]
+	if b.get("rounds") is int:
+		return ["Watching the sky", h.GREEN] if b.rounds > 0 else ["Empty until it has reloaded", h.GOLD]
 	return ["Ready for orders" if not Rulebook.trained(b.kind).is_empty() else "Working", h.GREEN]
 
 
@@ -211,6 +231,8 @@ static func _numbers(c, r: Rect2, b: Dictionary) -> void:
 		_queue(c, r, b)
 	elif jobs.has("garrison"):
 		_garrison(c, r, b)
+	elif b.get("rounds") is int:
+		Wing.tubes(c, r, b)
 	elif jobs.has("truck") and not c.truck(b.id).is_empty():
 		_haul(c, r, b, c.truck(b.id))
 	else:
@@ -633,10 +655,28 @@ static func _enemy(c, r: Rect2, b: Dictionary) -> void:
 		y += m.stage + 6
 	y = _health(c, Rect2(x, y, w, 20), b, ["In sight" if live else "As last seen", h.RED if live else Sidebar.QUIET])
 	Sidebar.gauges(h, Rect2(x, y, w, m.gauge), readings(c, b).map(func(item): return {"name": item.name, "value": item.value}))
-	y += m.gauge + 12
-	if not m.short:
+	if Wing.based(c):
+		_jet_target(c, Rect2(x, maxf(y + m.gauge + m.gap + 2, r.end.y - 5 - m.row), w, m.row), b)
+		if not m.short:
+			h.label("Select units and right-click to attack", x, (y + m.gauge + r.end.y - 5 - m.row) * 0.5, 13, h.MUTED, w, Sidebar.CENTER, h.BODY)
+	elif not m.short:
+		y += m.gauge + 12
 		h.label(c.game.rival.name.to_upper(), x, y, 15, h.RED, w, Sidebar.CENTER)
 		h.label("Select units and right-click to attack", x, y+18, 13, h.MUTED, w, Sidebar.CENTER, h.BODY)
+
+
+## Free jets take the marked buildings in turn. One press marks it, another takes
+## the mark off.
+static func _jet_target(c, r: Rect2, b: Dictionary) -> void:
+	var h = c.h
+	var turn: int = c.side.orders.marks.find(b.id)
+	h.button("auto/mark/%d" % b.id, r, "")
+	if turn >= 0:
+		h.draw_rect(r.grow(-1), h.GOLD, false, 1.5)
+	Wing.jet(h, Vector2(r.position.x + 17, r.get_center().y), h.GOLD if turn >= 0 else h.WHITE, 0.75)
+	h.label("MARKED FOR JETS" if turn >= 0 else "MARK FOR JETS", r.position.x + 33, r.get_center().y - 0.5, 14, h.GOLD if turn >= 0 else h.WHITE)
+	if turn >= 0:
+		h.label("NEXT" if turn == 0 else "%d BEFORE IT" % turn, r.position.x, r.get_center().y - 0.5, 13, h.MUTED, r.size.x - 9, Sidebar.RIGHT)
 
 
 static func _group(c, r: Rect2) -> void:

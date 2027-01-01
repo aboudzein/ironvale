@@ -8,6 +8,8 @@ const Rulebook = preload("res://client/skirmish/console/rulebook.gd")
 const PIP := 17.0
 const FOOT := 29.0
 const FACT := 13.0
+## Whatever can aim up is marked in this color, wherever it is shown.
+const SKY := Color("9fd4ff")
 
 
 # --- Tabs ------------------------------------------------------------------------
@@ -261,6 +263,8 @@ static func _card(c, r: Rect2, kind: String, slot: int, lines: int) -> void:
 		_need(h, r, now.missing)
 	else:
 		_price(h, r, rules, now)
+	if Rulebook.reaches_up(kind):
+		skyward(h, r.position + Vector2(r.size.x - (21 if now.locked else 10), 10.5), Color(SKY, 0.6) if now.locked else SKY)
 	if now.sites.is_empty():
 		_corner(h, r, slot, now.placing, true)
 	h.area(r, "build/" + kind)
@@ -374,6 +378,13 @@ static func badge(h, corner: Vector2, text: String, tint: Color) -> void:
 static func padlock(h, at: Vector2, tint: Color, k := 1.0) -> void:
 	h.draw_rect(Rect2(at + Vector2(-3.5,-0.5) * k, Vector2(7, 5) * k), tint)
 	h.draw_arc(at + Vector2(0,-0.8) * k, 2.3 * k, PI, TAU, 10, tint, 1.4 * k, true)
+
+
+## An arrow over a pair of wings: this one can aim up.
+static func skyward(h, at: Vector2, tint: Color) -> void:
+	for pair in [[Color(0, 0, 0, 0.75), 3.6], [tint, 1.7]]:
+		h.draw_polyline([at + Vector2(-4, -0.5), at + Vector2(0, -4.5), at + Vector2(4, -0.5)], pair[0], pair[1], true)
+		h.draw_line(at + Vector2(0, -4), at + Vector2(0, 4.5), pair[0], pair[1], true)
 
 
 ## A unit's portrait at any size, or its outline until it has a model.

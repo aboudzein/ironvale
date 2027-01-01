@@ -72,10 +72,10 @@ static func missing(c, jets: Dictionary) -> String:
 	if jets.ready >= 2:
 		return c.side.strike_ready()
 	if jets.jets >= 2:
-		return "%d of 2 jets armed" % jets.ready if jets.wait >= 0 else "Two jets have to be on their pads"
+		return "%d of 2 jets armed" % jets.ready if jets.wait >= 0 else "Two jets must be home"
 	if not c.mine.any(func(b): return b.ready and b.jobs.has("pads")):
 		return "Needs an Airfield and two jets"
-	return "Needs two jets, you have %s" % ("one" if jets.jets == 1 else "none")
+	return "One more jet needed" if jets.jets == 1 else "Needs two jets"
 
 
 static func _primary(c, r: Rect2) -> void:
@@ -102,12 +102,13 @@ static func _primary(c, r: Rect2) -> void:
 		note = missing(c, jets)
 	else:
 		note = "%d jets ready. Pick a place in sight." % jets.ready
-	var hover: bool = r.has_point(h.pointer) and not spent
+	var over: bool = g.phase not in ["prep", "combat"]
+	var hover: bool = r.has_point(h.pointer) and not over
 	var x := r.position.x + 16
 	var y := r.position.y + 19.5
 	var ink: Color = h.INK
 	if spent:
-		Sidebar.sheared(h, r, 9, Color("1f2527"), Color("171b1d"), Color("343b3e"))
+		Sidebar.sheared(h, r, 9, Color("2b3336") if hover else Color("1f2527"), Color("1f2528") if hover else Color("171b1d"), Color("7d8789") if hover else Color("343b3e"))
 		ink = Sidebar.QUIET
 	elif calm:
 		Sidebar.sheared(h, r, 9, Color("566064") if hover else h.STEEL, Color("363e41") if hover else h.STEEL_LOW)
@@ -119,15 +120,17 @@ static func _primary(c, r: Rect2) -> void:
 	h.label(note, x, y+20.5, 13, h.MUTED if calm or spent else Color("4a330c"), r.size.x-24, Sidebar.LEFT, h.BODY)
 	if spent and g.phase == "combat":
 		# One lamp for each of the two jets a strike takes, and the wait for the second.
-		for i in 2:
+		for i in 2 if Wing.based(c) else 0:
 			Wing.jet(h, Vector2(r.end.x - 43 + i * 20, y + 20), h.GREEN if i < jets.ready else Color("4a5559"), 0.78)
-		h.above.append(func():
-			var now := Wing.strike(c)
-			if now.ready < 2 and now.wait > 0:
-				Sidebar.figure(c.h, Rulebook.seconds(now.wait), r.end.x-16, y-1, 24, c.h.WHITE))
+		if jets.ready < 2 and jets.wait > 0:
+			h.above.append(func():
+				var now := Wing.strike(c)
+				if now.ready < 2 and now.wait > 0:
+					Sidebar.figure(c.h, Rulebook.seconds(now.wait), r.end.x-16, y-1, 24, c.h.WHITE))
 	elif not spent:
 		for dx in [0, 9]:
 			var at := Vector2(r.end.x-32+dx, y)
 			h.draw_polyline([at+Vector2(-3.5,-8), at+Vector2(3.5,0), at+Vector2(-3.5,8)], h.MUTED if calm else ink, 3.5, true)
-	h.area(r, "block" if spent else "primary")
+	# Before two jets are ready the key leads to the Airfield, or to its card.
+	h.area(r, "block" if over else "primary")
 	c.zone(r, "primary")

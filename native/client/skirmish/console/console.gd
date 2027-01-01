@@ -21,8 +21,10 @@ extends RefCounted
 ##   army       ids of selected units, Vanguard included
 ##   placing    the kind being placed, or ""
 ##   targeting, planning, rallying    as in the wave modes
-##   aim        "" or the order waiting for a click: guard, enter, mend, capture, hack
+##   aim        "" or the order waiting for a click: guard, enter, mend, capture, hack,
+##              patrol, mark
 ##   hack       {"hacker", "op"} while aim is hack
+##   patrol     the first point while aim is patrol, or (-1, -1) before it is clicked
 ##   site_issue why the site or the target under the pointer is refused, or ""
 ##
 ## Region key          Letter     What it should do
@@ -36,7 +38,10 @@ extends RefCounted
 ##                                Locked cards keep this key, so say what is missing.
 ##                                `wall` is placed by dragging.
 ## train/<unit>        1 to 9     player.train(selected producer, unit). In a Bureau
-##                                only 9, because the operations have the others
+##                                only 9, because the operations have the others. In an
+##                                Airfield 1 to 3
+## pad/<aircraft>      4 to 9     Select the aircraft that has this pad and move the
+##                                camera to it, on the pad or away. A free pad has no key
 ## cancel_job                     player.untrain(selected producer)
 ## works               B          Select console.producer() and move the camera there
 ## producer/<kind>                The same with console.producer(kind). When that
@@ -56,6 +61,11 @@ extends RefCounted
 ## enter               J          Set view.aim, then player.enter(squads, clicked Bunker)
 ## mend                K          Set view.aim, then player.mend(engineers, clicked target)
 ## capture             Y          Set view.aim, then player.capture(engineers, clicked target)
+## patrol              Z          Set view.aim, then player.patrol(aircraft, first point,
+##                                second point). view.patrol keeps the first one
+## land                ,          player.home(selected aircraft)
+## mark                .          Set view.aim, then player.mark or unmark(clicked enemy
+##                                building). With Shift it stays armed
 ## recruit/<bureau>               player.recruit(bureau)
 ## hacker/<id>                    * Take this hacker in hand. act() returns false if its
 ##                                Bureau or operator isn't selected. Then select that,
@@ -92,6 +102,9 @@ extends RefCounted
 ## auto/...                       player.orders.change(key)
 ## auto/plan           L          Close the page and mark sites on the map, as today
 ## auto/rally                     Close the page and ask for the army's rally point
+## auto/watch_at                  Close the page and ask for a place, then
+##                                player.watch_over(point)
+## orders/<n>                     * Open page n of standing orders, 1 or 2
 ## rival_size/<size>              New Game: hud.survey.change_size(size). The new game
 ##                                takes hud.survey.rival_size
 ## survey, help, pause            As in the wave modes, and so are the keys of the
@@ -112,6 +125,7 @@ const Alerts = preload("res://client/skirmish/console/alerts.gd")
 const Hacks = preload("res://client/skirmish/console/hacks.gd")
 const Lab = preload("res://client/skirmish/console/lab.gd")
 const Freight = preload("res://client/skirmish/console/freight.gd")
+const Wing = preload("res://client/skirmish/console/wing.gd")
 const Tray = preload("res://client/skirmish/console/tray.gd")
 const Tips = preload("res://client/skirmish/console/tips.gd")
 const Pages = preload("res://client/skirmish/console/pages.gd")
@@ -124,6 +138,7 @@ const QUIET := {
 	"enabled": false, "reserve": 0, "alloy": 0, "priority": "city", "reason": "", "last": "", "plans": 0, "rally": NOWHERE,
 	"targets": {}, "active": {}, "queued": {}, "levels": {}, "rebuild": false, "repair": false, "replace": false,
 	"fill": false, "retreat": 0, "cuts": [], "notes": {}, "hackers": 0, "watch": false, "guard": false, "strike": false, "siphon": 0, "stock": [0, 0], "projects": [],
+	"watch_at": NOWHERE, "marks": [], "cover": 0,
 }
 
 var h
@@ -133,6 +148,8 @@ var side:
 	get: return h.game.player
 var tab := "city"
 var leaf := {"city": 0, "military": 0, "defense": 0}
+## The page of standing orders that was open last, counted from 0.
+var policy := 0
 var alerts := Alerts.new()
 
 ## The canvases, and when each of them is drawn.
@@ -298,7 +315,8 @@ func line() -> Dictionary:
 	return b if Rulebook.desk(b.kind) != "" else {}
 
 
-## What fills the deck: "hack", "research", "trade", "produce", or "" for the cards.
+## What fills the deck: "hack", "research", "trade", "pads", "produce", or "" for
+## the cards.
 ## Field Operators have the same controls as a Bureau.
 func desk() -> String:
 	var b := line()
@@ -497,6 +515,7 @@ func card(slot: int) -> String:
 		"hack": keys = Hacks.keys(self)
 		"research": keys = Lab.keys(line())
 		"trade": keys = Freight.keys()
+		"pads": keys = Wing.keys(line())
 		"produce": keys = Rulebook.trained(line().kind).map(func(unit): return "train/" + unit)
 	if desk() != "":
 		return keys[slot] if slot < keys.size() else ""
@@ -560,6 +579,8 @@ func act(key: String) -> bool:
 		open(key, leaf[key])
 	elif key.begins_with("page/"):
 		open(key.get_slice("/", 1), key.get_slice("/", 2).to_int() - 1)
+	elif what == "orders":
+		policy = clampi(id - 1, 0, 1)
 	elif key in ["prev", "next"]:
 		turn(1 if key == "next" else -1)
 	else:
@@ -635,7 +656,9 @@ func still(key: String) -> String:
 			return note.kind == "breach" and _ours(note.id) and not game.find(note.id).breaches.is_empty())
 		"incoming": there = hackers().any(func(each):
 			return _reports.has(each.id) and each.op == "investigate" and each.state == "connected")
-		"refit", "hold", "guard", "enter", "mend", "capture": there = h.view.army.any(_ours)
+		"refit", "hold", "guard", "enter", "mend", "capture", "patrol", "land": there = h.view.army.any(_ours)
+		"pad": there = _ours(id)
+		"mark": there = h.view.sites.any(_ours) or h.view.army.any(_ours)
 	return key if there else "block"
 
 
@@ -693,6 +716,9 @@ func bench(at: Dictionary) -> void:
 		"trade":
 			Freight.draw(self, at.deck, line())
 			return
+		"pads":
+			Wing.draw(self, at.deck, line())
+			return
 		"produce":
 			Lines.draw(self, at.deck, line())
 			return
@@ -707,6 +733,7 @@ func bench_face(at: Dictionary) -> Array:
 		"hack": return Hacks.face(self)
 		"research": return Lab.face(self, line())
 		"trade": return Freight.face(self, line())
+		"pads": return Wing.face(self, line())
 		"produce": return [line().id, Lines.face(self, line())]
 	return [_given(at), tab, Board.face(self, tab)]
 

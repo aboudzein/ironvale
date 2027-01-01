@@ -2,11 +2,15 @@ extends RefCounted
 ## Parts that every selection panel shares: its heading, how it divides its
 ## height, a priced command, and a tray that counts things by kind.
 const Sidebar = preload("res://client/ui/sidebar.gd")
+const Rulebook = preload("res://client/skirmish/console/rulebook.gd")
+const Keys = preload("res://client/skirmish/console/keys.gd")
+const Cards = preload("res://client/skirmish/console/cards.gd")
 const HEAD := 24.0
 
 
-## Every selection opens the same way: what it is, its level, and the way out.
-static func heading(c, r: Rect2, title: String, accent: Color, badge := "", tint := Color.TRANSPARENT, look := false, leave := true) -> void:
+## Every selection opens the same way: what it is, its level, and the way out. With
+## a `weapon`, the kind that carries it, also what that can aim at.
+static func heading(c, r: Rect2, title: String, accent: Color, badge := "", tint := Color.TRANSPARENT, look := false, leave := true, weapon := "") -> void:
 	var h = c.h
 	h.plate(r, Color("414b4f"), Color("20262a"))
 	var lid := Rect2(r.position + Vector2(1.5, 1.5), Vector2(r.size.x-3, HEAD-1.5))
@@ -26,12 +30,34 @@ static func heading(c, r: Rect2, title: String, accent: Color, badge := "", tint
 		h.draw_circle(eye.get_center() - Vector2(0,0.5), 2.2, h.CYAN if h.camera.inspecting else h.WHITE, true, -1, true)
 		right = eye.position.x - 4
 	var tag := Sidebar.span(badge, 13) + 10 if badge != "" else 0.0
-	var w := Sidebar.title(h, title, x, y, right - x - tag - (6 if tag > 0 else 0), h.WHITE, 18, 13)
+	var sights := Rulebook.sights(weapon) if weapon != "" else ""
+	var eyes := Sidebar.span(sights, 12) + 14 if sights != "" else 0.0
+	var w := Sidebar.title(h, title, x, y, right - x - tag - eyes - (6 if tag > 0 else 0), h.WHITE, 18, 13)
 	if badge != "":
 		var plate := Rect2(x + w + 7, y-7.5, tag, 15)
 		var tone: Color = tint if tint.a > 0 else accent
 		h.box(plate, Color("0b0e10d8"), Color(tone, 0.75), 2)
 		h.label(badge, plate.position.x, y-0.5, 13, tone, tag, Sidebar.CENTER)
+	if sights != "":
+		var up := Rulebook.reaches_up(weapon)
+		var plate := Rect2(x + w + tag + (11 if tag > 0 else 7), y-7.5, eyes - 4, 15)
+		h.box(plate, Color("0b0e10d8"), Color(Cards.SKY if up else h.MUTED, 0.6), 2)
+		h.label(sights, plate.position.x, y-0.5, 12, Cards.SKY if up else h.MUTED, plate.size.x, Sidebar.CENTER)
+		c.zone(plate, "aims/" + weapon)
+
+
+## A key on a button. A comma and a period are drawn larger than the font has them,
+## because at the size of a letter they are a speck in the corner.
+static func key(h, r: Rect2, letter: String, lit := false) -> void:
+	if letter not in Keys.SPOKEN:
+		h.keycap(r, letter, lit)
+		return
+	h.keycap(r, "", lit)
+	var at := r.get_center() + Vector2(0, 1)
+	var tint: Color = h.INK if lit else h.WHITE
+	h.draw_circle(at, 2.1, tint, true, -1, true)
+	if letter == ",":
+		h.draw_line(at + Vector2(1.2, 0.5), at + Vector2(-0.8, 4), tint, 1.7, true)
 
 
 ## Vertical room, shared out once. Short windows fold the commands into one row,

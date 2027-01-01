@@ -287,7 +287,7 @@ func _held() -> int:
 	var c = _console
 	var view: Dictionary = _hud.view
 	return hash([c.tab, c.leaf, c.aside(), view.sites, view.army if view.army.size() <= Hacks.MOST else [], view.placing, view.planning, view.rallying,
-		view.targeting, view.get("aim", ""), view.get("hack", {}), c.hacker().get("id", 0), c.parting(), _hud.camera.inspecting])
+		view.targeting, view.get("aim", ""), view.get("hack", {}), view.get("patrol"), c.hacker().get("id", 0), c.parting(), _hud.camera.inspecting])
 
 
 ## Asked for five times a second, because the rules put it together anew each time.

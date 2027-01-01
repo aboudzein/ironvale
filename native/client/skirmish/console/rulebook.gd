@@ -99,10 +99,7 @@ static func reaches_up(kind: String) -> bool:
 
 ## The same in words, or "" without a weapon.
 static func sights(kind: String) -> String:
-	var layers := aims(kind)
-	if layers.is_empty():
-		return ""
-	return " + ".join(layers).to_upper() if layers.size() > 1 else layers[0].to_upper() + " ONLY"
+	return " + ".join(aims(kind)).to_upper()
 
 
 ## The group a building belongs to when power runs short.
@@ -214,7 +211,7 @@ static func reading(key: String, value: Variant) -> String:
 		return "–"
 	match key:
 		"power": return Sidebar.signed(-int(value))
-		"interval", "delay", "seconds", "lasts": return ("%.1f s" if value != roundf(value) else "%d s") % value
+		"interval", "delay", "seconds", "lasts", "arm", "reload": return ("%.1f s" if value != roundf(value) else "%d s") % value
 		"rate": return "%d%%" % roundi(value * 100)
 	if value is float and value != roundf(value):
 		return "%.1f" % value
@@ -238,7 +235,7 @@ static func gain(key: String, now: Variant, next: Variant) -> String:
 
 ## Less is better for waiting times. Everything else should rise.
 static func better(key: String, by: float) -> bool:
-	return by < 0 if key in ["power", "interval", "delay"] else by > 0
+	return by < 0 if key in ["power", "interval", "delay", "arm", "reload"] else by > 0
 
 
 ## Apply the same projects as a new unit or a refit, without changing the catalog.

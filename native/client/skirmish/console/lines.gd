@@ -58,6 +58,8 @@ static func _row(c, r: Rect2, b: Dictionary, kind: String, slot: int) -> void:
 			h.label("%d%%" % floori(job[1] * 100), bay.position.x, bay.get_center().y+0.5, 17, h.WHITE, bay.size.x, Sidebar.CENTER)
 			break
 	h.keycap(Rect2(bay.position + Vector2(3,3), Vector2(14,14)), str(slot+1))
+	if Rulebook.reaches_up(kind):
+		Cards.skyward(h, Vector2(bay.position.x + 10, bay.end.y - 8), Color(Cards.SKY, 0.6) if lock else Cards.SKY)
 	if ordered > 0:
 		Cards.badge(h, Vector2(bay.end.x-2, bay.position.y+3), "×%d" % ordered, h.CYAN)
 

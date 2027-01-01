@@ -44,6 +44,9 @@ class Orders extends RefCounted:
 		"marked": [], "cuts": GROUPS.duplicate(), "plans": 2, "rally": Vector2(6500, 3700), "last": "Queued Tank    −450 credits    −6 alloy",
 	}
 
+	var marks: Array:
+		get: return state.marks
+
 	func report() -> Dictionary:
 		var data := state.duplicate(true)
 		var side = owner.get_ref()
@@ -221,7 +224,8 @@ class Party extends RefCounted:
 			return -1
 		if u.arms >= 1.0:
 			return 0
-		return ceili(u.cooldown if u.kind == "jet" else (1.0 - u.arms) * u.arm) if game.find(u.home).working else -1
+		var field: Dictionary = game.find(u.home)
+		return ceili((u.cooldown if u.kind == "jet" else (1.0 - u.arms) * u.arm) - 1e-9) if field.get("working", false) and not field.spell.has("lock") else -1
 
 	func strike_ready() -> String:
 		if game.phase == "prep":
@@ -497,6 +501,7 @@ func base(u: Dictionary, field: Dictionary, pad: int, more := {}) -> Dictionary:
 	field.pads[pad] = u.id
 	u.merge({"home": field.id, "pad": pad, "flight": "parked", "height": 0.0}, true)
 	u.merge(more, true)
+	u.armor = "light" if u.flight in ["parked", "rolling"] else "air"
 	return u
 
 
