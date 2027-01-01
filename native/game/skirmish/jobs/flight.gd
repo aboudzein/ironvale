@@ -23,8 +23,10 @@ static func order(g, s, ids: Array, action: String, pos: Vector2, target := 0, t
 		if u.get("owner") != s.id or not u.has("order"):
 			return "Choose available units of your own"
 		if u.layer != "air":
-			if action == "home" or (action == "patrol" and u.layer == "ground"):
-				return "Only aircraft can return home" if action == "home" else "Only aircraft and ships can patrol"
+			if action == "home":
+				return "Only aircraft can return home"
+			if action == "patrol" and u.layer == "ground":
+				return "Only aircraft and ships can patrol" if Terrain.coastal else "Only aircraft can patrol"
 			ground.append(id)
 		elif id not in air:
 			air.append(id)

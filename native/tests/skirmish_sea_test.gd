@@ -7,6 +7,7 @@ const EAST := Vector2(3410, 1820)
 
 func _initialize() -> void:
 	var dry := Game.new({"commander": false})
+	check(dry.player.patrol([dry.player.vanguard], WEST, EAST) == "Only aircraft can patrol", "No ships in inland patrol advice")
 	check(not dry.player.orders.targets.has("boat") and not dry.player.orders.levels.has("coastal"), "No maritime orders inland")
 	check(dry.player.problem("shipyard", Terrain.START[0]) == "Build it on the shore", "No shipyard inland")
 	Terrain.use_map(Terrain.decode(Bay.data))
