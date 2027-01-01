@@ -69,6 +69,7 @@ suites=(
   field
   client
   skirmish_client
+  console
 )
 for suite in "${suites[@]}"; do
   run native --script "res://tests/${suite}_test.gd"
