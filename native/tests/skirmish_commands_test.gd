@@ -44,6 +44,7 @@ func _initialize() -> void:
 			_selection(size, yaw)
 	_orders()
 	_base()
+	_groups()
 	_wall()
 	_support()
 	_blocked_attack()
@@ -212,6 +213,28 @@ func _base() -> void:
 	_check(v.sites == [site.id], "Remember buildings too")
 	cmd.action("sell", self)
 	_check(not g.find(site.id) and not cmd.busy(), "Sale removes the old selection")
+
+
+func _groups() -> void:
+	var g := Game.new()
+	var s := g.player
+	var cmd := Commands.new(g, Camera.new())
+	var home := g.find(s.hq)
+	var plant := g.structure(s, "power", CENTER)
+	g.refresh(s, true)
+	cmd.click(home.pos, false)
+	cmd.click(plant.pos, true)
+	plant.hp -= 100
+	cmd.action("repair", self)
+	_check(plant.repair_requested, "A healthy HQ does not block repairs to the rest of the group")
+	cmd.action("switch", self)
+	_check(not plant.on, "The HQ has no switch but the rest of the group does")
+	s.credits = 5000
+	for level in [2, 3]:
+		home.raising = level
+		g.finish_site(home)
+	cmd.action("upgrade", self)
+	_check(plant.raising == 2, "A fully upgraded HQ does not block the next upgrade")
 
 
 func _wall() -> void:

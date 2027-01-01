@@ -540,7 +540,7 @@ static func _group(c, r: Rect2) -> void:
 	else:
 		Bezel.command(c, "upgrade", row, "UPGRADE %d" % able.size() if able.size() == mine.size() else "UPGRADE %d OF %d" % [able.size(), mine.size()], "U", cost, c.side.credits >= cost, false, demand)
 	if not m.short:
-		var hurt := mine.filter(func(b): return b.hp < b.max_hp).size()
+		var hurt := mine.filter(func(b): return b.ready and b.hp < b.max_hp).size()
 		var half := (w - 4) * 0.5
 		_word_button(c, "repair", Rect2(x, bottom + m.row + m.gap, half, m.row), "REPAIR %d" % hurt if hurt > 0 else "ALL INTACT", mine[0].merged({"mending": false}, true), hurt == 0)
 		_word_button(c, "switch", Rect2(x + half + 4, bottom + m.row + m.gap, half, m.row), "SWITCH", mine[0], false)

@@ -494,7 +494,16 @@ func click(pos: Vector2, repeat: bool, double := false) -> void:
 
 
 func _sites(key: String) -> void:
+	var first_issue := ""
 	for id in view.sites.duplicate():
+		if view.sites.size() > 1:
+			var b: Dictionary = game.find(id)
+			if b.owner != side.id or not b.ready:
+				continue
+			if key == "upgrade" and (b.raising or b.level == 3):
+				continue
+			if key == "switch" and id == side.hq or key == "repair" and b.hp >= b.max_hp:
+				continue
 		var issue := ""
 		match key:
 			"upgrade": issue = side.upgrade(id)
@@ -503,8 +512,9 @@ func _sites(key: String) -> void:
 			"halt": issue = side.cancel(id)
 			"sell": issue = side.sell(id)
 			"leave": issue = side.leave(id)
-		if not _report(issue):
-			break
+		if first_issue == "":
+			first_issue = issue
+	_report(first_issue)
 	_prune()
 
 
