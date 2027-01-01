@@ -191,6 +191,8 @@ func _report(events: Array) -> void:
 				else:
 					_notify("Wave %02d cleared    +%d credits" % [event.wave, event.amount])
 			"victory", "defeat":
+				if game is Skirmish:
+					controls.reset()
 				orders.cancel()
 				_pages.clear()
 				hud.menu = game.phase

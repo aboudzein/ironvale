@@ -228,10 +228,13 @@ func _run() -> void:
 	_check(app.game is Game and app.game.phase == "combat" and Terrain.current.id == "twin-lakes"
 			and app.game.rival.commander != null, "0.10 save becomes a playable war")
 	var home: Dictionary = app.game.find(app.game.player.hq)
+	_begin_wall_drag()
 	Weapon.hit(app.game, home, home.hp, app.game.rival.hq)
 	Weapon.resolve(app.game)
 	await _drawn()
 	_check(app.hud.menu == "lost", "Defeat results")
+	_key(KEY_P)
+	_check(app.hud.menu == "lost", "An interrupted drag cannot open Pause over the results")
 	await _press("leave_ok")
 	_check(app.hud.at_title, "Leave results for title")
 	app.free()
@@ -381,13 +384,18 @@ func _survey() -> void:
 	_check(crates.all(func(crate): return crate.is_visible_in_tree()), "Restore the live supplies after cancelling New Game")
 
 
-func _pause_drag() -> void:
+func _begin_wall_drag() -> InputEventMouseButton:
 	app.action("build/wall")
 	var event := InputEventMouseButton.new()
 	event.button_index = MOUSE_BUTTON_LEFT
 	event.position = app.camera.anchor()
 	event.pressed = true
 	app._input(event)
+	return event
+
+
+func _pause_drag() -> void:
+	var event := _begin_wall_drag()
 	_key(KEY_P)
 	var tick: int = app.game.tick
 	app._process(0.1)
