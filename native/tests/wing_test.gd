@@ -30,7 +30,7 @@ func _initialize() -> void:
 
 
 func _run() -> void:
-	for test: Callable in [_smooth, _rollout, _asleep, _fog, _hidden_pad, _turret, _pass, _missiles, _shot_down, _dry, _sides, _still, _many, _marks]:
+	for test: Callable in [_smooth, _rollout, _asleep, _fog, _hidden_pad, _turret, _pass, _hidden_pass, _missiles, _shot_down, _dry, _sides, _still, _many, _marks]:
 		await test.call()
 		await process_frame
 	print("Wing: %d passed, %d failed" % [_passed, _failed])
@@ -424,3 +424,24 @@ func _hidden_pad() -> void:
 			_play(stage, field, TICK)
 			_check((air.count() > before) == (owner == "player"), "%s dust at the %s Airfield" % [event, owner])
 		field.free()
+
+
+func _hidden_pass() -> void:
+	var set := _base(3, "rival")
+	var stage: Stage = set.stage
+	var goal := stage.middle + Vector2(700, 0)
+	var jet := stage.based(set.home, "jet", 0, Vector2(150, 0), {"run": {"from": goal - Vector2(500, 0), "to": goal, "dropped": 0}, "angle": 0.0})
+	jet.order = {"type": "strike", "target": 0, "pos": goal}
+	stage.open(true)
+	var field := _raise(stage)
+	field._camera.center = goal
+	var most := 0
+	var bombs := 0
+	for i in 90:
+		for event in _play(stage, field, TICK):
+			if event.type == "shot" and event.kind == "bomb":
+				bombs += 1
+		most = maxi(most, field.fire._bodies.busy())
+	_check(bombs == 6 and not stage.game.sees(goal), "A bombing run outside sight")
+	_check(most == 0, "%d bombs give away an unseen jet" % most)
+	field.free()

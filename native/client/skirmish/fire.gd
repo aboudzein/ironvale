@@ -451,7 +451,8 @@ func release(craft, run: Dictionary, clock: float) -> void:
 			return
 		if craft.let >= run.dropped:
 			var goal := (run.to + axis * goes / Terrain.GROUND).clamp(Vector2.ZERO, Terrain.WORLD) as Vector2
-			_drop(wing.point(craft, "arms", craft.let), goal, clock, DROP)
+			if craft.seen or _game.sees(goal):
+				_drop(wing.point(craft, "arms", craft.let), goal, clock, DROP)
 		craft.let += 1
 
 
