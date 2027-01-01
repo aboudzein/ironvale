@@ -878,6 +878,17 @@ func _real_air() -> void:
 	var circling: Array = side.aircraft.filter(func(u): return u.left > 0)
 	_check(circling.size() == 2 and _says("2 aircraft have no pad") and _says("LOST IN"), "Both real jets circle: %d of %s" % [circling.size(), jets])
 	_clean("Two real jets without a pad")
+	# The place for a drone and a rally point are asked for in the same way, but the
+	# panel says which of them it is.
+	hud.orders.action("auto/watch_at", c)
+	await _drawn()
+	_check(_says("WATCH A PLACE") and not _says("RALLY POINT"), "The panel should ask for the drone's place")
+	hud.orders.click(home + Vector2(500, 0), false)
+	_check(side.orders.watch_at == home + Vector2(500, 0) and not hud.view.rallying, "A click sets the place")
+	hud.orders.action("auto/rally", c)
+	await _drawn()
+	_check(_says("RALLY POINT") and not _says("WATCH A PLACE"), "Then a rally point is a rally point again")
+	hud.orders.action("cancel", c)
 	# What the stand-in makes up has to exist.
 	var twin := StandIn.new("air")
 	var theirs: Dictionary = twin.find(_fields(twin)[0].pads[0])

@@ -30,7 +30,7 @@ const AIMS := {
 ## of the bank decide what its buttons look like.
 static func face(c) -> Array:
 	var view: Dictionary = c.h.view
-	var list := [_purse(c), view.placing, view.planning, view.rallying, view.targeting, view.get("aim", ""),
+	var list := [_purse(c), view.placing, view.planning, view.rallying, c.watching, view.targeting, view.get("aim", ""),
 		view.get("site_issue", ""), view.valid, c.h.camera.inspecting, c.side.get("rate"),
 		c.brief().get("plans", 0) if view.planning else 0, c.missing(view.placing) if view.placing != "" else [], view.get("hack", {}).hash(), view.get("patrol"), Hacks.safe(c, view.hack.op) if view.get("aim", "") == "hack" else 0.0]
 	for b: Dictionary in c.picked:
@@ -107,6 +107,8 @@ static func draw(c, r: Rect2) -> void:
 		_blueprint(c, r, view.placing)
 	elif view.planning:
 		_plan(c, r)
+	elif view.rallying and c.watching:
+		_mode(c, r, "WATCH A PLACE", c.h.CYAN, "Click the place to watch", "A drone circles over it. If it is lost, the next one takes over.")
 	elif view.rallying:
 		_mode(c, r, "RALLY POINT", c.h.CYAN, "Click explored ground", "New units go there as soon as they are ready.")
 	elif view.targeting:

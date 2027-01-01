@@ -150,6 +150,8 @@ var tab := "city"
 var leaf := {"city": 0, "military": 0, "defense": 0}
 ## The page of standing orders that was open last, counted from 0.
 var policy := 0
+## Input asks for the drone's place the same way as for a rally point. This says which.
+var watching := false
 var alerts := Alerts.new()
 
 ## The canvases, and when each of them is drawn.
@@ -562,6 +564,8 @@ func act(key: String) -> bool:
 	var id := key.get_slice("/", 1).to_int()
 	var parting := _parting
 	_parting = 0
+	if key in ["rally", "auto/rally", "auto/watch_at"]:
+		watching = key == "auto/watch_at"
 	# Asking for a producer again brings its units back from behind the cards.
 	if what in ["works", "producer", "site", "hacker"]:
 		_aside = 0
