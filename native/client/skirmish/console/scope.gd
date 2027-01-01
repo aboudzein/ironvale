@@ -127,6 +127,7 @@ static func _forces(c, rect: Rect2, scale: Vector2) -> void:
 			_mark(h, rect.position + truck.pos * scale, 2.6, h.GOLD if truck.owner == game.player.id else Radar.HOSTILE)
 	# A packed army would paint the same few pixels hundreds of times.
 	var taken := {}
+	var wings := {}
 	var echoes := PackedVector2Array()
 	for u: Dictionary in game.units:
 		if u.inside or u.owner != game.player.id and not c.sighted.has(u.id):
@@ -136,7 +137,12 @@ static func _forces(c, rect: Rect2, scale: Vector2) -> void:
 		if taken.has(spot):
 			continue
 		taken[spot] = true
-		if u.owner == game.player.id:
+		if u.armor == "air" and (u.owner == game.player.id or c.sighted[u.id]):
+			var tint: Color = Radar.HOSTILE if u.owner != game.player.id else (h.GREEN if c.chosen.has(u.id) else h.CYAN)
+			if not wings.has(tint):
+				wings[tint] = []
+			wings[tint].append(Transform2D(u.angle, p))
+		elif u.owner == game.player.id:
 			_mark(h, p, 3.0, h.GREEN if c.chosen.has(u.id) else h.CYAN)
 		elif c.sighted[u.id]:
 			_mark(h, p, 3.0, Radar.HOSTILE)
@@ -144,6 +150,23 @@ static func _forces(c, rect: Rect2, scale: Vector2) -> void:
 			# A sensor return does not identify the unit or reveal terrain.
 			echoes.append(p)
 	_scatter(h, echoes, 14, ECHO)
+	for tint: Color in wings:
+		_flight(h, wings[tint], tint)
+
+
+## Aircraft are arrowheads that point where they fly, all of one color in one call.
+static func _flight(h, at: Array, tint: Color) -> void:
+	var points := PackedVector2Array()
+	var colors := PackedColorArray()
+	var indices := PackedInt32Array()
+	for size in [7.0, 5.2]:
+		for place: Transform2D in at:
+			var first := points.size()
+			for corner in [Vector2(1, 0), Vector2(-0.75, 0.85), Vector2(-0.35, 0), Vector2(-0.75, -0.85)]:
+				points.append(place * (corner * size))
+				colors.append(Color("06131c") if size > 6 else tint)
+			indices.append_array([first, first + 1, first + 2, first, first + 2, first + 3])
+	RenderingServer.canvas_item_add_triangle_array(h.get_canvas_item(), indices, points, colors)
 
 
 ## A dot with a dark rim. One small texture costs far less than two smooth

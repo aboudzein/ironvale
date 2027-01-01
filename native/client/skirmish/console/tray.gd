@@ -6,6 +6,7 @@ const Sidebar = preload("res://client/ui/sidebar.gd")
 const Rulebook = preload("res://client/skirmish/console/rulebook.gd")
 const Cards = preload("res://client/skirmish/console/cards.gd")
 const Hacks = preload("res://client/skirmish/console/hacks.gd")
+const Wing = preload("res://client/skirmish/console/wing.gd")
 const WIDE := 350.0
 const LEFT := 14.0
 const ROW := 27.0
@@ -185,14 +186,19 @@ static func _attack(c, r: Rect2, attack: Dictionary) -> void:
 	h.area(r, "incoming")
 	var target: Dictionary = c.game.find(attack.target)
 	var size: int = attack.size
-	Hacks.glyph(h, "takeover", Vector2(r.position.x+17, r.get_center().y), h.RED, 1.15)
+	var air: bool = attack.get("by", "ground") == "air"
+	if air:
+		Wing.jet(h, Vector2(r.position.x+17, r.get_center().y), h.RED, 1.05, PI)
+	else:
+		Hacks.glyph(h, "takeover", Vector2(r.position.x+17, r.get_center().y), h.RED, 1.15)
 	# At zero the column has left, and its size counts who is still marching.
 	var left: float = attack["in"]
-	Sidebar.caption(h, "NEXT ATTACK" if left else "ATTACK", r.position.x+34, r.position.y+9, h.RED, -1, Sidebar.LEFT, 11)
+	Sidebar.caption(h, ("NEXT AIR RAID" if left else "AIR RAID") if air else ("NEXT ATTACK" if left else "ATTACK"), r.position.x+34, r.position.y+9, h.RED, -1, Sidebar.LEFT, 11)
 	var time := Rulebook.seconds(left) if left > 0 else ("NO TIME YET" if left else "ON ITS WAY")
 	var w := Sidebar.figure(h, time, r.end.x-9, r.get_center().y-0.5, 21 if left > 0 else 13, h.WHITE)
-	var goal := Rulebook.name(target.kind) if target.has("kind") else "your base"
-	var text := "%d unit%s to %s" % [size, "" if size == 1 else "s", goal]
+	var goal := Rulebook.name(target.kind) if target.has("stats") else ("a truck" if target.has("cargo") else "your base")
+	# A raid may bring Gunships with its jets, and a column squads with its tanks.
+	var text := "%d aircraft to %s" % [size, goal] if air else "%d unit%s to %s" % [size, "" if size == 1 else "s", goal]
 	h.label(Sidebar.cut(text, r.size.x-50-w, 14, h.BODY), r.position.x+34, r.position.y+23, 14, h.WHITE, -1, Sidebar.LEFT, h.BODY)
 
 
