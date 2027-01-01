@@ -894,8 +894,15 @@ func track(pos: Vector2, map_size := Vector2.ZERO) -> void:
 		var kind := _context(b, pos)
 		if aiming():
 			view.hint = LABEL.get(kind, "")
-			if kind == "enter" and Terrain.coastal and not b:
-				view.hint = "Choose a Bunker or Landing Craft"
+			if kind == "enter" and Terrain.coastal:
+				if _eligible("enter").is_empty():
+					view.hint = "Choose a Landing Craft"
+				elif not b:
+					view.hint = "Choose a Bunker or Landing Craft"
+			elif kind == "rally" and game.find(_single()).has("dock") and Terrain.inside(pos) and not Terrain.water(pos):
+				view.issue = "Choose open water"
+				view.hint = view.issue
+				return
 		else:
 			view.intent = kind
 		view.valid = Terrain.inside(pos) and (not view.targeting or game.sees(pos))
