@@ -8,11 +8,12 @@ const Terrain = preload("res://game/terrain.gd")
 const Builders = preload("jobs/builders.gd")
 const Wall = preload("jobs/wall.gd")
 const Projects = preload("res://game/catalogs/projects.gd")
+const Directives = preload("directives.gd")
 const Research = preload("jobs/research.gd")
 const FLAGS := ["enabled", "repair", "rebuild", "replace", "fill"]
 const FIELDS := ["enabled", "reserve", "alloy", "priority", "targets", "levels", "plans",
 	"rally", "rebuild", "repair", "retreat", "replace", "fill", "cuts", "last", "ticks",
-	"hackers", "watch", "guard", "strike", "siphon", "stock", "projects"]
+	"hackers", "watch", "guard", "strike", "siphon", "stock", "projects", "assigned"]
 var _owner: WeakRef
 var side:
 	get: return _owner.get_ref()
@@ -39,6 +40,7 @@ var strike := false
 var siphon := 0
 var stock := [10, 30]
 var projects := []
+var assigned := {}
 
 
 func _init(owner) -> void:
@@ -81,6 +83,9 @@ func change(command: String) -> String:
 			projects.append(key)
 	elif action in FLAGS and key in ["", "on", "off"]:
 		set(action, not get(action) if key == "" else key == "on")
+		if action == "enabled" and not enabled:
+			for id in assigned.keys():
+				side.unhack(id)
 	elif action == "undo":
 		if plans.is_empty():
 			return "No marked sites"
@@ -310,6 +315,8 @@ func step() -> void:
 	ticks = (ticks + 1) % 60
 	if ticks:
 		return
+	if hackers or watch or guard or strike or siphon or projects or assigned:
+		Directives.run(self, true)
 	if priority == "army":
 		_army(_counts(), true)
 	_city(true)
@@ -345,7 +352,7 @@ func report() -> Dictionary:
 		reason = "Standing orders paused"
 	result.reason = reason
 	result.why = reason
-	result.notes = _notes()
+	result.notes = Directives.run(self, false)
 	result.bunkers = fill
 	result.marked = result.plans
 	for site in result.marked:
@@ -354,29 +361,10 @@ func report() -> Dictionary:
 	return result
 
 
-func _notes() -> Dictionary:
-	var notes := {"hackers": "", "watch": "", "guard": "", "strike": "", "siphon": "", "stock": "", "projects": ""}
-	if hackers:
-		notes.hackers = "%d of %d seats filled" % [side.hackers.filter(func(h): return h.seat != 0).size(), hackers]
-	for key in ["watch", "guard", "strike", "siphon"]:
-		if not get(key):
-			continue
-		var op: String = {"watch": "investigate", "guard": "defend", "strike": "blackout", "siphon": "siphon"}[key]
-		notes[key] = "Waiting for a hacker" if enabled else "Standing orders paused"
-		for h in side.hackers:
-			if h.op == op:
-				notes[key] = "Breaking in" if h.state == "breaking" else "Connected"
-				break
-	if side.buildings.any(func(b): return b.trade == "auto"):
-		notes.stock = "Keep %d to %d alloy" % stock
-	for project in projects:
-		if project not in side.researched:
-			notes.projects = "Next is " + Projects.spec(project).name
-			break
-	return notes
-
-
 func restore(data: Variant) -> bool:
+	if data is Dictionary and not data.has("assigned"):
+		data = data.duplicate()
+		data.assigned = {}
 	if not data is Dictionary or data.size() != FIELDS.size():
 		return false
 	for key in FIELDS:

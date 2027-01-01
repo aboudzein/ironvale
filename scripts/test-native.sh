@@ -34,6 +34,7 @@ suites=(
   skirmish_projects
   skirmish_intrusions
   skirmish_freight
+  skirmish_directives
   skirmish_legacy
   skirmish_releases
   skirmish_slots

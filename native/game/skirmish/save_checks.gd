@@ -213,6 +213,9 @@ static func hackers(g) -> bool:
 					return false
 				attacks[key] = true
 			g.hackers.append(h)
+		for id in s.orders.assigned:
+			if not integer(id, 1) or not Operations.TABLE.has(s.orders.assigned[id]) or s.hacker(id).get("op") != s.orders.assigned[id]:
+				return false
 		for u in s.units:
 			if "hack" in u.can and not assigned.has(u.id):
 				return false

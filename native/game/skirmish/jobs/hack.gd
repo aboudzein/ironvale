@@ -137,6 +137,7 @@ static func _leave(g, h: Dictionary, why: String, cut := false) -> void:
 	if not h.op:
 		return
 	_event(g, h, "cut" if cut else "left", why)
+	g.side(h.owner).orders.assigned.erase(h.id)
 	h.op = ""
 	h.target = 0
 	h.work = 0.0
