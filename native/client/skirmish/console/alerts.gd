@@ -6,6 +6,7 @@ const Rulebook = preload("res://client/skirmish/console/rulebook.gd")
 const MOST := 5
 const LIFE := 14.0
 const FADE := 2.0
+const SLIDE := 0.25
 const FRESH := 6.0
 const ROW := Vector2(252, 38)
 const TOP := 66.0
@@ -30,6 +31,14 @@ func tick(c) -> void:
 	if c.h.menu == "" and _last > 0:
 		advance(minf((now - _last) / 1000.0, 0.1))
 	_last = now
+	# An alert the commander is reading must not vanish under the pointer.
+	for i in notes.size() if c.h.menu == "" else 0:
+		if _place(i).has_point(c.h.pointer):
+			notes[i].at = maxf(notes[i].at, _clock - LIFE + FADE + 1.0)
+
+
+func clock() -> float:
+	return _clock
 
 
 func advance(dt: float) -> void:
@@ -123,26 +132,46 @@ static func _yard(c) -> bool:
 	return c.mine.any(func(b: Dictionary) -> bool: return b.ready and b.id != c.side.hq and b.stats.has("builders"))
 
 
+static func _place(i: int) -> Rect2:
+	return Rect2(14, TOP + i * (ROW.y + 6), ROW.x, ROW.y)
+
+
+## Where each alert leads, for clicks and keys.
+func point(positions: Dictionary) -> void:
+	for note: Dictionary in notes:
+		positions[note.key] = note.pos
+
+
+## A row moves while it slides in and changes while it fades. In between it only
+## matters which rows there are and what they offer.
+func face(c) -> Array:
+	var list := [c.h.menu]
+	for note: Dictionary in notes:
+		var old := age(note)
+		var left := LIFE - old
+		var moving := old if old < SLIDE else (ceilf(left * 20) if left < FADE else 0.0)
+		var ruin := _ruin(c, note)
+		list.append([note.key, moving, ruin.get("id", 0), ruin and c.side.credits >= Rulebook.structures.price(ruin.kind)])
+	return list
+
+
 func draw(c) -> void:
 	var h = c.h
-	var y := TOP
+	if h.menu != "":
+		return
 	for i in notes.size():
 		var note: Dictionary = notes[i]
 		var left := LIFE - age(note)
 		var ruin := _ruin(c, note)
 		if note.kind == "lost":
 			note.detail = "Can be rebuilt" if ruin else "Destroyed"
-		var r := Rect2(14, y, ROW.x, ROW.y)
+		var r := _place(i)
 		var hover: bool = r.has_point(h.pointer)
-		if hover:
-			# An alert the commander is reading must not vanish under the pointer.
-			note.at = maxf(note.at, _clock - LIFE + FADE + 1.0)
 		# The row slides in, but it can be clicked where it will stop.
-		var slide := 1.0 - ease(clampf(age(note) / 0.25, 0, 1), 0.3)
+		var slide := 1.0 - ease(clampf(age(note) / SLIDE, 0, 1), 0.3)
 		var alpha := clampf(left / FADE, 0, 1) * (1.0 - slide)
 		_row(h, Rect2(r.position - Vector2(slide * 60, 0), r.size), note, alpha, hover, i == 0)
 		h.area(r, note.key)
-		h.marker_positions[note.key] = note.pos
 		if not ruin.is_empty():
 			var again := Rect2(r.end.x + 5, r.position.y, 82, ROW.y)
 			h.button("rebuild/%d" % ruin.id, again, "")
@@ -151,15 +180,14 @@ func draw(c) -> void:
 			var w := Sidebar.span(Sidebar.grouped(price), 14, Sidebar.figures())
 			h.bullion(Vector2(again.get_center().x - w * 0.5 - 4, again.position.y+27), 0.34)
 			h.label(Sidebar.grouped(price), again.get_center().x - w * 0.5 + 6, again.position.y+27, 14, h.GOLD if c.side.credits >= price else h.RED, -1, Sidebar.LEFT, Sidebar.figures())
-		y += ROW.y + 6
 
 
 static func _ruin(c, note: Dictionary) -> Dictionary:
-	if note.kind != "lost" or not _yard(c):
+	if note.kind != "lost":
 		return {}
 	for ruin: Dictionary in c.game.ruins:
 		if ruin.id == note.id and ruin.owner == c.side.id:
-			return ruin
+			return ruin if _yard(c) else {}
 	return {}
 
 

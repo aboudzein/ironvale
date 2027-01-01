@@ -25,6 +25,15 @@ static func _producing(c) -> Array:
 	return list
 
 
+static func face(c, tab: String) -> Array:
+	if tab == "city":
+		return c.game.trucks.filter(func(t): return t.owner == c.side.id).map(func(t):
+			return [t.home, c.truck_state(t), t.cargo, c.game.find(t.home).get("level", 0)])
+	if tab == "military":
+		return _producing(c).map(func(b): return [b.id, b.level, b.why, b.working, b.queue.hash(), b.progress.hash()])
+	return []
+
+
 static func draw(c, r: Rect2, tab: String) -> void:
 	var h = c.h
 	h.well(r)

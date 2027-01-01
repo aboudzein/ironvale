@@ -14,6 +14,24 @@ const FACT := 13.0
 
 ## A tab with more than one page carries a button for each page, so every card in
 ## the game is one click on the tab row and one click on the card.
+static func tabs_face(c) -> Array:
+	var list := [c.tab, c.leaf[c.tab], c.line().is_empty()]
+	for tab in Rulebook.TABS:
+		list.append(c.pages(tab))
+		list.append(_furthest(c, tab))
+	return list
+
+
+## How far the first site of a tab has come.
+static func _furthest(c, tab: String) -> float:
+	var best := 0.0
+	for kind in c.sites:
+		if Rulebook.spec(kind).get("tab") == tab:
+			for b: Dictionary in c.sites[kind]:
+				best = maxf(best, maxf(b.work, 0.04))
+	return best
+
+
 static func tabs(c, r: Rect2) -> void:
 	var h = c.h
 	var spare := r.size.x - 6.0 * (Rulebook.TABS.size() - 1)
@@ -48,11 +66,7 @@ static func _tab(c, r: Rect2, tab: String) -> void:
 	var y := r.get_center().y - (2.0 if open else 1.0)
 	h.label(tab.to_upper(), face.position.x + (4.0 if pips > 0 else 0.0), y, 16, h.WHITE, face.size.x, Sidebar.CENTER)
 	# A thin line on the lid follows the furthest site, whichever tab is open.
-	var best := 0.0
-	for kind in c.sites:
-		if Rulebook.spec(kind).get("tab") == tab:
-			for b: Dictionary in c.sites[kind]:
-				best = maxf(best, maxf(b.work, 0.04))
+	var best := _furthest(c, tab)
 	if best > 0:
 		h.draw_rect(Rect2(r.position.x+2, r.position.y+1.5, r.size.x-4, 2), Color("10181b"))
 		h.draw_rect(Rect2(r.position.x+2, r.position.y+1.5, (r.size.x-4) * best, 2), h.CYAN)
@@ -72,20 +86,96 @@ static func _tab(c, r: Rect2, tab: String) -> void:
 static func draw(c, r: Rect2, cell: Vector2, rows: int) -> void:
 	var h = c.h
 	var shown: Array = c.cards()
-	var lines := 0
-	if cell.y >= Layout.CELL.y + FACT:
-		for card in shown:
-			lines = maxi(lines, Rulebook.spec(card[0]).facts.size())
-		lines = mini(lines, floori((cell.y - Layout.CELL.y - 2) / FACT))
+	var lines := _lines(shown, cell)
 	for i in rows * Layout.COLUMNS:
-		var at := Vector2(i % Layout.COLUMNS, i / Layout.COLUMNS)
-		var box := Rect2(r.position + at * (cell + Vector2.ONE * Layout.GAP), cell)
+		var box := _box(r, cell, i)
 		if i >= shown.size():
 			_socket(h, box)
 		elif shown[i].size() > 1:
 			_pair(c, box, shown[i], i, lines)
 		else:
 			_card(c, box, shown[i][0], i, lines)
+
+
+static func _box(r: Rect2, cell: Vector2, i: int) -> Rect2:
+	return Rect2(r.position + Vector2(i % Layout.COLUMNS, i / Layout.COLUMNS) * (cell + Vector2.ONE * Layout.GAP), cell)
+
+
+## Lines of numbers that fit on a card of this height.
+static func _lines(shown: Array, cell: Vector2) -> int:
+	if cell.y < Layout.CELL.y + FACT:
+		return 0
+	var most := 0
+	for card in shown:
+		most = maxi(most, Rulebook.spec(card[0]).facts.size())
+	return mini(most, floori((cell.y - Layout.CELL.y - 2) / FACT))
+
+
+## Everything on the cards except the clocks, which run on a canvas of their own.
+static func face(c) -> Array:
+	var list := [c.tab, c.leaf[c.tab]]
+	for card in c.cards():
+		for kind in card:
+			var now := state(c, kind)
+			list.append([kind, now.missing, now.funded, now.powered, now.placing, now.sites.size()])
+	return list
+
+
+static func clocks_face(c) -> Array:
+	var list := []
+	if c.line().is_empty():
+		for card in c.cards():
+			for kind in card:
+				if c.sites.has(kind):
+					var now := state(c, kind)
+					list.append([kind, now.work, now.sites.size(), now.placing])
+	return list
+
+
+## The clocks, with the corner of the card that lies above them.
+static func clocks(c, r: Rect2, cell: Vector2) -> void:
+	var h = c.h
+	var shown: Array = c.cards()
+	var lines := _lines(shown, cell)
+	for i in shown.size():
+		var box := _box(r, cell, i)
+		var stage := _stage(box)
+		var kinds: Array = shown[i]
+		var under := false
+		for k in kinds.size():
+			var now := state(c, kinds[k])
+			if now.sites.is_empty():
+				continue
+			under = true
+			if kinds.size() > 1:
+				var half := box.size.x * 0.5
+				_clock(h, Rect2(box.position.x + k * half + 2, stage.position.y, half-3, stage.size.y), now.work, now.sites.size())
+				if now.placing:
+					h.draw_rect(Rect2(box.position.x + k * half, box.position.y, half, box.size.y).grow(-1), h.GOLD, false, 2)
+			else:
+				_clock(h, Rect2(stage.position, Vector2(stage.size.x, stage.size.y - lines * FACT)), now.work, now.sites.size())
+		if under and kinds.size() > 1:
+			_seam(h, box, false)
+		if under:
+			_corner(h, box, i, kinds.has(h.view.placing), kinds.size() == 1)
+
+
+## The key and the golden frame lie above the clock, wherever that is drawn.
+static func _corner(h, r: Rect2, slot: int, placing: bool, framed: bool) -> void:
+	if slot < 9:
+		h.keycap(Rect2(r.position + Vector2(3,3), Vector2(13,13)), str(slot+1), placing)
+	if placing and framed:
+		h.draw_rect(r.grow(-1), h.GOLD, false, 2)
+
+
+static func _seam(h, r: Rect2, locked: bool) -> void:
+	var foot := r.end.y - (16 if locked else 3)
+	h.draw_rect(Rect2(r.get_center().x-0.5, r.position.y+2, 1, foot - r.position.y - 2), Color("0a0d0e"))
+	h.draw_rect(Rect2(r.get_center().x+0.5, r.position.y+2, 1, foot - r.position.y - 2), Color(1,1,1,0.12))
+
+
+static func _stage(r: Rect2) -> Rect2:
+	return Rect2(r.position + Vector2(2,2), r.size - Vector2(4, 4 + FOOT))
 
 
 ## An empty bay keeps the grid's shape without asking for attention.
@@ -114,7 +204,7 @@ static func state(c, kind: String) -> Dictionary:
 static func _frame(h, r: Rect2, now: Dictionary, hover: bool) -> Rect2:
 	var rim: Color = h.GOLD if now.placing else (Color("b9c0c0") if hover else Color("07090a"))
 	h.box(r, Color("15191b"), rim, 3, 3)
-	var stage := Rect2(r.position + Vector2(2,2), r.size - Vector2(4, 4 + FOOT))
+	var stage := _stage(r)
 	if now.locked:
 		h.gradient(stage, Color("232a2d") if hover else Color("1d2326"), Color("111517"))
 	else:
@@ -166,18 +256,13 @@ static func _card(c, r: Rect2, kind: String, slot: int, lines: int) -> void:
 		var room := r.size.x - 13 - w
 		var wide := Sidebar.span(fact.name, 10, Sidebar._spaced()) <= room
 		h.label(Sidebar.cut(fact.name, room, 10), r.position.x+5, y-6.5, 10, Sidebar.QUIET if now.locked else h.MUTED, -1, Sidebar.LEFT, Sidebar._spaced() if wide else h.DISPLAY)
-	if not now.sites.is_empty():
-		_clock(h, Rect2(stage.position, Vector2(stage.size.x, stage.size.y - lines * FACT)), now.work, now.sites.size())
 	_name(h, r, Rulebook.label(kind, r.size.x-5, 11), now, r.position.x+2, r.size.x-4)
 	if now.locked:
 		_need(h, r, now.missing)
 	else:
 		_price(h, r, rules, now)
-	# The clock takes this corner only when it has to. The key always works.
-	if slot < 9:
-		h.keycap(Rect2(r.position + Vector2(3,3), Vector2(13,13)), str(slot+1), now.placing)
-	if now.placing:
-		h.draw_rect(r.grow(-1), h.GOLD, false, 2)
+	if now.sites.is_empty():
+		_corner(h, r, slot, now.placing, true)
 	h.area(r, "build/" + kind)
 
 
@@ -222,21 +307,17 @@ static func _pair(c, r: Rect2, kinds: Array, slot: int, lines: int) -> void:
 		if hover and not now.locked:
 			h.draw_rect(Rect2(part.position.x+2, stage.position.y, half-3, r.size.y-4), Color(1,1,1,0.1))
 		_art(c, Rect2(part.position.x+2, stage.position.y+4, half-3, stage.size.y-2), kind, now, hover)
-		if not now.sites.is_empty():
-			_clock(h, Rect2(part.position.x+2, stage.position.y, half-3, stage.size.y), now.work, now.sites.size())
 		_name(h, r, Rulebook.label(kind, half-4, 11), now, part.position.x, half)
 		if not now.locked:
 			h.label(str(rules.price), part.position.x, r.end.y-9.5, 14, h.GOLD if now.funded else h.RED, half, Sidebar.CENTER, Sidebar.figures())
-		if now.placing:
+		if now.placing and now.sites.is_empty():
 			h.draw_rect(part.grow(-1), h.GOLD, false, 2)
 		h.area(part, "build/" + kind)
 	if first.locked:
 		_need(h, r, first.missing)
-	var foot := r.end.y - (16 if first.locked else 3)
-	h.draw_rect(Rect2(r.get_center().x-0.5, r.position.y+2, 1, foot - r.position.y - 2), Color("0a0d0e"))
-	h.draw_rect(Rect2(r.get_center().x+0.5, r.position.y+2, 1, foot - r.position.y - 2), Color(1,1,1,0.12))
-	if slot < 9:
-		h.keycap(Rect2(r.position + Vector2(3,3), Vector2(13,13)), str(slot+1), first.placing)
+	if not kinds.any(func(kind): return c.sites.has(kind)):
+		_seam(h, r, first.locked)
+		_corner(h, r, slot, first.placing, false)
 
 
 # --- Clocks and glyphs -----------------------------------------------------------

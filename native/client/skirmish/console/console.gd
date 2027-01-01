@@ -112,6 +112,8 @@ var raising := []
 var picked := []
 var chosen := {}
 var vanguard := {}
+## Enemy units by id: true in sight, false for an echo on the radar.
+var sighted := {}
 var _missing := {}
 var _hints := []
 var _brief := {}
@@ -169,6 +171,20 @@ func look() -> void:
 	if building().get("id", 0) != _aside:
 		_aside = 0
 	_missing.clear()
+
+
+## Which of the enemy's units can be made out, and which are only an echo.
+func scan() -> void:
+	var us: String = side.id
+	var intel = game.intel
+	sighted = {}
+	for u: Dictionary in game.units:
+		if u.owner == us or u.inside:
+			continue
+		if intel.visible(u.pos):
+			sighted[u.id] = true
+		elif game.detected(u.pos):
+			sighted[u.id] = false
 
 
 # --- Selection -------------------------------------------------------------------
@@ -365,6 +381,7 @@ func brief() -> Dictionary:
 
 func draw() -> void:
 	look()
+	scan()
 	_hints.clear()
 	h.marker_positions.clear()
 	alerts.tick(self)
@@ -375,7 +392,12 @@ func draw() -> void:
 	var at := places()
 	_body(at)
 	_masthead(at)
-	Scope.draw(self, at.map, at.nav)
+	Scope.land(self, at.map)
+	Scope.sight(self, at.map)
+	Scope.bases(self, at.map)
+	Scope.forces(self, at.map)
+	Scope.rings(self, at.map)
+	Scope.controls(self, at.nav)
 	Stock.draw(self, at.stock)
 	Cards.tabs(self, at.tabs)
 	var b := line()
@@ -394,6 +416,7 @@ func draw() -> void:
 		return
 	Scope.objective(self)
 	alerts.draw(self)
+	alerts.point(h.marker_positions)
 
 
 ## Whole rows without a card go to the tab's board, if it has one.
@@ -403,6 +426,7 @@ func _deck(at: Dictionary) -> void:
 	var wanted := Board.wants(self, tab) if leaf[tab] == 0 else 0.0
 	var given := mini(at.rows - used, ceili((wanted + Layout.GAP) / step)) if wanted > 0 else 0
 	Cards.draw(self, at.deck, at.cell, at.rows - given)
+	Cards.clocks(self, at.deck, at.cell)
 	if given > 0:
 		var height := given * step - Layout.GAP
 		Board.draw(self, Rect2(at.deck.position.x, at.deck.end.y - height, at.deck.size.x, height), tab)

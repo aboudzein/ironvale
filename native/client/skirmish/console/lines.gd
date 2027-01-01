@@ -8,6 +8,11 @@ const Cards = preload("res://client/skirmish/console/cards.gd")
 const MOST := 92.0
 
 
+static func face(c, b: Dictionary) -> Array:
+	var side = c.side
+	return [b.level, b.queue.hash(), b.progress.hash(), side.credits, side.alloy, side.crew_total - side.crew_used]
+
+
 static func draw(c, r: Rect2, b: Dictionary) -> void:
 	var h = c.h
 	var kinds := Rulebook.trained(b.kind).filter(func(kind): return not Rulebook.units.spec(kind).is_empty())

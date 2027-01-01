@@ -7,6 +7,13 @@ const FRONT := {"prep": "CEASEFIRE", "combat": "AT WAR", "won": "VICTORY", "lost
 const RECHARGE := 60 * 60
 
 
+static func face(c) -> Array:
+	var keep := _keep(c)
+	var home: Dictionary = c.game.find(c.side.hq)
+	return [c.game.phase, c.h.view.targeting, c.h.speed, c.army.size() < 2, c.sighted.size(), wait(c),
+		keep.get("hp", -1), keep.get("max_hp", 0), home.get("hp", 0), home.get("max_hp", 0)]
+
+
 static func draw(c, r: Rect2) -> void:
 	_front(c, r)
 	_primary(c, Rect2(r.position + Vector2(0,37), Vector2(222,55)))
@@ -40,7 +47,7 @@ static func _front(c, r: Rect2) -> void:
 	if g.phase == "prep":
 		Sidebar._restart(h, locate.position.x - 6, y)
 	elif g.phase == "combat":
-		var near: int = g.units.filter(func(u: Dictionary) -> bool: return u.owner != g.player.id and not u.inside and g.detected(u.pos)).size()
+		var near: int = c.sighted.size()
 		Sidebar.lamp(h, Vector2(x+80, y+11.5), h.RED, near > 0)
 		h.label("%s CONTACT%s" % [near if near > 0 else "NO", "" if near == 1 else "S"], x+90, y+11, 15, h.WHITE if near > 0 else h.MUTED)
 

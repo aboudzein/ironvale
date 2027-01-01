@@ -5,6 +5,13 @@ const Sidebar = preload("res://client/ui/sidebar.gd")
 const PIP := Vector2(11, 8)
 
 
+static func face(c) -> Array:
+	var side = c.side
+	var keep: Dictionary = c.game.find(side.hq)
+	return [side.credits, side.per_minute, side.alloy, side.crew_used, side.crew_total, side.builders_used, side.builders_total,
+		side.demand, side.supply, side.dark.size(), keep.get("hp", 0), keep.get("max_hp", 0)]
+
+
 static func draw(c, r: Rect2) -> void:
 	var left := Rect2(r.position, Vector2(150, 52))
 	var right := Rect2(r.position.x + 156, r.position.y, 130, 52)

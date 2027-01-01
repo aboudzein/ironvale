@@ -9,14 +9,18 @@ const PULSE := 1.4
 static var _dot: ImageTexture
 
 
-static func draw(c, bay: Rect2, nav: Rect2) -> void:
-	var h = c.h
-	var game = c.game
+## The map keeps its proportions inside the bay.
+static func _map(bay: Rect2) -> Rect2:
 	var fit := bay.size / Terrain.WORLD
 	var extent: Vector2 = Terrain.WORLD * minf(fit.x, fit.y)
-	var rect := Rect2(bay.get_center() - extent * 0.5, extent)
+	return Rect2(bay.get_center() - extent * 0.5, extent)
+
+
+## The ground never moves, and the field writes the fog into the same texture.
+static func land(c, bay: Rect2) -> void:
+	var h = c.h
+	var rect := _map(bay)
 	h.map_rect = rect
-	var scale := rect.size / Terrain.WORLD
 	h.plate(bay.grow(5), Color("5a6468"), Color("262c2f"), Color("07090a"), 4)
 	h.draw_rect(bay.grow(2), Color("05090b"))
 	h.draw_texture_rect(Radar._terrain(), rect, false)
@@ -27,18 +31,39 @@ static func draw(c, bay: Rect2, nav: Rect2) -> void:
 		h.draw_rect(Rect2(rect.position.x + rect.size.x * i / 12.0, rect.position.y, 1, rect.size.y), Color("72ceb61c"))
 	for i in range(1, 8):
 		h.draw_rect(Rect2(rect.position.x, rect.position.y + rect.size.y * i / 8.0, rect.size.x, 1), Color("72ceb61c"))
-	Radar._footprint(h, rect, scale)
-	_ground(c, rect, scale)
-	_bases(c, rect, scale)
-	_forces(c, rect, scale)
-	_alarms(c, rect, scale)
+
+
+static func sight(c, bay: Rect2) -> void:
+	var rect := _map(bay)
+	Radar._footprint(c.h, rect, rect.size / Terrain.WORLD)
+
+
+static func bases(c, bay: Rect2) -> void:
+	var rect := _map(bay)
+	_ground(c, rect, rect.size / Terrain.WORLD)
+	_bases(c, rect, rect.size / Terrain.WORLD)
+
+
+static func forces(c, bay: Rect2) -> void:
+	var rect := _map(bay)
+	_forces(c, rect, rect.size / Terrain.WORLD)
+
+
+## Fresh alarms and the rim they run under. Nothing moves here in peace.
+static func rings(c, bay: Rect2) -> void:
+	var h = c.h
+	var rect := _map(bay)
+	_alarms(c, rect, rect.size / Terrain.WORLD)
 	h.draw_rect(rect, Radar.FRAME, false, 1.0)
 	for sx in [-1, 1]:
 		for sy in [-1, 1]:
 			var p := rect.get_center() + Vector2(sx, sy) * (rect.size * 0.5 - Vector2(3, 3))
 			h.draw_polyline([p - Vector2(9*sx, 0), p, p - Vector2(0, 9*sy)], Color("b6cdd6"), 2)
 	h.area(rect, "minimap")
-	_controls(c, nav)
+
+
+static func pulse(c) -> float:
+	return c.alerts.clock() if not c.alerts.fresh().is_empty() else -1.0
 
 
 static func _ground(c, rect: Rect2, scale: Vector2) -> void:
@@ -89,7 +114,7 @@ static func _forces(c, rect: Rect2, scale: Vector2) -> void:
 	# A packed army would paint the same few pixels hundreds of times.
 	var taken := {}
 	for u: Dictionary in game.units:
-		if u.inside:
+		if u.inside or u.owner != game.player.id and not c.sighted.has(u.id):
 			continue
 		var p: Vector2 = rect.position + u.pos * scale
 		var spot := Vector3i(roundi(p.x * 0.7), roundi(p.y * 0.7), int(u.owner == game.player.id) + int(c.chosen.has(u.id)))
@@ -98,9 +123,9 @@ static func _forces(c, rect: Rect2, scale: Vector2) -> void:
 		taken[spot] = true
 		if u.owner == game.player.id:
 			_mark(h, p, 3.0, h.GREEN if c.chosen.has(u.id) else h.CYAN)
-		elif game.sees(u.pos):
+		elif c.sighted[u.id]:
 			_mark(h, p, 3.0, Radar.HOSTILE)
-		elif game.detected(u.pos):
+		else:
 			# A sensor return does not identify the unit or reveal terrain.
 			h.draw_arc(p, 3.4, 0, TAU, 14, h.GOLD, 1.4, true)
 
@@ -129,7 +154,7 @@ static func _alarms(c, rect: Rect2, scale: Vector2) -> void:
 			c.h.draw_arc(p, 3 + age * 11, 0, TAU, 24, Color(note.tint, 1.0 - age), 1.8, true)
 
 
-static func _controls(c, r: Rect2) -> void:
+static func controls(c, r: Rect2) -> void:
 	var h = c.h
 	var step := (r.size.y - 44) / 3.0
 	var keys := ["in", "out", "home"]
@@ -148,9 +173,13 @@ static func _controls(c, r: Rect2) -> void:
 
 ## The fog hides the rival HQ, so its place is marked on the ground as well.
 static func objective(c) -> void:
+	if c.h.menu == "" and hidden(c):
+		_objective(c.h, c.game.find(c.game.rival.hq).pos)
+
+
+static func hidden(c) -> bool:
 	var keep: Dictionary = c.game.find(c.game.rival.hq)
-	if not keep.is_empty() and not c.game.sees(keep.pos):
-		_objective(c.h, keep.pos)
+	return not keep.is_empty() and not c.game.sees(keep.pos)
 
 
 static func _objective(h, pos: Vector2) -> void:
