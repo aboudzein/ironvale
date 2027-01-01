@@ -1,15 +1,21 @@
 extends "res://client/models/defense.gd"
-## Skyguard Battery. Wide launch tubes stand steeply in a tilting frame, like organ
-## pipes, next to a small dish that follows what flies. A spent tube sinks back with
-## an open mouth, so the shots left can be counted. After the last one the empty tubes
-## go down, the locker behind them opens and a fresh pod swings up over the back.
+## Skyguard Battery. Wide launch tubes stand almost upright in a tilting frame, like
+## organ pipes, under a large dish on a mast that sweeps the sky while there is power. A
+## spent tube sinks back with an open mouth, so the shots left can be counted. After
+## the last one the empty tubes go down, the locker behind them opens and a fresh pod
+## swings up over the back. In front stands the sign of all air defense.
 ##
-## Four, six and eight tubes. Missiles lie almost level on open rails and the Rocket
-## Rack is a closed box, so the steep tubes are what tells this one apart.
+## Four, six and eight tubes. Missiles lie level and the Rocket Rack is a closed box,
+## and neither has a dish, so those two things tell this one apart.
 
-const HEIGHT := [0.80, 0.80, 0.80]
+const Emblem = preload("res://client/models/emblem.gd")
+## The sign it carries, so that a test can hold it against what it shoots at.
+const SIGN := &"aircraft"
+const HEIGHT := [1.08, 1.08, 1.08]
 ## Radius of the soiled ground around it, in metres.
 const CONTACT := 0.64
+## The Union's flag flies on the other side, clear of the dish.
+const MAST := [Vector3(0.475, 0.098, -0.475), 0.60, Vector2(0.34, 0.20)]
 const LOOSE := ["Tube*", "Pod"]
 const COUNT := [4, 6, 8]
 const CASE := Color("b0a987", 0.93)
@@ -18,8 +24,8 @@ const NOSE := Color("dba230", 0.93)
 const INSIDE := Color("23282d")
 ## The bore is +X, as for every turret.
 const MOUNT := 0.150
-const HINGE := Vector3(-0.060, 0.150, 0)
-const REST := 1.08
+const HINGE := Vector3(0.090, 0.150, 0)
+const REST := 1.34
 const LONG := 0.460
 const WIDE := 0.056
 const PITCH := 0.126
@@ -27,8 +33,15 @@ const PITCH := 0.126
 const SPENT := 0.110
 const GONE := 0.560
 ## Middle of the locker behind the frame, at the height of its lids.
-const LID := Vector3(-0.318, 0.276, 0)
-const DISH := Vector3(0.190, 0.030, 0.395)
+const LID := Vector3(-0.168, 0.276, 0)
+## Where the sign stands: the side that faces the player, whatever the gun does.
+const FRONT := 0.47
+## The middle of the arc the dish sweeps, which shows the player its bowl.
+const FACING := -1.1
+## The mast stands in the far corner, where no tube can hide the dish.
+const DISH := Vector3(-0.440, 0.770, -0.440)
+## Dull enough in tone for the Union to leave it pale.
+const PEARL := Color("e2dcc4", 0.93)
 
 
 static func parts(level: int, team: Color) -> Array:
@@ -101,7 +114,7 @@ static func animate(model: Node3D, time: float, state: Dictionary) -> void:
 	var age: float = state.get("shot_age", 100.0)
 	var change: float = clampf(state.get("reload", 0.0), 0.0, 1.0) if rounds <= 0 else 0.0
 	var base := rig.turret.transform
-	var tilt := Basis(Vector3.BACK, lerpf(clampf(state.get("pitch", REST), 0.6, 1.35), REST, smoothstep(0.0, 0.1, change)))
+	var tilt := Basis(Vector3.BACK, lerpf(clampf(state.get("pitch", REST), 0.6, 1.45), REST, smoothstep(0.0, 0.1, change)))
 	rig.frame.transform = base * Transform3D(tilt, HINGE)
 	var drop := smoothstep(0.02, 0.22, change)
 	for i in rig.tubes.size():
@@ -125,8 +138,7 @@ static func animate(model: Node3D, time: float, state: Dictionary) -> void:
 	for i in 2:
 		var s := i * 2.0 - 1.0
 		rig.lids[i].transform = base * Transform3D(Basis(Vector3.RIGHT, s * 1.9 * open), Vector3(0, LID.y, s * half(rig.tubes.size())))
-	var look := 0.7 * sin(time * 0.8) + 0.25 * sin(time * 2.1) if state.get("working", false) else 0.0
-	rig.dish.transform = base * Transform3D(Basis(Vector3.UP, look), DISH + Vector3(0, 0.150, 0))
+	rig.dish.transform = Transform3D(Basis(Vector3.UP, FACING + (1.05 * sin(time * 0.9) if state.get("working", false) else 0.0)), DISH)
 
 
 static func vents(_level: int) -> Array:
@@ -134,7 +146,7 @@ static func vents(_level: int) -> Array:
 
 
 static func fires(_level: int) -> Array[Vector3]:
-	return [Vector3(0.30, 0.20, 0.10), Vector3(-0.30, 0.42, 0.06), Vector3(0.02, 0.62, 0.0)]
+	return [Vector3(0.30, 0.18, 0.10), Vector3(-0.20, 0.42, 0.06), Vector3(0.14, 0.60, 0.0)]
 
 
 ## Half the width of the locker behind the frame.
@@ -146,33 +158,41 @@ static func half(tubes: int) -> float:
 
 ## A square pad. Every other gun stands on a round one.
 func _pad() -> void:
-	box(Y * 0.030, Vector3(1.140, 0.070, 1.140), FOOTING, 0.150)
-	box(Y * 0.078, Vector3(1.060, 0.040, 1.060), BUNKER, 0.140)
-	drum(Y * 0.106, 0.515, 0.022, trim, 28)
-	drum(Y * 0.126, 0.500, 0.026, STEEL, 28)
-	for i in 4:
-		var turn := Basis(Y, i * PI * 0.5 + PI * 0.25)
-		var at := turn.x * 0.620
-		box(at + Y * 0.112, Vector3(0.080, 0.050, 0.150), paint, 0.010, turn)
-		box(at + Y * 0.140, Vector3(0.086, 0.010, 0.156), trim, 0, turn)
-		drum(at + Y * 0.152, 0.016, 0.018, lens(WHITE_LIGHT), 8)
+	box(Y * 0.030, Vector3(1.140, 0.070, 1.140), FOOTING, 0.120)
+	box(Y * 0.078, Vector3(1.060, 0.040, 1.060), BUNKER, 0.110)
+	drum(Y * 0.106, 0.462, 0.022, paint, 28)
+	drum(Y * 0.126, 0.446, 0.026, DARK, 28)
+	# The mast: a stout foot, a tapering pipe and two stays.
+	var foot := Vector3(DISH.x, 0, DISH.z)
+	box(foot + Y * 0.125, Vector3(0.150, 0.070, 0.150), paint, 0.020)
+	tube(foot + Y * 0.150, DISH - Y * 0.030, 0.036, PEARL, 10, 0.026)
+	for y: float in [0.28, 0.50]:
+		tube(foot + Y * y, foot + Y * (y + 0.060), 0.040, paint, 10)
+	drum(DISH - Y * 0.030, 0.046, 0.030, DARK, 12)
+	bar(foot + Vector3(0.220, 0.100, 0.0), foot + Y * 0.38, 0.014, DARK)
+	bar(foot + Vector3(0.0, 0.100, 0.220), foot + Y * 0.38, 0.014, DARK)
+	for s: float in [-1.0, 1.0]:
+		var at := Vector3(0.500, 0.104, s * 0.440)
+		drum(at, 0.026, 0.024, paint, 8)
+		drum(at + Y * 0.018, 0.016, 0.016, lens(WHITE_LIGHT), 8)
+	var turn := Basis(Y, FRONT)
+	Emblem.aircraft(self, Emblem.board(self, turn.z * 0.665 + Y * 0.106, 0.370, 0.345, paint, turn, 0.86), 0.157)
 
 
 # Launcher --------------------------------------------------------------------------------
 
 func _deck() -> void:
 	var side := half(COUNT[rank - 1])
-	drum(Y * 0.010, 0.490, 0.028, DECK, 28)
-	drum(Y * 0.026, 0.455, 0.008, DARK, 28)
+	drum(Y * 0.010, 0.430, 0.028, DECK, 28)
 	# Yoke in the owner's color, with the trunnions the frame tilts on.
 	for s: float in [-1.0, 1.0]:
 		var z := s * (side + 0.026)
-		box(Vector3(-0.045, 0.110, z), Vector3(0.190, 0.190, 0.036), paint, 0.030)
-		box(Vector3(-0.045, 0.040, z), Vector3(0.290, 0.030, 0.050), trim, 0.008)
+		box(Vector3(0.095, 0.110, z), Vector3(0.190, 0.190, 0.030), paint, 0.030)
+		box(Vector3(0.095, 0.040, z), Vector3(0.250, 0.030, 0.040), trim, 0.008)
 		tube(HINGE + Z * (z - s * 0.01), HINGE + Z * (z + s * 0.032), 0.034, STEEL, 12)
 		# Rams that hold the frame up.
-		tube(Vector3(0.220, 0.040, s * side * 0.72), Vector3(0.140, 0.165, s * side * 0.72), 0.022, DARK, 8)
-		tube(Vector3(0.140, 0.165, s * side * 0.72), Vector3(0.085, 0.250, s * side * 0.72), 0.013, ALLOY, 8)
+		tube(Vector3(0.350, 0.030, s * side * 0.60), Vector3(0.300, 0.160, s * side * 0.60), 0.022, DARK, 8)
+		tube(Vector3(0.300, 0.160, s * side * 0.60), Vector3(0.250, 0.290, s * side * 0.60), 0.013, ALLOY, 8)
 	# Locker for the fresh pod.
 	var floor_ := Vector3(LID.x, 0.034, 0)
 	box(floor_, Vector3(0.340, 0.016, side * 2.0), INSIDE)
@@ -180,12 +200,6 @@ func _deck() -> void:
 		box(Vector3(LID.x, 0.150, s * side), Vector3(0.345, 0.240, 0.014), paint, 0.004)
 		box(Vector3(LID.x, 0.066, s * (side + 0.008)), Vector3(0.335, 0.022, 0.006), NOSE)
 	box(Vector3(LID.x - 0.172, 0.150, 0), Vector3(0.014, 0.240, side * 2.0), trim, 0.004)
-	# Foot of the tracking dish, and a cable to it.
-	drum(DISH + Y * 0.018, 0.058, 0.036, trim, 12)
-	tube(DISH + Y * 0.030, DISH + Y * 0.145, 0.018, STEEL, 8)
-	box(Vector3(0.330, 0.062, 0.180), Vector3(0.090, 0.070, 0.110), DECK, 0.008)
-	box(Vector3(0.330, 0.100, 0.180), Vector3(0.060, 0.006, 0.030), lens(TEAL))
-	bar(Vector3(0.300, 0.036, 0.230), DISH + Vector3(0.050, 0.008, -0.040), 0.014, INSIDE)
 
 
 ## Collars around all tubes at once, and a spine under them.
@@ -221,13 +235,17 @@ func _lid(s: float) -> void:
 	box(Vector3(LID.x, 0.016, -s * side * 0.88), Vector3(0.060, 0.010, 0.012), STEEL)
 
 
-## Faces the same way as the tubes and looks a little up.
+## A wide shallow bowl on a yoke, with its feed on three legs. It looks a little up.
 func _dish() -> void:
-	var up := Basis(Z, 0.55)
-	box(Y * 0.004, Vector3(0.044, 0.040, 0.060), DARK, 0.006)
-	tube(Y * 0.030, up * (X * 0.030) + Y * 0.040, 0.016, STEEL, 8)
-	var centre := Y * 0.050
-	tube(centre + up * (X * 0.014), centre + up * (X * 0.052), 0.036, paint, 16, 0.108)
-	tube(centre + up * (X * 0.0521), centre + up * (X * 0.0540), 0.100, ALLOY, 16, 0.096)
-	tube(centre + up * (X * 0.054), centre + up * (X * 0.112), 0.006, STEEL, 6)
-	tube(centre + up * (X * 0.108), centre + up * (X * 0.126), 0.016, NOSE, 8)
+	var bowl := Transform3D(Basis(Z, 0.34), Y * 0.110)
+	drum(Y * 0.006, 0.044, 0.036, paint, 12)
+	box(Vector3(-0.030, 0.062, 0), Vector3(0.060, 0.110, 0.060), DARK, 0.010)
+	tube(bowl * (X * -0.010), bowl * (X * 0.052), 0.050, PEARL.darkened(0.25), 20, 0.224)
+	tube(bowl * (X * 0.052), bowl * (X * 0.064), 0.230, paint, 20)
+	# The inside, in three steps toward the middle.
+	tube(bowl * (X * 0.064), bowl * (X * 0.0655), 0.208, PEARL, 20)
+	tube(bowl * (X * 0.0655), bowl * (X * 0.0670), 0.126, PEARL.darkened(0.16), 20)
+	tube(bowl * (X * 0.0670), bowl * (X * 0.0685), 0.052, PEARL.darkened(0.34), 14)
+	for i in 3:
+		bar(bowl * (Basis(X, i * TAU / 3) * Vector3(0.060, 0.180, 0)), bowl * (X * 0.190), 0.009, DARK)
+	tube(bowl * (X * 0.160), bowl * (X * 0.215), 0.028, NOSE, 10)
