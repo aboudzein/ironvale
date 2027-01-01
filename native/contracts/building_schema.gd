@@ -50,6 +50,9 @@ const LIMITS := {
 	"bastion": {"reach": [1, 900], "away": [1, 4000], "lasts": [1, 120], "wait": [1, 600]},
 	"intercept": {"rounds": [1, 5], "reload": [1, 120], "reach": [1, 1500]},
 }
+# The hangar door is 52 units from center. Taxiing aircraft need to
+# stay inside the footprint, including after rotation and rounding.
+const PAD_RADIUS := [53, 135]
 const COORDINATE := [-135, 135]
 const CAPACITY := ["lines", "slots", "seats", "shield", "trucks", "pads", "rounds", "barrels", "health"]
 
@@ -87,7 +90,7 @@ static func _spots(items: Variant) -> bool:
 		if not pair is Array or pair.size() != 2 or not number(pair[0], COORDINATE) or not number(pair[1], COORDINATE):
 			return false
 		var point := Vector2(pair[0], pair[1])
-		if point.length() > 135 or point in seen:
+		if point in seen:
 			return false
 		seen.append(point)
 	return true
@@ -212,6 +215,12 @@ static func _jobs(s: Dictionary, packed: bool) -> String:
 		return "ore and freight trucks need separate buildings on land"
 	if jobs.has("dock") != (s.get("site") == "shore") or jobs.has("rig") != (s.get("site") == "deposit") or jobs.has("rig") != s.has("hull"):
 		return "dock needs shore. A rig needs deposit and a ship hull"
+	if jobs.has("pads"):
+		if not number(s.radius, PAD_RADIUS):
+			return "pads need a radius of %d to %d" % PAD_RADIUS
+		for pair in jobs.pads.spots:
+			if Vector2(pair[0], pair[1]).length() > s.radius:
+				return "keep pad spots within the building radius"
 	if jobs.has("pads") or jobs.has("dock"):
 		if not jobs.has("produce") or jobs.has_all(["pads", "dock"]):
 			return "pads or dock needs its own production menu"

@@ -266,6 +266,14 @@ func _hostile() -> void:
 		var entry := _entry("factory")
 		entry.jobs.produce.merge(patch, true)
 		check(_parse([entry]).has("error"), "Invalid production menu " + str(patch))
+	var pad := _entry("airfield")
+	pad.radius = 80
+	check(_parse([pad]).has("error"), "Aircraft can taxi beyond the footprint")
+	pad.jobs.pads.spots = [[-20, 20], [-20, -20], [0, 20], [0, -20], [20, 20], [20, -20]]
+	pad.radius = 52
+	check(_parse([pad]).has("error"), "Hangar door outside the footprint")
+	pad.radius = 53
+	check(not _parse([pad]).has("error"), "Small airfield fits its door and all six pads")
 	for patch in [{"weapon": "torpedo"}, {"look": "res://evil.gd"}, {"look": "flak"}, {"aims": ["hull", "air"]},
 			{"minimum": 300}, {"range": [400, -1, 800]}, {"interval": [0.3, 0, 0.2]}, {"rounds": 2}, {"salvo": 2}]:
 		var entry := _entry("cannon")
@@ -334,6 +342,7 @@ func _guide() -> void:
 	var guide := FileAccess.get_file_as_string("res://EXTENSIONS.md")
 	var example := FileAccess.get_file_as_string(ProjectSettings.globalize_path("res://").path_join("../examples/relief/extension.json"))
 	check(not example.is_empty() and guide.get_slice("```json\n", 1).get_slice("```", 0) == example, "Guide must paste the tested pack")
+	check(guide.contains("building `radius` %d–%d" % Schema.PAD_RADIUS), "Airfield radius limits")
 	for job in Schema.LIMITS:
 		if job in ["wall", "gate"]:
 			continue

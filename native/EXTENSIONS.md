@@ -111,7 +111,7 @@ All limits include both ends. Numbers are whole except `rate`, `interval` and `f
 | `research` | `projects` see below |
 | `veil` | `cover` 1–1200 |
 | `trade` | `trucks` 1–4, `buy` 1–1000, `sell` 1–1000, `lot` 1–50 |
-| `pads` | `pads` 1–6, `arm` 1–120, `mend` 1–120, `spots` six pairs, each coordinate −135–135 |
+| `pads` | `pads` 1–6, `arm` 1–120, `mend` 1–120, `spots` six pairs, each coordinate −135–135, building `radius` 53–135 |
 | `dock` | `repair` 1–200 |
 | `rig` | `burn` 1–60 |
 | `scan` | `width` 1–2000, `lasts` 1–120, `wait` 1–600, `all` true or false |
@@ -123,7 +123,7 @@ All limits include both ends. Numbers are whole except `rate`, `interval` and `f
 
 - **Power and support.** Pair `blast` with `blast_reach` for a generator that explodes when destroyed. The maximum is three construction crews across the side. `rate` multiplies build speed. `recover` heals infantry, `mend` repairs vehicles and nearby buildings, and `veil` hides from radar and scans. A `garrison` gives sheltered squads extra range.
 - **Production.** Give `produce.units` one to four different unit IDs. On land choose from `rifle rocket engineer operator scout tank flaktrack siege`. Aircraft need `pads` and a menu from `drone jet gunship`. Ships need `dock` and a menu from `boat lander submarine frigate`. Each unit keeps its usual level requirement. Never mix the three menus.
-- **Airfields.** Use the airfield model with radius 135. Give `spots` six distinct coordinate pairs within 135 units of the center. The original layout is `[[-22,48],[-22,-48],[30,48],[30,-48],[82,48],[82,-48]]`. Pads, interception and weapons need separate buildings.
+- **Airfields.** Start with the airfield model and radius 135. Give `spots` six distinct coordinate pairs within the building radius. The original layout is `[[-22,48],[-22,-48],[30,48],[30,-48],[82,48],[82,-48]]`. Pads, interception and weapons need separate buildings.
 - **Coasts.** A dock needs `"site": "shore"`. A rig needs `"site": "deposit"` and `"hull": "ship"`. Give it an income job to earn credits. Use `"site": "coast"` for a building on land near water. These cards only appear on coastal maps. Keep production off rigs and twin barrels off docks.
 - **Transport and research.** Ore trucks and freight trucks need separate buildings on land. Give trade three `buy` and three `sell` prices, with a single `lot` size. Use the game's research pairs in level order, `"projects": [["mining","armor"],["loaders","ghost"],["grid","barrels"]]`.
 - **Guns.** Pair `look` with `weapon` as follows. Use `cannon` with `shell`, `gatling` with `bullet`, `tesla` with `tesla`, `missile` or `barrage` with `rocket`, `mortar` with `siege`, and `flak` or `skyguard` with `flak`. A gun's `look` describes the shot. The building's `model` describes the building.
