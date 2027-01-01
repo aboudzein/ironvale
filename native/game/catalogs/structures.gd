@@ -38,7 +38,7 @@ static func use_packs(extras: Dictionary) -> Dictionary:
 		var entry := spec(source.sprite).duplicate(true)
 		entry.erase("short")
 		entry.merge({"name": source.name, "price": source.cost, "power": source.power,
-			"text": source.description, "sprite": source.sprite, "order": 100 + _scripts.size()}, true)
+			"text": source.description, "sprite": source.sprite, "color": source.color, "order": 100 + _scripts.size()}, true)
 		var gun: Dictionary = entry.jobs.weapon
 		gun.interval = source.interval
 		for i in 3:

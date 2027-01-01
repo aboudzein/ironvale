@@ -2,6 +2,7 @@ extends SceneTree
 ## Every model file is checked the moment it is added to its folder.
 const Library = preload("res://client/models/library.gd")
 const Forge = preload("res://client/models/forge.gd")
+const Portraits = preload("res://client/ui/portraits.gd")
 const MAX_TRIANGLES := 12000
 const MAX_PARTS := 24
 const ORIGINAL := ["hq", "power", "refinery", "district", "factory", "radar", "cannon", "gatling", "missile", "tesla", "barrage", "mortar", "shield"]
@@ -30,6 +31,7 @@ func _initialize() -> void:
 	for id in _files("units"):
 		_squad(id)
 	_line()
+	_borrowed()
 	print("Ironvale model library: %d passed, %d failed" % [_passed, _failed])
 	quit(1 if _failed else 0)
 
@@ -110,3 +112,26 @@ func _line() -> void:
 		Library.animate(hall, 2.0, {"working": true, "busy": "", "progress": 0.0})
 		_check(not hall.has_node("Workpiece"), "A finished vehicle stayed on the line")
 		hall.free()
+
+
+# A pack's weapon takes a built-in look, on the field and on its card.
+func _borrowed() -> void:
+	var cards := Portraits.new()
+	root.add_child(cards)
+	_check(cards.building("harbor.watch") == null and not cards.is_processing(), "A card waited for a model nobody has")
+	Library.sprites["harbor.watch"] = "cannon"
+	cards.building("harbor.watch")
+	cards._process(0.0)
+	_check(cards.building("harbor.watch") != null, "A pack's card has no picture")
+	for look in ["cannon", "missile"]:
+		Library.sprites["harbor.watch"] = look
+		Library.tints.clear()
+		var plain := Library.structure("harbor.watch")
+		Library.tints["harbor.watch"] = Color("79edcf")
+		var painted := Library.structure("harbor.watch")
+		_check(_meshes(plain)[0].mesh != _meshes(painted)[0].mesh, "A pack's %s ignored its paint" % look)
+		plain.free()
+		painted.free()
+	Library.sprites.clear()
+	Library.tints.clear()
+	cards.free()

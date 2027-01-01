@@ -60,10 +60,13 @@ var _survey_revision := -1
 func setup(game, camera: Camera) -> void:
 	_game = game
 	Library.sprites.clear()
+	Library.tints.clear()
 	for id in Buildings.ids():
 		var rule := Buildings.spec(id)
 		if rule.has("sprite"):
 			Library.sprites[id] = rule.sprite
+			if rule.color != "ffffff":
+				Library.tints[id] = Color(rule.color)
 	_camera = camera
 	_stamp = game.time
 	clock = game.time

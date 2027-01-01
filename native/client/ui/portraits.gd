@@ -66,7 +66,7 @@ func get_vehicle(kind: String, level: int) -> Texture2D:
 
 ## Null while the picture is on its way, and for a kind without a model yet.
 func building(kind: String, level := 1, style := "vale") -> Texture2D:
-	if not Library.HEIGHT.has(kind) and not ResourceLoader.exists(Library.STRUCTURES % kind):
+	if not Library.knows(kind):
 		return null
 	return _picture(["structure", kind, level, style])
 

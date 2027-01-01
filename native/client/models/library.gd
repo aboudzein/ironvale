@@ -15,8 +15,9 @@ const HEIGHT := {
 	"refinery": [1.13], "radar": [1.55], "shield": [1.05], "barrage": [0.94], "mortar": [0.98],
 	"gatling": [0.76], "district": [0.66, 1.03, 1.65], "factory": [0.95, 1.22, 1.49],
 }
-## A pack can reuse a built-in weapon model under its own id.
+## A pack can reuse a built-in weapon model under its own id, in its own paint.
 static var sprites := {}
+static var tints := {}
 static var _files := {}
 static var _parts := {}
 
@@ -28,17 +29,24 @@ static func _file(folder: String, id: String) -> GDScript:
 	return _files[path]
 
 
+## Is there a model for this building, its own or one that a pack borrows?
+static func knows(kind: String) -> bool:
+	kind = sprites.get(kind, kind)
+	return HEIGHT.has(kind) or _file(STRUCTURES, kind) != null
+
+
 ## A building of either side. Files describe their parts in the building's own
 ## frame, with positive Z at the front, and the whole model turns to the camera.
 ## Walls and gates turn with their line instead, so their owner sets the angle.
 static func structure(kind: String, level := 1, style := "vale") -> Node3D:
+	var team: Color = Forge.CRIMSON if style == CINDER else tints.get(kind, Forge.BLUE)
 	kind = sprites.get(kind, kind)
 	var file := _file(STRUCTURES, kind)
 	if file == null:
-		return Cinder.building(kind, level) if style == CINDER else Arsenal.building(kind, level)
-	var key := [kind, level, style]
+		return Cinder.building(kind, level) if style == CINDER else Arsenal.building(kind, level, team)
+	var key := [kind, level, style, team]
 	if not _parts.has(key):
-		_parts[key] = file.parts(level, Forge.CRIMSON if style == CINDER else Forge.BLUE)
+		_parts[key] = file.parts(level, team)
 	var model := Arsenal.spawn(kind, _parts[key])
 	model.set_meta("file", file)
 	model.rotation.y = Arsenal.YAW
