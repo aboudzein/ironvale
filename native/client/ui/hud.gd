@@ -46,6 +46,9 @@ var console: Console
 var canvas: GDScript = preload("res://client/skirmish/console/sheet.gd")
 var speed := 1
 var muted := false
+var smooth := false
+var camera_shake := true
+var display_saved := true
 var sound_available := false
 var page := 0
 var pack_page := 0

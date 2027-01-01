@@ -45,6 +45,7 @@ static func title(h) -> void:
 		else:
 			_entry(h, items[i][0], r, items[i][1])
 		top = r.end.y + (10 if lead else 0)
+	_display(h, Vector2(h.size.x - x - 526, h.size.y - 60))
 	var version := "Version %s" % ProjectSettings.get_setting("application/config/version", "")
 	h.label(version, x, h.size.y-36, 16, h.MUTED, -1, HORIZONTAL_ALIGNMENT_LEFT, h.BODY)
 
@@ -56,8 +57,16 @@ static func mission_label(h) -> String:
 	return "%s     /     %s     /     WAVE %02d" % [h.map_title(255,18), mode, h.game.wave]
 
 
+static func _display(h, at: Vector2) -> void:
+	var rate := "SMOOTH   /   DISPLAY RATE" if h.smooth else "COOL   /   60 FPS"
+	var shake := "CAMERA SHAKE   /   " + ("ON" if h.camera_shake else "OFF")
+	_buttons(h, at, 42, 18, [["frame_rate", rate], ["camera_shake", shake]])
+	if not h.display_saved:
+		h.label("Could not save display settings", at.x, at.y - 13, 15, h.RED, 526, HORIZONTAL_ALIGNMENT_CENTER, h.BODY)
+
+
 static func pause(h) -> void:
-	var extent := Vector2(590, 568)
+	var extent := Vector2(590, 630)
 	var p: Vector2 = ((h.size - extent) / 2).round()
 	h.panel(Rect2(p, extent))
 	var heading := mission_label(h)
@@ -72,8 +81,9 @@ static func pause(h) -> void:
 	_buttons(h, p+Vector2(32,290), 46, 19, reference)
 	_buttons(h, p+Vector2(32,346), 46, 19, [["survey", "NEW GAME"], ["restart", "RESTART MISSION"]])
 	h.line(p+Vector2(32,413), p+Vector2(558,413), h.EDGE)
-	_buttons(h, p+Vector2(32,434), 46, 19, [["title", "MAIN MENU"], ["quit", "QUIT TO DESKTOP"]])
-	h.label("Godot Engine   •   godotengine.org/license", p.x+32, p.y+524, 16, h.MUTED, -1, HORIZONTAL_ALIGNMENT_LEFT, h.BODY)
+	_buttons(h, p+Vector2(32,496), 46, 19, [["title", "MAIN MENU"], ["quit", "QUIT TO DESKTOP"]])
+	_display(h, p+Vector2(32,434))
+	h.label("Godot Engine   •   godotengine.org/license", p.x+32, p.y+586, 16, h.MUTED, -1, HORIZONTAL_ALIGNMENT_LEFT, h.BODY)
 
 
 static func slots(h) -> void:

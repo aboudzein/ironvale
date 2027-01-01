@@ -132,6 +132,41 @@ class MenuText extends "res://client/ui/skin.gd":
 		pass
 
 
+func _display() -> void:
+	var hud = app.hud
+	_check(not hud.smooth and hud.camera_shake, "Use Cool and camera shake on first start")
+	_click_action("frame_rate")
+	_click_action("camera_shake")
+	_check(hud.smooth and not hud.camera_shake and hud.display_saved, "Change both switches on the title screen")
+	hud.smooth = false
+	hud.camera_shake = true
+	app._read_display()
+	_check(hud.smooth and not hud.camera_shake, "Remember both choices across starts")
+	var wish: int = app._playing
+	app._playing = 60
+	app._refresh = 144
+	app._check_screen_at = Time.get_ticks_msec() + 1000
+	_check(app._pace() == 144, "Smooth follows the monitor")
+	app._playing = 0
+	_check(app._pace() == 0, "Keep an explicit uncapped run")
+	app._playing = wish
+	for broken in ["{", "[]", '{"smooth":true}', '{"smooth":true,"camera_shake":0}', " ".repeat(513)]:
+		var file := FileAccess.open(app.display_path, FileAccess.WRITE)
+		file.store_string(broken)
+		file.close()
+		hud.smooth = true
+		hud.camera_shake = false
+		app._read_display()
+		_check(not hud.smooth and hud.camera_shake, "Use both defaults after damaged display settings")
+	var path: String = app.display_path
+	app.display_path = path.path_join("missing/display.json")
+	_click_action("frame_rate")
+	_check(hud.smooth and not hud.display_saved, "An unwritable file leaves the new choice working for this session")
+	app.display_path = path
+	_click_action("frame_rate")
+	_check(not hud.smooth and hud.display_saved, "A successful save clears the warning")
+
+
 func _run() -> void:
 	_camera()
 	_fog_texture()
@@ -141,6 +176,7 @@ func _run() -> void:
 		return
 	var path := scratch.get_current_dir()
 	app = Main.instantiate()
+	app.display_path = path.path_join("display.json")
 	app.maps = Maps.new("res://maps", path.path_join("maps"))
 	app.cities = Store.new(path.path_join("test-city.iv"))
 	app.extensions = Extensions.new("res://extensions", path.path_join("packs"), path.path_join("prefs.json"))
@@ -149,6 +185,7 @@ func _run() -> void:
 	await process_frame
 	var hud = app.hud
 	_check(hud.game == app.game and hud.menu == "title" and hud.at_title and not hud.has_save, "Missing fresh title screen")
+	_display()
 	_click_action("load")
 	await _drawn()
 	_check(hud.menu == "load" and hud.slots.size() == 5 and not hud.slots[0].occupied, "No empty save browser")
@@ -253,7 +290,14 @@ func _run() -> void:
 	app._process(0.1)
 	_key(KEY_SPACE)
 	_check(hud.menu == "pause" and app.game.phase == "prep" and app.game.tank.pos == tank, "Pause leaked an order or a simulation tick")
+	await _drawn()
+	_click_action("frame_rate")
+	_click_action("camera_shake")
+	_check(hud.smooth and not hud.camera_shake and app._pace() == app.RESTING, "Pause offers both switches and still rests")
 	_pace()
+	_click_action("frame_rate")
+	_click_action("camera_shake")
+	_check(not hud.smooth and hud.camera_shake, "Switch back to Cool with camera shake")
 	app.action("extensions")
 	app.action("rescan")
 	if app.game.catalog.has("longbow.battery"):

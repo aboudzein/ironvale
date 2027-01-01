@@ -45,9 +45,13 @@ var _pages: Array[String] = []
 var _away := false
 # While playing: what the project says, or the player with Godot's own --max-fps.
 var _playing := Engine.max_fps
+var display_path := "user://display.json"
+var _refresh := 60
+var _check_screen_at := 0
 
 
 func _ready() -> void:
+	_read_display()
 	modules.setup(self)
 	for error in modules.errors:
 		push_warning(error)
@@ -181,13 +185,56 @@ func _end_preparation() -> void:
 		_preparation = null
 
 
+# A partial settings file must never turn off a limit or prevent startup.
+func _read_display() -> void:
+	hud.smooth = false
+	hud.camera_shake = true
+	var file := FileAccess.open(display_path, FileAccess.READ)
+	if file and file.get_length() <= 512:
+		var json := JSON.new()
+		if json.parse(file.get_buffer(file.get_length()).get_string_from_ascii()) == OK and json.data is Dictionary:
+			if json.data.get("smooth") is bool and json.data.get("camera_shake") is bool:
+				hud.smooth = json.data.smooth
+				hud.camera_shake = json.data.camera_shake
+	_check_screen_at = 0
+
+
+func _save_display() -> bool:
+	var pending := display_path + ".new"
+	var folder := DirAccess.open(display_path.get_base_dir())
+	if not folder or folder.is_link(pending.get_file()):
+		return false
+	var file := FileAccess.open(pending, FileAccess.WRITE)
+	if not file:
+		return false
+	var ok := file.store_string(JSON.stringify({"smooth": hud.smooth, "camera_shake": hud.camera_shake}))
+	file.close()
+	if ok and DirAccess.rename_absolute(pending, display_path) == OK:
+		return true
+	DirAccess.remove_absolute(pending)
+	return false
+
+
+func _screen_rate() -> int:
+	# Moving the window can change monitors. Avoid a display query every frame.
+	var now := Time.get_ticks_msec()
+	if now >= _check_screen_at:
+		_check_screen_at = now + 1000
+		var hz := DisplayServer.screen_get_refresh_rate(DisplayServer.window_get_current_screen())
+		_refresh = roundi(hz) if is_finite(hz) and hz >= 1 else 60
+	return _refresh
+
+
 # The curtain takes one step a picture, so nothing holds it back.
 func _pace() -> int:
 	if _warming:
 		return 0
 	if _away:
 		return AWAY
-	return _playing if hud.menu in ["", "title", "survey"] else RESTING
+	if hud.menu not in ["", "title", "survey"]:
+		return RESTING
+	# Preserve an explicit --max-fps, including zero for headless runs.
+	return _screen_rate() if hud.smooth and _playing == 60 else _playing
 
 
 func _process(dt: float) -> void:
@@ -441,6 +488,12 @@ func action(key: String) -> void:
 			else:
 				_open("exit")
 		"exit_ok": get_tree().quit()
+		"frame_rate", "camera_shake":
+			if key == "frame_rate":
+				hud.smooth = not hud.smooth
+			else:
+				hud.camera_shake = not hud.camera_shake
+			hud.display_saved = _save_display()
 		"speed": hud.speed = hud.speed % 3 + 1
 		"mute":
 			hud.muted = not hud.muted
