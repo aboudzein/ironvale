@@ -170,12 +170,35 @@ func _run() -> void:
 	_click(app.camera.to_screen(at + Vector2(300, 0)))
 	_check(g.player.units.all(func(u): return u.order.type == "guard"), "Mixed attack-move")
 	_key(KEY_X)
+	var field: Dictionary = g.structure(g.player, "airfield", Terrain.START[0] + Vector2(450, 0))
+	g.structure(g.player, "power", field.pos + Vector2(240, 0))
+	g.structure(g.player, "district", field.pos + Vector2(240, 160))
+	g.refresh(g.player, true)
+	g.player.credits = 5000
+	g.player.alloy = 80
+	_check(g.player.train(field.id, "jet") == "" and g.player.train(field.id, "jet") == "", "Fill both pads")
+	g.update(64)
 	_key(KEY_SPACE)
+	_check(g.phase == "combat" and g.player.strike_ready() == "", "War declared with two armed jets")
+	app.camera.focus(field.pos)
+	_settle()
 	await _drawn()
-	_check(g.phase == "combat" and not g.player.strike_ticks, "War declared")
+	await _press("primary")
+	_click(app.camera.to_screen(field.pos + Vector2(320, 0)))
+	g.update(0.7)
+	_check(g.player.aircraft.size() == 2 and g.player.aircraft.all(func(u): return u.order.type == "strike" and u.flight == "flying"), "Two jets on the way")
 	_key(KEY_SPACE)
-	_click(app.camera.to_screen(at))
-	_check(g.player.strike_ticks > 0, "Airstrike used")
+	_check(app.orders.view.sites == [field.id], "Space goes to the Airfield while both jets are away")
+	var selected: int = field.pads[0]
+	app.action("pad/%d" % selected)
+	_settle()
+	_key(KEY_I)
+	_settle()
+	_key(KEY_Z)
+	_click(app.camera.anchor() + Vector2(90, 140))
+	var point: Vector2 = app.orders.view.patrol
+	_check(Terrain.inside(point), "Set the first point while following a jet")
+	await _drawn()
 	await _press("pause")
 	await _press("save")
 	await _press("slot/1")
@@ -193,18 +216,28 @@ func _run() -> void:
 	await _press("load")
 	await _press("slot/1")
 	await _press("restore_ok")
-	_check(app.game != g and app.game.player.strike_ticks == g.player.strike_ticks, "Load restores spent airstrike")
+	_check(app.game != g and app.game.player.strike_ready() != "" and app.game.find(selected).pos == g.find(selected).pos,
+			"Load restores the aircraft in flight")
 	g = app.game
+	_check(app.orders.view.army == [selected] and app.camera.inspecting and app.orders.view.aim == "patrol"
+			and app.orders.view.patrol == point and g.find(selected).order.type == "strike", "Restore follow and the unfinished patrol")
+	_key(KEY_ESCAPE)
+	_key(KEY_I)
+	for i in 60:
+		if g.player.strike_ready() == "":
+			break
+		g.update(1)
+	_check(g.player.strike_ready() == "", "Both jets return and rearm")
 	# Put the final shot within one strike, then issue it through the field.
 	var enemy: Dictionary = g.find(g.rival.hq)
 	g.spawn(g.player, "scout", enemy.pos + Vector2(195, 0))
 	g.refresh(g.player, true)
-	g.player.strike_ticks = 0
 	Weapon.hit(g, enemy, enemy.hp - 50, g.player.hq)
 	await _press("rival")
 	_settle()
 	_key(KEY_SPACE)
 	_click(app.camera.to_screen(enemy.pos))
+	g.update(32)
 	await _drawn()
 	_check(g.phase == "won" and app.hud.menu == "won", "Victory after the final airstrike")
 	await _press("new")
