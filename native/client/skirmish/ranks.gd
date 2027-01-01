@@ -1,7 +1,7 @@
 extends Node3D
-## Every vehicle, squad and ore truck the player can see, of both sides. The
-## simulation moves in fixed ticks. This draws each unit between its last two
-## ticks, so motion is smooth at any frame rate and any game speed.
+## Every vehicle, squad and ore truck the player can see, of both sides. Aircraft
+## are in wing.gd. The simulation moves in fixed ticks. This draws each unit between
+## its last two ticks, so motion is smooth at any frame rate and any game speed.
 ##
 ## Vehicles have no nodes of their own. One model per kind, mark and side is copied
 ## into shared draw calls, which is what keeps three hundred of them cheap. A
@@ -12,6 +12,7 @@ extends Node3D
 ## keeps its rows and its pose, and each frame only asks whether anything about it
 ## is different. Moving, firing, being hit, mended, refitted or uncovered by the
 ## fog wakes it on that same frame.
+const Aloft = preload("sky.gd")
 const Arsenal = preload("res://client/models/arsenal.gd")
 const Bores = preload("bores.gd")
 const Camera = preload("res://client/input/camera.gd")
@@ -137,6 +138,11 @@ var doorway: Callable
 var visited := 0
 ## Units under repair, as the last frame found them.
 var mending: Array[Dictionary] = []
+## Whether the game has moved on since the last frame, by how much, and how far
+## along that step this frame is drawn. wing.gd draws by the same step.
+var ticked := false
+var span := 0.0
+var blend := 1.0
 var _game
 var _camera: Camera
 var _poses := {}
@@ -147,7 +153,6 @@ var _doomed: Array[Actor] = []
 var _frame := 0
 var _stamp := -1.0
 var _from := 0.0
-var _blend := 1.0
 # The camera as one matrix, its last setting, and the field with room for models.
 var _sight := Transform2D.IDENTITY
 var _window := Rect2()
@@ -215,12 +220,13 @@ func muzzle(actor: Actor, to: Vector3) -> Vector3:
 # `show_at` is the moment to draw, one tick behind the simulation.
 func present(events: Array, clock: float, show_at: float, dt: float) -> void:
 	_frame += 1
-	var ticked: bool = _game.time != _stamp
+	ticked = _game.time != _stamp
 	var from: float = _stamp if _stamp >= 0.0 else _game.time
 	_stamp = _game.time
 	if ticked:
 		_from = from
-	_blend = clampf((show_at - _from) / maxf(_game.time - _from, 0.0001), 0.0, 1.0)
+	span = _game.time - _from
+	blend = clampf((show_at - _from) / maxf(span, 0.0001), 0.0, 1.0)
 	var released := {}
 	for event: Dictionary in events:
 		match event.type:
@@ -261,7 +267,7 @@ func present(events: Array, clock: float, show_at: float, dt: float) -> void:
 				and (actor.plain or _quiet(actor, unit)):
 			if not panned or _window.has_point(_sight * actor.spot) != actor.veiled:
 				continue
-		_visit(actor, unit, clock, ticked, dt)
+		_visit(actor, unit, clock, dt)
 	for unit in _absent:
 		if unit.inside:
 			continue
@@ -271,14 +277,14 @@ func present(events: Array, clock: float, show_at: float, dt: float) -> void:
 			_moved_on = true
 			if released.has(unit.id):
 				_release(actor, released[unit.id], clock)
-			_visit(actor, unit, clock, ticked, dt)
+			_visit(actor, unit, clock, dt)
 	_fresh = false
 	if _moved_on:
 		_moved_on = false
 		_sort()
 	for truck: Dictionary in _game.trucks:
 		if Terrain.inside(truck.pos) and (truck.owner == "player" or _game.sees(truck.pos)):
-			_haul(truck, clock, ticked, dt)
+			_haul(truck, clock, dt)
 	for id: int in _trucks.keys():
 		if _trucks[id].named != _frame:
 			_dismiss(_trucks[id])
@@ -324,6 +330,8 @@ func _sort() -> void:
 	_roster.clear()
 	_absent.clear()
 	for unit: Dictionary in _game.units:
+		if Aloft.flies(unit):
+			continue
 		var actor: Actor = _actors.get(unit.id)
 		if actor:
 			_roster.append(actor)
@@ -337,7 +345,7 @@ func _quiet(actor: Actor, unit: Dictionary) -> bool:
 	return unit.level == actor.level and (not actor.handy or unit.order.type == actor.trade)
 
 
-func _visit(actor: Actor, unit: Dictionary, clock: float, ticked: bool, dt: float) -> void:
+func _visit(actor: Actor, unit: Dictionary, clock: float, dt: float) -> void:
 	if unit.inside:
 		_duck(actor, unit, clock)
 		return
@@ -351,7 +359,7 @@ func _visit(actor: Actor, unit: Dictionary, clock: float, ticked: bool, dt: floa
 	visited += 1
 	if unit.mending:
 		mending.append(unit)
-	_follow(actor, unit, ticked, dt)
+	_follow(actor, unit, dt)
 	_march(actor, unit, clock, dt)
 
 
@@ -457,13 +465,13 @@ func _dismiss(actor: Actor) -> void:
 
 # Motion -----------------------------------------------------------------------
 
-func _follow(actor: Actor, unit: Dictionary, ticked: bool, dt: float) -> void:
+func _follow(actor: Actor, unit: Dictionary, dt: float) -> void:
 	if ticked:
 		# A loaded game or a sudden placement must not slide across the map.
 		var leap := Terrain.distance(actor.after, unit.pos) > 90.0
 		actor.before = unit.pos if leap else actor.after
 		actor.after = unit.pos
-	actor.spot = actor.before.lerp(actor.after, _blend)
+	actor.spot = actor.before.lerp(actor.after, blend)
 	var at := Camera.ground(actor.spot)
 	var step := at.distance_to(Vector3(actor.at.x, 0, actor.at.z))
 	actor.at = at
@@ -729,7 +737,7 @@ func _bury(clock: float, dt: float) -> void:
 
 # Trucks -----------------------------------------------------------------------
 
-func _haul(truck: Dictionary, clock: float, ticked: bool, dt: float) -> void:
+func _haul(truck: Dictionary, clock: float, dt: float) -> void:
 	var actor: Actor = _trucks.get(truck.id)
 	if actor and (actor.level != truck.level or actor.own != (truck.owner == "player")):
 		_dismiss(actor)
@@ -759,7 +767,7 @@ func _haul(truck: Dictionary, clock: float, ticked: bool, dt: float) -> void:
 		return
 	visited += 1
 	var was := actor.at
-	_follow(actor, truck, ticked, dt)
+	_follow(actor, truck, dt)
 	actor.yaw = lerp_angle(actor.yaw, -truck.angle, 1.0 - exp(-24.0 * dt)) if dt > 0.0 else actor.yaw
 	var forward := Vector3(cos(actor.yaw), 0, -sin(actor.yaw))
 	var travel := clampf((actor.at - was).dot(forward), -dt * 3.0, dt * 3.0)

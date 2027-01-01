@@ -6,6 +6,7 @@ render_mode unshaded, blend_premul_alpha, depth_draw_never, cull_disabled, skip_
 //   column 0  birth, flight time, life
 //   column 1  width, height of the arc, length of the streak, all in metres
 //   column 2  kind, seed, strength
+//             a wake has no streak, and the bend of its path in its place
 //   column 3  where it starts
 //   CUSTOM    the way to where it ends
 //
@@ -23,6 +24,7 @@ const int BOLT = 2;
 const int FLARE = 3;
 const int POOL = 4;
 const int BEAM = 5;
+const int WAKE = 6;
 
 vec3 arc(vec3 from, vec3 way, float lift, float u) {
 	return from + way * u + vec3(0.0, lift * 4.0 * u * (1.0 - u), 0.0);
@@ -72,6 +74,13 @@ void vertex() {
 				wide *= 0.45 + 2.3 * sqrt(clamp(thin, 0.0, 1.0));
 				cover *= pow(clamp(1.0 - thin, 0.0, 1.0), 1.4);
 				heat = smoothstep(0.10, 0.0, old) * step(age, timing.y * 1.04);
+			} else if (kind == WAKE) {
+				// Each link carries on where the last one ended, in place and in age.
+				u = v * min(age / timing.y, 1.0);
+				float thin = clamp((age - u * timing.y) / (timing.z - timing.y), 0.0, 1.0);
+				wide *= 0.40 + 2.4 * sqrt(thin);
+				cover *= pow(1.0 - thin, 1.3) * smoothstep(0.0, 0.05, thin);
+				heat = timing.x + u * timing.y;
 			} else if (kind == FLARE) {
 				u = v;
 			}
@@ -82,6 +91,12 @@ void vertex() {
 				float old = age - u * timing.y;
 				at += vec3(0.16, 0.10, -0.04) * old;
 				at += across * sin(u * 21.0 + seed * 9.0) * 0.05 * min(old, 1.0) * sqrt(length(way));
+			} else if (kind == WAKE) {
+				float old = age - u * timing.y;
+				vec3 aside = normalize(vec3(-way.z, 0.0, way.x) + vec3(0.00001));
+				at += aside * shape.z * 4.0 * u * (1.0 - u) + vec3(0.16, 0.10, -0.04) * old * old * 0.6;
+				along += aside * shape.z * 4.0 * (1.0 - 2.0 * u);
+				across = normalize(cross(along, eye) + vec3(0.00001));
 			} else if (kind == BOLT) {
 				float beat = floor(clock * 30.0);
 				float step_ = floor(v * 16.0 + 0.5);
@@ -93,7 +108,7 @@ void vertex() {
 			}
 			at += across * side * wide;
 			// Lean toward the eye, so a flash on a hull is not cut in half by it.
-			at += eye * (kind == TRAIL ? 0.05 : 0.30);
+			at += eye * (kind == TRAIL || kind == WAKE ? 0.05 : 0.30);
 		}
 		POSITION = PROJECTION_MATRIX * VIEW_MATRIX * vec4(at, 1.0);
 	}
@@ -117,6 +132,10 @@ void fragment() {
 		solid = body * tone.a;
 		light = color * solid * (0.72 + 0.5 * (1.0 - UV.x)) * (1.0 - heat);
 		light += vec3(1.0, 0.62, 0.22) * heat * soft * 1.6;
+	} else if (kind == WAKE) {
+		float billow = texture(grain, vec2(heat * 1.3 + look.z, UV.x * 0.35 + look.z * 0.7)).r;
+		solid = smoothstep(0.0, 0.7, soft * (0.5 + billow)) * tone.a;
+		light = color * solid * (0.78 + 0.4 * (1.0 - UV.x));
 	} else if (kind == BOLT) {
 		float fade = pow(1.0 - u, 0.7);
 		float core = smoothstep(0.80, 0.94, soft);

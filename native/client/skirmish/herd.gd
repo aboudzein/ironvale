@@ -12,7 +12,8 @@ extends Node3D
 ##
 ## Vehicles pose their tracks, wheels and guns with per-instance uniforms, which
 ## a MultiMesh cannot hold. Their shader is rewritten once to read the same four
-## numbers from the instance data instead.
+## numbers from the instance data instead. A shader that asks for INSTANCE_CUSTOM
+## by itself gets them as they are.
 const FIRST := 32
 
 static var _shaders := {}
@@ -37,7 +38,7 @@ class Pen:
 class Stall:
 	var pens: Array[Pen] = []
 	var poses: Array[Transform3D] = []
-	## Travel, recoil and pace for the meshes that move.
+	## Travel, recoil and pace for the meshes that move, and a fourth of their own.
 	var motion := Color(0, 0, 0, 0)
 	var slots := PackedInt32Array()
 	var inside := false
@@ -138,7 +139,7 @@ func _fence(mesh: Mesh, shadow: bool) -> Pen:
 	var herd := MultiMesh.new()
 	herd.transform_format = MultiMesh.TRANSFORM_3D
 	var paint := mesh.surface_get_material(0) as ShaderMaterial
-	var moving := paint != null and paint.shader.code.contains("instance uniform float travel")
+	var moving := paint != null and (paint.shader.code.contains("instance uniform float travel") or paint.shader.code.contains("INSTANCE_CUSTOM"))
 	pen.moving = moving
 	herd.use_custom_data = moving
 	# The compatibility renderer multiplies by the instance colour once there is

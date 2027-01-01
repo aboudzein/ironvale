@@ -10,6 +10,7 @@ extends Node3D
 ## A building where nothing is happening falls asleep. Each frame only asks whether
 ## its health, work or owner is different. Its fans and cranes follow the clock, on
 ## every other frame unless the camera is close, and not at all out of view.
+const Aloft = preload("sky.gd")
 const Arsenal = preload("res://client/models/arsenal.gd")
 const Bores = preload("bores.gd")
 const Camera = preload("res://client/input/camera.gd")
@@ -21,10 +22,12 @@ const Intake = preload("res://client/models/intake.gd")
 const Library = preload("res://client/models/library.gd")
 const Structures = preload("res://game/catalogs/structures.gd")
 const Terrain = preload("res://game/terrain.gd")
+const Pads = preload("res://game/skirmish/jobs/pads.gd")
 const Wear = preload("res://client/world/wear/wear.gd")
+const Wing = preload("wing.gd")
 const FORTS := ["wall", "gate"]
-const GUNS := ["cannon", "gatling", "missile", "barrage", "mortar", "tesla", "bunker", "shield", "radar", "veil"]
-const DOORS := ["factory", "barracks", "depot", "yard", "refinery", "freight", "bureau"]
+const GUNS := ["cannon", "gatling", "missile", "barrage", "mortar", "tesla", "bunker", "shield", "radar", "veil", "flak", "skyguard"]
+const DOORS := ["factory", "barracks", "depot", "yard", "refinery", "freight", "bureau", "airfield"]
 ## Working chimneys of the player's original buildings, in the building's frame.
 const STACKS := {
 	"power": [Vector3(-0.269, 1.04, -0.105), Vector3(0.269, 1.04, -0.105)],
@@ -42,6 +45,10 @@ const CALM := 2.2
 const SELDOM := 8
 ## One building can turn into a ruin on each frame, or this many sections of wall.
 const RUBBLE := 4
+## A hangar opens its door this far ahead of the aircraft, in metres, for as long as
+## somebody is in front of it. Seconds it takes to open.
+const GATEWAY := 0.75
+const OPENS := 0.7
 
 
 class Actor:
@@ -61,6 +68,15 @@ class Actor:
 	var volley := 0
 	var aim := 0.0
 	var bearing := INF
+	# How high a gun against aircraft points, and is to point.
+	var lofty := false
+	var pitch := 0.0
+	var raise := INF
+	var rounds := 0
+	# An Airfield's hangar door, and the last look at who stands on its pads.
+	var hangar := false
+	var door := 0.0
+	var opened := 0.0
 	var plumes: Array = []
 	var bay: Node3D
 	var links: Array = []
@@ -218,6 +234,8 @@ func doorway(id: int) -> Vector3:
 func muzzle(actor: Actor, to: Vector3) -> Vector3:
 	var at := actor.node.position
 	var yaw := -Vector2(to.x - at.x, to.z - at.z).angle()
+	if actor.lofty:
+		return at + actor.mount + Basis(Vector3.UP, yaw) * _tip(actor)
 	if actor.turret:
 		var bores := Bores.of(actor.turret.mesh)
 		return at + actor.mount + Basis(Vector3.UP, yaw) * bores[actor.volley % bores.size()]
@@ -227,6 +245,18 @@ func muzzle(actor: Actor, to: Vector3) -> Vector3:
 		var slit := sin(actor.volley * 2.4) * 0.14
 		return at + Basis(Vector3.UP, yaw) * Vector3(0.54, 0.20 if actor.volley % 2 or actor.level == 1 else 0.40, slit)
 	return at + Vector3(0, Library.height(actor.kind, maxi(actor.level, 1)) * 0.8, 0)
+
+
+## The end of a barrel or tube that tilts on its mount, in the frame of the turret.
+## Their files say where the hinge is and how long they are.
+func _tip(actor: Actor) -> Vector3:
+	var file := _file(actor)
+	var known := file.get_script_constant_map()
+	var tilt := Basis(Vector3.BACK, actor.pitch)
+	if known.has("GAUGE"):
+		return known.PIVOT + tilt * Vector3(known.LENGTH[actor.level - 1], 0, known.GAUGE * (1.0 if actor.volley % 2 else -1.0))
+	var tubes: int = known.COUNT[actor.level - 1]
+	return known.HINGE + tilt * (file.slot(clampi(actor.record.rounds, 0, tubes - 1), tubes) + Vector3(known.LONG, 0, 0))
 
 
 func present(events: Array, clock: float, dt: float) -> void:
@@ -244,6 +274,8 @@ func present(events: Array, clock: float, dt: float) -> void:
 				gun.shot = clock
 				gun.volley += 1
 				gun.bearing = Bores.bearing(event.from, event.to)
+				if gun.lofty:
+					gun.raise = _raised_at(event)
 				gun.stale = true
 		elif event.type == "sell" and _actors.has(event.id):
 			# Sold buildings are struck and carted off in a cloud of their own dust.
@@ -295,6 +327,13 @@ func present(events: Array, clock: float, dt: float) -> void:
 	herd.finish(clock)
 	if changed or _repave:
 		_survey()
+
+
+## How high a gun has to point for what it shoots at.
+func _raised_at(event: Dictionary) -> float:
+	var target: Dictionary = _game.find(event.get("target", 0))
+	var high := Aloft.lift(target) if not target.is_empty() else Aloft.USUAL
+	return atan2(high - 0.3, maxf(0.1, Terrain.distance(event.from, event.to) / Camera.UNITS))
 
 
 ## Did the player's sight reach or leave any building of the Union?
@@ -402,7 +441,7 @@ func _same(actor: Actor, record: Dictionary) -> bool:
 		return record.open == actor.open and record.links == actor.joined and record.ready == (actor.raising != 1)
 	return record.queue.is_empty() == actor.idle and record.garrison.size() == actor.garrison \
 			and _trading(actor, record) == actor.trade and record.project == actor.project \
-			and record.finished.size() == actor.finished
+			and record.finished.size() == actor.finished and record.get("rounds", 0) == actor.rounds
 
 
 ## What the board of a Terminal says. One that decides for itself shows what its
@@ -431,6 +470,7 @@ func _note(actor: Actor, record: Dictionary, clock: float) -> void:
 	actor.trade = _trading(actor, record)
 	actor.project = record.project
 	actor.finished = record.finished.size()
+	actor.rounds = record.get("rounds", 0)
 	actor.visited = clock
 	actor.stale = false
 	actor.plain = actor.simple and record.raising == 0
@@ -444,7 +484,10 @@ func _run(actor: Actor, clock: float) -> void:
 		var age := clock - actor.shot
 		_point(actor, age, clock, clock - actor.visited)
 		pose.aim = actor.aim
+		pose.pitch = actor.pitch
 		pose.shot_age = minf(age, STILL)
+	if actor.hangar:
+		_stands(actor, clock)
 	if actor.serves:
 		pose.progress = fposmod(clock / 9.0, 1.0)
 	actor.visited = clock
@@ -504,6 +547,13 @@ func _show(record: Dictionary, live: bool, clock: float, dt: float) -> bool:
 	pose.open = record.open
 	pose.aim = actor.aim
 	pose.level = level
+	if actor.lofty:
+		pose.pitch = actor.pitch
+		if record.has("rounds"):
+			pose.rounds = record.rounds
+			pose.reload = 1.0 - clampf(record.cooldown / maxf(record.stats.get("reload", 10), 0.1), 0.0, 1.0) if record.rounds == 0 else 0.0
+	if actor.hangar:
+		_stands(actor, clock)
 	pose.alarm = clock - actor.hurt < 4.0
 	pose.busy = ""
 	pose.progress = 0.0
@@ -530,7 +580,7 @@ func _show(record: Dictionary, live: bool, clock: float, dt: float) -> bool:
 					part.visible = false
 	_exhaust(actor, live and pose.working and not pose.locked and (actor.kind != "factory" or pose.busy != ""), clock)
 	_note(actor, record, clock)
-	actor.asleep = wear.settled(actor.id, clock) and (not live or ((pose.busy == "" or actor.serves) and pose.project == "" and not record.mending and age > CALM))
+	actor.asleep = wear.settled(actor.id, clock) and (not live or ((pose.busy == "" or actor.serves) and pose.project == "" and not record.mending and age > CALM and pose.get("reload", 0.0) <= 0.0))
 	# The current drives every machine, so one without it stands still.
 	actor.sweeps = pose.working and (actor.turret != null or actor.kind == "bunker")
 	actor.moves = pose.working and not Library.rests(actor.node, pose)
@@ -564,9 +614,10 @@ func _raise(record: Dictionary, level: int) -> Actor:
 	actor.record = record
 	actor.first = _frame
 	actor.pose = {"links": []}
+	actor.opened = _clock
 	actor.simple = not actor.fort
 	for job: String in record.get("jobs", {}):
-		if job in ["produce", "garrison", "trade", "research"]:
+		if job in ["produce", "garrison", "trade", "research"] or record.has("rounds"):
 			actor.simple = false
 	if signals and signals.holds.has(actor.id):
 		_possess(actor)
@@ -586,6 +637,10 @@ func _raise(record: Dictionary, level: int) -> Actor:
 			# Models from their own file are turned as a whole already.
 			actor.node.get_node("Contact").rotation.y -= actor.node.rotation.y
 	actor.turret = actor.node.get_node_or_null("Turret")
+	actor.hangar = record.get("jobs", {}).has("pads")
+	actor.lofty = actor.turret != null and Structures.stats(record.kind, level).get("aims", []) == ["air"] and _file(actor) != null
+	if actor.lofty:
+		actor.pitch = _file(actor).get_script_constant_map().REST
 	if actor.turret:
 		actor.mount = actor.turret.position
 		actor.turret.rotation.y = Arsenal.YAW - 0.9
@@ -617,6 +672,37 @@ func _point(actor: Actor, age: float, clock: float, dt: float) -> void:
 	actor.aim = lerp_angle(actor.aim, home, 1.0 - exp(-(24.0 if age < 0.5 else 2.2) * dt))
 	if actor.turret:
 		actor.turret.rotation.y = actor.aim
+	if actor.lofty:
+		var rest: float = _file(actor).get_script_constant_map().REST
+		actor.pitch = lerpf(actor.pitch, rest if age > 3.0 or not is_finite(actor.raise) else actor.raise, 1.0 - exp(-(16.0 if age < 0.5 else 2.2) * dt))
+
+
+## Who stands on the pads of an Airfield, how far each is armed, and whether the
+## hangar has to open for one. What is only remembered has empty pads.
+func _stands(actor: Actor, clock: float) -> void:
+	var record := actor.record
+	var pads := []
+	var armed := []
+	var gate := false
+	if actor.live:
+		for id: int in record.pads:
+			var craft: Dictionary = _game.find(id) if id else {}
+			var share := 1.0
+			if craft.is_empty():
+				pads.append("")
+			elif craft.flight != "parked":
+				pads.append("away")
+				gate = gate or (craft.flight == "rolling" and Terrain.distance(craft.pos, Pads.door(record)) < GATEWAY * Camera.UNITS)
+			else:
+				share = Wing.loaded(craft)
+				pads.append("ready" if share >= 1.0 else "arming")
+			armed.append(share)
+		gate = gate or (not record.progress.is_empty() and record.progress[0] > 0.96 and not record.queue.is_empty())
+	actor.door = move_toward(actor.door, float(gate), maxf(0.0, clock - actor.opened) / OPENS)
+	actor.opened = clock
+	actor.pose.pads = pads
+	actor.pose.armed = armed
+	actor.pose.door = actor.door
 
 
 # A building with a model file of its own may add constants for its door and the

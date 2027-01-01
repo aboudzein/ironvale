@@ -2,7 +2,8 @@ extends Node3D
 ## Everything that is shot and where it lands, for both sides. Each weapon has a
 ## look of its own: thin stitches from rifles, a hose of light from the Rotary
 ## Gun, one heavy bolt and a dust ring from tank guns, smoke ribbons behind
-## rockets, a high lob from mortars, branching arcs from Tesla Coils.
+## rockets, a high lob from mortars, branching arcs from Tesla Coils, black puffs
+## that hang in the sky from Flak, and missiles that bend after what they hunt.
 ##
 ## A round is one row in a shared draw call, written once and moved by the mission
 ## clock, so a pause freezes it in flight. Smoke, sparks and fireballs come from
@@ -10,18 +11,24 @@ extends Node3D
 ##
 ## The player sees what happens in sight: a muzzle only if the gun is visible, an
 ## impact only if its target is.
+const Aloft = preload("sky.gd")
 const Camera = preload("res://client/input/camera.gd")
 const Cinder = preload("res://client/models/cinder.gd")
 const Detail = preload("res://client/terrain/detail.gd")
+const Flight = preload("res://game/skirmish/jobs/flight.gd")
 const Forge = preload("res://client/models/forge.gd")
 const Jet = preload("jet.gd")
+const Library = preload("res://client/models/library.gd")
+const Missiles = preload("res://game/skirmish/jobs/anti_air.gd")
 const Pool = preload("res://client/world/wear/pool.gd")
 const Terrain = preload("res://game/terrain.gd")
 const TRACER = preload("tracer.gdshader")
 const ROUND = preload("round.gdshader")
 const SCAR = preload("scar.gdshader")
 const RIPPLE = preload("ripple.gdshader")
-enum { STREAK, TRAIL, BOLT, FLARE, GLOW, BEAM }
+enum { STREAK, TRAIL, BOLT, FLARE, GLOW, BEAM, WAKE }
+## Seconds of a wake that one row covers.
+const LINK := 0.1
 const SEGMENTS := 22
 ## More than this many puffs in the air, and small hits make do with a flash.
 const CROWDED := 2600
@@ -30,16 +37,26 @@ const SCARS := 96
 const BURN := 16.0
 ## Seconds from release to impact, by the weapon's look, for rounds already in
 ## flight when a game is loaded. The game says how much is left.
-const FLIGHTS := {"missile": 0.32, "barrage": 0.54, "mortar": 0.83, "launcher": 0.30}
+const FLIGHTS := {"missile": 0.32, "barrage": 0.54, "mortar": 0.83, "launcher": 0.30, "bomb": 0.2}
 ## Jets cross the field this fast, in metres a second, and this far up.
 const PASS := 30.0
 const ALTITUDE := 3.1
 const BOMBS := 9
+## Flak goes off this close around its target, or this far behind it, in metres.
+const NEAR := 0.30
+const LATE := 1.05
+## Bombs are seen falling for this long, and land this long after the game has
+## counted them.
+const DROP := 0.5
+const BOMBS_ABOARD := 6
+const APART := 32.0
+const LANDS := 0.2
 
 ## Set by the field.
 var wear
 var estate
 var ranks
+var wing
 var _game
 var _lines := Pool.new()
 var _bodies := Pool.new()
@@ -50,6 +67,7 @@ var _ending: Array = []
 var _scar := -1
 var _next_scar := 0
 var _jets: Array[Dictionary] = []
+var _hunters: Array[Hunter] = []
 var _dice := RandomNumberGenerator.new()
 var _started := false
 var _crowded := CROWDED_LIGHT if Detail.light else CROWDED
@@ -127,6 +145,61 @@ func _burn(at: Vector3, birth: float, size: float, heat: float) -> void:
 	_next_scar = (_next_scar + 1) % SCARS
 
 
+## Smoke or vapour that something leaves behind it while it flies, for as long as it
+## does: a chain of rows, each bent to follow the turn. Only the last one is written
+## again on each frame.
+class Wake:
+	var row := 0
+	var from := Vector3.ZERO
+	var since := 0.0
+	var yaw := 0.0
+	var wide := 0.0
+	var tint := Color.WHITE
+	var life := 1.0
+	var seed := 0.0
+	var link := LINK
+	# Black smoke from one that is about to go.
+	var grave := false
+
+
+func wake(from: Vector3, yaw: float, clock: float, wide: float, tint: Color, life: float) -> Wake:
+	var trail := Wake.new()
+	trail.row = _lines.take(1)
+	trail.from = from
+	trail.since = clock
+	trail.yaw = yaw
+	trail.wide = wide
+	trail.tint = tint
+	trail.life = life
+	trail.seed = _dice.randf()
+	return trail
+
+
+## It is at `to` now, heading for `yaw`. `straight` for something that only spins.
+func stretch(trail: Wake, to: Vector3, yaw: float, clock: float, straight := false) -> void:
+	var age := clock - trail.since
+	if age <= 0.0:
+		return
+	var way := to - trail.from
+	var bow := 0.0 if straight else clampf(angle_difference(trail.yaw, yaw), -1.0, 1.0) * way.length() * 0.125
+	_lines.write(trail.row, Vector3(trail.since, age, age + trail.life), Vector3(trail.wide, 0.0, bow), Vector3(WAKE, trail.seed, 1.0),
+		trail.from, trail.tint, Color(way.x, way.y, way.z, 0.0))
+	if age >= trail.link:
+		_ending.append([clock + trail.life, _lines, trail.row])
+		trail.row = _lines.take(1)
+		trail.from = to
+		trail.since = clock
+		trail.yaw = yaw
+
+
+## Nothing more comes after this. What hangs in the air fades by itself.
+func cut(trail: Wake, clock: float) -> void:
+	if is_finite(clock):
+		_ending.append([clock + trail.life, _lines, trail.row])
+	else:
+		_lines.give(trail.row, 1)
+
+
 func _spread(amount: float) -> Vector3:
 	return Vector3(_dice.randf_range(-1, 1), _dice.randf_range(-0.4, 0.6), _dice.randf_range(-1, 1)) * amount
 
@@ -143,6 +216,7 @@ func present(events: Array, clock: float) -> void:
 			"shield": _shield(event, clock)
 			"strike": _strike(event, clock)
 	_incoming.clear()
+	_hunt(clock)
 	for paint in _paints:
 		paint.set_shader_parameter("clock", clock)
 	for i in range(_ending.size() - 1, -1, -1):
@@ -172,7 +246,8 @@ func _shoot(event: Dictionary, clock: float, fresh := true) -> void:
 	if not near and not far:
 		return
 	_incoming[event.to] = event.from
-	var goal := Camera.ground(event.to)
+	var target: Dictionary = _game.find(event.get("target", 0))
+	var goal := _aimed(target, event.to)
 	var from := Camera.ground(event.from, 0.3)
 	var gun = estate.shooter(event.id)
 	if gun == null:
@@ -183,23 +258,38 @@ func _shoot(event: Dictionary, clock: float, fresh := true) -> void:
 			from = ranks.muzzle(gun, goal)
 	elif near:
 		from = estate.muzzle(gun, goal)
-	var target: Dictionary = _game.find(event.get("target", 0))
+	if gun == null:
+		gun = wing.find(event.id)
+		if gun:
+			from = wing.muzzle(gun, goal)
 	var to := _strike_point(target, from, goal)
 	var kind: String = event.kind
 	var shooter: String = gun.kind if gun else event.get("structure_kind", "")
-	if kind == "tank" and shooter in ["scout", "siege"]:
+	if (kind == "tank" and shooter in ["scout", "siege"]) or shooter == "gunship":
 		kind = shooter
 	match kind:
 		"rifle": _rifle(gun, goal, from, to, clock, near, far, target)
 		"gatling": _hose(from, to, clock, near, far, target, 1.0)
 		"scout": _hose(from, to, clock, near, far, target, 1.15)
 		"launcher": _rocket_shot(from, to, clock, 0.30, 0.05, 0.10, near, far, target, 0.62, fresh)
+		"gunship": _rocket_shot(from, to, clock, clampf(from.distance_to(to) / 11.0, 0.16, 0.34), 0.0, 0.10, near, far, target, 0.66, fresh)
+		"bomb": _bomb(event, gun, from, clock, far)
+		"flak": _flak(event, from, clock, near, far, target)
+		"skyguard": _rail(from, goal, clock, near)
 		"missile": _rocket_shot(from, to, clock, event.flight, 0.55, 0.15, near, far, target, 0.95, fresh)
 		"barrage": _salvo(from, to, event.flight, clock, near, far, target, fresh)
 		"mortar": _lob(from, to, event.flight, clock, near, far, fresh)
 		"tesla": _arc(event, gun, from, to, clock, near, far)
 		"siege": _shell(from, to, clock, near, far, target, 1.7)
 		_: _shell(from, to, clock, near, far, target, 1.0)
+
+
+## Where a target is drawn, which is far above its place on the map for an aircraft.
+func _aimed(target: Dictionary, to: Vector2) -> Vector3:
+	if target.has("height"):
+		var craft = wing.find(target.id)
+		return craft.at if craft else Aloft.place(target)
+	return Camera.ground(to)
 
 
 ## Rounds land on the side of a target that faces the gun, and low or high by
@@ -214,13 +304,15 @@ func _strike_point(target: Dictionary, from: Vector3, goal: Vector3) -> Vector3:
 		if target.kind in ["wall", "gate"]:
 			return goal + back * 0.10 + aside + Vector3.UP * _dice.randf_range(0.10, 0.26)
 		return goal + back * reach * 0.72 + aside + Vector3.UP * _dice.randf_range(0.16, 0.42)
+	if target.has("height"):
+		return goal + back * 0.08 + _spread(0.08)
 	if target.kind in ranks.SQUADS:
 		return goal + _spread(0.20) * Vector3(1, 0, 1) + Vector3.UP * _dice.randf_range(0.03, 0.12)
 	return goal + back * 0.20 + _spread(0.07) + Vector3.UP * 0.20
 
 
 static func _hard(target: Dictionary) -> bool:
-	return target.has("ready") or target.get("home", 0) != 0 or target.get("armor", "") in ["light", "heavy"] \
+	return target.has("ready") or target.has("rig") or target.get("armor", "") in ["light", "heavy", "air"] \
 		or target.get("kind", "") in ["tank", "scout", "siege", "vanguard"]
 
 
@@ -291,6 +383,9 @@ func _shell(from: Vector3, to: Vector3, clock: float, near: bool, far: bool, tar
 
 ## An explosion in proportion to the round. `size` is roughly its radius in metres.
 func _blast(at: Vector3, when: float, size: float, target: Dictionary, dirt := true) -> void:
+	if target.get("height", 0.0) > 0.0:
+		burst_air(at, when, size * 0.8)
+		return
 	var air = wear.air
 	var seed := _dice.randf() * 60.0
 	_line(GLOW, Vector3(at.x, 0.02, at.z), at, when, 0.1, 0.24, size * 2.3, Color("ff9a45"), 0.0, 0.0, 0.75)
@@ -305,6 +400,14 @@ func _blast(at: Vector3, when: float, size: float, target: Dictionary, dirt := t
 	elif dirt and target.is_empty() or at.y < 0.13 or size > 0.6:
 		air.burst("puff", Vector3(at.x, 0.05, at.z), when + 0.02, size * 2.6, seed + 4.0, Color("8d7a58a0"))
 		_burn(at, when, size * 1.25, 1.0 if size > 0.5 else 0.5)
+
+
+## An explosion with no ground under it.
+func burst_air(at: Vector3, when: float, size: float) -> void:
+	var seed := _dice.randf() * 60.0
+	wear.air.burst("flash", at, when, size * 1.5, seed)
+	wear.air.burst("sparks", at, when, size * 1.1, seed + 1.0)
+	wear.air.burst("ball", at, when, size * 0.85, seed + 2.0, Color.TRANSPARENT, 0.7)
 
 
 # Rockets and mortars ----------------------------------------------------------
@@ -328,6 +431,156 @@ func _salvo(from: Vector3, to: Vector3, flight: float, clock: float, near: bool,
 	# Hold those back so the rack ripples.
 	var hold := clampf(flight - 0.32, 0.0, maxf(0.0, flight - 0.15))
 	_rocket_shot(from + _spread(0.10), to + _spread(0.16) * Vector3(1, 0.3, 1), clock + hold, flight - hold, 0.75, 0.13, near, far, target, 0.72, fresh)
+
+
+## The bombs of a pass, as they leave the jet. The game counts a bomb when the jet is
+## above its target and lets it land a moment later. A pass is flown as it began, so
+## where each of them goes is known before that, and they can fall for long enough to
+## be seen, along the way the jet was going.
+func release(craft, run: Dictionary, clock: float) -> void:
+	var axis: Vector2 = ((run.to - run.from) * Terrain.GROUND).normalized()
+	var along: float = ((craft.spot - run.to) * Terrain.GROUND).dot(axis)
+	while craft.let < BOMBS_ABOARD:
+		var goes: float = craft.let * APART - Flight.RELEASE
+		if along < goes + craft.speed * Camera.UNITS * (LANDS - DROP):
+			return
+		if craft.let >= run.dropped:
+			var goal := (run.to + axis * goes / Terrain.GROUND).clamp(Vector2.ZERO, Terrain.WORLD) as Vector2
+			_drop(wing.point(craft, "arms", craft.let), goal, clock, DROP)
+		craft.let += 1
+
+
+func _drop(from: Vector3, goal: Vector2, clock: float, flight: float) -> void:
+	var to := Camera.ground(goal)
+	_body(from, to, clock, flight, 0.060, 0.15, maxf(from.y, 1.0) * 0.25)
+
+
+## What it hits stands on the ground or is a roof.
+func _bomb(event: Dictionary, craft, from: Vector3, clock: float, far: bool) -> void:
+	if craft == null or craft.let == 0:
+		# Nobody saw it leave the jet.
+		_drop(from, event.to, clock, event.flight)
+	if not far:
+		return
+	var to := Camera.ground(event.to)
+	var roof := {}
+	for building in estate.actors():
+		if Terrain.distance(building.record.pos, event.to) < building.record.radius * 0.85:
+			roof = building.record
+			if not building.fort:
+				to.y = Library.height(building.kind, maxi(building.level, 1)) * 0.55
+	var when: float = clock + event.flight
+	_blast(to + Vector3(0, 0.05, 0), when, 0.88, roof)
+	if roof.is_empty():
+		wear.air.throw(to, when, 6, 0.75, Color("57493a"), _dice.randf() * 90.0, 0.055, 4.0)
+
+
+# Against aircraft -------------------------------------------------------------
+
+## A missile on its way, and the smoke behind it.
+class Hunter:
+	var shot: Dictionary
+	var from := Vector3.ZERO
+	var over := Vector3.ZERO
+	var at := Vector3.ZERO
+	var goal := Vector3.ZERO
+	var since := 0.0
+	var body := 0
+	var trail: Wake
+
+
+## Two thin tracers up, and a dark puff that stays where it went off. Jets are often
+## gone by then: those go off behind them.
+func _flak(event: Dictionary, from: Vector3, clock: float, near: bool, far: bool, target: Dictionary) -> void:
+	var craft = wing.find(event.get("target", 0))
+	var to := Camera.ground(event.to, Aloft.lift({"kind": target.get("kind", ""), "height": event.get("height", 1.0)}))
+	var flight := clampf(from.distance_to(to) / 30.0, 0.05, 0.22)
+	if craft:
+		var ahead := Basis(Vector3.UP, craft.yaw).x
+		to = craft.at + ahead * (-LATE if event.get("wide", false) else craft.speed * flight)
+	for i in 2:
+		var spot := to + _spread(NEAR) + Vector3(0, _dice.randf_range(-0.12, 0.12), 0)
+		var when := clock + i * 0.05
+		if near:
+			_flash(from, spot, when, 0.24, 0.075, Color("ffb347"), 0.07)
+			_line(STREAK, from, spot, when, flight, flight + 0.02, 0.010, Color("ffd08a"), 0.0, 0.5)
+		if far:
+			wear.air.burst("flash", spot, when + flight, 0.34, _dice.randf() * 60.0)
+			wear.air.burst("flak", spot, when + flight, _dice.randf_range(0.8, 1.15), _dice.randf() * 60.0)
+	if near:
+		_line(GLOW, Vector3(from.x, 0.02, from.z), from, clock, 0.1, 0.12, 0.6, Color("ffa04a"))
+
+
+func _rail(from: Vector3, goal: Vector3, clock: float, near: bool) -> void:
+	if not near:
+		return
+	var up := Vector3(goal.x - from.x, 0, goal.z - from.z).normalized() * 0.5 + Vector3.UP
+	_flash(from, from + up, clock, 0.24, 0.09, Color("ffb050"), 0.10)
+	wear.air.burst("puff", from - up * 0.3, clock, 1.0, _dice.randf() * 50.0, Color("d8d3cb90"), 0.7)
+	_line(GLOW, Vector3(from.x, 0.02, from.z), from, clock, 0.1, 0.18, 0.9, Color("ffa04a"))
+
+
+## Every missile the game has on its way, in the game's order. New ones are at the end
+## of its list, and one that is missing has hit or lost its prey.
+func _hunt(clock: float) -> void:
+	var next := 0
+	for shot: Dictionary in _game.shots:
+		if not shot.has("homing"):
+			continue
+		while next < _hunters.size() and not is_same(_hunters[next].shot, shot):
+			_expire(_hunters[next], clock)
+			_hunters.remove_at(next)
+		if next == _hunters.size():
+			if not (_game.sees(shot.from) or _game.sees(shot.to)):
+				continue
+			_hunters.append(_hunter(shot, clock))
+		_steer(_hunters[next], clock)
+		next += 1
+	while next < _hunters.size():
+		_expire(_hunters.pop_back(), clock)
+
+
+func _hunter(shot: Dictionary, clock: float) -> Hunter:
+	var hunter := Hunter.new()
+	var gun = estate.find(shot.id)
+	hunter.shot = shot
+	hunter.goal = _aimed(_game.find(shot.homing), shot.to)
+	hunter.from = estate.muzzle(gun, hunter.goal) if gun else Camera.ground(shot.from, 0.5)
+	hunter.at = hunter.from
+	hunter.over = hunter.from + Vector3(0, 1.3, 0) + (hunter.goal - hunter.from) * Vector3(0.22, 0.0, 0.22)
+	# One that was saved on its way has come some of it already.
+	hunter.since = clock - Terrain.distance(shot.from, shot.pos) / Missiles.SPEED
+	hunter.body = _bodies.take(1)
+	hunter.trail = wake(hunter.from, 0.0, clock, 0.030, Color("dfe0deb8"), 1.15)
+	# It bends upwards too, which takes shorter links.
+	hunter.trail.link = LINK * 0.4
+	return hunter
+
+
+## It climbs off its rail and bends after its prey, wherever that goes meanwhile.
+func _steer(hunter: Hunter, clock: float) -> void:
+	var prey = wing.find(hunter.shot.homing)
+	if prey:
+		hunter.goal = prey.at
+	var gone: float = clock - hunter.since
+	var u: float = clampf(gone / maxf(gone + hunter.shot.flight, 0.001), 0.0, 1.0)
+	hunter.at = hunter.from.lerp(hunter.over, u).lerp(hunter.over.lerp(hunter.goal, u), u)
+	var way := (hunter.over.lerp(hunter.goal, u) - hunter.from.lerp(hunter.over, u)).normalized() * 0.2
+	# A row of its own, held halfway along a short path that is laid anew each frame.
+	_bodies.write(hunter.body, Vector3(clock - 0.5, 1.0, 1.0), Vector3(0.045, 0.0, 0.17), Vector3.ZERO, hunter.at - way * 0.5, Color.WHITE,
+		Color(way.x, way.y, way.z, 0.0))
+	stretch(hunter.trail, hunter.at - way * 0.4, 0.0, clock, true)
+
+
+## It has hit, or what it was after has landed or fallen and it goes off by itself.
+func _expire(hunter: Hunter, clock: float) -> void:
+	var hit: bool = hunter.at.distance_to(hunter.goal) < 1.0
+	var at := hunter.goal if hit else hunter.at
+	if _game.sees(Vector2(at.x, at.z * Terrain.ASPECT) * Camera.UNITS):
+		burst_air(at, clock, 0.55 if hit else 0.3)
+	stretch(hunter.trail, at, 0.0, clock, true)
+	cut(hunter.trail, clock)
+	_bodies.give(hunter.body, 1)
 
 
 func _lob(from: Vector3, to: Vector3, flight: float, clock: float, near: bool, far: bool, fresh: bool) -> void:
@@ -393,6 +646,9 @@ func _shield(event: Dictionary, clock: float) -> void:
 ## Two jets cross along the line from the caller's headquarters and the bombs
 ## walk through the circle behind them.
 func _strike(event: Dictionary, clock: float) -> void:
+	if event.has("ids"):
+		# These two really fly there. wing.gd has them, and each bomb is a shot.
+		return
 	if not _game.sees(event.pos):
 		return
 	var at := Camera.ground(event.pos)
