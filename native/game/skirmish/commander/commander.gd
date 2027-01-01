@@ -46,6 +46,8 @@ func restore(data: Dictionary) -> bool:
 		return false
 	if plan.has("opening") and (not plan.opening is int or plan.opening < 1 or plan.opening > plan.sites.size()):
 		return false
+	if plan.has("protection") and (not plan.protection is Vector2 or not Terrain.inside(plan.protection)):
+		return false
 	if plan.has("threat") and (not plan.threat is Vector2 or not Terrain.inside(plan.threat)):
 		return false
 	if not plan.get("regrouped", false) is bool or not data.get("hook", false) is bool \

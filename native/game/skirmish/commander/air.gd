@@ -1,6 +1,7 @@
 extends RefCounted
 ## Buy a runway only after the factory has put its first tank on the road.
 ## Contact reports give us identities, never the contents of an enemy pad.
+const Defense = preload("air_defense.gd")
 const Base = preload("base.gd")
 const Pads = preload("../jobs/pads.gd")
 const Units = preload("res://game/catalogs/units.gd")
@@ -17,7 +18,7 @@ static func valid(a: Variant) -> bool:
 	for key in ["ready", "jet", "seen", "first_pass", "drones_lost", "replace_after"]:
 		if not a.get(key, 0) is int:
 			return false
-	return not a.has("jet") or a.has("first_pass")
+	return (not a.has("jet") or a.has("first_pass")) and Defense.valid(a)
 
 
 static func plan(s, state: Dictionary, contacts: Array, fly := true, cover := true) -> void:
@@ -64,6 +65,8 @@ static func plan(s, state: Dictionary, contacts: Array, fly := true, cover := tr
 	if fly and not a.get("field") and a.get("tank") and (state.style == "air" or opportunity):
 		a.field = true
 		changed = true
+	if cover and Defense.observe(s, state, contacts):
+		changed = true
 	if changed:
 		Base.modernize(state, state.offensive)
 	if not a.has("ready") and s.buildings.any(func(b): return b.kind == "airfield" and b.ready):
@@ -88,7 +91,8 @@ static func train(s, fields: Array, counts: Dictionary, state: Dictionary) -> in
 		var spec := Units.spec(kind)
 		if s.crew_used + spec.crew > s.crew_total or s.alloy < spec.alloy:
 			continue
-		if state.danger or counts.get("jet", 0) >= 2 or air.get("losses"):
+		var support: bool = kind == "gunship" and not s.lost.get("gunship") and counts.get("siege", 0) >= 2
+		if state.danger or (not support and (counts.get("jet", 0) >= 2 or air.get("losses"))):
 			if s.credits < spec.price + 1000:
 				continue
 		if s.credits < spec.price + 250:

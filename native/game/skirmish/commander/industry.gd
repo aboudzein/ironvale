@@ -90,6 +90,8 @@ static func _build(s, state: Dictionary, by_kind: Dictionary, occupied: Dictiona
 	# barracks if we have one, otherwise a radar battery on a small lot.
 	var air: Dictionary = state.get("air", {})
 	if air.get("flak"):
+		if Air.Defense.move_flak(s, state):
+			return
 		var defense := ["flak", "skyguard"]
 		if not plans.any(func(site): return site.kind == "flak"):
 			defense.append("radar")

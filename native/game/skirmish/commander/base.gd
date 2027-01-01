@@ -100,6 +100,8 @@ static func _score(plan: Dictionary, kind: String, p: Vector2) -> float:
 	var d := delta.length()
 	var forward := delta.dot(plan.front)
 	var spec := Buildings.spec(kind)
+	if kind == "skyguard" and plan.has("protection"):
+		return Terrain.distance(plan.protection, p) + d * 0.1
 	if kind == "airfield":
 		# The apron faces the battle. A runway belongs behind the HQ,
 		# outside a forward battery's range even on a short approach.
@@ -274,6 +276,13 @@ static func modernize(state: Dictionary, offensive: bool) -> void:
 			if air.get("field" if kind == "airfield" else kind):
 				kinds.erase("cannon" if "cannon" in kinds else "gatling")
 				kinds.append(kind)
+	if air.get("reinforce") and not small:
+		plan.protection = air.protection
+		for retired in ["cannon", "gatling", "bunker", "lab", "veil"]:
+			if retired in kinds:
+				kinds.erase(retired)
+				kinds.append("skyguard")
+				break
 	state.offensive = offensive
 	# This also upgrades 0.11 plans. Keep built sites and their original
 	# footprints wherever possible, including the old player's Tesla.
