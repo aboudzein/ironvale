@@ -445,6 +445,7 @@ func _scenes() -> Dictionary:
 				g.breach(g.of(kind), "siphon", 0.5),
 		"no attack in sight": func(g, _view): g.player.intercept = {},
 		"an attack without a time": func(g, _view): g.player.intercept = {"size": 1, "target": 0, "pos": Vector2.ZERO, "in": -1},
+		"an attack on its way": func(g, _view): g.player.intercept = {"size": 14, "target": g.of("bureau").id, "pos": g.of("bureau").pos, "in": 0},
 		"a trace in both directions": func(g, _view):
 			g.player.hackers[0].merge({"op": "", "target": 0, "state": "cut", "rest": 3600}, true)
 			g.events.append_array([

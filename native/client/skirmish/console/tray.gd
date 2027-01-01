@@ -186,9 +186,11 @@ static func _attack(c, r: Rect2, attack: Dictionary) -> void:
 	var target: Dictionary = c.game.find(attack.target)
 	var size: int = attack.size
 	Hacks.glyph(h, "takeover", Vector2(r.position.x+17, r.get_center().y), h.RED, 1.15)
-	Sidebar.caption(h, "NEXT ATTACK", r.position.x+34, r.position.y+9, h.RED, -1, Sidebar.LEFT, 11)
-	var time := Rulebook.seconds(attack["in"]) if attack["in"] >= 0 else "NO TIME YET"
-	var w := Sidebar.figure(h, time, r.end.x-9, r.get_center().y-0.5, 21 if attack["in"] >= 0 else 13, h.WHITE)
+	# At zero the column has left, and its size counts who is still marching.
+	var left: float = attack["in"]
+	Sidebar.caption(h, "NEXT ATTACK" if left else "ATTACK", r.position.x+34, r.position.y+9, h.RED, -1, Sidebar.LEFT, 11)
+	var time := Rulebook.seconds(left) if left > 0 else ("NO TIME YET" if left else "ON ITS WAY")
+	var w := Sidebar.figure(h, time, r.end.x-9, r.get_center().y-0.5, 21 if left > 0 else 13, h.WHITE)
 	var goal := Rulebook.name(target.kind) if target.has("kind") else "your base"
 	var text := "%d unit%s to %s" % [size, "" if size == 1 else "s", goal]
 	h.label(Sidebar.cut(text, r.size.x-50-w, 14, h.BODY), r.position.x+34, r.position.y+23, 14, h.WHITE, -1, Sidebar.LEFT, h.BODY)
