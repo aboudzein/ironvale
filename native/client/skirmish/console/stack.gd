@@ -3,6 +3,10 @@ extends Control
 ## that keeps its picture. It is drawn again when what it shows has changed, when
 ## the pointer enters or leaves one of its buttons, or when its turn comes.
 ##
+## Most parts are kept as pictures, so that the graphics card has one rectangle to
+## show instead of hundreds. What follows the camera or the pointer, and the fog,
+## goes straight to the screen. See picture.gd.
+##
 ## Turns are counted in frames, not in seconds, so a slow machine is not asked
 ## for more, and they are spread out so that no frame has to do everything.
 ##
@@ -16,7 +20,7 @@ extends Control
 ##   tabs, cards, dock, strip, panel          the same way, each at its own pace
 ##   clocks   sweeps over the cards           every 3rd while something is built
 ##   bench    trucks, lines, units to train   every 4th while something moves
-##   muster   quick buttons                   every 6th
+##   muster   quick buttons                   looked at every 6th, drawn if changed
 ##   panel    the selection                   every 3rd if changed, a group every 6th
 ##   goal     the rival HQ on the ground      with the camera
 ##   below    what runs under the text        every 4th while a trace or a break-in
