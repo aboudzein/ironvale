@@ -16,9 +16,9 @@ var game
 var camera
 var side
 var view := {
-	"army": [], "sites": [], "marquee": Rect2(), "hover": 0,
+	"selected": [], "army": [], "sites": [], "marquee": Rect2(), "hover": 0,
 	"pointer": Rules.IDLE, "placing": "", "valid": false, "site_issue": "",
-	"from": Rules.IDLE, "wall": [], "wall_cost": 0, "angle": 0.0, "hint": "",
+	"from": Rules.IDLE, "wall": [], "wall_cost": 0, "angle": 0.0, "hint": "", "intent": "", "issue": "",
 	"aim": "", "targeting": false, "planning": false, "rallying": false,
 }
 var _groups := {}
@@ -49,6 +49,8 @@ func disarm() -> void:
 	view.rallying = false
 	view.valid = false
 	view.hint = ""
+	view.intent = ""
+	view.issue = ""
 	view.site_issue = ""
 	view.angle = 0.0
 	end_wall()
@@ -102,6 +104,9 @@ func _selection(army: bool, ids: Array, append := false, toggle := false) -> voi
 		result = ids.duplicate()
 	cancel()
 	result.sort()
+	# The field draws one list. The sidebar distinguishes troops from sites.
+	# Share the array so a loss is reflected in both on this very frame.
+	view.selected = result
 	if army:
 		view.army = result
 	else:
@@ -367,6 +372,8 @@ func track(pos: Vector2) -> void:
 	view.pointer = pos
 	view.hover = 0
 	view.hint = ""
+	view.intent = ""
+	view.issue = ""
 	view.angle = 0.0
 	view.valid = false
 	view.site_issue = ""
@@ -379,11 +386,16 @@ func track(pos: Vector2) -> void:
 			if view.placing == "gate":
 				_gate(pos)
 			view.site_issue = side.problem(view.placing, view.pointer, view.angle)
+		view.issue = view.site_issue
 		view.valid = view.site_issue == ""
 	else:
 		var b := _hit(pos)
 		view.hover = b.get("id", 0)
-		view.hint = LABEL.get(_context(b), "")
+		var kind := _context(b)
+		if aiming():
+			view.hint = LABEL.get(kind, "")
+		else:
+			view.intent = kind
 		view.valid = Terrain.inside(pos) and (not view.targeting or game.sees(pos))
 
 
