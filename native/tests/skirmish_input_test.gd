@@ -1,6 +1,7 @@
 extends SceneTree
 ## Feed the same events as the app, including presses whose intermediate
 ## motion was coalesced before Godot received the release.
+const Buildings = preload("res://game/catalogs/structures.gd")
 const Game = preload("res://game/skirmish/skirmish.gd")
 const Terrain = preload("res://game/terrain.gd")
 const Camera = preload("res://client/input/camera.gd")
@@ -20,9 +21,10 @@ class Console:
 	var menu := ""
 	var pointer := Vector2.ZERO
 	var edge := 0.0
+	var card := "block"
 
 	func hit(point: Vector2) -> String:
-		return "" if point.x < edge else ("minimap" if point.y < 180 else "block")
+		return "" if point.x < edge else ("minimap" if point.y < 180 else card)
 
 	func shortcut(index: int) -> String:
 		return "build/" + ["power", "barracks", "yard", "district", "cannon", "radar", "mortar", "gate", "wall"][index]
@@ -85,6 +87,7 @@ func _initialize() -> void:
 	for size in [Vector2(1280, 900), Vector2(1600, 900), Vector2(1920, 1080)]:
 		for turns in [0, 1, -2]:
 			_play(size, turns)
+	_cards()
 	print("Skirmish input: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
 
@@ -171,3 +174,49 @@ func _play(size: Vector2, turns: int) -> void:
 	_press(KEY_8)
 	_click(camera.to_screen(h + Vector2(255, 0)))
 	_check(s.forts.size() == 9 and s.forts.back().kind == "gate", "Gate follows wall after a camera turn")
+
+
+func _cards() -> void:
+	# Supply only the region key. Actual cost, prerequisites, footprint,
+	# crew assignment and completion are all decided by the simulation.
+	game = Game.new()
+	camera = Camera.new()
+	hud.edge = camera.field_rect().end.x
+	orders = Commands.new(game, camera)
+	var side := game.player
+	side.credits = 20000
+	var kinds := Buildings.ids()
+	kinds.erase("hq")
+	_check(kinds.size() == 18, "Exercise every construction card")
+	while kinds:
+		var index := kinds.find_custom(func(k): return side.missing(k).is_empty())
+		if index < 0:
+			_check(false, "Missing prerequisites for " + str(kinds))
+			break
+		var kind: String = kinds.pop_at(index)
+		var at := _open_ground(kind)
+		if at == Vector2.INF:
+			_check(false, "No site for " + kind)
+			break
+		camera.center = at
+		camera.orbit(1)
+		camera.advance(1, camera.size, Vector2.ZERO)
+		hud.card = "build/" + kind
+		_click(Vector2(hud.edge + 100, 400))
+		_check(orders.view.placing == kind, "Choose " + kind)
+		var before := side.credits
+		_click(camera.to_screen(at))
+		var site: Dictionary = side.buildings.back()
+		_check(site.kind == kind and not site.ready and site.pos.is_equal_approx(at)
+				and side.credits == before - Buildings.price(kind), "Place " + kind + " in two clicks")
+		game.update(Buildings.seconds(kind) + Game.TICK)
+		_check(site.ready, "Finish " + kind)
+
+
+func _open_ground(kind: String) -> Vector2:
+	for ring in range(2, 9):
+		for i in 32:
+			var pos := Terrain.START[0] + Vector2.from_angle(i * TAU / 32) * ring * 120 / Terrain.GROUND
+			if game.player.problem(kind, pos) == "":
+				return pos
+	return Vector2.INF
