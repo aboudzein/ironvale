@@ -2,7 +2,9 @@ extends RefCounted
 ## Signs that say what a weapon is for, painted large enough to read from above.
 ## An aircraft inside a gun sight stands on everything that shoots at aircraft, and
 ## on nothing else. A tank in profile stands on guns that only reach the ground, and a
-## ship on those that hit nothing but ships. An anchor marks the harbor.
+## ship on those that hit nothing but ships. A falling missile in the same gun sight stands
+## on what meets missiles and bombs. An anchor marks the harbor and a satellite the
+## station that looks down from the sky.
 ##
 ## Every sign lies in the plane of `on`, whose Y looks out of the paint and whose -Z
 ## is up. `kit` is the model being built, a building or a vehicle.
@@ -50,19 +52,21 @@ const SHIP: Array[Array] = [
 
 
 static func aircraft(kit, on: Transform3D, r: float) -> void:
-	_disc(kit, on, r * 1.02, INK, 1)
-	for i in SIDES:
-		var a := Vector2.from_angle(i * TAU / SIDES)
-		var b := Vector2.from_angle((i + 1) * TAU / SIDES)
-		_shape(kit, on, r, [a, b, b * 0.84, a * 0.84], CHALK, 2)
-	# Four marks of the sight reach in from the ring. They stop short of the jet.
-	for i in 4:
-		var way := Vector2.from_angle((i + 0.5) * PI * 0.5)
-		var side := way.orthogonal() * 0.055
-		_shape(kit, on, r, [way * 0.86 + side, way * 0.86 - side, way * 0.64 - side, way * 0.64 + side], CHALK, 2)
+	_sight(kit, on, r)
 	for piece in JET:
 		for s: float in [-1.0, 1.0]:
 			_shape(kit, on, r * 0.98, piece.map(func(p: Vector2) -> Vector2: return Vector2(p.x * s, p.y + 0.02)), CHALK, 3 if piece != JET[0] else 4)
+
+
+## A missile on its way down inside the same gun sight, for what meets missiles and bombs.
+static func missile(kit, on: Transform3D, r: float) -> void:
+	_sight(kit, on, r)
+	var fall := on * Transform3D(Basis(Vector3.UP, PI - 0.62), Vector3.ZERO)
+	_shape(kit, fall, r, [Vector2(-0.13, -0.34), Vector2(0.13, -0.34), Vector2(0.13, 0.26), Vector2(0.075, 0.46), Vector2(0.0, 0.62), Vector2(-0.075, 0.46), Vector2(-0.13, 0.26)], CHALK, 3)
+	for s: float in [-1.0, 1.0]:
+		_shape(kit, fall, r, [Vector2(s * 0.11, -0.10), Vector2(s * 0.33, -0.34), Vector2(s * 0.33, -0.50), Vector2(s * 0.11, -0.36)], CHALK, 3)
+		# Its trail, in two streaks.
+		_shape(kit, fall, r, [Vector2(s * 0.045, -0.42), Vector2(s * 0.125, -0.42), Vector2(s * 0.105, -0.70), Vector2(s * 0.065, -0.70)], CHALK, 3)
 
 
 static func tank(kit, on: Transform3D, r: float) -> void:
@@ -131,6 +135,26 @@ static func ward(kit, on: Transform3D, r: float) -> void:
 	_shape(kit, on, r, [Vector2(-0.56, 0.02), Vector2(0.56, 0.02), Vector2(0.0, 0.42)], CHALK, 3)
 
 
+## A satellite with its wings spread, sending down. Its plate belongs to the model.
+static func satellite(kit, on: Transform3D, r: float) -> void:
+	# It leans, so that it seems to pass overhead.
+	var lean := on * Transform3D(Basis(Vector3.UP, 0.34), Vector3(0.02 * r, 0, -0.30 * r))
+	_shape(kit, lean, r, [Vector2(-0.20, -0.30), Vector2(0.20, -0.30), Vector2(0.20, 0.30), Vector2(-0.20, 0.30)], CHALK, 2)
+	for s: float in [-1.0, 1.0]:
+		_shape(kit, lean, r, [Vector2(s * 0.16, -0.05), Vector2(s * 0.34, -0.05), Vector2(s * 0.34, 0.05), Vector2(s * 0.16, 0.05)], CHALK, 2)
+		for i in 2:
+			var x := s * (0.31 + i * 0.32)
+			_shape(kit, lean, r, [Vector2(x, -0.24), Vector2(x + s * 0.27, -0.24), Vector2(x + s * 0.27, 0.24), Vector2(x, 0.24)], CHALK, 3)
+	# Waves below it, each wider than the last.
+	for k in 2:
+		var far := 0.52 + k * 0.28
+		for i in 6:
+			var a := Vector2.from_angle(PI * 1.5 + (i - 3) * 0.26)
+			var b := Vector2.from_angle(PI * 1.5 + (i - 2) * 0.26)
+			var foot := Vector2(0.0, 0.14)
+			_shape(kit, on, r, [foot + a * far, foot + b * far, foot + b * (far + 0.13), foot + a * (far + 0.13)], CHALK, 2)
+
+
 ## A plate that leans toward whoever looks at the base, on a low plinth. `foot` is the
 ## middle of its lower edge, and the sign goes where the returned transform says.
 static func board(kit, foot: Vector3, wide: float, high: float, frame: Color, turn := Basis.IDENTITY, lean := 0.76) -> Transform3D:
@@ -143,6 +167,19 @@ static func board(kit, foot: Vector3, wide: float, high: float, frame: Color, tu
 		var top := foot + slope * Vector3(s * wide * 0.34, -0.012, -high * 0.86)
 		kit.bar(Vector3(top.x, 0.0, top.z) + turn * Vector3(0, foot.y, -0.01), top, 0.024, INK)
 	return Transform3D(slope, middle + slope.y * 0.017)
+
+
+static func _sight(kit, on: Transform3D, r: float) -> void:
+	_disc(kit, on, r * 1.02, INK, 1)
+	for i in SIDES:
+		var a := Vector2.from_angle(i * TAU / SIDES)
+		var b := Vector2.from_angle((i + 1) * TAU / SIDES)
+		_shape(kit, on, r, [a, b, b * 0.84, a * 0.84], CHALK, 2)
+	# Four marks of the sight reach in from the ring. They stop short of the jet.
+	for i in 4:
+		var way := Vector2.from_angle((i + 0.5) * PI * 0.5)
+		var side := way.orthogonal() * 0.055
+		_shape(kit, on, r, [way * 0.86 + side, way * 0.86 - side, way * 0.64 - side, way * 0.64 + side], CHALK, 2)
 
 
 static func _disc(kit, on: Transform3D, r: float, color: Color, coat: int) -> void:
