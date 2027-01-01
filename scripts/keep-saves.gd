@@ -258,7 +258,7 @@ func _clear(g: Game, from: Vector2) -> Vector2:
 
 
 ## Two commanders, twenty-four minutes in: the first match that is still going
-## on by then, with a Lab standing and somebody in the other's base.
+## on by then with somebody in the other's base.
 func _late() -> Game:
 	var g: Game
 	for number in range(64, 84):
@@ -273,7 +273,7 @@ func _late() -> Game:
 				break
 		g.player.commander = null
 		g.update(0.4)
-		if not g.finished() and g.intrusions and g.structures.any(func(b): return b.kind == "lab" and b.ready):
+		if not g.finished() and g.intrusions:
 			print("  seed %d" % number)
 			break
 	return g
