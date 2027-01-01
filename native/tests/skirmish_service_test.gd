@@ -21,6 +21,7 @@ func _initialize() -> void:
 		_bunker(owner)
 		_repairs(owner)
 		_capture(owner)
+		_return(owner)
 	print("Skirmish service: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
 
@@ -118,3 +119,24 @@ func _capture(owner: String) -> void:
 	check(g.find(b.id).owner == s.id and b.style == ("vale" if s == g.player else "cinder"), "Same site changes hands")
 	check(not g.find(e.id) and b.queue.is_empty() and enemy.crew_used == 0, "Spend squad, release crew")
 	check(b in s.buildings and b not in enemy.buildings and s.train(b.id, "scout") == "", "Operate captured producer")
+
+
+func _return(owner: String) -> void:
+	var g := Game.new()
+	var s := g.side(owner)
+	g.structure(s, "depot", AT)
+	g.structure(s, "barracks", AT + Vector2(0, 400))
+	var tank := g.spawn(s, "tank", AT - Vector2(420, 0))
+	var rifle := g.spawn(s, "rifle", AT + Vector2(-420, 400))
+	var home: Vector2 = tank.pos
+	var post: Vector2 = rifle.pos
+	g.refresh(s, true)
+	tank.hp = 70
+	rifle.hp = 40
+	s.orders.change("auto/toggle")
+	s.orders.change("auto/reserve/0")
+	g.update(1)
+	check(tank.retreating and rifle.retreating and tank.order.target != rifle.order.target, "Seek matching repair stations")
+	g.update(16)
+	check(not tank.retreating and tank.hp == tank.max_hp and tank.pos == home, "Armor returns to post")
+	check(not rifle.retreating and rifle.hp == rifle.max_hp and rifle.pos == post, "Infantry returns to post")

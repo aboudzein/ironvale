@@ -107,7 +107,7 @@ static func _service(g, side, b: Dictionary) -> void:
 			continue
 		if not infantry and bays == 0:
 			break
-		_heal(g, side, t, 5 if infantry else 10, side.orders.enabled and not t.retreating, infantry)
+		_heal(g, side, t, 5 if infantry else 10, side.orders.enabled, infantry)
 		bays -= 1
 	if not infantry and b.stats.reach > 0:
 		for t in side.buildings:
@@ -134,3 +134,25 @@ static func step(g, side) -> void:
 				continue
 			_heal(g, side, b, 1, b.auto_repair)
 			break
+	_retreat(g, side)
+
+
+static func _retreat(g, side) -> void:
+	for u in side.units:
+		if u.inside or u.refitting:
+			continue
+		if u.retreating:
+			var site: Dictionary = g.find(u.order.target)
+			if u.hp >= u.max_hp:
+				var post: Vector2 = u.post
+				Movement.stop(u)
+				if Terrain.distance(post, u.pos) > 1:
+					side.guard([u.id], post)
+			elif not site or site.owner != side.id or not site.working or (not u.moving and Terrain.distance(site.pos, u.pos) > BAY_REACH):
+				if dispatch(g, side, u):
+					Movement.stop(u)
+		elif side.orders.enabled and side.orders.retreat and u.hp * 100 < u.max_hp * side.orders.retreat:
+			# Space out expensive route searches when several squads take
+			# damage at once or a station has been sealed off.
+			if (floori(g.tick / float(PULSE)) + u.id) % 5 == 0:
+				dispatch(g, side, u)
