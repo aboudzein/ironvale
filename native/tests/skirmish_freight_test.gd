@@ -166,7 +166,7 @@ func _roads(owner: String) -> void:
 	var p: Vector2 = f.t.pos
 	var obstacle := g.structure(s, "wall", p)
 	g.refresh(s, true)
-	g.update(Game.TICK)
+	_round_trip(g, "pending freight detour")
 	check(Terrain.distance(f.t.pos, p) >= obstacle.radius + f.t.radius and f.t.cargo == 1.0, "Yield without losing cargo")
 	g.remove(obstacle)
 	g.refresh(s, true)

@@ -298,3 +298,12 @@ func _ore_routes() -> void:
 			var routes := copy.planner(t.owner, t.radius)
 			check(routes.valid_path(rig.dock, rig.path) and routes.valid_path(rig.pos, rig.leg),
 					"Safe haul from the first tick after a covered " + field)
+	g.structure(g.player, "wall", t.pos)
+	g.refresh(g.player, true)
+	var pending := Save.capture(g)
+	var resumed := Save.restore(pending)
+	check(resumed != null and Save.capture(resumed) == pending, "Keep a pending ore detour until the tick")
+	if resumed:
+		g.update(Game.TICK)
+		resumed.update(Game.TICK)
+		check(Save.capture(g) == Save.capture(resumed), "Pick the same free dock after construction")

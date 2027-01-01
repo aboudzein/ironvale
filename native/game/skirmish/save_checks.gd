@@ -298,6 +298,7 @@ static func freight(g, b: Dictionary, r: Dictionary) -> bool:
 # the normal layout-change handlers replace obsolete ones before moving.
 # Wait for gate access, observer samples and operator links to be restored.
 static func routes(g) -> void:
+	var haul_pending: bool = g.fleet.dirty
 	for side in g.sides:
 		var layout := Routes.obstacles(g, side.id)
 		var planners := {}
@@ -328,6 +329,11 @@ static func routes(g) -> void:
 		for t in side.trucks:
 			var r: Dictionary = t.rig
 			if r.pos == Rules.IDLE or (t.kind == "freight" and r.pos == r.home and r.state == "blocked"):
+				continue
+			# A new footprint already queued live eviction before this save.
+			# Let that same planner choose the berth on the next tick.
+			var pending: bool = haul_pending if t.kind == "truck" else r.layout != g.layout_revision
+			if pending and not Terrain.blocked(r.pos, t.radius):
 				continue
 			var covered_dock: bool = r.dock != Rules.IDLE and not roads._open(r.dock)
 			var covered := not roads._open(r.pos)
