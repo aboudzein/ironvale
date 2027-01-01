@@ -398,8 +398,6 @@ func _rails() -> void:
 # same goes for guns that only reach ships, and for what shoots down missiles.
 func _signs() -> void:
 	for id in _files("structures"):
-		if id not in Structures.ids():
-			continue
 		var sign: StringName = load("res://client/models/structures/%s.gd" % id).get_script_constant_map().get("SIGN", &"")
 		var aims: Array = Structures.stats(id, 1).get("aims", [])
 		_check((sign == &"aircraft") == (aims == ["air"]), "The %s carries the wrong sign for what it shoots at" % id)
