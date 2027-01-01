@@ -245,6 +245,12 @@ static func _side(g: Game, s, data: Dictionary) -> bool:
 				or Buildings.spec(b.kind).is_empty() or b.get("stats") != Buildings.stats(b.kind, b.level) \
 				or not Check.integer(b.get("hp"), 1, b.stats.health):
 			return false
+		var template := g.find(s.hq)
+		var spec := Buildings.spec(b.kind)
+		if b.size() != template.size() or not Check.fields(b, template, template.keys()) \
+				or b.jobs != spec.jobs or b.radius != spec.radius or b.max_hp != b.stats.health \
+				or b.style != ("vale" if b.owner == "player" else "cinder") or not Check.building(b, b):
+			return false
 	if not s.orders.restore(data.get("orders")) or not _projects(g, s, data.projects):
 		return false
 	for key in SIDE:

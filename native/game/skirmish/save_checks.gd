@@ -88,6 +88,13 @@ static func unit(row: Dictionary, u: Dictionary, g, planners: Dictionary, next_i
 			or not integer(row.order.get("target"), 0, next_id - 1) \
 			or not integer(row.breach, 0, next_id - 1) or row.retreating != (row.order.type == "repair"):
 		return false
+	var action: String = row.order.type
+	if action in ["capture", "mend"] and action not in u.can:
+		return false
+	if action == "enter" and "garrison" not in u.can:
+		return false
+	if (action in ["attack", "capture", "enter", "mend", "repair"]) != (row.order.target != 0):
+		return false
 	if row.moving != (not row.path.is_empty()) or row.path.size() > 4096:
 		return false
 	if row.destination != (row.path.back() if row.moving else Rules.IDLE):

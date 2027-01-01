@@ -99,6 +99,10 @@ func _replay(g) -> void:
 	broken = d.duplicate(true)
 	broken.rival.samples[0] = Vector2.ZERO
 	check(Save.restore(broken, make_commander) == null, "Forged observer")
+	if d.rival.scouted:
+		broken = d.duplicate(true)
+		broken.rival.scouted.values()[0].jobs = {"produce": {}}
+		check(Save.restore(broken, make_commander) == null, "Reject forged scouting data")
 	check(before == Save.capture(g), "Live game unaffected")
 
 
