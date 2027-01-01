@@ -158,3 +158,9 @@ func _losses() -> void:
 	c.hear(g.events)
 	before.boat = before.get("boat", 0) + 1
 	_check(c.tolls(g.rival.id) == before, "Count just the visible sinking")
+	c.restore_tolls({"witnessed": before})
+	_check(c.tolls(g.rival.id) == before, "A save brings back what was seen")
+	c.restore_tolls({"witnessed": {}})
+	_check(c.tolls(g.rival.id).is_empty(), "A save says so when nothing was seen")
+	c.restore_tolls({})
+	_check(c.tolls(g.rival.id) == g.rival.lost and g.rival.lost != before, "An older save keeps the losses its ledger showed")

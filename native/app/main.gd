@@ -502,9 +502,7 @@ func _progress() -> String:
 func _save_game() -> void:
 	var panel: Dictionary = orders.panel(hud.console) if game is Skirmish else {}
 	if game is Skirmish:
-		var witnessed: Dictionary = hud.console.tolls(game.rival.id)
-		if witnessed:
-			panel.witnessed = witnessed
+		panel.witnessed = hud.console.tolls(game.rival.id)
 	if cities.save(game, hud.chosen_slot, panel):
 		_resume_play()
 		_notify("Game saved    •    Slot %d    •    %s" % [hud.chosen_slot + 1, _progress()])

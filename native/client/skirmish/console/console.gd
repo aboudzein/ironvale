@@ -643,9 +643,12 @@ func tolls(whose: String) -> Dictionary:
 	return kept if kept is Dictionary else _tolls.get(whose, {})
 
 
-## Old saves have the totals but cannot say which losses the player saw.
+## A save from before 0.14 can't say which losses the player saw. Its ledger has shown
+## all of them, so it still does.
 func restore_tolls(panel: Dictionary) -> void:
-	if panel.get("witnessed") is Dictionary:
+	if not panel.has("witnessed"):
+		_tolls[game.rival.id] = game.rival.lost.duplicate()
+	elif panel.witnessed is Dictionary:
 		var known := {}
 		for kind in panel.witnessed:
 			var count: Variant = panel.witnessed[kind]
