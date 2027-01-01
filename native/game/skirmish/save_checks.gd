@@ -216,9 +216,10 @@ static func transients(g, data: Dictionary) -> bool:
 				return false
 			continue
 		if shot.has("homing") or shot.get("kind") == "skyguard":
-			if shot.get("kind") != "skyguard" or shot.structure_kind != "skyguard" or shot.weapon != "flak" \
+			if shot.get("kind") != "skyguard" or Buildings.spec(shot.structure_kind).get("jobs", {}).get("weapon", {}).get("look") != "skyguard" or shot.weapon != "flak" \
 					or not integer(shot.get("homing"), 1) or shot.homing != shot.target or not point(shot.get("pos")) \
-					or g.find(shot.homing).get("layer") != "air" or shot.get("damage") != 180 or shot.get("splash") != 0.0:
+					or g.find(shot.homing).get("layer") != "air" or shot.get("splash") != 0.0 \
+					or not [1, 2, 3].any(func(level): return Buildings.stats(shot.structure_kind, level).damage == shot.get("damage")):
 				return false
 			continue
 		if shot.get("kind") == "bomb":
@@ -244,7 +245,7 @@ static func transients(g, data: Dictionary) -> bool:
 				or a.get("kind") not in ["attack", "power", "ready", "lost", "blocked", "air", "sea", "fuel"] or a.get("owner") not in OWNERS:
 			return false
 	for ruin in data.ruins:
-		if not record(ruin, 0, data.next_id) or not integer(ruin.get("burn"), 0, 2400 if ruin.kind == "offshore" else 0) \
+		if not record(ruin, 0, data.next_id) or not integer(ruin.get("burn"), 0, Buildings.stats(ruin.kind, ruin.level).get("burn", 0) * 60) \
 				or g.find(ruin.id) or not number(ruin.get("at"), g.time - 60, g.time) \
 				or not number(ruin.get("work"), 0, 1) or ruin.get("style") != ("vale" if ruin.owner == "player" else "cinder") \
 				or Buildings.spec(ruin.kind).get("radius", -1) != ruin.get("radius"):

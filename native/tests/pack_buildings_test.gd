@@ -5,6 +5,11 @@ const Units = preload("res://game/catalogs/units.gd")
 const Projects = preload("res://game/catalogs/projects.gd")
 const Damage = preload("res://game/skirmish/damage.gd")
 const Rules = preload("res://game/rules.gd")
+const Manifest = preload("res://kernel/manifest.gd")
+const Extensions = preload("res://kernel/extensions.gd")
+const Catalog = preload("res://game/catalog.gd")
+
+
 func _initialize() -> void:
 	_rules()
 	_manifests()
@@ -32,11 +37,6 @@ func _rules() -> void:
 			var bad := rule.duplicate(true)
 			bad[key] = 1000000
 			check(not Buildings.valid(bad), kind + " accepted excessive " + key)
-
-
-const Manifest = preload("res://kernel/manifest.gd")
-const Extensions = preload("res://kernel/extensions.gd")
-const Catalog = preload("res://game/catalog.gd")
 
 
 func _entry(kind: String) -> Dictionary:
@@ -108,6 +108,7 @@ func _play() -> void:
 	# Run the catalog's full lifetime checks on each model as a pack as well.
 	_catalog("player")
 	_saves(extras)
+	_transients()
 	Buildings.use_packs(previous)
 	check(not Buildings.spec("test.yard"), "A disabled building survived a new match")
 
@@ -151,3 +152,37 @@ func _saves(extras: Dictionary) -> void:
 	var wrong := data.duplicate(true)
 	wrong.packs["test.silo"].version = "1.1.0"
 	check(Save.restore(wrong) == null, "Unexpected version installed")
+
+
+func _transients() -> void:
+	var sky := _entry("skyguard")
+	sky.jobs.weapon.damage = 217
+	var rig := _entry("offshore")
+	rig.jobs.rig.burn = 53
+	var previous := Buildings.use_packs(_parse([sky, rig]).structures)
+	var g := Game.new({"commander": false})
+	var gun := g.structure(g.player, "test.skyguard", CENTER)
+	var pad := g.structure(g.rival, "airfield", CENTER + Vector2(350, 0))
+	var jet := g.spawn(g.rival, "jet", pad.pos)
+	Game.Pads.bind(jet, pad, 0)
+	for side in g.sides:
+		g.refresh(side, true)
+	g.player.declare_war()
+	g.update(Game.TICK)
+	check(g.shots.size() == 1 and g.shots[0].damage == 217, "Custom homing shot")
+	check(not g.player.sell(gun.id), "Sell missile battery")
+	var data := Save.capture(g)
+	check(data.packs.has("test.skyguard") and Save.restore(data) != null, "Restore homing shot without its battery")
+	if data.shots:
+		data.shots[0].damage = 180
+		check(Save.restore(data) == null, "Reject damage from a different battery")
+	Terrain.use_map(Terrain.decode(preload("res://tests/fixtures/bay.json").data))
+	g = Game.new({"commander": false})
+	var site := g.structure(g.player, "test.offshore", Terrain.DEPOSITS[2])
+	Weapon.hit(g, site, site.hp, g.rival.hq)
+	Weapon.resolve(g)
+	data = Save.capture(g)
+	check(data.packs.has("test.offshore") and Save.restore(data) != null, "Restore a burning pack rig")
+	data.ruins[0].burn += 1
+	check(Save.restore(data) == null, "Reject an impossibly long fire")
+	Buildings.use_packs(previous)
