@@ -79,6 +79,12 @@ static func stroke(c, kind: String, at: Vector2, r: float, tint: Color) -> void:
 			c.draw_polyline(_points(at, r, [[0.05, -0.9], [0.9, -0.9], [0.9, 0.9], [0.05, 0.9]]), tint, wide, true)
 			c.draw_line(at + Vector2(-1.0, 0) * r, at + Vector2(0.30, 0) * r, tint, wide, true)
 			c.draw_polyline(_points(at, r, [[-0.14, -0.46], [0.34, 0.0], [-0.14, 0.46]]), tint, wide, true)
+		"board", "unload":
+			# A hull, and an arrow into it or out of it.
+			c.draw_polyline(_points(at, r, [[-0.98, 0.24], [-0.62, 0.90], [0.62, 0.90], [0.98, 0.24]]), tint, wide, true)
+			var tip := 0.46 if kind == "board" else -1.0
+			c.draw_line(at + Vector2(0, -0.96) * r, at + Vector2(0, 0.42) * r, tint, wide, true)
+			c.draw_polyline(_points(at, r, [[-0.44, lerpf(tip, -0.27, 0.64)], [0.0, tip], [0.44, lerpf(tip, -0.27, 0.64)]]), tint, wide, true)
 		"patrol":
 			# There and back again.
 			for side: int in [-1, 1]:

@@ -26,12 +26,14 @@ const Armada = preload("armada.gd")
 const Arsenal = preload("res://client/models/arsenal.gd")
 const Brush = preload("brush.gd")
 const Camera = preload("res://client/input/camera.gd")
+const Chart = preload("chart.gd")
 const Combat = preload("res://game/combat.gd")
 const Effects = preload("res://client/world/effects.gd")
 const Ghost = preload("ghost.gd")
 const Glyphs = preload("glyphs.gd")
 const Ink = preload("res://client/world/ink.gd")
 const Library = preload("res://client/models/library.gd")
+const Ships = preload("res://client/models/ships.gd")
 const Structures = preload("res://game/catalogs/structures.gd")
 const Terrain = preload("res://game/terrain.gd")
 const Units = preload("res://game/catalogs/units.gd")
@@ -48,8 +50,10 @@ const DARK := Color("101b24dc")
 const VIOLET := Color("b39bff")
 ## What reaches into the sky, and only there.
 const LIME := Color("c8f56a")
+## What listens under water, and ships that come near.
+const SEA := Color("5fb4ff")
 const TINTS := {"move": CYAN, "attack": RED, "guard": GREEN, "mend": GREEN, "repair": GREEN, "capture": GOLD, "enter": GOLD, "rally": GOLD, "hold": CYAN,
-	"patrol": CYAN, "home": GREEN, "strike": RED, "mark": RED}
+	"patrol": CYAN, "home": GREEN, "strike": RED, "mark": RED, "board": GOLD, "unload": GOLD}
 const FORTS := ["wall", "gate"]
 const SQUADS := ["rifle", "rocket", "engineer", "operator"]
 ## A unit keeps its bar this long after the last hit.
@@ -79,6 +83,7 @@ var _sweep := 0.0
 var _pings: Array[Dictionary] = []
 var _notes: Array[Dictionary] = []
 var _brush := Brush.new()
+var _chart := Chart.new(self)
 # What is selected, by id. An army is asked for as often as it has units.
 var _chosen := {}
 # Kind -> the height of its roof at each level.
@@ -228,6 +233,8 @@ func _roof(record: Dictionary) -> float:
 		if not _roofs.has(record.kind):
 			_roofs[record.kind] = [1, 2, 3].map(func(level: int) -> float: return Library.height(record.kind, level))
 		return _roofs[record.kind][maxi(1, record.level) - 1]
+	if Armada.sails(record):
+		return Ships.file(record.kind).TALL
 	return 0.34 if record.get("kind", "") in SQUADS else (0.62 if record.has("rig") else 0.50)
 
 
@@ -289,6 +296,12 @@ func _brackets(record: Dictionary, tint: Color, strong: bool) -> void:
 		return
 	if record.has("height"):
 		_tether(record, tint, strong)
+	elif Armada.sails(record):
+		# A ship is three times as long as it is wide, so a circle would cut it in two.
+		var ship = _field.armada.find(record.id)
+		if ship:
+			var file := Ships.file(record.kind)
+			_corners(ship.spot, Vector2(file.LENGTH, file.BEAM) * Camera.UNITS * 0.5 + Vector2.ONE * 10.0, ship.yaw, tint, strong)
 	elif not record.has("ready"):
 		var radius: float = 34.0 if record.get("kind", "") in SQUADS else (58.0 if record.get("kind", "") == "siege" else 50.0)
 		var r := maxf(radius * _camera.zoom, 9.0)
@@ -335,6 +348,9 @@ func _choices() -> void:
 			chosen.append(record)
 	var single: bool = chosen.size() == 1
 	var squad := chosen.filter(func(record: Dictionary) -> bool: return record.has("order") and record.owner == "player")
+	if squad.any(func(record: Dictionary) -> bool: return record.has("aboard")):
+		var lands: bool = "unload" in [_view.get("intent", ""), _view.get("aim", "")] and Terrain.inside(_view.pointer)
+		_chart.beaches(_view.pointer if lands else Vector2.INF)
 	_orders(squad)
 	for record: Dictionary in chosen:
 		if single:
@@ -353,6 +369,7 @@ func _reach(record: Dictionary) -> void:
 	if record.has("order"):
 		_ring(at, record.get("range", 0.0), _sky(record), 0.05)
 		_ring(at, record.get("hack_reach", 0.0), CYAN, 0.0, true)
+		_ring(at, record.get("sonar", 0.0), SEA, 0.05, true)
 		return
 	if record.has("rig"):
 		return
@@ -367,6 +384,7 @@ func _reach(record: Dictionary) -> void:
 	if stats.get("range", 0) > 0:
 		var wide: bool = record.kind == "radar"
 		_ring(at, stats.range, _sky(stats) if live else RED, 0.0 if wide else 0.06, wide or record.kind == "shield")
+	_ring(at, stats.get("sonar", 0.0), SEA if live else RED, 0.05, true)
 	if stats.get("minimum", 0) > 0:
 		_ring(at, stats.minimum, RED, 0.05)
 	if record.kind == "bunker" and not record.garrison.is_empty():
@@ -409,6 +427,12 @@ func _orders(units: Array) -> void:
 		var type: String = unit.order.type
 		var target := _record(unit.order.target)
 		if type == "hold" or (not unit.moving and target.is_empty()):
+			continue
+		if type == "patrol" and unit.order.has("to"):
+			var beat := [type, unit.order.pos, unit.order.to]
+			if not ends.has(beat):
+				ends[beat] = [unit.order.pos, TINTS.patrol, {}]
+				_beat(unit.order.pos, unit.order.to, TINTS.patrol)
 			continue
 		var tint: Color = TINTS.get(type, CYAN)
 		var goal: Vector2 = target.pos if not target.is_empty() and _shown(target) else (unit.destination if unit.moving else unit.order.pos)
@@ -653,7 +677,8 @@ static func _trouble(record: Dictionary, crewed: Array) -> String:
 func _mobile(record: Dictionary) -> void:
 	# Most of an army is whole and idle, and has nothing over it.
 	if record.hp == record.max_hp and not _attention(record) and not record.get("refitting", false) \
-			and not record.get("mending", false) and not record.get("retreating", false) and not record.get("left", 0):
+			and not record.get("mending", false) and not record.get("retreating", false) and not record.get("left", 0) \
+			and not (record.owner == "player" and (record.get("aboard", []) or not record.get("hidden", true))):
 		return
 	if not _window.has_point(_sight * record.pos):
 		return
@@ -681,6 +706,14 @@ func _mobile(record: Dictionary) -> void:
 	if record.get("left", 0) > 0 and own:
 		_dials.append([Vector2(top.x, y - 13).round(), record.left])
 		y -= 32.0
+	if own and record.has("aboard") and (focus or not record.aboard.is_empty()):
+		_hold(Vector2(top.x, y - 1), record)
+		y -= 11.0
+	if own and not record.get("hidden", true):
+		# The enemy sees this submarine right now.
+		var size := clampf(22.0 * sqrt(_camera.zoom), 14.0, 22.0)
+		_badge("investigate", Vector2(top.x, y - size * 0.5 - 1), size, AMBER)
+		y -= size + 4.0
 	if record.has("rig") and focus and record.cargo > 0.0:
 		_progress(Vector2(top.x, y), wide, record.cargo, GOLD)
 		y -= 9.0
@@ -849,6 +882,21 @@ func _cells(at: Vector2, count: int, full: int, tint: Color) -> void:
 		_brush.draw_rect(Rect2(start + Vector2(i * step + 1, 0), Vector2(step - 2, 6)), tint if i < full else Color("46545f"))
 
 
+## Who is on board: a dot for soldiers, a block for a vehicle, and the free places.
+func _hold(at: Vector2, craft: Dictionary) -> void:
+	var step := clampf(13.0 * _camera.zoom, 8.0, 14.0)
+	var start := (at - Vector2(craft.hold * step * 0.5, 7)).round()
+	_brush.draw_rect(Rect2(start, Vector2(craft.hold * step, 7)).grow(1.5), Color("0b1218e6"))
+	for i: int in craft.hold:
+		var place := Rect2(start + Vector2(i * step + 1, 0), Vector2(step - 2, 7))
+		if i >= craft.aboard.size():
+			_brush.draw_rect(place, Color("46545f"))
+		elif _game.find(craft.aboard[i]).get("kind", "") in SQUADS:
+			_brush.draw_circle(place.get_center(), 3.2, GREEN, true, -1, true)
+		else:
+			_brush.draw_rect(place, GREEN)
+
+
 ## Chevrons for the second and third level.
 func _pips(at: Vector2, level: int) -> void:
 	# They sit on whole pixels, so the second is seven or eight above the first.
@@ -927,7 +975,7 @@ func _supplies() -> void:
 func _alerts() -> void:
 	for ping in _pings:
 		var age: float = _clock - ping.start
-		var tint: Color = {"ready": GREEN, "blocked": AMBER, "power": AMBER}.get(ping.kind, RED)
+		var tint: Color = {"ready": GREEN, "blocked": AMBER, "power": AMBER, "sea": SEA}.get(ping.kind, RED)
 		var at := _camera.to_screen(ping.pos)
 		if _camera.inspecting or not _on_field(at, 100.0):
 			continue
@@ -956,6 +1004,7 @@ func _placement() -> void:
 	var stats := Structures.stats(_view.placing)
 	var tint := GREEN if _view.valid else RED
 	var fort: bool = _view.placing in FORTS
+	_chart.site(_view.placing)
 	if spec.jobs.has("truck"):
 		for seam: Vector2 in Terrain.ORE:
 			if _game.intel.known(seam):
@@ -990,6 +1039,8 @@ func _placement() -> void:
 			var aims: Array = stats.get("aims", ["ground"])
 			if "air" in aims:
 				_plate(foot + Vector2(0, 27), "Only hits aircraft" if aims == ["air"] else "Hits ground and aircraft", LIME if aims == ["air"] else CYAN)
+			elif aims == ["hull"]:
+				_plate(foot + Vector2(0, 27), "Only hits ships", SEA)
 			else:
 				_plate(foot + Vector2(0, 27), "Can't hit aircraft", MUTED)
 	else:

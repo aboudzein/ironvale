@@ -25,7 +25,7 @@ const STEP := 1.0 / 30.0
 ## Level ground with room for a whole base and ore beside it.
 const OPEN := {"highland-reach": Vector2(2140, 1450), "kestrel-sound": Vector2(9300, 3800)}
 var _options := {"scene": "base", "zoom": "0.97", "run": "1.0", "frames": "1", "gap": "6", "yaw": "0", "at": "0,0",
-	"map": "highland-reach", "stats": "0", "level": "2", "owner": "player", "hackers": "99", "air": "60", "army": "1", "water": "0", "launch": "0.6", "out": "user://field.png"}
+	"map": "highland-reach", "stats": "0", "level": "2", "owner": "player", "hackers": "99", "air": "60", "army": "1", "water": "0", "launch": "0.6", "mark": "shipyard", "out": "user://field.png"}
 var _stage: Stage
 var _view := {}
 # Things that happen during the run, as [seconds, what].
@@ -884,6 +884,48 @@ func landing() -> void:
 	var game = _stage.game
 	_cues = [[0.3, func() -> void: print("load ", game.player.load(craft[0].id, walkers))],
 		[0.6, func() -> void: print("unload ", game.player.unload(craft[1].id, craft[1].pos))]]
+
+
+## Marks at the water. `mark` is the building in hand, or "unload" for a craft that is
+## told where to put its units ashore, or "fleet" for ships with orders and one that was
+## found. Use map=kestrel-sound.
+func chart() -> void:
+	_capitals()
+	var coast := Terrain.shore(Terrain.START[0])
+	_stage.middle = coast.pos
+	var out: Vector2 = coast.normal
+	var along := out.orthogonal()
+	var at := func(x: float, y: float) -> Vector2: return _stage.middle + (along * x + out * y) / Terrain.GROUND
+	var put := func(kind: String, x: float, y: float, more := {}) -> Dictionary:
+		var pos: Vector2 = at.call(x, y) - _stage.middle
+		return _stage.unit("player", kind, pos.x, pos.y, more.merged({"angle": (along / Terrain.GROUND as Vector2).angle()}))
+	var craft: Dictionary = put.call("lander", -260, 330)
+	for kind: String in ["tank", "rifle", "engineer"]:
+		craft.aboard.append(_stage.unit("player", kind, 0, 0, {"inside": craft.id, "pos": craft.pos}).id)
+	var boat: Dictionary = put.call("boat", 60, 380)
+	put.call("submarine", 230, 300, {"hidden": false, "shown": 300})
+	var frigate: Dictionary = put.call("frigate", 300, 470)
+	_stage.hurt(frigate, 0.6)
+	var gun: Vector2 = at.call(330, -130) - _stage.middle
+	var battery := _stage.put("player", "coastal", gun.x, gun.y, 2)
+	_stage.explore("player")
+	_stage.open()
+	var wanted: String = _options.mark
+	match wanted:
+		"unload":
+			_view.merge({"selected": [craft.id], "intent": "unload", "pointer": at.call(-120, -160), "valid": true}, true)
+		"fleet":
+			_view.merge({"selected": [craft.id, boat.id, frigate.id]}, true)
+			_cues = [[0.1, func() -> void: _stage.game.player.patrol([boat.id], at.call(0, 420), at.call(-320, 640))],
+				[0.1, func() -> void: _stage.game.player.unload(craft.id, at.call(-200, -80))]]
+		"hearing":
+			_view.selected = [battery.id]
+		_:
+			var pointer: Vector2 = Terrain.DEPOSITS[0] if wanted == "offshore" else at.call(-60, 0 if wanted == "shipyard" else -150)
+			var shore := Terrain.shore(pointer)
+			_view.merge({"placing": wanted, "pointer": shore.pos if wanted == "shipyard" else pointer, "angle": shore.normal.angle(), "valid": true}, true)
+			if wanted == "offshore":
+				_stage.middle = pointer
 
 
 ## A submarine of the player's on two targets: torpedoes on their way, a hit and a miss.

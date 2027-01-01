@@ -79,6 +79,8 @@ func _stand(kind: String, spots: Array, angle: float, valid: bool) -> void:
 		model.position = Camera.ground(spots[i], 0.04)
 		if kind in FORTS:
 			_join(model, spots, i, angle)
+		else:
+			model.rotation.y = Library.heading(kind, angle)
 		if not model.has_meta("valid") or model.get_meta("valid") != valid:
 			model.set_meta("valid", valid)
 			_paint(model, valid)

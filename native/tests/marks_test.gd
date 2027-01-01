@@ -39,6 +39,8 @@ func _run() -> void:
 		_aircraft(owner)
 	_guns()
 	_plans()
+	_harbor()
+	_fleet()
 	await process_frame
 	print("Marks: %d passed, %d failed" % [_passed, _failed])
 	quit(1 if _failed else 0)
@@ -300,7 +302,7 @@ func _guns() -> void:
 		_check(rings.any(func(row: Dictionary) -> bool: return row.at.distance_to(at) < 2.0 and Color(row.tint, 1.0).is_equal_approx(tint)),
 			"Selecting a %s doesn't show how far it shoots" % gun.kind)
 		_picture(field, [], 0, {"placing": gun.kind, "pointer": stage.middle + Vector2(0, 250), "valid": true})
-		var line := "Only hits aircraft" if aims == ["air"] else ("Hits ground and aircraft" if "air" in aims else "Can't hit aircraft")
+		var line := "Only hits aircraft" if aims == ["air"] else ("Only hits ships" if aims == ["hull"] else ("Hits ground and aircraft" if "air" in aims else "Can't hit aircraft"))
 		_check(_ledger.says(line), "Placing a %s doesn't say what it can hit" % gun.kind)
 		_check(_ledger.has(field._camera.to_screen(stage.middle + Vector2(0, 250)), 2.0, tint if aims == ["air"] or "air" in aims else Marks.CYAN), "Placing a %s shows no range" % gun.kind)
 	field.free()
@@ -326,4 +328,102 @@ func _plans() -> void:
 	stage.game.player.watch_over(second)
 	_picture(field, [], 0, {"aim": "mark", "pointer": first})
 	_check(_ledger.badge(field._camera.to_screen(second), 40.0, "investigate"), "The place a drone watches has no sign")
+	field.free()
+
+
+## Is there a line on the screen whose box comes close to this place?
+func _line(at: Vector2, tint: Color) -> bool:
+	return _ledger.rows.any(func(row: Dictionary) -> bool:
+		return row.what == "line" and row.key == null and row.box.grow(6.0).has_point(at) and Color(row.tint, 1.0).is_equal_approx(tint))
+
+
+## Where a building at the water belongs shows before the pointer finds it.
+func _harbor() -> void:
+	var stage := Stage.new("kestrel-sound", Terrain.START[0])
+	var coast := Terrain.shore(Terrain.START[0])
+	stage.middle = coast.pos
+	stage.unit("player", "scout", 0, 0, {"sight": 1500.0})
+	stage.open()
+	var field := _raise(stage)
+	_play(stage, field, TICK * 2)
+	var camera := field._camera
+	var inland: Vector2 = coast.pos - coast.normal * 220.0 / Terrain.GROUND
+	var away: Vector2 = stage.middle + Vector2(-700, 300)
+	_picture(field, [], 0, {"placing": "shipyard", "pointer": away})
+	_check(_line(camera.to_screen(coast.pos), Marks.GOLD), "A Shipyard in hand doesn't show the shore")
+	_picture(field, [], 0, {"placing": "coastal", "pointer": away})
+	_check(_line(camera.to_screen(inland), Marks.GOLD), "A Coastal Battery in hand doesn't show how far inland it may stand")
+	_check(not _line(camera.to_screen(coast.pos - coast.normal * 400.0 / Terrain.GROUND), Marks.GOLD), "The line for a Coastal Battery is too far inland")
+	_picture(field, [], 0, {"placing": "power", "pointer": away})
+	_check(not _line(camera.to_screen(coast.pos), Marks.GOLD), "A Power Plant in hand shows the shore")
+	# Only deposits that the player has seen and that nobody uses.
+	for i in Terrain.DEPOSITS.size():
+		camera.center = Terrain.DEPOSITS[i]
+		var free: bool = i in stage.game.player.offshore_deposits()
+		_picture(field, [], 0, {"placing": "offshore", "pointer": away})
+		_check(_ledger.has(camera.to_screen(Terrain.DEPOSITS[i]), 2.0, Marks.GOLD) == free, "Deposit %d is %s, and its ring says otherwise" % [i, "free" if free else "taken or unknown"])
+	_check(not stage.game.player.offshore_deposits().is_empty(), "The scout sees no deposit, so this proved nothing")
+	field.free()
+
+
+## Ships have their own brackets, and a craft says who is on board and where they can land.
+func _fleet() -> void:
+	var stage := Stage.new("kestrel-sound", Terrain.START[0])
+	var coast := Terrain.shore(Terrain.START[0])
+	stage.middle = coast.pos
+	var out: Vector2 = coast.normal * 300.0 / Terrain.GROUND
+	var craft := stage.unit("player", "lander", out.x, out.y)
+	var boat := stage.unit("player", "boat", out.x + 260, out.y)
+	var own := stage.unit("player", "submarine", out.x - 260, out.y)
+	var foe := stage.unit("rival", "submarine", out.x, out.y + 200)
+	var theirs := stage.unit("rival", "lander", out.x + 260, out.y + 160)
+	var battery := stage.put("player", "coastal", -coast.normal.x * 150, -coast.normal.y * 150, 2)
+	var guest := stage.unit("rival", "tank", 0, 0, {"inside": theirs.id, "pos": theirs.pos})
+	theirs.aboard.append(guest.id)
+	stage.open()
+	battery.working = true
+	var field := _raise(stage)
+	_play(stage, field, TICK)
+	battery.working = true
+	for record: Dictionary in [craft, boat, own]:
+		_picture(field, [record.id])
+		_check(_ledger.has(field._camera.to_screen(record.pos), 90.0, Marks.CYAN, "line"), "A selected %s has no corners" % record.kind)
+	var rings := func(tint: Color) -> Array: return _ledger.rows.filter(func(row: Dictionary) -> bool: return row.key is float and Color(row.tint, 1.0).is_equal_approx(tint))
+	_picture(field, [boat.id])
+	_check(not rings.call(Marks.SEA).is_empty(), "A Patrol Boat doesn't show how far it hears")
+	_picture(field, [battery.id])
+	_check(not rings.call(Marks.SEA).is_empty(), "A Coastal Battery doesn't show how far it hears")
+	# Who is on board, for the player's own only.
+	var places := func(record: Dictionary) -> int:
+		var top: Vector2 = field.marks._above(record, 0.05)
+		return _ledger.rows.filter(func(row: Dictionary) -> bool: return row.at.distance_to(top) < 50.0 and row.what in ["circle", "rect"] and row.key == null and Color(row.tint, 1.0).is_equal_approx(Marks.GREEN)).size()
+	_picture(field)
+	_check(places.call(craft) == 0, "An empty craft shows somebody on board")
+	for kind: String in ["tank", "rifle"]:
+		craft.aboard.append(stage.unit("player", kind, 0, 0, {"inside": craft.id, "pos": craft.pos}).id)
+	stage.game.index_field(stage.game.player)
+	_picture(field)
+	_check(places.call(craft) == 2, "Two on board show as %d" % places.call(craft))
+	_picture(field, [], theirs.id)
+	_check(places.call(theirs) == 0, "The player can see who is on board of an enemy craft")
+	# A submarine says when it is seen. One of the enemy's that is hidden says nothing.
+	_with(field, own, {"hidden": true}, func() -> void:
+		_check(not _ledger.badge(field.marks._above(own), 60.0, "investigate"), "A hidden submarine says that it is seen"))
+	_with(field, own, {"hidden": false}, func() -> void:
+		_check(_ledger.badge(field.marks._above(own), 60.0, "investigate"), "A submarine doesn't say that it is seen"))
+	var without := []
+	_with(field, foe, {"hidden": true}, func() -> void: without.append(_ledger.rows.size()))
+	_picture(field, [foe.id], foe.id)
+	_with(field, foe, {"hidden": true}, func() -> void: without.append(_ledger.rows.size()))
+	_check(without[0] == without[1], "A hidden submarine changes the marks")
+	# Where they can go ashore.
+	var goal: Vector2 = coast.pos - coast.normal * 200.0 / Terrain.GROUND
+	_picture(field, [craft.id])
+	_check(_line(field._camera.to_screen(coast.pos), Marks.GOLD), "A selected craft shows no beach")
+	_picture(field, [craft.id], 0, {"intent": "unload", "pointer": goal})
+	var beach = field.marks._chart.beach(goal)
+	_check(beach != null and Terrain.distance(beach.pos, goal) < 400.0, "No beach close to where the player points")
+	_check(_ledger.badge(field._camera.to_screen(goal) + Vector2(20, 24), 4.0, "unload"), "The order to unload has no sign")
+	_check(stage.game.player.unload(craft.id, goal) == "" and Terrain.distance(craft.order.pos, beach.pos) < 90.0,
+		"The craft goes to a beach %d away from the mark" % Terrain.distance(craft.order.pos, beach.pos))
 	field.free()
