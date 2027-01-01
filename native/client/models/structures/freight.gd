@@ -362,7 +362,9 @@ func _offer(at: Vector3, face: Basis) -> void:
 	for s: float in [-1.0, 1.0]:
 		box(at + face * Vector3(0, s * 0.028, 0.0015), Vector3(0.122, 0.007, 0.006), gap, 0, face)
 		box(at + face * Vector3(s * 0.043, 0, 0.0015), Vector3(0.007, 0.150, 0.006), gap, 0, face)
-		var colour := lens((GREEN if s < 0 else BLUE_LIGHT).darkened(0.58))
+		# The Union turns green and blue lamps into open flame, so its own start as embers.
+		var ours := accent.b > accent.r
+		var colour := lens((GREEN if s < 0 else BLUE_LIGHT).darkened(0.58) if ours else Color("7d3a14"))
 		var way := -s
 		box(at + face * Vector3(s * 0.165, -0.036 * way, 0), Vector3(0.044, 0.076, 0.007), colour, 0, face)
 		_face([at + face * Vector3(s * 0.165 - 0.060 * way, 0.0, 0.0035), at + face * Vector3(s * 0.165, 0.080 * way, 0.0035), at + face * Vector3(s * 0.165 + 0.060 * way, 0.0, 0.0035)], colour)
