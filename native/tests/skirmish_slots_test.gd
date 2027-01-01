@@ -57,6 +57,8 @@ func _initialize() -> void:
 	check(copy != null and Save.capture(copy) == Save.capture(converted), "Commander restored")
 	Terrain.use_map(maps.find("highland-reach"))
 	var g := Game.new({"commander": false})
+	g.structure(g.player, "wall", Terrain.START[0] + Vector2(0, 350))
+	g.structure(g.player, "gate", Terrain.START[0] + Vector2(240, 350))
 	g.update(2.125)
 	check(store.save(g, 4), "New Skirmish")
 	var slots := store.list_slots()

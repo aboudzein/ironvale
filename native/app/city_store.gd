@@ -62,7 +62,7 @@ func list_slots() -> Array[Dictionary]:
 			entry.time = data.tick * Skirmish.TICK
 			entry.credits = data.player.credits
 			for b in data.structures:
-				if b.owner == "player":
+				if b.owner == "player" and b.get("kind") not in ["wall", "gate"]:
 					entry.buildings += 1
 		else:
 			# Version 1 never wrote elapsed match time.
