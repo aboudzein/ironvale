@@ -125,11 +125,11 @@ static func lie(kind: String, speed: float, turn: float, health: float, sunk: fl
 		nose += 0.025
 		drop += 0.014
 	if sunk > 0.0:
-		var steep := smoothstep(0.0, 0.65, sunk) * PLUNGE
+		var steep := smoothstep(0.0, 0.60, sunk) * PLUNGE
 		nose += steep
 		roll += 0.30 * sunk
-		# First the stern goes under, then the rest slides after it.
-		drop += smoothstep(0.20, 1.0, sunk) * (look.long * 0.5 * sin(PLUNGE + 0.05) + look.tall)
+		# First the stern goes under, then the bow stands for a moment and slides after it.
+		drop += pow(smoothstep(0.20, 1.0, sunk), 1.7) * (look.long * 0.5 * sin(PLUNGE + 0.05) + look.tall)
 	if roll == 0.0 and nose == 0.0 and drop == 0.0:
 		return Transform3D.IDENTITY
 	# Roll about the bow, then lift the bow.

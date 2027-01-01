@@ -31,7 +31,9 @@ uniform float leaning = 0.0;
 // How deep a submarine goes, and the stern and bow of a hull that is being built.
 uniform float draught = 0.0;
 uniform vec2 keel = vec2(0.0);
+uniform vec3 owner = vec3(0.0);
 varying float deep;
+varying float line;
 varying float grown;
 varying float film;
 varying float glow;
@@ -50,12 +52,14 @@ void vertex() {
 	film = 1.0;
 	glow = 1.0;
 	deep = 0.0;
+	line = 0.0;
 	// From 100 on the first number says how much of a hull has been built.
 	grown = travel > 99.5 ? mix(keel.x, keel.y, travel * 0.01 - 1.0) : 1000.0;
 	int motion = int(UV.y + 0.5);
 	if (motion >= 16) {
 		// The contour. One pixel wide, and never so wide that it swallows a shape.
 		motion -= 16;
+		line = 1.0;
 		float pixels = abs(PROJECTION_MATRIX[1][1]) * VIEWPORT_SIZE.y * 0.5;
 		VERTEX += NORMAL * min(1.1 / pixels, 0.008);
 	}
@@ -124,11 +128,12 @@ void vertex() {
 	if (draught > 0.0 && up < 0.999) {
 		// What lies under water is laid flat on it, as a dark shape. The sea hides
 		// everything below itself, and its owner has to see a submarine all the same.
-		VERTEX.y -= draught * (1.0 - up);
+		// Its tower is out long before its back is.
+		VERTEX.y -= draught * pow(1.0 - up, 1.8);
 		if (VERTEX.y < 0.0) {
-			deep = clamp(-VERTEX.y / draught, 0.0, 1.0);
-			film = mix(0.80, 0.50, deep);
-			VERTEX.y = 0.010 - 0.006 * deep;
+			deep = clamp(-VERTEX.y / (draught + 0.15), 0.0, 1.0);
+			film = mix(mix(0.80, 0.45, deep), 0.85, line);
+			VERTEX.y = 0.010 - 0.005 * deep - 0.002 * line;
 		}
 	}
 	height = 1.0;
@@ -148,9 +153,12 @@ const HARM := """
 	}
 	float dusk = smoothstep(0.0, 0.10, deep);
 	ALBEDO = mix(ALBEDO, vec3(0.004, 0.016, 0.022), dusk * 0.90);
-	EMISSION *= 1.0 - dusk;
+	// A thin line in its owner's colour, or dark water would hide it from them too.
+	EMISSION = mix(EMISSION, owner * line, dusk);
 	if (harm > 0.5) {
-		float patchy = cloud(rest.xz * 17.0 + 1.3) * 0.65 + cloud(rest.xz * 46.0) * 0.35;
+		// A ship is larger, and so are its burns.
+		vec2 spot = rest.xz * (keel.y > 0.0 ? 0.5 : 1.0);
+		float patchy = cloud(spot * 17.0 + 1.3) * 0.65 + cloud(spot * 46.0) * 0.35;
 		float hull = step(0.99, film) * (1.0 - lamp);
 		float black = smoothstep(0.66 - 0.09 * harm, 0.74 - 0.09 * harm, patchy) * 0.86 * hull;
 		ALBEDO = mix(ALBEDO, vec3(0.018, 0.015, 0.013), black);
