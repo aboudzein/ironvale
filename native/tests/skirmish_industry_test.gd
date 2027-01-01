@@ -87,12 +87,18 @@ func _blocked() -> void:
 	for i in 12:
 		g.spawn(s, "rifle", b.pos + Vector2.from_angle(i * TAU / 12) * 135 / Terrain.GROUND)
 	_check(s.train(b.id, "rifle") == "", "Train before obstruction")
-	g.update(6)
+	g.update(5)
 	_check(b.progress[0] > 0.99 and b.queue.size() == 1 and b.why != "", "Paid blocked unit")
+	_check(s.units.any(func(u): return u.moving), "An idle friendly yields to production")
+	g.update(4)
+	_check(b.queue.is_empty() and s.units.size() == 14 and b.why == "", "Exit clears without deleting blockers")
 	for u in s.units.slice(1):
 		g.remove(u)
-	g.update(1)
-	_check(b.queue.is_empty() and s.units.back().kind == "rifle", "Exit clears")
+	for i in 12:
+		g.spawn(g.player, "rifle", b.pos + Vector2.from_angle(i * TAU / 12) * 135 / Terrain.GROUND)
+	s.train(b.id, "rifle")
+	g.update(6)
+	_check(b.why == "Exit blocked" and not g.player.units.any(func(u): return u.moving), "Enemy holds door")
 
 
 func _deposits() -> void:

@@ -57,11 +57,15 @@ static func rally(b: Dictionary, pos: Vector2) -> String:
 static func rollout(g, side, b: Dictionary, kind: String) -> bool:
 	var radius: float = Units.spec(kind).radius
 	var planner: Routes = g.planner(side.id, radius)
+	var doors := []
 	for i in 30:
 		var turn := ceili(i / 2.0) * (-1 if i % 2 else 1)
 		var angle := PI * 0.5 + 0.47 + turn * TAU / 30
 		var p: Vector2 = b.pos + Vector2.from_angle(angle) * (b.radius + radius + 27) / Terrain.GROUND
-		if not planner._open(p) or _occupied(g, p, radius):
+		if not planner._open(p):
+			continue
+		if _occupied(g, p, radius):
+			doors.append(p)
 			continue
 		var u: Dictionary = g.spawn(side, kind, p, angle)
 		side.intel.reset(side)
@@ -70,11 +74,38 @@ static func rollout(g, side, b: Dictionary, kind: String) -> bool:
 		data.site = b.id
 		g.event(side, "trained", data)
 		var point: Vector2 = b.rally if b.rally != Rules.IDLE else side.orders.rally
-		if point != Rules.IDLE and side.move([u.id], point) != "":
+		if point != Rules.IDLE and not _rally(side, u, point):
 			g.event(side, "blocked", g.describe(b))
 			g.alert("blocked", b)
 		return true
+	_clear_door(g, side, b, doors, radius)
 	return false
+
+
+# A large rally can fill all three rings around the flag. Try the near
+# edge of the gathering instead of stranding the next vehicle at the door.
+static func _rally(side, u: Dictionary, point: Vector2) -> bool:
+	if side.move([u.id], point) == "":
+		return true
+	var delta: Vector2 = (u.pos - point) * Terrain.GROUND
+	var near := point + delta.normalized() * 400 / Terrain.GROUND
+	return side.move([u.id], near) == ""
+
+
+# Only move an idle friendly, and only when no free rollout remains.
+# Leave guards, refits and any units with pending orders alone.
+static func _clear_door(g, side, b: Dictionary, doors: Array, radius: float) -> void:
+	for u in side.units:
+		if u.inside or u.moving or u.refitting or u.retreating or u.order.type != "hold":
+			continue
+		if not doors.any(func(p): return Terrain.distance(u.pos, p) < radius + u.radius + 8):
+			continue
+		var delta: Vector2 = (u.pos - b.pos) * Terrain.GROUND
+		var distance: float = b.radius + 2 * radius + u.radius + 80
+		for turn in [0, 1, -1, 2, -2]:
+			var goal: Vector2 = b.pos + delta.normalized().rotated(turn * PI / 6) * distance / Terrain.GROUND
+			if not _occupied(g, goal, u.radius) and side.move([u.id], goal) == "":
+				return
 
 
 static func _occupied(g, p: Vector2, radius: float) -> bool:
