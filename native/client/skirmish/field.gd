@@ -80,6 +80,7 @@ var _survey_cover: Streets
 var _survey_revision := -1
 var _rehearsal: Rehearsal
 var _rehearsed := 0
+var _since := 0
 # Where the camera and the pointer were, and since when nothing has happened.
 var _resting := []
 var _calm := 0.0
@@ -160,7 +161,8 @@ func model_for_pick(id: Variant) -> Node3D:
 ## Prepare the next thing a match can need, and say whether more are left. Call it once
 ## a frame after setup(), whatever kind of game it is. Until it returns false the field
 ## covers itself and shows how far it is, and present() does nothing. So hold the game.
-## The rest of the building models follow one by one while the match is running.
+## It takes about three seconds, or as long as the first things of a match need. The rest
+## of the building models follow one by one while the match is running.
 func warm() -> bool:
 	if _curtain == null:
 		_curtain = Curtain.new()
@@ -170,14 +172,21 @@ func warm() -> bool:
 			_rehearsal = Rehearsal.new()
 			add_child(_rehearsal)
 			_rehearsed = Rehearsal.done
-		if Rehearsal.needed(true):
 			# The menus may have done a part of it already. This bar is about the rest.
 			_curtain.share = 0.0
+			_curtain.working = true
+			_since = Time.get_ticks_msec()
 			return true
-	if _rehearsal and _rehearsal.step(true):
-		_curtain.share = float(Rehearsal.done - _rehearsed) / (Rehearsal.EARLY.size() - _rehearsed)
+	if _curtain.working:
+		var waited := (Time.get_ticks_msec() - _since) / 1000.0
+		if _rehearsal.step(waited >= Rehearsal.patience):
+			var all := Rehearsal.EARLY.size() + Rehearsal.LATE.size()
+			_curtain.share = maxf(_curtain.share, clampf(float(Rehearsal.done - _rehearsed) / (all - _rehearsed), 0.0, 1.0))
+			_curtain.queue_redraw()
+			return true
+		_curtain.working = false
+		_curtain.share = 1.0
 		_curtain.queue_redraw()
-		return true
 	if _curtain.last > 0:
 		_curtain.last -= 1
 		return true
@@ -208,6 +217,8 @@ class Curtain extends Node2D:
 	const FONT = preload("res://assets/fonts/BarlowCondensed-Bold.ttf")
 	var camera: Camera
 	var share := 1.0
+	# Something is still rehearsed. After that the match itself is drawn behind it.
+	var working := false
 	var last := 2
 
 	func _draw() -> void:
@@ -252,7 +263,7 @@ func _reveal(on: bool) -> void:
 
 
 func present(view: Dictionary, events: Array, dt: float) -> void:
-	if _curtain and Rehearsal.needed(true):
+	if _curtain and _curtain.working:
 		return
 	if _rehearsal and _curtain == null:
 		_wait_for_calm(view, events)

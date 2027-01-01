@@ -33,6 +33,7 @@ func _initialize() -> void:
 func _run() -> void:
 	Terrain.use_map(Terrain.decode(load("res://maps/highland-reach.json").data))
 	await _menus()
+	await _patient()
 	await _rehearse()
 	await _battle()
 	await _again()
@@ -73,7 +74,9 @@ func _menus() -> void:
 
 
 func _rehearse() -> void:
+	# A curtain that is out of patience still does what a match can't start without.
 	Rehearsal.done = 0
+	Rehearsal.patience = 0.0
 	var game := Skirmish.new({"seed": 3})
 	var before := [game.tick, game.units.size(), game.structures.size(), game.rng.state, game.player.credits]
 	var field := _raise(game)
@@ -104,17 +107,35 @@ func _rehearse() -> void:
 	await process_frame
 
 
+## With time enough everything is done before it opens, and the match starts at once the
+## next time.
+func _patient() -> void:
+	for round_ in 2:
+		if round_ == 0:
+			Rehearsal.done = 5
+		Rehearsal.patience = 1e9
+		var field := _raise(Skirmish.new({"seed": 3}))
+		var frames := 0
+		while field.warm() and frames < 200:
+			field.present(Marks.blank(), [], TICK)
+			frames += 1
+		var all := Rehearsal.EARLY.size() + Rehearsal.LATE.size()
+		_check(not Rehearsal.needed() and frames >= (all - 5 if round_ == 0 else 1) and frames < (all if round_ == 0 else 5), "%d frames behind the curtain, round %d" % [frames, round_])
+		field.free()
+		await process_frame
+
+
 ## The rest comes in quiet moments of the match, and only then.
 func _later(field: Field) -> void:
 	var view := Marks.blank()
 	var steps := 0
-	for i in 9000:
-		view.pointer = Vector2(i, 0) if i < 400 else Vector2.ZERO
+	for i in 900:
+		view.pointer = Vector2(i, 0) if i < 40 else Vector2.ZERO
 		field.present(view, [], 0.0)
 		# A moment of a real frame, whatever this machine makes of it.
-		field._calm += TICK
-		field._waited += TICK
-		if i == 399:
+		field._calm += 0.1
+		field._waited += 0.25
+		if i == 39:
 			_check(Rehearsal.done == Rehearsal.EARLY.size(), "Something was rehearsed while the pointer moved")
 		if field._rehearsal == null:
 			break

@@ -24,6 +24,7 @@ const Camera = preload("res://client/input/camera.gd")
 const Commands = preload("res://client/skirmish/commands.gd")
 const Field = preload("res://client/skirmish/field.gd")
 const Hud = preload("res://client/ui/hud.gd")
+const Rehearsal = preload("res://client/skirmish/rehearsal.gd")
 const Stage = preload("res://tests/support/stage.gd")
 const WARM := 90
 const VIEWS := {"normal": 0.97, "close": 2.2, "far": 0.3}
@@ -65,21 +66,31 @@ func _run() -> void:
 	quit()
 
 
-## What the app does behind the loading picture. Only the first row has to compile.
+## What the app does behind the loading picture, and then the steps that are left, which
+## a player who spent a moment in the menus has behind them. So a slow frame in a row is
+## a real one. Only the first row has to compile.
 func _prepare(field: Node3D) -> void:
 	var start := Time.get_ticks_usec()
+	var first := Rehearsal.needed()
 	var slowest := 0.0
 	var count := 0
-	while field.warm():
+	var opened := 0.0
+	while true:
+		if opened == 0.0 and not field.warm():
+			opened = (Time.get_ticks_usec() - start) / 1e6
+			if not first:
+				return
+			count = Rehearsal.done
+		if opened > 0.0 and (field._rehearsal == null or not field._rehearsal.step()):
+			break
 		var frame := Time.get_ticks_usec()
 		await process_frame
 		if _offscreen:
 			RenderingServer.force_draw(false)
 			assert(root.get_texture().get_image().get_width() > 0)
 		slowest = maxf(slowest, (Time.get_ticks_usec() - frame) / 1000.0)
-		count += 1
-	if count > 5:
-		print("Prepared the battlefield in %.1f s and %d frames, the slowest %.0f ms" % [(Time.get_ticks_usec() - start) / 1e6, count, slowest])
+	print("The curtain takes %.1f s for %d of %d steps. All of them take %.1f s, the slowest picture %.0f ms" % [
+		opened, count, Rehearsal.EARLY.size() + Rehearsal.LATE.size(), (Time.get_ticks_usec() - start) / 1e6, slowest])
 
 
 func _measure(label: String, war: bool, zoom: float, sidebar: bool, aircraft := 0) -> void:

@@ -11,10 +11,11 @@ extends SubViewport
 ##   add_child(rehearsal)
 ##   rehearsal.idle(dt, pointer)      once a frame in a menu. It waits for a quiet moment
 ##
-## field.gd does what is left of EARLY behind its curtain, and the rest of it in quiet
-## moments of the match:
+## field.gd does what is left behind its curtain: EARLY in any case, and then as much of
+## the rest as fits into a few seconds. What remains after that comes in quiet moments
+## of the match:
 ##
-##   while rehearsal.step(true): ...  once a frame
+##   while rehearsal.step(): ...      once a frame
 ##
 ## Godot compiles four programs for every shader object before it compiles the ones it
 ## really wants, and those four know every kind of light. So the number of shaders is
@@ -49,8 +50,12 @@ const Workshop = preload("res://client/world/workshop.gd")
 ## What a match shows within its first seconds: the outpost, the truck, and the first
 ## building the player chooses and puts up.
 const EARLY := ["hall", "gun", "rows", "vehicle", "truck", "ore", "yard", "people", "air", "tracks", "ghost", "site"]
-## Everything else, in the order a match is likely to come to it.
-const LATE := ["squad", "ship", "upgrade", "tracers", "rounds", "scars", "shield", "union", "line", "sparks", "screens", "aircraft", "shade", "refit", "wreck", "truck_wreck", "scorch", "grip", "edge", "glow", "wire", "veil"]
+## Everything else. The slowest come first, so that little is left when the curtain
+## opens. What only hackers and wrecks need can wait for a quiet moment.
+const LATE := ["line", "squad", "union", "screens", "tracers", "rounds", "scars", "shield", "aircraft", "shade", "ship", "upgrade", "sparks",
+	"refit", "wreck", "truck_wreck", "scorch", "grip", "edge", "glow", "wire", "veil"]
+## The curtain starts nothing new after this many seconds, once EARLY is done.
+static var patience := 2.7
 ## Seconds the pointer has to rest before a step, and between two of them.
 const RESTS := 0.35
 const APART := 0.25
