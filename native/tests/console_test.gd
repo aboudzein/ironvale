@@ -252,9 +252,9 @@ func _inland() -> void:
 				await _drawn()
 				_dry("The hint of %s" % place[1])
 	hud.pointer = Vector2(-1, -1)
-	_check(Rulebook.producers().size() == 4 and Rulebook.cards("military").size() == 6, "Without a sea there are four producers")
+	_check(Rulebook.producers().size() == 4 and Rulebook.cards("military").size() == 9, "Without a sea there are four producers")
 	StandIn.new("sea")
-	_check(Rulebook.producers().size() == 5 and Rulebook.cards("military").size() == 7 and "frigate" in Rulebook.soldiers(), "At a coast the lists grow at once")
+	_check(Rulebook.producers().size() == 5 and Rulebook.cards("military").size() == 10 and "frigate" in Rulebook.soldiers(), "At a coast the lists grow at once")
 	StandIn.new("base")
 
 
@@ -2083,7 +2083,7 @@ func _reach(height: int, complete: bool) -> void:
 	for kind in Rulebook.priced():
 		_check(found.has(kind), "%s takes more than two clicks at %d" % [kind, height])
 	_check(not found.has("hq"), "The headquarters is for sale")
-	_check(found.size() == (33 if complete else 25), "%d cards at %d" % [found.size(), height])
+	_check(found.size() == (33 if complete else 30), "%d cards at %d" % [found.size(), height])
 	if height >= 900:
 		_check(c.pages("city") == 1 and c.pages("military") == 1, "City and Military fit one page at %d" % height)
 	# Brackets walk through every page of every tab and come back.
