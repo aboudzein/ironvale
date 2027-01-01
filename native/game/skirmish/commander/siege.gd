@@ -2,7 +2,9 @@ extends RefCounted
 ## A column that keeps reaching the same perimeter needs another route.
 ## All choices use our own scouts and the current army, including refits.
 const Base = preload("base.gd")
+const Routes = preload("res://game/skirmish/routes.gd")
 const Terrain = preload("res://game/terrain.gd")
+const Units = preload("res://game/catalogs/units.gd")
 # Escalation only changes orders to units we have paid for.
 const MOBILIZE := 30 * 60
 const REINFORCE := 34 * 60
@@ -51,6 +53,25 @@ static func staging(plan: Dictionary, hq: Vector2, opposite := false) -> Vector2
 	return plan.apron
 
 
+# Turning the same way from opposite shores puts one column on the
+# far side of the base. Compare the two walks once, before rallying.
+static func deploy(s, plan: Dictionary, hq: Vector2) -> Vector2:
+	var first := staging(plan, hq)
+	if not Terrain.coastal:
+		return first
+	var other := staging(plan, hq, true)
+	if other == plan.apron:
+		return first
+	var routes: Routes = s.game.planner(s.id, Units.spec("siege").radius)
+	var alternate := routes.route(plan.apron, other)
+	if alternate:
+		var direct := routes.route(plan.apron, first)
+		if first == plan.apron or not direct or Routes.length_from(plan.apron, alternate) < Routes.length_from(plan.apron, direct):
+			plan.reversed = true
+			return other
+	return first
+
+
 # The recalled guard has seen the approach. A replacement column
 # that must cross open ground needs a fresh assembly point, too.
 static func switch_flank(s, state: Dictionary) -> bool:
@@ -60,7 +81,7 @@ static func switch_flank(s, state: Dictionary) -> bool:
 	var hq: Dictionary = s.scouted[state.goal]
 	if hq.hp * 2 >= hq.max_hp or Terrain.distance(hq.pos, plan.sites[0].pos) <= LONG_APPROACH:
 		return false
-	var post := staging(plan, hq.pos, true)
+	var post := staging(plan, hq.pos, not plan.get("reversed", false))
 	if post == plan.apron:
 		return false
 	plan.battery = post
@@ -219,7 +240,8 @@ static func assemble(g, s, state: Dictionary, send: Callable) -> void:
 		if rear_assault:
 			# Swing wide on the same side as the field battery.
 			for angle in angles:
-				var turn: float = -angle if state.plan.get("switched") else angle
+				var reverse: bool = state.plan.get("switched", false) != state.plan.get("reversed", false)
+				var turn: float = -angle if reverse else angle
 				var deep: Vector2 = hq + back.rotated(turn + 0.31 * signum) * distance / Terrain.GROUND
 				if not Terrain.blocked(deep, 92):
 					post = deep

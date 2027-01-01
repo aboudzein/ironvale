@@ -2,6 +2,7 @@ extends "res://tests/skirmish_sea_test.gd"
 const Commander = preload("res://game/skirmish/commander/commander.gd")
 const Navy = preload("res://game/skirmish/commander/navy.gd")
 const Ports = preload("res://game/skirmish/commander/ports.gd")
+const Siege = preload("res://game/skirmish/commander/siege.gd")
 const Fog = preload("res://game/skirmish/fog.gd")
 const Sound = preload("res://maps/kestrel-sound.json")
 
@@ -9,6 +10,7 @@ const Sound = preload("res://maps/kestrel-sound.json")
 func _initialize() -> void:
 	Terrain.use_map(Terrain.decode(Sound.data))
 	_starts()
+	_passes()
 	_ports()
 	_air_budget()
 	_warnings()
@@ -29,6 +31,15 @@ func _starts() -> void:
 		if value == 1:
 			check(first == Vector2.ZERO or home == first, "Repeat the same deployment")
 			first = home
+
+
+func _passes() -> void:
+	var g := Game.new({"seed": 181})
+	for s in g.sides:
+		var plan := {"apron": g.find(s.vanguard).pos}
+		var target: Vector2 = g.find(g.enemy(s.id).hq).pos
+		var post := Siege.deploy(s, plan, target)
+		check(post.x < target.x and post != plan.apron, "Both shores rally on the near side of the pass")
 
 
 func _ports() -> void:

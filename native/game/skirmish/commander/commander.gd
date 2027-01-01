@@ -53,7 +53,7 @@ func restore(data: Dictionary) -> bool:
 	if plan.has("threat") and (not plan.threat is Vector2 or not Terrain.inside(plan.threat)):
 		return false
 	if not plan.get("regrouped", false) is bool or not data.get("hook", false) is bool \
-			or not plan.get("switched", false) is bool or not data.get("guarded", false) is bool:
+			or not plan.get("switched", false) is bool or not plan.get("reversed", false) is bool or not data.get("guarded", false) is bool:
 		return false
 	if not Air.valid(data.get("air", {})) or not Signals.valid(data) or not data.get("offensive", false) is bool or not data.get("breached", false) is bool \
 			or not plan.get("retry", false) is bool or (data.has("offensive") and not plan.has("retire")) \
@@ -478,7 +478,7 @@ func _field(g, s) -> void:
 			state.defend = g.tick + 600
 		return
 	if forward and not state.plan.has("battery"):
-		state.plan.battery = Siege.staging(state.plan, s.scouted[state.goal].pos)
+		state.plan.battery = Siege.deploy(s, state.plan, s.scouted[state.goal].pos)
 		_send(siege.filter(func(id): return id not in state.wave), 0, state.plan.battery)
 	if reserve and not state.plan.has("regrouped"):
 		Siege.regroup(state)
