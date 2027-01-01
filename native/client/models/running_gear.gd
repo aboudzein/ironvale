@@ -458,6 +458,11 @@ static func layout(kind: String, friendly: bool) -> Dictionary:
 				"z": 0.232, "width": 0.124, "front": Vector3(0.428, 0.132, 0.046),
 				"rear": Vector3(-0.424, 0.137, 0.051), "drive": -1, "sag": 0.006, "links": 50,
 				"rollers": [-0.2, 0.2]}
+		"flaktrack":
+			# Four large wheels to a side, each on its own arm. Short, narrow and quick.
+			return {"axles": [-0.204, -0.073, 0.058, 0.189], "radius": 0.052, "z": 0.148, "width": 0.068,
+				"front": Vector3(0.276, 0.118, 0.034), "rear": Vector3(-0.276, 0.112, 0.032), "drive": 1, "sag": 0.008, "links": 38,
+				"rollers": []}
 	if friendly:
 		return {"axles": [-0.27, -0.18, -0.09, 0.0, 0.09, 0.18, 0.27], "radius": 0.043,
 			"z": 0.197, "width": 0.098, "front": Vector3(0.373, 0.132, 0.04),
