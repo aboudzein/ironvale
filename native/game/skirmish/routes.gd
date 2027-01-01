@@ -4,6 +4,7 @@ extends "res://game/navigation.gd"
 ## grid path BEFORE smoothing so shortcuts cannot skip a cheaper breach.
 const Regions = preload("regions.gd")
 var _soft := []
+var _gates := []
 var _regions: Regions
 var _first := INVALID
 # Each side reuses a grid per footprint. Keep terrain solids intact when
@@ -22,7 +23,45 @@ func prepare() -> void:
 
 func route(origin: Vector2, goal: Vector2) -> Array[Vector2]:
 	_first = INVALID
+	if _gates and not _open(origin):
+		var exits := _exits(origin)
+		exits.sort_custom(func(a, b): return Terrain.distance(a, goal) < Terrain.distance(b, goal))
+		for point in exits:
+			_first = INVALID
+			var path := super(point, goal)
+			if path:
+				path.push_front(point)
+				return path
+		return []
 	return super(origin, goal)
+
+
+# A gate can close over its occupants. Permit just the first leg out
+# along the normal on either side, with every other obstacle intact.
+func _exits(origin: Vector2) -> Array[Vector2]:
+	var points: Array[Vector2] = []
+	for gate in _gates:
+		var reach: float = gate.radius + _radius
+		if not gate.slots.any(func(p): return Terrain.distance(origin, p) < reach):
+			continue
+		var normal := Vector2.from_angle(gate.angle + PI / 2)
+		var offset: float = ((origin - gate.pos) * Terrain.GROUND).dot(normal)
+		for signum in [-1, 1]:
+			var point: Vector2 = origin + normal * ((reach + 1) * signum - offset) / Terrain.GROUND
+			if _open(point) and _clear(origin, point, gate.slots):
+				points.append(point)
+		break
+	return points
+
+
+func valid_path(origin: Vector2, path: Array) -> bool:
+	if _gates and not _open(origin):
+		for point in _exits(origin):
+			if not path or (path[0] is Vector2 and Terrain.distance(point, path[0]) < 0.1 \
+					and super(path[0], path.slice(1))):
+				return true
+		return false
+	return super(origin, path)
 
 
 # Search the formation's three-ring neighbourhood when a building
@@ -54,7 +93,9 @@ func nearby(origin: Vector2, goal: Vector2) -> Array:
 # is checked against the current obstacles. Paths have private arrays
 # because advance consumes waypoints as each vehicle reaches them.
 func formation(origin: Vector2, goal: Vector2, guides: Dictionary) -> Array:
-	if not _open(origin) or not _open(goal):
+	if not _open(origin):
+		return route(origin, goal)
+	if not _open(goal):
 		return []
 	if _visible(origin, goal):
 		return [goal]
@@ -107,9 +148,12 @@ func configure(g, owner: String, ignore: int) -> void:
 	_revision_seen = g.layout_revision
 	var current := {}
 	_obstacles.clear()
+	_gates.clear()
 	for b in g.structures:
 		if b.id == ignore or (b.owner == owner and b.jobs.has("gate") and b.working):
 			continue
+		if b.jobs.has("gate"):
+			_gates.append(b)
 		for p: Vector2 in b.slots:
 			var obstacle := Vector3(p.x, p.y, b.radius + _radius)
 			current[obstacle] = true
@@ -152,6 +196,10 @@ func configure(g, owner: String, ignore: int) -> void:
 # Intersect each expanded ellipse directly. Long shortcuts used to resample
 # the terrain at eight-unit intervals on every probe during path smoothing.
 func _visible(a: Vector2, b: Vector2) -> bool:
+	return _clear(a, b, [])
+
+
+func _clear(a: Vector2, b: Vector2, leaving: Array) -> bool:
 	var start := a * Terrain.GROUND
 	var end := b * Terrain.GROUND
 	var lo := a.min(b)
@@ -159,6 +207,8 @@ func _visible(a: Vector2, b: Vector2) -> bool:
 	for obstacle in _obstacles:
 		if obstacle.x + obstacle.z < lo.x or obstacle.x - obstacle.z > hi.x \
 				or obstacle.y + obstacle.z < lo.y or obstacle.y - obstacle.z > hi.y:
+			continue
+		if leaving and Vector2(obstacle.x, obstacle.y) in leaving:
 			continue
 		var center := Vector2(obstacle.x, obstacle.y) * Terrain.GROUND
 		if center.distance_squared_to(Geometry2D.get_closest_point_to_segment(center, start, end)) < obstacle.z * obstacle.z:
@@ -180,7 +230,10 @@ static func obstacles(game, owner: String, ignore := 0) -> Array:
 		if b.id == ignore or (b.owner == owner and b.jobs.has("gate") and b.working):
 			continue
 		for p in b.slots:
-			result.append({"pos": p, "center": b.pos, "radius": b.radius, "id": b.id, "owner": b.owner, "hp": b.hp})
+			var shape := {"pos": p, "center": b.pos, "radius": b.radius, "id": b.id, "owner": b.owner, "hp": b.hp}
+			if b.jobs.has("gate") and p == b.pos:
+				shape.gate = b
+			result.append(shape)
 	return result
 
 
@@ -191,6 +244,8 @@ func _init(layout: Array, radius: float, attacker := "") -> void:
 			_soft.append(b)
 		else:
 			solid.append(b)
+			if b.has("gate"):
+				_gates.append(b.gate)
 	super(solid, radius)
 	for shape: Vector4 in Terrain._shapes:
 		_shapes.append(shape + Vector4(0, 0, radius, radius * Terrain.ASPECT))

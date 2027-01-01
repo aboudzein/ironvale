@@ -1,5 +1,6 @@
 extends SceneTree
 const Game = preload("res://game/skirmish/skirmish.gd")
+const Save = preload("res://game/skirmish/save.gd")
 const Routes = preload("res://game/skirmish/routes.gd")
 const Regions = preload("res://game/skirmish/regions.gd")
 const Terrain = preload("res://game/terrain.gd")
@@ -21,6 +22,7 @@ func _initialize() -> void:
 	_formation()
 	_gate_range()
 	_covered_goal()
+	_gate_exit()
 	print("Skirmish route cache: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
 
@@ -135,3 +137,33 @@ func _covered_goal() -> void:
 			_check(d >= site.radius + u.radius and d < site.radius + u.radius + 45 and u.post == u.pos \
 					and u.order.type == ("guard" if action == "guard" else "hold"),
 					"Find the closest open ground for a covered " + action)
+
+
+func _gate_exit() -> void:
+	for capture in [false, true]:
+		var g := Game.new({"commander": false})
+		var s := g.player
+		var gate := g.structure(s, "gate", Vector2(8000, 3700), 0.3)
+		var u := g.spawn(s, "tank", gate.pos)
+		g.refresh(s, true)
+		var normal := Vector2.from_angle(gate.angle + PI / 2) / Terrain.GROUND
+		if capture:
+			var e := g.spawn(g.rival, "engineer", gate.pos - normal * 65)
+			g.refresh(g.rival, true)
+			g._observe()
+			s.declare_war()
+			gate.hp = 200
+			_check(g.rival.capture([e.id], gate.id) == "", "Approach a disabled gate")
+			g.update(1)
+			_check(gate.owner == g.rival.id, "Enemy takes the gate")
+		else:
+			s.switch(gate.id)
+		var planner := g.planner(s.id, u.radius)
+		var goal: Vector2 = gate.pos + normal * (180 if capture else -180)
+		_check(not planner.route(goal, gate.pos), "Closed gate forbids new entry")
+		_check(s.move([u.id], goal) == "", "Parked tank may leave a closed gate")
+		g.update(0.1)
+		var copy := Save.restore(Save.capture(g))
+		_check(copy != null and u.moving, "Restore a tank partway out of a closed gate")
+		g.update(3)
+		_check(u.pos == goal and not planner.route(u.pos, gate.pos), "Exit without opening a route back in")
