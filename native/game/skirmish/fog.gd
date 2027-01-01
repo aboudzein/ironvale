@@ -90,7 +90,24 @@ func observe(side, enemy, layout: int) -> void:
 				side.game.Hack.forgotten(side, id)
 				side.scouted.erase(id)
 	for b in _visible_sites:
-		remember(side, b)
+		var last: Dictionary = side.scouted.get(b.id, {})
+		if not last or not _unchanged(last, b):
+			remember(side, b)
+
+
+# Front lines can expose dozens of sites for many minutes. Keep each
+# independent snapshot until something observable changes. Stats are
+# replaced as a whole by upgrades and completed research.
+static func _unchanged(a: Dictionary, b: Dictionary) -> bool:
+	return is_same(a.stats, b.stats) and a.hp == b.hp and a.cooldown == b.cooldown \
+			and a.work == b.work and a.raising == b.raising and a.ready == b.ready \
+			and a.on == b.on and a.powered == b.powered and a.working == b.working \
+			and a.why == b.why and a.wait == b.wait and a.charge == b.charge and a.open == b.open \
+			and a.repair_requested == b.repair_requested and a.auto_repair == b.auto_repair and a.mending == b.mending \
+			and a.rally == b.rally and a.retry == b.retry and a.truck == b.truck and a.lost == b.lost \
+			and a.project == b.project and a.research == b.research and a.trade == b.trade \
+			and a.replacements == b.replacements and a.freight == b.freight and a.finished == b.finished \
+			and a.queue == b.queue and a.progress == b.progress and a.garrison == b.garrison and a.links == b.links
 
 
 # Rules and stats are immutable per level. Snapshot the live collections,

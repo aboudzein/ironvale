@@ -229,7 +229,7 @@ static func step(g) -> void:
 				h.held += 1
 			continue
 		var b: Dictionary = g.find(h.target)
-		var seconds := _seconds(g, h)
+		var seconds: float = g.periods[h.id]
 		if h.state == "breaking":
 			h.work += g.TICK / seconds
 			if h.work < 1.0 - 1e-10:
@@ -259,7 +259,7 @@ static func step(g) -> void:
 # Stable connections update their existing rows in place. Rebuild the
 # lists only on a change of state, power, position or ownership.
 static func _progress(g, h: Dictionary, fraction: float, seconds: float) -> void:
-	var row: Dictionary = g.breaches.get(h.id, {})
+	var row: Dictionary = g.breach_rows.get(h.id, {})
 	if row:
 		row.work = h.work
 		row.trace = h.trace
@@ -280,7 +280,8 @@ static func sync(g) -> void:
 static func _publish(g) -> bool:
 	var old: Dictionary = g.intrusions
 	g.intrusions = {}
-	g.breaches.clear()
+	g.breach_rows.clear()
+	g.periods.clear()
 	var before := {}
 	var dropped_guard := false
 	for id in old:
@@ -302,6 +303,9 @@ static func _publish(g) -> bool:
 			continue
 		if not h.target:
 			continue
+		# The duration changes only on a connection, defense, research
+		# or power change, all of which republish the affected rows.
+		g.periods[h.id] = _seconds(g, h)
 		var b: Dictionary = g.find(h.target)
 		if not b or b.owner == h.owner or not b.powered:
 			if h.state == "connected" or old.has(h.target):
@@ -314,7 +318,7 @@ static func _publish(g) -> bool:
 		var row := {"hacker": h.id, "op": op, "work": h.work, "state": h.state,
 			"trace": h.trace, "left": due(g, h)}
 		b.breaches.append(row)
-		g.breaches[h.id] = row
+		g.breach_rows[h.id] = row
 	var changed := {}
 	old.merge(g.intrusions)
 	for id in old:
