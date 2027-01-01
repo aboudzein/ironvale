@@ -38,6 +38,9 @@ func _drawn() -> void:
 	# Pause automatic processing. Advance the camera and battle by explicit
 	# intervals so a slow render never moves the target of the next click.
 	app._process(0.0)
+	while app._warming:
+		await process_frame
+		app._process(0.0)
 	await process_frame
 	await process_frame
 
@@ -92,6 +95,34 @@ func _settle() -> void:
 		app.camera.advance(1.0 / 30, root.get_visible_rect().size, Vector2.ZERO)
 
 
+func _curtain() -> void:
+	# Headless matches normally skip preparation. Exercise the short curtain
+	# here too, including a press whose release arrives after it opens.
+	var g = app.game
+	var tick: int = g.tick
+	app._warming = true
+	g.event(g.player, "blocked")
+	var waiting: Array = g.events.duplicate(true)
+	app._process(0.1)
+	_key(KEY_SPACE)
+	_key(KEY_G)
+	var click := InputEventMouseButton.new()
+	click.position = _control("primary").get_center()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	app._input(click)
+	app._process(0.1)
+	_check(app._warming and g.tick == tick and g.events == waiting, "Hold the clock and pending events behind the curtain")
+	_check(g.phase == "prep" and not app.orders.busy() and not app.controls._button, "Ignore orders and pointer capture during preparation")
+	app._process(0.1)
+	click.pressed = false
+	app._input(click)
+	_check(not app._warming and g.tick > tick and not g.events and g.phase == "prep", "Resume on reveal without a stray click")
+	_key(KEY_G)
+	_check(app.orders.busy(), "Accept fresh orders after preparation")
+	_key(KEY_ESCAPE)
+
+
 func _run() -> void:
 	var scratch := DirAccess.create_temp("ironvale_skirmish_client")
 	var path := scratch.get_current_dir()
@@ -111,6 +142,7 @@ func _run() -> void:
 	var g = app.game
 	_check(g is Game and g.find(g.player.hq).pos == site and g.find(g.rival.hq).pos == rival, "Deploy previewed bases")
 	_check(g.config.rival_size == "small" and g.rival.commander.state.limit == 8, "Survey size reaches commander")
+	_curtain()
 	var seed_value: int = g.config.seed
 	await _press("pause")
 	await _press("restart")

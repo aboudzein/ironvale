@@ -78,7 +78,7 @@ func _activate(next) -> void:
 	_live_map = Terrain.current
 	game = next
 	camera = Camera.new()
-	_warming = game is Skirmish
+	_warming = game is Skirmish and DisplayServer.get_name() != "headless"
 	camera.headquarters = game.find(game.player.hq).pos if game is Skirmish else game.buildings[0].pos
 	camera.center = camera.headquarters
 	camera.advance(0, get_viewport().get_visible_rect().size, Vector2.ZERO)
@@ -114,7 +114,7 @@ func _notify(text: String, bad := false) -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if _picker and _picker.visible:
+	if _warming or (_picker and _picker.visible):
 		return
 	controls.handle(event, self)
 
@@ -153,6 +153,13 @@ func _process(dt: float) -> void:
 		return
 	if _warming:
 		_warming = world.warm()
+		if _warming:
+			# Draw the first position behind the curtain. Leave the clock
+			# and pending events untouched until the field is visible.
+			camera.size = size
+			world.present(orders.view, [], 0.0)
+			hud.queue_redraw()
+			return
 	var active := hud.menu.is_empty()
 	var elapsed := minf(dt, 0.1) if active else 0.0
 	camera.advance(elapsed, size, controls.direction(hud.pointer, camera) if active else Vector2.ZERO)
@@ -269,7 +276,7 @@ func map_point(at: Vector2) -> Vector2:
 
 
 func action(key: String) -> void:
-	if key == "" or key == "block":
+	if _warming or key == "" or key == "block":
 		return
 	modules.dispatch("cue", {"name": "select"})
 	if key.begins_with("rival_size/") and hud.menu == "survey":
