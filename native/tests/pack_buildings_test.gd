@@ -16,6 +16,7 @@ func _initialize() -> void:
 	_hostile()
 	_play()
 	_relief()
+	_guide()
 	print("Pack buildings: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
 
@@ -324,3 +325,20 @@ func _relief() -> void:
 	Buildings.use_packs(registry.structures())
 	check(Save.restore(data) != null, "Restoring the sample failed")
 	Buildings.use_packs(previous)
+
+
+func _guide() -> void:
+	var guide := FileAccess.get_file_as_string("res://EXTENSIONS.md")
+	var example := FileAccess.get_file_as_string(ProjectSettings.globalize_path("res://").path_join("../examples/relief/extension.json"))
+	check(not example.is_empty() and guide.get_slice("```json\n", 1).get_slice("```", 0) == example, "Guide must paste the tested pack")
+	for job in Schema.LIMITS:
+		if job in ["wall", "gate"]:
+			continue
+		var row := guide.get_slice("| `%s` | " % job, 1).get_slice("\n", 0)
+		for parameter in Schema.LIMITS[job]:
+			var bounds: Variant = Schema.LIMITS[job][parameter]
+			if not bounds is Array or parameter == "delay?":
+				continue
+			var key: String = "reach" if job == "recover" else parameter
+			var pair := "%s–%s" % bounds
+			check(row.contains("`%s` %s" % [key, pair.replace("-", "−")]), "Guide limit for %s.%s %s" % [job, key, pair])

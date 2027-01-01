@@ -4,6 +4,133 @@ There are two ways to extend the finished game. Players can drop JSON packs into
 
 **Your extensions are yours.** Share them, sell them and license them however you like. The [license](../LICENSE) says what you may copy from the game.
 
+## Build a Field Hospital in ten minutes
+
+You need Ironvale 0.15 and a plain text editor. This example adds a green aid station to **Skirmish**. It heals infantry, hides them from radar and satellite scans and supplies crew. Enemy scouts can still see it up close.
+
+1. On the title screen, choose **Extensions → Open Folder**. During a match, press **E**. Leave the Extensions page open.
+2. In the folder that opens, create a folder called `relief`. Inside it, create **extension.json**. Check the spelling and make sure your editor hasn't added `.txt`. The last two parts of the path should be `relief/extension.json`.
+3. Paste the following into that file and save as plain UTF-8 text. You can also copy the [finished relief folder](../examples/relief/) directly into the Extensions folder.
+
+```json
+{
+  "api": 2,
+  "id": "relief",
+  "version": "1.0.0",
+  "name": "Frontline Relief",
+  "description": "A field hospital for infantry fighting far from the Barracks.",
+  "buildings": [
+    {
+      "id": "hospital",
+      "name": "Field Hospital",
+      "short": "Hospital",
+      "tab": "city",
+      "order": 55,
+      "class": "city",
+      "price": 650,
+      "power": 15,
+      "group": "shields",
+      "needs": ["barracks"],
+      "radius": 90,
+      "sight": 450,
+      "model": "depot",
+      "color": "63efbd",
+      "text": "Heals stationary infantry and hides the aid station from radar and scans.",
+      "adds": ["Heal and hide within 260", "360 reach and four crew", "460 reach and six crew"],
+      "facts": [["HEAL", "reach"], ["COVER", "cover"], ["CREW", "crew"]],
+      "jobs": {
+        "recover": {"reach": [260, 360, 460]},
+        "veil": {"cover": [260, 360, 460]},
+        "crew": {"crew": [2, 4, 6]}
+      }
+    }
+  ],
+  "tips": ["Stop wounded squads beside a Field Hospital. They can heal even when you have no credits."]
+}
+```
+
+4. Return to Ironvale and choose **Rescan**. Look for **Frontline Relief** with **Field Hospital** under its name. Click **Disabled** if you need to turn it on. If the entry says **Skipped**, read the reason, correct the file, save and rescan.
+5. Choose **Done** and start a new **Skirmish**. During a match, save first if you want to keep it. **Apply & Restart** replaces the current match after confirmation. A rescan alone leaves the current match unchanged.
+6. Build a **Power Plant** under **City**, then **Barracks** under **Military**. Once the Barracks finish, choose **City → Field Hospital**. Check the numbered pages if necessary. Place it on clear, explored land. It costs 650 credits, draws 15 power and takes about 22 seconds to build with one ordinary crew.
+7. Check the crew total. It should rise by two. Stop a wounded Rifle Squad within 260 units of the hospital, away from the Barracks. The squad recovers for free. Cut power to the hospital to see the effect stop.
+
+**Make it yours.** Change `name` inside the building to `Aid Post`, change `price` to `450` and `color` to `f3a154`. Save, rescan and start a fresh Skirmish. Look for the new name, price and orange paint. Before sharing your own pack, give it a unique pack ID and name. Keep both IDs stable once people start playing.
+
+### Saves and troubleshooting
+
+- Skirmish identifies this building as `relief.hospital`. Saves record which packs and versions they need, including marked sites, buildings under construction and shots still in flight. The rules come from the installed pack. Increase its version whenever the rules change and keep a copy of the old folder.
+- If loading stops, install the requested version or enable the pack on the Extensions page, **Rescan** after file changes and load again. The saved slot and current match are left intact. Install only one version of each pack at a time.
+- If nothing shows up, check for an extra folder level, a hidden filename extension or a second pack with the same ID. Use straight double quotes, a comma between fields, and no comments. An error in one building skips its entire pack.
+- The Union cannot build from packs. Your own standing orders can build, upgrade and rebuild them. Their work counts in the City Ledger. API 2 buildings stay out of Classic and No Rush. For a weapon that also works in those modes, see [API 1](#manifest-api-1).
+
+## Manifest API 2
+
+Use the same pack header and ID rules as [API 1](#manifest-api-1), with `api` set to `2` and **buildings** in place of **structures**. Supply 1–16 buildings and optionally up to eight tips. The whole file must fit in 64 KiB and at most eight nested arrays or objects. Use one real folder and file, without links. Paths, scripts, new assets, unfamiliar fields and new jobs cannot supply behavior.
+
+### Anatomy of a building
+
+The example contains all required fields. `short` and `group` are optional. You may also set `health`, `prices`, `site` and `hull`.
+
+- **Card.** Use a unique `id` within the pack, a `name` of up to 20 characters, an optional `short` of up to 16, and `text` of up to 160. Give `adds` three lines of up to 80 characters each, one per level. All labels are nonempty single lines without square brackets or spaces at the ends.
+- **Menu.** Both `tab` and `class` take `city`, `military` or `defense`. The tab and ascending `order` place the card. The class sets starting health to 1,600, 4,000 or 2,000 respectively unless you set `health`. Each upgrade adds 25% of starting health.
+- **Construction.** `price` is in credits. A normal crew builds 30 credits of work per second. Upgrades cost 80% and 120% of the original price unless `prices` gives all three costs, starting with `price`. List up to eight different built-in IDs in `needs`. Use `[]` for no prerequisite. `radius` is the footprint and `sight` is visual range in map units.
+- **Power.** Positive `power` draws electricity, plus five per upgrade. Zero draws nothing. A negative number supplies power and must match the first value of the `power` job. Use `group` to set power-cut priority. Choices are `production` (default), `guns`, `radar`, `shields`, `research`, `hackers` and `trade`. Weapons, radar and shields automatically use their own groups.
+- **Appearance.** `color` takes six RGB hex digits, without a hash. Use `ffffff` to keep the original paint. `model` selects an existing building's appearance. It gives the building no jobs by itself.
+- **Numbers on the card.** Give `facts` zero to three pairs such as `["HEAL", "reach"]`. The first item is a label of at most 16 characters. The second is `health`, `power`, `sight` or a numeric parameter of one of this building's jobs. The game reads the value for the current level.
+
+Use these IDs for models and prerequisites. The built-in `hq`, `wall` and `gate` are available only as prerequisites. Headquarters replacement, walls and gates need special controls and placement. Packs cannot add them.
+
+```text
+airfield barracks barrage bastion bunker bureau cannon coastal depot district
+factory flak freight gatling interceptor lab missile mortar offshore power radar
+reactor refinery satellite shield shipyard silo skyguard tesla veil yard
+```
+
+### Jobs and numeric limits
+
+Give `jobs` at least one job. For example, `"income": {"income": [60, 120, 200]}` pays 60, 120 and 200 credits per minute at the three levels. Most job numbers and booleans take one value for all levels or three values in level order. Capacities such as seats, pads and rounds cannot shrink. Two jobs cannot set the same statistic. For example, radar and a shield both set `range`.
+
+All limits include both ends. Numbers are whole except `rate`, `interval` and `flight`. Distances are in map units and times are in seconds. A question mark marks an optional field. Leave the question mark out of your JSON.
+
+| Building or job | Parameters and limits |
+| --- | --- |
+| `building` | `order` 0–9999, `price` 1–9999, `power` −1000–500, `radius` 30–135, `sight` 0–2000, `health?` 1–10000, `prices?` 1–9999 |
+| `power` | `power` −1000–−1, `blast?` 1–5000, `blast_reach?` 1–900 |
+| `income` | `income` 1–2000 |
+| `crew` | `crew` 1–50 |
+| `truck` | `load` 1–1000, `alloy` 1–50 |
+| `produce` | `units` see below, `lines` 1–5 |
+| `builders` | `builders` 1–3, `rate?` 1.0–3.0 |
+| `mend` | `bays` 1–12, `reach` 0–1000 |
+| `garrison` | `slots` 1–8, `bonus` 0–300 |
+| `weapon` | `weapon` see below, `look` see below, `damage` 1–3000, `range` 50–1200, `interval` 0.1–30.0, `aims?` see below, `splash?` 0–500, `minimum?` 0–1199, `spot?` true or false, `flight?` 0.05–1.5, `salvo?` 1–3, `priority?` see below, `sonar?` 0–1500, `barrels?` 1–2, `rounds?` 1–8, `reload?` 1–120 |
+| `shield` | `shield` 1–10, `range` 1–1000 |
+| `radar` | `range` 1–4000 |
+| `recover` | `reach` 1–1000 |
+| `hack` | `seats` 1–12, `reach` 1–4000 |
+| `research` | `projects` see below |
+| `veil` | `cover` 1–1200 |
+| `trade` | `trucks` 1–4, `buy` 1–1000, `sell` 1–1000, `lot` 1–50 |
+| `pads` | `pads` 1–6, `arm` 1–120, `mend` 1–120, `spots` six pairs, each coordinate −135–135 |
+| `dock` | `repair` 1–200 |
+| `rig` | `burn` 1–60 |
+| `scan` | `width` 1–2000, `lasts` 1–120, `wait` 1–600, `all` true or false |
+| `silo` | `build` 1–600, `damage` 1–5000, `edge` 0–5000, `reach` 1–900, `price` 1–9999, `alloy` 0–100 |
+| `bastion` | `reach` 1–900, `away` 1–4000, `lasts` 1–120, `wait` 1–600 |
+| `intercept` | `rounds` 1–5, `reload` 1–120, `reach` 1–1500 |
+
+### Choosing compatible jobs
+
+- **Power and support.** Pair `blast` with `blast_reach` for a generator that explodes when destroyed. The maximum is three construction crews across the side. `rate` multiplies build speed. `recover` heals infantry, `mend` repairs vehicles and nearby buildings, and `veil` hides from radar and scans. A `garrison` gives sheltered squads extra range.
+- **Production.** Give `produce.units` one to four different unit IDs. On land choose from `rifle rocket engineer operator scout tank flaktrack siege`. Aircraft need `pads` and a menu from `drone jet gunship`. Ships need `dock` and a menu from `boat lander submarine frigate`. Each unit keeps its usual level requirement. Never mix the three menus.
+- **Airfields.** Use the airfield model with radius 135. Give `spots` six distinct coordinate pairs within 135 units of the center. The original layout is `[[-22,48],[-22,-48],[30,48],[30,-48],[82,48],[82,-48]]`. Pads, interception and weapons need separate buildings.
+- **Coasts.** A dock needs `"site": "shore"`. A rig needs `"site": "deposit"` and `"hull": "ship"`. Give it an income job to earn credits. Use `"site": "coast"` for a building on land near water. These cards only appear on coastal maps. Keep production off rigs and twin barrels off docks.
+- **Transport and research.** Ore trucks and freight trucks need separate buildings on land. Give trade three `buy` and three `sell` prices, with a single `lot` size. Use the game's research pairs in level order, `"projects": [["mining","armor"],["loaders","ghost"],["grid","barrels"]]`.
+- **Guns.** Pair `look` with `weapon` as follows. Use `cannon` with `shell`, `gatling` with `bullet`, `tesla` with `tesla`, `missile` or `barrage` with `rocket`, `mortar` with `siege`, and `flak` or `skyguard` with `flak`. A gun's `look` describes the shot. The building's `model` describes the building.
+- **Targeting.** Choose `["ground"]` (default), `["air"]`, both in priority order, or `["hull"]` alone for ships. Only a cannon aimed at hulls takes `barrels`. Optional `priority` is `heavy` or `scout`. Set `spot` to true to require detection. Keep `minimum` below `range`.
+- **Shots.** Missile, barrage and mortar need `flight` and `splash`. Only these take `salvo`. Flak and Skyguard must aim only at air. Flak needs `splash`. Only Skyguard takes `rounds` and `reload` and needs both. Its reload must be at least its firing interval.
+- **Strategic weapons.** `scan.width` is the radius. Set `all` to true for the whole map. Keep `wait` at least as long as `lasts`. A silo's `edge` cannot exceed its center `damage`. Its job's price and alloy buy each replacement missile. `bastion.away` limits how far from the projector you can put a shield. An interceptor spends three rounds on a strategic missile.
+
 ## Add a weapon without recompiling
 
 For a ready-made example, copy the entire [harbor folder](../examples/harbor/) into the directory shown by **Open Folder**, then follow steps 3 and 4. The Linux zip also contains this example. To write the pack by hand, use the full procedure below.
@@ -137,10 +264,11 @@ To add off-screen shortcuts, join the `ironvale_markers` group in `_ready()` and
 
 ## Verify your changes
 
-From the repository root with Godot 4.8 on your path, run the extension suite.
+From the repository root with Godot 4.8 on your path, run both extension suites.
 
 ```sh
-godot --headless --path native --script res://tests/extensions_test.gd
+XDG_DATA_HOME=$(mktemp -d) godot --headless --max-fps 0 --path native --script res://tests/extensions_test.gd
+XDG_DATA_HOME=$(mktemp -d) godot --headless --max-fps 0 --path native --script res://tests/pack_buildings_test.gd
 ```
 
 The suite uses temporary files and isolated settings. Play a game both with and without your extension before you share it.
