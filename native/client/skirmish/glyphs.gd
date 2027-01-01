@@ -4,7 +4,7 @@ extends RefCounted
 const DARK := Color("0e1820ee")
 
 
-static func badge(c: CanvasItem, kind: String, at: Vector2, size: float, tint: Color) -> void:
+static func badge(c, kind: String, at: Vector2, size: float, tint: Color) -> void:
 	at = at.round()
 	var r := size * 0.5
 	c.draw_circle(at, r + 1.5, DARK, true, -1, true)
@@ -12,7 +12,7 @@ static func badge(c: CanvasItem, kind: String, at: Vector2, size: float, tint: C
 	stroke(c, kind, at, r * 0.60, tint)
 
 
-static func stroke(c: CanvasItem, kind: String, at: Vector2, r: float, tint: Color) -> void:
+static func stroke(c, kind: String, at: Vector2, r: float, tint: Color) -> void:
 	var wide := maxf(1.6, r * 0.26)
 	match kind:
 		"power":
@@ -95,5 +95,5 @@ static func _points(at: Vector2, r: float, shape: Array) -> PackedVector2Array:
 	return points
 
 
-static func _fill(c: CanvasItem, at: Vector2, r: float, tint: Color, shape: Array) -> void:
+static func _fill(c, at: Vector2, r: float, tint: Color, shape: Array) -> void:
 	c.draw_colored_polygon(_points(at, r, shape), tint)

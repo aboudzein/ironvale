@@ -4,7 +4,7 @@ extends RefCounted
 static var _soft: GradientTexture2D
 
 
-static func haze(c: CanvasItem, p: Vector2, size: Vector2, tint: Color) -> void:
+static func haze(c, p: Vector2, size: Vector2, tint: Color) -> void:
 	if _soft == null:
 		var ramp := Gradient.new()
 		ramp.offsets = PackedFloat32Array([0.0, 0.35, 0.7, 1.0])
@@ -19,7 +19,7 @@ static func haze(c: CanvasItem, p: Vector2, size: Vector2, tint: Color) -> void:
 	c.draw_texture_rect(_soft, Rect2(p - size, size * 2.0), false, tint)
 
 
-static func lamp(c: CanvasItem, p: Vector2, r: float, color: Color) -> void:
+static func lamp(c, p: Vector2, r: float, color: Color) -> void:
 	if r <= 0.1:
 		return
 	haze(c, p, Vector2(r, r), Color(color, color.a * 0.72))
@@ -27,13 +27,13 @@ static func lamp(c: CanvasItem, p: Vector2, r: float, color: Color) -> void:
 	c.draw_circle(p, r * 0.10, Color(1, 1, 0.96, color.a), true, -1, true)
 
 
-static func ellipse(c: CanvasItem, p: Vector2, radius: float, ratio: float, color: Color, line := -1.0) -> void:
+static func ellipse(c, p: Vector2, radius: float, ratio: float, color: Color, line := -1.0) -> void:
 	c.draw_set_transform(p, 0, Vector2(1, ratio))
 	c.draw_circle(Vector2.ZERO, radius, color, line < 0.0, line, true)
 	c.draw_set_transform_matrix(Transform2D.IDENTITY)
 
 
-static func bolt(c: CanvasItem, a: Vector2, b: Vector2, t: float, color: Color) -> void:
+static func bolt(c, a: Vector2, b: Vector2, t: float, color: Color) -> void:
 	var n := clampi(roundi(a.distance_to(b) / 12.0), 4, 26)
 	var normal := (b - a).normalized().orthogonal()
 	var points := PackedVector2Array()

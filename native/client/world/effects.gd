@@ -118,7 +118,7 @@ func draw(c: CanvasItem, t: float) -> void:
 				_ring(c, pos, u, 121, tint)
 
 
-static func _label(c: CanvasItem, p: Vector2, u: float, text: String, color: Color) -> void:
+static func _label(c, p: Vector2, u: float, text: String, color: Color) -> void:
 	var baseline := p - Vector2(103, 42 + 65 * sqrt(u))
 	var alpha := minf(1, 3.0 * (1.0 - u))
 	c.draw_string_outline(FONT, baseline, text, HORIZONTAL_ALIGNMENT_CENTER, 206, 24, 5, Color(0.07, 0.1, 0.13, alpha))

@@ -20,6 +20,7 @@ extends Node2D
 ##   hint       a line of help for the current mode, or ""
 ##   aim        "hack" while a target is being chosen for    hack    {"hacker": its id, "op": what it will do}
 const Arsenal = preload("res://client/models/arsenal.gd")
+const Brush = preload("brush.gd")
 const Camera = preload("res://client/input/camera.gd")
 const Combat = preload("res://game/combat.gd")
 const Effects = preload("res://client/world/effects.gd")
@@ -64,6 +65,13 @@ var _hurt := {}
 var _sweep := 0.0
 var _pings: Array[Dictionary] = []
 var _notes: Array[Dictionary] = []
+var _brush := Brush.new()
+# What is selected, by id. An army is asked for as often as it has units.
+var _chosen := {}
+# Kind -> the height of its roof at each level.
+var _roofs := {}
+var _sight := Transform2D.IDENTITY
+var _window := Rect2()
 # Where the next sign over a building in somebody's hands goes, by its id.
 var _tops := {}
 # The answers to "can this be hacked", for one hacker and one operation.
@@ -120,6 +128,9 @@ func present(view: Dictionary, events: Array, clock: float) -> void:
 					_note(event.pos, "+%d" % event.amount if event.way == "sell" else "+%d alloy" % event.alloy, GOLD if event.way == "sell" else GREEN)
 	_pings = _pings.filter(func(ping: Dictionary) -> bool: return clock - ping.start < PING)
 	_notes = _notes.filter(func(note: Dictionary) -> bool: return clock - note.start < 1.5)
+	_chosen.clear()
+	for id: int in view.selected:
+		_chosen[id] = true
 	_ask()
 	queue_redraw()
 
@@ -131,6 +142,13 @@ func _note(pos: Vector2, text: String, tint: Color) -> void:
 func _draw() -> void:
 	if _view.is_empty():
 		return
+	_look()
+	_brush.begin(self)
+	_picture()
+	_brush.flush(self)
+
+
+func _picture() -> void:
 	var open: bool = not _camera.inspecting
 	_supplies()
 	if open:
@@ -141,15 +159,15 @@ func _draw() -> void:
 		if not _field.signals.holds.is_empty():
 			_guests()
 	for note in _notes:
-		Effects._label(self, _camera.to_screen(note.pos, 0.4), (_clock - note.start) / 1.5, note.text, note.tint)
+		Effects._label(_brush, _camera.to_screen(note.pos, 0.4), (_clock - note.start) / 1.5, note.text, note.tint)
 	if open:
 		_finder()
 		_placement()
 	_alerts()
 	var box: Rect2 = _view.marquee
 	if box.has_area():
-		draw_rect(box, Color(CYAN, 0.12))
-		draw_rect(box, CYAN, false, 1.75)
+		_brush.draw_rect(box, Color(CYAN, 0.12))
+		_brush.draw_rect(box, CYAN, false, 1.75)
 	_pointer()
 
 
@@ -175,8 +193,18 @@ func _shown(record: Dictionary) -> bool:
 
 func _roof(record: Dictionary) -> float:
 	if record.has("ready"):
-		return Library.height(record.kind, maxi(1, record.level))
+		if not _roofs.has(record.kind):
+			_roofs[record.kind] = [1, 2, 3].map(func(level: int) -> float: return Library.height(record.kind, level))
+		return _roofs[record.kind][maxi(1, record.level) - 1]
 	return 0.34 if record.get("kind", "") in SQUADS else (0.62 if record.has("home") else 0.50)
+
+
+## Read the camera once, for everything that only has to know whether it is in view.
+func _look() -> void:
+	var base := _camera.to_screen(Vector2.ZERO)
+	_sight = Transform2D(_camera.to_screen(Vector2(1024, 0)) / 1024.0 - base / 1024.0, _camera.to_screen(Vector2(0, 1024)) / 1024.0 - base / 1024.0, base)
+	# A mark stands on the roof, and may reach a little further than its building.
+	_window = _camera.field_rect().grow(100.0 + 260.0 * _camera.zoom)
 
 
 func _on_field(at: Vector2, margin := 60.0) -> bool:
@@ -190,49 +218,60 @@ func _ring(pos: Vector2, radius: float, tint: Color, fill := 0.0, dashes := fals
 		return
 	var at := _camera.to_screen(pos)
 	var r := radius * _camera.zoom
-	draw_set_transform(at, 0, Vector2(1, Terrain.ASPECT))
+	_brush.draw_set_transform(at, 0, Vector2(1, Terrain.ASPECT))
 	if fill > 0.0:
-		draw_circle(Vector2.ZERO, r, Color(tint, fill))
+		_brush.draw_circle(Vector2.ZERO, r, Color(tint, fill))
 	if dashes:
-		# Keep the dashes the same length on screen at any zoom.
-		var count := clampi(roundi(r * TAU / 26.0), 12, 220)
-		for i in count:
-			var start := TAU * i / count
-			draw_arc(Vector2.ZERO, r, start, start + TAU / count * 0.58, 5, DARK, 4.5, true)
-			draw_arc(Vector2.ZERO, r, start, start + TAU / count * 0.58, 5, tint, 2.0, true)
+		_brush.figure(r, Vector2.ZERO, tint, _dashes.bind(r))
 	else:
-		draw_circle(Vector2.ZERO, r, Color("121f2985"), false, 4.5, true)
-		draw_circle(Vector2.ZERO, r, tint, false, 2.0, true)
-	draw_set_transform_matrix(Transform2D.IDENTITY)
+		_brush.draw_circle(Vector2.ZERO, r, Color("121f2985"), false, 4.5, true)
+		_brush.draw_circle(Vector2.ZERO, r, tint, false, 2.0, true)
+	_brush.draw_set_transform_matrix(Transform2D.IDENTITY)
+
+
+func _dashes(r: float) -> void:
+	# Keep the dashes the same length on screen at any zoom.
+	var count := clampi(roundi(r * TAU / 26.0), 12, 220)
+	for i in count:
+		var start := TAU * i / count
+		_brush.draw_arc(Vector2.ZERO, r, start, start + TAU / count * 0.58, 5, DARK, 4.5, true)
+		_brush.draw_arc(Vector2.ZERO, r, start, start + TAU / count * 0.58, 5, Brush.INK, 2.0, true)
 
 
 ## Four corners around a footprint, turned like the building itself.
 func _corners(pos: Vector2, half: Vector2, turn: float, tint: Color, strong: bool) -> void:
-	var points := PackedVector2Array()
-	for corner: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
-		points.append(_camera.to_screen(pos + (corner * half).rotated(-turn) / Terrain.GROUND))
-	for i in 4:
-		var at := points[i]
-		var arms := PackedVector2Array([at.lerp(points[(i + 3) % 4], 0.24), at, at.lerp(points[(i + 1) % 4], 0.24)])
-		draw_polyline(arms, DARK, 6.0 if strong else 4.0, true)
-		draw_polyline(arms, tint, 2.6 if strong else 1.5, true)
+	var middle := _camera.to_screen(pos)
+	_brush.figure([half, turn, strong, _camera.zoom, _camera.yaw], middle, tint, func() -> void:
+		var points := PackedVector2Array()
+		for corner: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
+			points.append(_camera.to_screen(pos + (corner * half).rotated(-turn) / Terrain.GROUND) - middle)
+		for i in 4:
+			var at := points[i]
+			var arms := PackedVector2Array([at.lerp(points[(i + 3) % 4], 0.24), at, at.lerp(points[(i + 1) % 4], 0.24)])
+			_brush.draw_polyline(arms, DARK, 6.0 if strong else 4.0, true)
+			_brush.draw_polyline(arms, Brush.INK, 2.6 if strong else 1.5, true))
 
 
 func _brackets(record: Dictionary, tint: Color, strong: bool) -> void:
+	if not _window.has_point(_sight * record.pos):
+		return
 	if not record.has("ready"):
 		var radius: float = 34.0 if record.get("kind", "") in SQUADS else (58.0 if record.get("kind", "") == "siege" else 50.0)
-		var at := _camera.to_screen(_spot(record))
 		var r := maxf(radius * _camera.zoom, 9.0)
-		draw_set_transform(at, 0, Vector2(1, Terrain.ASPECT))
-		for i in 4:
-			var start := PI * 0.5 * i + PI * 0.25 - 0.52
-			draw_arc(Vector2.ZERO, r, start, start + 1.04, 10, DARK, 5.0 if strong else 3.5, true)
-			draw_arc(Vector2.ZERO, r, start, start + 1.04, 10, tint, 2.4 if strong else 1.4, true)
-		draw_set_transform_matrix(Transform2D.IDENTITY)
+		_brush.figure([r, strong], _camera.to_screen(_spot(record)), tint, func() -> void:
+			_brush.draw_set_transform(Vector2.ZERO, 0, Vector2(1, Terrain.ASPECT))
+			for i in 4:
+				var start := PI * 0.5 * i + PI * 0.25 - 0.52
+				_brush.draw_arc(Vector2.ZERO, r, start, start + 1.04, 10, DARK, 5.0 if strong else 3.5, true)
+				_brush.draw_arc(Vector2.ZERO, r, start, start + 1.04, 10, Brush.INK, 2.4 if strong else 1.4, true))
 	elif record.kind in FORTS:
 		_corners(record.pos, Vector2(82 if record.kind == "gate" else 30, 24), -record.angle, tint, strong)
 	else:
 		_corners(record.pos, Vector2.ONE * (record.radius + 6.0), Arsenal.YAW, tint, strong)
+
+
+func _badge(kind: String, at: Vector2, size: float, tint: Color) -> void:
+	_brush.figure([kind, size], at.round(), tint, func() -> void: Glyphs.badge(_brush, kind, Vector2.ZERO, size, Brush.INK))
 
 
 func _choices() -> void:
@@ -253,7 +292,7 @@ func _choices() -> void:
 		if record.has("rally") and record.owner == "player" and record.rally != NOWHERE:
 			_rally(record)
 	var hover := _record(_view.hover)
-	if not hover.is_empty() and _view.hover not in _view.selected and _shown(hover):
+	if not hover.is_empty() and not _chosen.has(_view.hover) and _shown(hover):
 		_brackets(hover, Color(CYAN if hover.owner == "player" else RED, 0.85), false)
 
 
@@ -295,8 +334,8 @@ func _reach(record: Dictionary) -> void:
 
 
 func _path(start: Vector2, end: Vector2, tint: Color, alpha: float) -> void:
-	draw_dashed_line(start, end, Color(DARK, alpha * 0.8), 4.0, 9, true, true)
-	draw_dashed_line(start, end, Color(tint, alpha), 1.9, 9, true, true)
+	_brush.draw_dashed_line(start, end, Color(DARK, alpha * 0.8), 4.0, 9, true, true)
+	_brush.draw_dashed_line(start, end, Color(tint, alpha), 1.9, 9, true, true)
 
 
 ## Each unit's route in the colour of its order, ending in the order's own mark.
@@ -327,8 +366,8 @@ func _orders(units: Array) -> void:
 			ends[key] = [goal if many or not target.is_empty() else unit.destination, tint, target]
 		if target.is_empty() and unit.moving:
 			var spot := _camera.to_screen(unit.destination)
-			Ink.ellipse(self, spot, 7.0, Terrain.ASPECT, Color(DARK, 0.8), 4.0)
-			Ink.ellipse(self, spot, 7.0, Terrain.ASPECT, tint, 1.8)
+			Ink.ellipse(_brush, spot, 7.0, Terrain.ASPECT, Color(DARK, 0.8), 4.0)
+			Ink.ellipse(_brush, spot, 7.0, Terrain.ASPECT, tint, 1.8)
 	for key: Array in ends:
 		var tint: Color = ends[key][1]
 		var target: Dictionary = ends[key][2]
@@ -336,12 +375,12 @@ func _orders(units: Array) -> void:
 		if many:
 			_path(_camera.to_screen(middle), at, tint, 0.9)
 		if target.is_empty():
-			Ink.ellipse(self, at, 15.0 + 5.0 * sin(_clock * 4.0), Terrain.ASPECT, tint, 1.8)
-			Glyphs.badge(self, key[0], at - Vector2(0, 26), 20.0, tint)
+			Ink.ellipse(_brush, at, 15.0 + 5.0 * sin(_clock * 4.0), Terrain.ASPECT, tint, 1.8)
+			_badge(key[0], at - Vector2(0, 26), 20.0, tint)
 		else:
 			var beat := 4.0 + 3.0 * sin(_clock * 5.0)
 			_brackets(target, tint, true)
-			Glyphs.badge(self, key[0], _camera.to_screen(target.pos, _roof(target)) - Vector2(0, 34 + beat * 0.5), 24.0, tint)
+			_badge(key[0], _camera.to_screen(target.pos, _roof(target)) - Vector2(0, 34 + beat * 0.5), 24.0, tint)
 
 
 func _rally(record: Dictionary) -> void:
@@ -354,15 +393,15 @@ func _rally(record: Dictionary) -> void:
 
 
 func _flag(at: Vector2, tint: Color) -> void:
-	Ink.ellipse(self, at, 13, Terrain.ASPECT, DARK)
-	Ink.ellipse(self, at, 13, Terrain.ASPECT, tint, 2)
+	Ink.ellipse(_brush, at, 13, Terrain.ASPECT, DARK)
+	Ink.ellipse(_brush, at, 13, Terrain.ASPECT, tint, 2)
 	var tip := at - Vector2(0, 36)
-	draw_line(at, tip, DARK, 5, true)
-	draw_line(at, tip, tint, 2, true)
+	_brush.draw_line(at, tip, DARK, 5, true)
+	_brush.draw_line(at, tip, tint, 2, true)
 	var cloth := PackedVector2Array([tip, tip + Vector2(23, 6), tip + Vector2(0, 14)])
-	draw_colored_polygon(cloth, tint)
+	_brush.draw_colored_polygon(cloth, tint)
 	cloth.append(tip)
-	draw_polyline(cloth, DARK, 1.5, true)
+	_brush.draw_polyline(cloth, DARK, 1.5, true)
 
 
 ## Sites and the rally point marked for standing orders, in building order.
@@ -406,10 +445,12 @@ func _standing() -> void:
 
 
 func _attention(record: Dictionary) -> bool:
-	return _view.hover == record.id or record.id in _view.selected
+	return _view.hover == record.id or _chosen.has(record.id)
 
 
 func _building(record: Dictionary) -> void:
+	if not _window.has_point(_sight * record.pos):
+		return
 	var fort: bool = record.kind in FORTS
 	var top := _camera.to_screen(record.pos, _roof(record) + 0.06)
 	if not _on_field(top, 90.0):
@@ -457,7 +498,7 @@ func _building(record: Dictionary) -> void:
 		var size := clampf(30.0 * sqrt(_camera.zoom), 17.0, 30.0)
 		var tint := GREEN if sign == "mend" else AMBER
 		var beat := 1.0 if sign == "mend" else 0.82 + 0.18 * sin(_clock * 4.5)
-		Glyphs.badge(self, sign, Vector2(top.x, y - size * 0.5 - 2), size, Color(tint, beat))
+		_badge(sign, Vector2(top.x, y - size * 0.5 - 2), size, Color(tint, beat))
 		y -= size + 6.0
 		if focus and record.why != "":
 			_plate(Vector2(top.x, y - 10), record.why, AMBER)
@@ -465,7 +506,7 @@ func _building(record: Dictionary) -> void:
 	if _field.signals.holds.has(record.id):
 		_tops[record.id] = Vector2(top.x, y)
 		y -= 40.0
-	if _view.hover == record.id and record.id not in _view.selected:
+	if _view.hover == record.id and not _chosen.has(record.id):
 		_name(record, Vector2(top.x, y), "")
 
 
@@ -485,6 +526,12 @@ static func _trouble(record: Dictionary) -> String:
 
 
 func _mobile(record: Dictionary) -> void:
+	# Most of an army is whole and idle, and has nothing over it.
+	if record.hp == record.max_hp and not _attention(record) and not record.get("refitting", false) \
+			and not record.get("mending", false) and not record.get("retreating", false):
+		return
+	if not _window.has_point(_sight * record.pos):
+		return
 	var at := _spot(record)
 	var top := _camera.to_screen(at, _roof(record) + 0.05)
 	if not _on_field(top):
@@ -507,9 +554,9 @@ func _mobile(record: Dictionary) -> void:
 		y -= 9.0
 	if own and (record.get("mending", false) or record.get("retreating", false)):
 		var size := clampf(22.0 * sqrt(_camera.zoom), 14.0, 22.0)
-		Glyphs.badge(self, "mend" if record.mending else "retreat", Vector2(top.x, y - size * 0.5 - 1), size, GREEN if record.mending else AMBER)
+		_badge("mend" if record.mending else "retreat", Vector2(top.x, y - size * 0.5 - 1), size, GREEN if record.mending else AMBER)
 		y -= size + 4.0
-	if _view.hover == record.id and record.id not in _view.selected:
+	if _view.hover == record.id and not _chosen.has(record.id):
 		_name(record, Vector2(top.x, y), "")
 
 
@@ -539,10 +586,10 @@ func _guest(guest, own: bool, at: Vector2, size: float) -> void:
 	var tint := CYAN if own else INTRUDER
 	var close: bool = inside and guest.trace >= CLOSE
 	var beat := 0.5 + 0.5 * sin(_clock * 9.0)
-	draw_circle(at, r + 2.5, DARK, true, -1, true)
+	_brush.draw_circle(at, r + 2.5, DARK, true, -1, true)
 	if inside and not own:
-		draw_circle(at, r - 2.5, Color(INTRUDER, 0.92), true, -1, true)
-	draw_arc(at, r, 0, TAU, 36, Color(tint, 0.28), 2.6, true)
+		_brush.draw_circle(at, r - 2.5, Color(INTRUDER, 0.92), true, -1, true)
+	_brush.draw_arc(at, r, 0, TAU, 36, Color(tint, 0.28), 2.6, true)
 	var share: float = guest.trace if inside else guest.work
 	# The trace is bad news for whoever it closes in on.
 	var dial := tint
@@ -551,10 +598,10 @@ func _guest(guest, own: bool, at: Vector2, size: float) -> void:
 		if close:
 			dial = dial.lerp(Color.WHITE, beat * 0.55)
 	if share > 0.0:
-		draw_arc(at, r, -PI * 0.5, -PI * 0.5 + TAU * clampf(share, 0.0, 1.0), 36, dial, 3.0, true)
+		_brush.draw_arc(at, r, -PI * 0.5, -PI * 0.5 + TAU * clampf(share, 0.0, 1.0), 36, dial, 3.0, true)
 	var sign: String = guest.op if (inside or own) and guest.op != "" else "breach"
 	var ink := Color(tint, 1.0 if inside else 0.72) if own or not inside else Color("2a0805")
-	Glyphs.stroke(self, sign, at, r * 0.62, ink)
+	_brush.figure([sign, r, &"guest"], at, ink, func() -> void: Glyphs.stroke(_brush, sign, Vector2.ZERO, r * 0.62, Brush.INK))
 
 
 ## Every building the operation in hand works on, as far as the player knows of it.
@@ -581,7 +628,7 @@ func _finder() -> void:
 			continue
 		if issue == "":
 			_brackets(record, Color.WHITE if held else CYAN, true)
-			Glyphs.badge(self, plan.op, at - Vector2(0, (52.0 if held else 17.0) + 2.5 * sin(_clock * 4.0)), 26.0 if held else 22.0, Color.WHITE if held else CYAN)
+			_badge(plan.op, at - Vector2(0, (52.0 if held else 17.0) + 2.5 * sin(_clock * 4.0)), 26.0 if held else 22.0, Color.WHITE if held else CYAN)
 		else:
 			_brackets(record, Color(MUTED, 0.45), false)
 			if held:
@@ -618,44 +665,53 @@ func _ask() -> void:
 ## Classic health bar in notches. It flashes white on a hit.
 func _bar(at: Vector2, width: float, share: float, own: bool, sore: float) -> void:
 	var r := Rect2((at - Vector2(width * 0.5, 5)).round(), Vector2(roundf(width), 4))
-	draw_rect(r.grow(1.5), Color("0b1218e6"))
-	draw_rect(r, Color("39201e"))
 	var tint := GREEN if share > 0.66 else (AMBER if share > 0.33 else RED)
 	if not own:
 		tint = Color("ff8a72") if share > 0.33 else Color("ff5340")
 	tint = tint.lerp(Color.WHITE, clampf(1.0 - sore / 0.16, 0.0, 1.0) * 0.75)
-	draw_rect(Rect2(r.position, Vector2(maxf(1.0, roundf(r.size.x * share)), 4)), tint)
-	if width < 30.0:
-		return
-	draw_rect(Rect2(r.position, Vector2(maxf(1.0, roundf(r.size.x * share)), 1)), Color(1, 1, 1, 0.28))
-	var notches := int(width / 9.0)
-	for i in range(1, notches):
-		var x := roundf(r.position.x + r.size.x * i / notches)
-		draw_rect(Rect2(x, r.position.y, 1, 4), Color("0b121899"))
+	var full := maxf(1.0, roundf(r.size.x * share))
+	_brush.figure(Vector3(r.size.x, full, float(width < 30.0)), r.position, tint, func() -> void:
+		var bar := Rect2(Vector2.ZERO, r.size)
+		_brush.draw_rect(bar.grow(1.5), Color("0b1218e6"))
+		_brush.draw_rect(bar, Color("39201e"))
+		_brush.draw_rect(Rect2(0, 0, full, 4), Brush.INK)
+		if width < 30.0:
+			return
+		_brush.draw_rect(Rect2(0, 0, full, 1), Color(1, 1, 1, 0.28))
+		var notches := int(width / 9.0)
+		for i in range(1, notches):
+			_brush.draw_rect(Rect2(roundf(r.size.x * i / notches), 0, 1, 4), Color("0b121899")))
 
 
 func _progress(at: Vector2, width: float, share: float, tint: Color) -> void:
 	var r := Rect2((at - Vector2(width * 0.5, 4)).round(), Vector2(roundf(width), 3))
-	draw_rect(r.grow(1.5), Color("0b1218e6"))
-	draw_rect(r, Color(tint, 0.18))
-	draw_rect(Rect2(r.position, Vector2(roundf(r.size.x * clampf(share, 0.0, 1.0)), 3)), tint)
+	var full := roundf(r.size.x * clampf(share, 0.0, 1.0))
+	_brush.figure(Vector4(r.size.x, full, 0, 0), r.position, tint, func() -> void:
+		var bar := Rect2(Vector2.ZERO, r.size)
+		_brush.draw_rect(bar.grow(1.5), Color("0b1218e6"))
+		_brush.draw_rect(bar, Color(Brush.INK, 0.18))
+		_brush.draw_rect(Rect2(0, 0, full, 3), Brush.INK))
 
 
 func _cells(at: Vector2, count: int, full: int, tint: Color) -> void:
 	var step := clampf(13.0 * _camera.zoom, 6.0, 14.0)
 	var start := (at - Vector2(count * step * 0.5, 6)).round()
-	draw_rect(Rect2(start, Vector2(count * step, 6)).grow(1.5), Color("0b1218e6"))
+	_brush.draw_rect(Rect2(start, Vector2(count * step, 6)).grow(1.5), Color("0b1218e6"))
 	for i in count:
-		draw_rect(Rect2(start + Vector2(i * step + 1, 0), Vector2(step - 2, 6)), tint if i < full else Color("46545f"))
+		_brush.draw_rect(Rect2(start + Vector2(i * step + 1, 0), Vector2(step - 2, 6)), tint if i < full else Color("46545f"))
 
 
 ## Chevrons for the second and third level.
 func _pips(at: Vector2, level: int) -> void:
-	for i in level - 1:
-		var tip := (at + Vector2(3, -3 - i * 4.5)).round()
-		var line := PackedVector2Array([tip + Vector2(-4, 3), tip, tip + Vector2(4, 3)])
-		draw_polyline(line, DARK, 5.0, true)
-		draw_polyline(line, GOLD, 2.0, true)
+	# They sit on whole pixels, so the second is seven or eight above the first.
+	var place := (at + Vector2(3, -3)).round()
+	var rise := place.y - roundf(at.y - 7.5)
+	_brush.figure(Vector2(level, rise), place, GOLD, func() -> void:
+		for i in level - 1:
+			var tip := Vector2(0, -i * rise)
+			var line := PackedVector2Array([tip + Vector2(-4, 3), tip, tip + Vector2(4, 3)])
+			_brush.draw_polyline(line, DARK, 5.0, true)
+			_brush.draw_polyline(line, Brush.INK, 2.0, true))
 
 
 func _plate(at: Vector2, text: String, tint: Color, size := 15) -> Rect2:
@@ -663,9 +719,9 @@ func _plate(at: Vector2, text: String, tint: Color, size := 15) -> Rect2:
 	var r := Rect2((at - Vector2(wide * 0.5 + 8, size * 0.5 + 4)).round(), Vector2(roundf(wide) + 16, size + 7))
 	var field := _camera.field_rect().grow(-6)
 	r.position = r.position.clamp(field.position, field.end - r.size)
-	draw_rect(r, DARK)
-	draw_rect(Rect2(r.position, Vector2(2, r.size.y)), tint)
-	draw_string(FONT, r.position + Vector2(8, size + 1), text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, tint)
+	_brush.draw_rect(r, DARK)
+	_brush.draw_rect(Rect2(r.position, Vector2(2, r.size.y)), tint)
+	_brush.draw_string(FONT, r.position + Vector2(8, size + 1), text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, tint)
 	return r
 
 
@@ -686,16 +742,16 @@ func _name(record: Dictionary, at: Vector2, note: String) -> void:
 
 func _contacts() -> void:
 	for record: Dictionary in _game.units:
-		if record.owner == "player" or record.inside or _game.sees(record.pos):
+		if record.owner == "player" or record.inside or not _window.has_point(_sight * record.pos) or _game.sees(record.pos):
 			continue
 		var at := _camera.to_screen(record.pos)
 		# A hacker's trail leads to an operator for a while, radar or not.
 		if _on_field(at) and (_game.detected(record.pos) or _game.player.traced.has(record.id)):
 			var pulse := fposmod(_clock * 0.72 + record.pos.x * 0.0008, 1.0)
 			var fade := 1.0 - smoothstep(0.15, 1.0, pulse)
-			Ink.haze(self, at, Vector2.ONE * 15, Color(RED, fade * 0.58))
-			draw_circle(at, 3, Color(RED, 0.33 + fade * 0.67), true, -1, true)
-			draw_arc(at, 4 + 10 * pulse, 0, TAU, 22, Color(RED, fade), 1.4, true)
+			Ink.haze(_brush, at, Vector2.ONE * 15, Color(RED, fade * 0.58))
+			_brush.draw_circle(at, 3, Color(RED, 0.33 + fade * 0.67), true, -1, true)
+			_brush.draw_arc(at, 4 + 10 * pulse, 0, TAU, 22, Color(RED, fade), 1.4, true)
 
 
 func _supplies() -> void:
@@ -705,10 +761,10 @@ func _supplies() -> void:
 			continue
 		var at := _camera.to_screen(pos, 0.76) + Vector2(0, 2 * sin(_clock * 2.6 + i))
 		if _on_field(at):
-			draw_circle(at, 10, DARK, true, -1, true)
-			draw_arc(at, 10, 0, TAU, 28, GREEN, 1.5, true)
+			_brush.draw_circle(at, 10, DARK, true, -1, true)
+			_brush.draw_arc(at, 10, 0, TAU, 28, GREEN, 1.5, true)
 			for way: Vector2 in [Vector2.DOWN, Vector2.RIGHT]:
-				draw_line(at - 5 * way, at + 5 * way, GREEN, 2.8, true)
+				_brush.draw_line(at - 5 * way, at + 5 * way, GREEN, 2.8, true)
 	for id: int in _view.selected:
 		if "lookout" in _game.find(id).get("can", []):
 			for i in Terrain.CAMPS.size():
@@ -730,7 +786,7 @@ func _alerts() -> void:
 		for i in 2:
 			var u := fposmod(age * 0.9 - i * 0.28, 1.0)
 			if age * 0.9 - i * 0.28 > 0.0:
-				Ink.ellipse(self, at, lerpf(92.0, 26.0, u), Terrain.ASPECT, Color(tint, fade * sin(u * PI)), 3.0)
+				Ink.ellipse(_brush, at, lerpf(92.0, 26.0, u), Terrain.ASPECT, Color(tint, fade * sin(u * PI)), 3.0)
 
 
 # The ghost and the pointer ----------------------------------------------------
@@ -741,7 +797,7 @@ func _placement() -> void:
 		_ring(pos, Combat.STRIKE_RADIUS, RED, 0.10)
 		var at := _camera.to_screen(pos)
 		for way: Vector2 in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
-			draw_line(at + way * 7, at + way * 23, RED, 3, true)
+			_brush.draw_line(at + way * 7, at + way * 23, RED, 3, true)
 		return
 	if _view.placing == "" or not Terrain.inside(pos):
 		return
@@ -791,12 +847,12 @@ func _price(at: Vector2, title: String, price: int) -> void:
 	var sum := "%d" % price
 	var right := FONT.get_string_size(sum, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
 	var r := Rect2((at - Vector2((left + right + 44) * 0.5, 12)).round(), Vector2(roundf(left + right) + 44, 24))
-	draw_rect(r, DARK)
-	draw_string(FONT, r.position + Vector2(9, 18), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color.WHITE)
+	_brush.draw_rect(r, DARK)
+	_brush.draw_string(FONT, r.position + Vector2(9, 18), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color.WHITE)
 	var coin := r.position + Vector2(left + 23, 12)
-	draw_circle(coin, 5, GOLD, true, -1, true)
-	draw_circle(coin, 2.6, Color("a87718"), false, 1.2, true)
-	draw_string(FONT, r.position + Vector2(left + 33, 18), sum, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, GOLD if affordable else RED)
+	_brush.draw_circle(coin, 5, GOLD, true, -1, true)
+	_brush.draw_circle(coin, 2.6, Color("a87718"), false, 1.2, true)
+	_brush.draw_string(FONT, r.position + Vector2(left + 33, 18), sum, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, GOLD if affordable else RED)
 
 
 func _pointer() -> void:
@@ -806,18 +862,18 @@ func _pointer() -> void:
 	if intent != "" and intent != "move" and Terrain.inside(_view.pointer):
 		var at := _camera.to_screen(_view.pointer) + Vector2(20, 24)
 		var tint: Color = TINTS.get(intent, CYAN)
-		Glyphs.badge(self, intent, at, 22.0, tint)
-		draw_string_outline(FONT, at + Vector2(16, 6), intent.to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, 5, DARK)
-		draw_string(FONT, at + Vector2(16, 6), intent.to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, tint)
+		_badge(intent, at, 22.0, tint)
+		_brush.draw_string_outline(FONT, at + Vector2(16, 6), intent.to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, 5, DARK)
+		_brush.draw_string(FONT, at + Vector2(16, 6), intent.to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, tint)
 	var hint: String = _view.get("hint", "")
 	if hint == "":
 		return
 	var field := _camera.field_rect()
 	var wide := minf(BODY.get_string_size(hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x, field.size.x - 120)
 	var bar := Rect2(Vector2(field.get_center().x - (wide + 82) * 0.5, field.end.y - 57).round(), Vector2(wide + 82, 36))
-	draw_rect(bar, DARK)
-	draw_rect(Rect2(bar.position, Vector2(4, 36)), GOLD if _view.rallying else CYAN)
-	draw_string(BODY, bar.position + Vector2(16, 24), hint, HORIZONTAL_ALIGNMENT_LEFT, wide + 4, 16, Color.WHITE)
+	_brush.draw_rect(bar, DARK)
+	_brush.draw_rect(Rect2(bar.position, Vector2(4, 36)), GOLD if _view.rallying else CYAN)
+	_brush.draw_string(BODY, bar.position + Vector2(16, 24), hint, HORIZONTAL_ALIGNMENT_LEFT, wide + 4, 16, Color.WHITE)
 	var key := Rect2(bar.end - Vector2(49, 29), Vector2(38, 22))
-	draw_rect(key, Color.WHITE, false, 1)
-	draw_string(FONT, key.position + Vector2(0, 16), "ESC", HORIZONTAL_ALIGNMENT_CENTER, 38, 15, Color.WHITE)
+	_brush.draw_rect(key, Color.WHITE, false, 1)
+	_brush.draw_string(FONT, key.position + Vector2(0, 16), "ESC", HORIZONTAL_ALIGNMENT_CENTER, 38, 15, Color.WHITE)
