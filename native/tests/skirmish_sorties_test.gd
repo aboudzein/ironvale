@@ -5,6 +5,8 @@ func _initialize() -> void:
 	Terrain.use_map(Terrain.decode(preload("res://maps/highland-reach.json").data))
 	_orders()
 	_service_on_pad()
+	for owner in ["player", "rival"]:
+		_launch_health(owner)
 	_fields()
 	_rescue()
 	_take_gunship()
@@ -97,7 +99,61 @@ func _service_on_pad() -> void:
 	g.update(Game.TICK)
 	check(u.retreating and u.order.type == "patrol", "Hurt aircraft heads home")
 	g.update(36)
-	check(u.hp == u.max_hp and u.flight == "flying" and u.order.type == "patrol", "Resume patrol after repair")
+	check(u.hp in [210, 211] and u.flight == "flying" and u.order.type == "patrol", "Resume patrol at the retreat line")
+
+
+func _launch_health(owner: String) -> void:
+	var f := _base(owner)
+	var g: Game = f.g
+	var s := g.side(owner)
+	_expand(f, 2)
+	var scratched := _parked(f, "jet")
+	var exact := _parked(f, "jet")
+	var hurt := _parked(f, "jet")
+	var idle := _parked(f, "jet")
+	g.refresh(s, true)
+	s.orders.enabled = true
+	s.orders.retreat = 40
+	s.credits = 200
+	scratched.hp = 236
+	exact.hp = 96
+	hurt.hp = 95
+	idle.hp = 236
+	var goal := AT + Vector2(700, 0)
+	s.guard([scratched.id, exact.id, hurt.id], goal)
+	g.update(Game.TICK)
+	check(scratched.flight == "flying" and exact.flight == "flying" and not exact.retreating, "Fly at or above the line under reserve")
+	check(hurt.flight == "parked" and hurt.why == "Repairs wait for credits" and not idle.why, "Only ordered aircraft explain their wait")
+	s.switch(f.b.id)
+	check(hurt.why == f.b.why and hurt.why == "Switched off", "Show the Airfield's reason")
+	s.switch(f.b.id)
+	var copy := _twin(g, "waiting below the retreat line on " + owner)
+	var u := copy.find(hurt.id)
+	var side := copy.side(owner)
+	check(u.why == "Repairs wait for credits" and u.order.type == "guard", "Restore the reason and order on the pad")
+	side.credits = 5000
+	side.alloy = 0
+	copy.update(Game.TICK)
+	check(u.why == "Repairs wait for alloy", "Explain a shortage of alloy")
+	side.alloy = 100
+	copy.update(Game.TICK)
+	check(u.why == "Too damaged to fly" and u.flight == "parked", "Wait while repairs are affordable")
+	copy.update(0.25)
+	check(u.flight == "flying" and u.hp == 96 and not u.why and not u.mending, "Resume the saved order at the line")
+	check(copy.find(idle.id).hp > 236 and copy.find(idle.id).flight == "parked", "An idle jet keeps repairing")
+	var off := _base(owner)
+	var jet := _parked(off, "jet")
+	off.g.refresh(off.s, true)
+	off.s.orders.enabled = false
+	off.s.credits = 0
+	jet.hp = 1
+	jet.arms = 0.0
+	jet.cooldown = Game.TICK * 2
+	off.s.guard([jet.id], goal)
+	off.g.update(Game.TICK)
+	check(jet.flight == "parked" and off.s.armed_in(jet) == 1, "Arming still comes first")
+	off.g.update(Game.TICK)
+	check(jet.flight == "flying" and not jet.retreating and not jet.why, "Fly immediately after arming with retreat disabled")
 
 
 func _fields() -> void:

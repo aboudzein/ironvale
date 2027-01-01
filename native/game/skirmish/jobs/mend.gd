@@ -37,6 +37,31 @@ static func _cost(price: int, hp: int, maximum: int, amount: int) -> int:
 	return floori((hp + amount) * price / (2.0 * maximum)) - floori(hp * price / (2.0 * maximum))
 
 
+# Quote the same pulse that will actually be charged. A fully paid job
+# must still finish at the reserve even if its last pulse rounds to zero.
+static func _fee(t: Dictionary, amount: int, price: int, balance: int, reserve: int) -> int:
+	var due := _cost(price, t.hp, t.max_hp, amount)
+	if price and (balance - due < reserve or (balance == reserve and _cost(price, t.hp, t.max_hp, t.max_hp - t.hp))):
+		return -1
+	return due
+
+
+static func _pad_pulse(tick: int, rate: int) -> int:
+	return floori(tick * rate / 60.0) - floori((tick - PULSE) * rate / 60.0)
+
+
+static func pad_wait(side, u: Dictionary, b: Dictionary) -> String:
+	var tick: int = side.game.tick
+	var next := tick + PULSE - tick % PULSE
+	var amount := mini(_pad_pulse(next, b.stats.mend), u.max_hp - u.hp)
+	var spec := Units.spec(u.kind)
+	if _fee(u, amount, spec.price, side.credits, side.orders.reserve) < 0:
+		return "Repairs wait for credits"
+	if _fee(u, amount, spec.alloy, side.alloy, side.orders.alloy) < 0:
+		return "Repairs wait for alloy"
+	return "Too damaged to fly"
+
+
 static func _heal(g, side, t: Dictionary, amount: int, automatic: bool, free := false) -> void:
 	if t.hp >= t.max_hp or t.mending:
 		return
@@ -44,16 +69,9 @@ static func _heal(g, side, t: Dictionary, amount: int, automatic: bool, free := 
 	if not free:
 		var cost: int = Buildings.price(t.kind) if t.has("ready") else Units.spec(t.kind).price
 		var metal: int = 0 if t.has("ready") or t.armor == "soldier" else Units.spec(t.kind).alloy
-		var cash := _cost(cost, t.hp, t.max_hp, amount)
-		var alloy := _cost(metal, t.hp, t.max_hp, amount)
-		var floor_cash: int = side.orders.reserve if automatic else 0
-		var floor_metal: int = side.orders.alloy if automatic else 0
-		# An odd price can reach its last whole alloy before the last
-		# pulse. A fully paid job must still finish at the reserve.
-		var left: int = t.max_hp - t.hp
-		if cost and (side.credits - cash < floor_cash or (side.credits == floor_cash and _cost(cost, t.hp, t.max_hp, left))):
-			return
-		if metal and (side.alloy - alloy < floor_metal or (side.alloy == floor_metal and _cost(metal, t.hp, t.max_hp, left))):
+		var cash := _fee(t, amount, cost, side.credits, side.orders.reserve if automatic else 0)
+		var alloy := _fee(t, amount, metal, side.alloy, side.orders.alloy if automatic else 0)
+		if cash < 0 or alloy < 0:
 			return
 		side.credits -= cash
 		side.alloy -= alloy
@@ -129,9 +147,8 @@ static func step(g, side) -> void:
 			continue
 		var site: Dictionary = g.find(u.home)
 		if g.Pads.operating(site):
-			var rate: int = site.stats.mend
-			var pulse := floori(g.tick * rate / 60.0) - floori((g.tick - PULSE) * rate / 60.0)
-			_heal(g, side, u, pulse, side.orders.enabled)
+			_heal(g, side, u, _pad_pulse(g.tick, site.stats.mend), side.orders.enabled)
+			u.why = g.Pads.wait_reason(side, u, site)
 	for u in side.units:
 		if u.order.type == "mend":
 			_engineer(g, side, u)

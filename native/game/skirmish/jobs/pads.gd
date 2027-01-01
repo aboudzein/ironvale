@@ -25,6 +25,24 @@ static func operating(b: Dictionary) -> bool:
 	return b.working and not b.spell.has("lock") and b.hp > 0
 
 
+static func below_line(s, u: Dictionary) -> bool:
+	return s.orders.enabled and u.hp * 100 < u.max_hp * s.orders.retreat
+
+
+static func eligible(s, u: Dictionary) -> bool:
+	return u.flight == "parked" and u.hp > 0 and not below_line(s, u) and operating(s.game.find(u.home))
+
+
+static func wait_reason(s, u: Dictionary, b: Dictionary) -> String:
+	if u.order.type in ["hold", "home"]:
+		return ""
+	if not operating(b):
+		return b.why
+	if u.arms >= 1.0 and below_line(s, u):
+		return s.Mend.pad_wait(s, u, b)
+	return ""
+
+
 static func available(b: Dictionary) -> int:
 	if b.ready and b.hp > 0:
 		for i in b.pads.size():
@@ -50,7 +68,7 @@ static func release(g, u: Dictionary) -> void:
 
 static func initialize(u: Dictionary) -> void:
 	u.merge({"home": 0, "pad": -1, "flight": "flying", "arms": 1.0,
-			"height": 1.0, "left": 0, "run": {}, "heard_at": -1})
+			"height": 1.0, "left": 0, "run": {}, "heard_at": -1, "why": ""})
 
 
 static func roll(g, s, b: Dictionary, kind: String) -> bool:
@@ -81,6 +99,9 @@ static func signal_event(g, u: Dictionary, type: String) -> void:
 
 
 static func launch(g, u: Dictionary) -> void:
+	u.why = ""
+	u.mending = false
+	u.retreating = false
 	u.flight = "flying"
 	u.armor = "air"
 	u.moving = true

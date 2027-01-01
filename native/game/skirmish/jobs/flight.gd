@@ -64,6 +64,8 @@ static func order(g, s, ids: Array, action: String, pos: Vector2, target := 0, t
 		if u.flight != "circling":
 			u.post = goal
 		u.retreating = u.flight == "landing" or not u.home or not u.arms
+		if u.flight == "parked":
+			u.why = Pads.wait_reason(s, u, g.find(u.home))
 	return ""
 
 
@@ -95,6 +97,7 @@ static func _park(g, u: Dictionary, b: Dictionary) -> void:
 	u.retreating = false
 	Pads.signal_event(g, u, "landed")
 	var side = g.side(u.owner)
+	u.why = Pads.wait_reason(side, u, b)
 	side.sky.transfer_to(side.field, u)
 
 
@@ -129,7 +132,8 @@ static func step(g, s, u: Dictionary) -> void:
 		return
 	if u.flight == "parked":
 		Pads.service(g, b, u)
-		if not Pads.operating(b) or u.arms < 1.0 or u.hp < u.max_hp or u.order.type in ["hold", "home"]:
+		u.why = Pads.wait_reason(s, u, b)
+		if u.order.type in ["hold", "home"] or u.arms < 1.0 or not Pads.eligible(s, u):
 			return
 		Pads.launch(g, u)
 	if u.flight == "landing":
@@ -140,7 +144,7 @@ static func step(g, s, u: Dictionary) -> void:
 	u.height = minf(1.0, u.height + climb)
 	if u.kind == "gunship":
 		u.cooldown = maxf(0.0, u.cooldown - g.TICK)
-	if s.orders.enabled and u.hp * 100 < u.max_hp * s.orders.retreat:
+	if Pads.below_line(s, u):
 		u.retreating = true
 		u.run = {}
 		if u.order.type == "strike" or u.order.get("mark", false):

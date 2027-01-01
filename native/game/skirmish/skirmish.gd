@@ -341,6 +341,9 @@ func refresh(s: Faction, layout := false) -> void:
 	Builders.assign(self, s)
 	if hackers:
 		Hack.sync(self)
+	for u in s.aircraft:
+		if u.flight == "parked":
+			u.why = Pads.wait_reason(s, u, find(u.home))
 	if layout:
 		layout_revision += 1
 		fleet.dirty = true
