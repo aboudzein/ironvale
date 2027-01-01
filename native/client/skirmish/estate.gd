@@ -93,6 +93,7 @@ class Actor:
 	var garrison := 0
 	var trade := ""
 	var project := ""
+	var finished := 0
 	var docked := []
 	# A hacker is in it, so it stands as a model of its own, and what they do there.
 	var held := false
@@ -400,7 +401,8 @@ func _same(actor: Actor, record: Dictionary) -> bool:
 	if actor.fort:
 		return record.open == actor.open and record.links == actor.joined and record.ready == (actor.raising != 1)
 	return record.queue.is_empty() == actor.idle and record.garrison.size() == actor.garrison \
-			and _trading(actor, record) == actor.trade and record.project == actor.project
+			and _trading(actor, record) == actor.trade and record.project == actor.project \
+			and record.finished.size() == actor.finished
 
 
 ## What the board of a Terminal says. One that decides for itself shows what its
@@ -428,6 +430,7 @@ func _note(actor: Actor, record: Dictionary, clock: float) -> void:
 	actor.garrison = record.garrison.size()
 	actor.trade = _trading(actor, record)
 	actor.project = record.project
+	actor.finished = record.finished.size()
 	actor.visited = clock
 	actor.stale = false
 	actor.plain = actor.simple and record.raising == 0
@@ -494,6 +497,7 @@ func _show(record: Dictionary, live: bool, clock: float, dt: float) -> bool:
 	pose.hackers = _seats.get(record.id, 0)
 	pose.trade = _trading(actor, record)
 	pose.project = record.project
+	pose.finished = record.finished
 	pose.work = record.work
 	pose.shot_age = minf(age, STILL)
 	pose.garrison = record.garrison.size()

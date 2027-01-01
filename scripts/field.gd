@@ -471,6 +471,28 @@ func freight() -> void:
 	_stage.freight(home, 1, -260, 60, "returning", "sell")
 
 
+## Labs through a match, one level a column: fresh, with finished projects, and with
+## another running beside them. The Union's stand below.
+func labs() -> void:
+	const DONE := [["mining"], ["armor", "ghost"], ["mining", "loaders", "barrels"]]
+	for s in 2:
+		var owner: String = ["player", "rival"][s]
+		_stage.put(owner, "hq", -560, -200 + s * 560)
+		_stage.put(owner, "power", -600, -420 + s * 560, 3)
+		_stage.put(owner, "power", -600, 10 + s * 560, 3)
+		for level in [1, 2, 3]:
+			for row in 3 if s == 0 else 1:
+				var lab := _stage.put(owner, "lab", -300 + level * 235, -420 + (row + s * 3) * 190, level)
+				if row + s:
+					lab.finished.assign(DONE[level - 1])
+				if row == 2:
+					# The last of them is still at work.
+					lab.project = lab.finished.pop_back()
+					lab.research = 0.55
+	_stage.open()
+	_stage.explore("player")
+
+
 ## The foot of the map, where one truck drives off and another comes home.
 func edge() -> void:
 	var rim := _stage.middle

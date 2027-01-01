@@ -906,6 +906,13 @@ func _labs() -> void:
 	_check(actor.pose.project == "", "The rig stays after the project was given up")
 	_play(stage, field, 3.0)
 	_check(field.estate.visited == 0, "The Lab never came to rest")
+	# The work is done while nobody looks. Its rig stays, and the Lab sleeps again.
+	lab.finished.append("mining")
+	_play(stage, field, TICK)
+	var rig := func(id: String) -> bool: return actor.node.get_node("Rig_" + id).visible
+	_check(rig.call("mining") and not rig.call("armor") and not actor.node.get_node("Idle0").visible, "A finished project left no trace")
+	_play(stage, field, 3.0)
+	_check(rig.call("mining") and field.estate.visited == 0, "A finished project keeps the Lab awake")
 	field.free()
 
 
