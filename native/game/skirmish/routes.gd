@@ -488,6 +488,22 @@ static func approach(origin: Vector2, path: Array, goal: Vector2, reach: float) 
 	return result
 
 
+# One boarding command can try dozens of island beaches. Keep the
+# passenger's start cell for that command and reject disconnected banks
+# before searching any route for the group.
+func same_bank(origin: Vector2, foot: Vector2, starts: Dictionary) -> bool:
+	if not _open(foot):
+		return false
+	if not starts.has(origin):
+		starts[origin] = super._anchor(origin)
+	var cell := Vector2i(foot / CELL)
+	if _grid.is_point_solid(cell) or not _visible(foot, _grid.get_point_position(cell)):
+		cell = super._anchor(foot)
+	if cell == INVALID or starts[origin] == INVALID:
+		return _visible(origin, foot)
+	return _regions.connected(_grid, starts[origin], cell)
+
+
 func open_sea(pos: Vector2) -> bool:
 	if not _open(pos):
 		return false

@@ -104,8 +104,15 @@ static func ship(row: Dictionary, u: Dictionary, g) -> bool:
 		return false
 	if row.order.type == "repair" and not row.order.get("automatic", false) is bool:
 		return false
-	if row.order.type == "unload" and not u.has("hold"):
-		return false
+	if row.order.type == "unload":
+		if not u.has("hold"):
+			return false
+		var normal: Variant = row.order.get("normal")
+		if not normal is Vector2 or not normal.is_normalized():
+			# Older crossings stored only the shore point. The water
+			# endpoint still identifies the chosen side of the corner.
+			var delta: Vector2 = (row.destination - row.order.pos) * Terrain.GROUND
+			row.order.normal = delta.normalized() if is_equal_approx(delta.length(), u.radius + 10) else Terrain.shore(row.order.pos).normal
 	if row.order.type == "patrol" and not point(row.order.get("to")):
 		return false
 	# The path is derived. Preserve usable waypoints exactly. A broken
@@ -115,6 +122,8 @@ static func ship(row: Dictionary, u: Dictionary, g) -> bool:
 		row.path = []
 		row.moving = row.order.type != "hold"
 		row.destination = row.order.to if row.order.type == "patrol" and row.chasing else row.order.pos
+		if row.order.type == "unload":
+			row.destination += row.order.normal * (u.radius + 10) / Terrain.GROUND
 		if row.moving:
 			row.path = [row.destination]
 		else:

@@ -12,6 +12,7 @@ func _initialize() -> void:
 	_launch_angle()
 	_opposite_slips()
 	_mixed()
+	_corners()
 	print("Sea traffic: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
 
@@ -196,3 +197,33 @@ func _opposite_slips() -> void:
 	g.refresh(g.rival, true)
 	check(g.player.problem("shipyard", site.pos) == "No way out to sea", "A facing Shipyard closes the narrow inlet")
 	check(not g.rival.sell(other.id) and Harbor.exit_clear(g, g.player, site.pos, angle), "The opposite shore opens again after sale")
+
+
+func _corners() -> void:
+	Terrain.use_map(Terrain.decode(Sound.data))
+	var g := Game.new({"commander": false})
+	var s := g.player
+	var craft := g.spawn(s, "lander", Vector2(4200, 3800))
+	var ids := []
+	for i in 4:
+		ids.append(g.spawn(s, "rifle", Terrain.TANK_START - Vector2(i * 60, 0)).id)
+	g.refresh(s, true)
+	var why := s.load(craft.id, ids)
+	check(not why, "Pass the unreachable island and meet on the mainland " + why)
+	g.update(160)
+	check(craft.aboard.size() == 4, "All four reach the mainland rendezvous")
+	var corner := Vector2(2811, 3161)
+	check(not s.unload(craft.id, corner), "Accept the corner approach")
+	if craft.order.type != "unload":
+		return
+	var raw := Save.capture(g)
+	for damaged in [false, true]:
+		if damaged:
+			var row: Dictionary = raw.units.filter(func(u): return u.id == craft.id).front()
+			row.path = []
+		var copy := Save.restore(raw)
+		check(copy != null, "Load a corner crossing")
+		if copy:
+			copy.update(160)
+			check(not copy.find(craft.id).aboard and ids.all(func(id): return Terrain.distance(copy.find(id).pos, corner) < 320),
+					"Land four on the checked bank after loading, damaged path %s" % damaged)

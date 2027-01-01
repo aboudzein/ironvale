@@ -28,6 +28,8 @@ static func embark(g, s, craft: Dictionary, ids: Array) -> String:
 	# A new hull may still be on the slip. Look to either side of
 	# the Shipyard if the nearest stretch of beach is obstructed.
 	var sea = g.planner(s.id, craft.radius, 0, true)
+	var starts := {}
+	var issue := "No beach here"
 	for beach in Terrain._coast.beaches(craft.pos):
 		var point: Vector2 = beach.pos + beach.normal * (craft.radius + 10) / Terrain.GROUND
 		if not sea._open(point):
@@ -36,7 +38,9 @@ static func embark(g, s, craft: Dictionary, ids: Array) -> String:
 		for id in reserved:
 			var u: Dictionary = g.find(id)
 			var foot: Vector2 = beach.pos - beach.normal * (u.radius + 10) / Terrain.GROUND
-			if not g.planner(s.id, u.radius)._open(foot):
+			var land = g.planner(s.id, u.radius)
+			if not land.same_bank(u.pos, foot, starts.get_or_add(u.radius, {})):
+				issue = "Cannot reach the beach"
 				break
 			paths[id] = foot
 		if paths.size() != reserved.size():
@@ -44,18 +48,24 @@ static func embark(g, s, craft: Dictionary, ids: Array) -> String:
 		var sail: Array = sea.route(craft.pos, point)
 		if not sail:
 			continue
+		var guides := {}
+		var reached := true
 		for id in paths:
 			var u: Dictionary = g.find(id)
-			paths[id] = g.planner(s.id, u.radius).route(u.pos, paths[id])
+			paths[id] = g.planner(s.id, u.radius).formation(u.pos, paths[id], guides)
 			if not paths[id]:
-				return "Cannot reach the beach"
+				issue = "Cannot reach the beach"
+				reached = false
+				break
+		if not reached:
+			continue
 		_order(g, craft, "move", point, sail)
 		for id in paths:
 			_order(g, g.find(id), "board", beach.pos, paths[id], craft.id)
 		if s.hackers:
 			Hack.sync(g)
 		return ""
-	return "No beach here"
+	return issue
 
 
 static func _order(g, u: Dictionary, action: String, p: Vector2, path: Array, target := 0) -> void:
@@ -124,11 +134,13 @@ static func unload(g, s, craft: Dictionary, pos: Vector2) -> String:
 		return "Nobody is on board"
 	if not Terrain.inside(pos):
 		return "Outside the map"
-	var shore := Terrain.shore(pos)
 	if pos == craft.pos:
-		if shore.distance > RAMP:
-			return "No beach here"
-		return _land(g, s, craft, shore)
+		for beach in Terrain._coast.beaches(pos):
+			if beach.distance > RAMP * RAMP:
+				break
+			if not _land(g, s, craft, beach):
+				return ""
+		return "No beach here"
 	var sea = g.planner(s.id, craft.radius, 0, true)
 	for beach in Terrain._coast.beaches(pos):
 		var point: Vector2 = beach.pos + beach.normal * (craft.radius + 10) / Terrain.GROUND
@@ -137,6 +149,9 @@ static func unload(g, s, craft: Dictionary, pos: Vector2) -> String:
 		var path: Array = sea.route(craft.pos, point)
 		if path:
 			_order(g, craft, "unload", beach.pos, path)
+			# At a vertex two different banks share this point. Retain
+			# the exact normal used to test the ramp and all four exits.
+			craft.order.normal = beach.normal
 			return ""
 	return "No beach here"
 
@@ -144,8 +159,7 @@ static func unload(g, s, craft: Dictionary, pos: Vector2) -> String:
 static func arrive(g, craft: Dictionary) -> void:
 	if craft.moving or craft.hp <= 0:
 		return
-	var shore := Terrain.shore(craft.order.pos)
-	var result := _land(g, g.side(craft.owner), craft, shore)
+	var result := _land(g, g.side(craft.owner), craft, craft.order)
 	if result:
 		Movement.stop(craft)
 		craft.why = result
