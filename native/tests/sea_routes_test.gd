@@ -1,6 +1,4 @@
-extends "res://tests/skirmish_signals_test.gd"
-const Harbor = preload("res://game/skirmish/jobs/harbor.gd")
-const Bay = preload("res://tests/fixtures/bay.json")
+extends "res://tests/skirmish_sea_test.gd"
 const Sound = preload("res://maps/kestrel-sound.json")
 var rng := RandomNumberGenerator.new()
 

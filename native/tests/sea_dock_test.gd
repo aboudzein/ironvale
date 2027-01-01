@@ -85,6 +85,12 @@ func _retreat(owner: String) -> void:
 	check(s.repair(u.id) == Game.Dock.NO_YARD, "Cannot order repairs at a dark Shipyard")
 	g.update(1)
 	check(u.why == Game.Dock.NO_YARD, "Explain a failed retreat")
+	s.switch(b.id)
+	var craft := g.spawn(s, "lander", pos + Vector2(0, 100))
+	craft.hp = 40
+	g.refresh(s, true)
+	check(not s.repair(craft.id) and s.load(craft.id, [s.vanguard]) and s.unload(craft.id, pos)
+			and craft.id in b.dock and craft.retreating, "Boarding and landing respect the retreat line")
 
 
 func _loss(owner: String) -> void:

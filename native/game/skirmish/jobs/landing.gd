@@ -8,8 +8,10 @@ const RAMP := 120.0
 
 
 static func embark(g, s, craft: Dictionary, ids: Array) -> String:
-	if g.finished() or craft.get("owner") != s.id or not craft.has("aboard"):
+	if g.finished() or craft.get("owner") != s.id or not craft.has("aboard") or craft.hp <= 0:
 		return "Choose a Landing Craft"
+	if craft.retreating and g.Pads.below_line(s, craft):
+		return craft.why if craft.why else "Below the retreat line"
 	if not ids:
 		return "Select ground units"
 	var reserved := {}
@@ -69,7 +71,7 @@ static func _order(g, u: Dictionary, action: String, p: Vector2, path: Array, ta
 
 static func board(g, u: Dictionary) -> void:
 	var craft: Dictionary = g.find(u.order.target)
-	if craft.get("owner") != u.owner or not craft.has("aboard") or craft.aboard.size() >= craft.hold \
+	if u.hp <= 0 or craft.get("owner") != u.owner or craft.hp <= 0 or not craft.has("aboard") or craft.aboard.size() >= craft.hold \
 			or Terrain.distance(craft.destination if craft.moving else craft.pos, u.order.pos) > RAMP:
 		Movement.stop(u)
 		return
@@ -98,17 +100,24 @@ static func _exits(g, craft: Dictionary, shore: Dictionary) -> Dictionary:
 		for i in [0, 1, -1, 2, -2, 3, -3]:
 			var offset: Vector2 = shore.normal.orthogonal() * 90 * i - shore.normal * (u.radius + 12)
 			var p: Vector2 = shore.pos + offset / Terrain.GROUND
-			if land._open(p) and p not in exits.values():
-				exits[id] = p
-				break
+			if not land._open(p):
+				continue
+			# Mixed passenger radii give different coordinates even in
+			# the same lane. Reserve a whole footprint for each one.
+			if exits.keys().any(func(other): return Terrain.distance(exits[other], p) < u.radius + g.find(other).radius):
+				continue
+			exits[id] = p
+			break
 		if not exits.has(id):
 			return {}
 	return exits
 
 
 static func unload(g, s, craft: Dictionary, pos: Vector2) -> String:
-	if g.finished() or craft.get("owner") != s.id or not craft.has("aboard"):
+	if g.finished() or craft.get("owner") != s.id or not craft.has("aboard") or craft.hp <= 0:
 		return "Choose a Landing Craft"
+	if craft.retreating and g.Pads.below_line(s, craft):
+		return craft.why if craft.why else "Below the retreat line"
 	if not craft.aboard:
 		return "Nobody is on board"
 	if not Terrain.inside(pos):
@@ -131,7 +140,7 @@ static func unload(g, s, craft: Dictionary, pos: Vector2) -> String:
 
 
 static func arrive(g, craft: Dictionary) -> void:
-	if craft.moving:
+	if craft.moving or craft.hp <= 0:
 		return
 	var shore := Terrain.shore(craft.order.pos)
 	var result := _land(g, g.side(craft.owner), craft, shore)

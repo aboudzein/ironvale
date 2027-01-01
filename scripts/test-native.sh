@@ -31,6 +31,7 @@ suites=(
   sea_dock
   sea_match
   sea_routes
+  sea_mix
   skirmish_anti_air
   skirmish_sorties
   skirmish_flight

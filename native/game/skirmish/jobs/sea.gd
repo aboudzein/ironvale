@@ -39,6 +39,12 @@ static func scan(g, s, advance := true) -> void:
 		if u.hidden != hidden:
 			u.hidden = hidden
 			changed = true
+			# A later shot can reveal it again in this same tick.
+			# Torpedoes already in flight have still lost contact.
+			if hidden:
+				for shot in g.shots:
+					if shot.weapon == "torpedo" and shot.target == u.id:
+						shot.tracking = false
 			if advance and not hidden:
 				g.event(s, "surfaced", {"id": u.id, "pos": u.pos, "why": "sonar"})
 	if changed:

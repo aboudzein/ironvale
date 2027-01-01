@@ -78,6 +78,12 @@ func _sonar(owner: String) -> void:
 	Game.Sea.scan(g, foe)
 	check(sub.hidden and foe.shows(sub) and not s.shows(sub) and sub not in foe.field_records
 			and s.sees(sub.pos) and drone.sight > 0 and not s.contacts().any(func(c): return c.pos == sub.pos), "No sight, radar or drone contact after diving")
+	check(not g.shots[0].tracking and not s.scouted.has(sub.id), "A lost sonar contact leaves no target or map memory")
+	boat.pos.x -= 1
+	Game.Sea.scan(g, foe, false)
+	check(sub.heard and not g.shots[0].tracking, "Regaining contact in the same tick cannot reacquire the torpedo")
+	boat.pos.x += 1
+	Game.Sea.scan(g, foe, false)
 	Weapon._impact(g, {"side": s.id, "id": firing.id, "target": sub.id, "weapon": "siege", "damage": 120, "splash": 120, "to": sub.pos})
 	check(sub.hp == sub.max_hp, "Splash misses hidden submarine")
 	g.remove(drone)
