@@ -649,12 +649,16 @@ static func drive(model: Node3D, distance: float, speed: float, recoil: float, t
 			part.set_instance_shader_parameter("recoil", kick)
 			part.set_instance_shader_parameter("clock", time)
 			part.set_instance_shader_parameter("pace", pace)
-	if not body or not turret:
-		return
+	if body and turret:
+		rock(body, turret, distance, pace, kick, time)
+
+
+## Springs react to rough ground and to the direction the gun was fired. The
+## turret keeps the yaw it was given.
+static func rock(body: Node3D, turret: Node3D, distance: float, pace: float, kick: float, time: float) -> void:
 	if not turret.has_meta("mount"):
 		turret.set_meta("mount", turret.position)
 	var mount: Vector3 = turret.get_meta("mount")
-	# Springs react to rough ground and to the direction the gun was fired.
 	var aim := turret.rotation.y
 	var tilt := Vector3(
 		(sin(distance * 7.3) + 0.6 * sin(distance * 12.7)) * 0.006 * pace + kick * 0.035 * sin(aim), 0.0,

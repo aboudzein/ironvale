@@ -6,7 +6,8 @@ extends Node3D
 ##
 ## The owner describes each building as a lot: id, pos, radius, kind, style
 ## ("vale" or "cinder"), paved (0 to 1, how much of the yard has been poured),
-## and optionally guns, doors and dock. Call present() every frame. Nothing is
+## and optionally guns, doors, dock and bare. A bare lot is only cleared, as
+## ground under a wall is. Call present() every frame. Nothing is
 ## rebuilt until a lot changes.
 const Terrain = preload("res://game/terrain.gd")
 const Camera = preload("res://client/input/camera.gd")
@@ -64,7 +65,7 @@ func present(lots: Array, trucks: Dictionary = {}) -> void:
 	for lot: Dictionary in lots:
 		seen[lot.id] = true
 		# Pour in steps. A continuous fade would upload the mask every frame.
-		var poured := roundf(clampf(lot.get("paved", 1.0), 0.0, 1.0) * STEPS) / STEPS
+		var poured := 0.0 if lot.get("bare", false) else roundf(clampf(lot.get("paved", 1.0), 0.0, 1.0) * STEPS) / STEPS
 		var key := [lot.pos, lot.radius, poured, lot.style]
 		if _stamped.has(lot.id):
 			if _stamped[lot.id].key == key:
@@ -126,6 +127,8 @@ func _stamp(lot: Dictionary, amount: float) -> void:
 
 
 func _upload() -> void:
+	if not _dirty.has_area():
+		return
 	var patch := PackedByteArray()
 	patch.resize(_dirty.size.x * _dirty.size.y * 3)
 	var slot := 0
@@ -147,7 +150,7 @@ func _lay(lots: Array) -> void:
 	for style in ["vale", "cinder"]:
 		var area := Rect2()
 		for lot: Dictionary in lots:
-			if lot.style != style:
+			if lot.style != style or lot.get("bare", false):
 				continue
 			var at := Camera.ground(lot.pos)
 			var reach: float = lot.radius / Camera.UNITS + REACH + 0.6
@@ -194,6 +197,9 @@ func _connect(lots: Array, trucks: Dictionary) -> void:
 	for lot: Dictionary in lots:
 		if lot.get("paved", 1.0) < 0.5:
 			continue
+		if lot.get("bare", false):
+			key.append(lot.id)
+			continue
 		# The street planner links its own five kinds. A district is any of them.
 		sites.append({"pos": lot.pos, "radius": lot.radius + 14.0, "sprite": "gun" if lot.get("guns", false) else "hq"})
 		key.append(lot.id)
@@ -208,8 +214,13 @@ func _connect(lots: Array, trucks: Dictionary) -> void:
 	for i in lots.size():
 		var at := Camera.ground(lots[i].pos)
 		var reach: float = lots[i].radius / Camera.UNITS
+		if lots[i].get("bare", false):
+			_streets._clear_segment(at, at, 0.34)
+			continue
 		_streets._clear_segment(at, at, reach + (0.24 if lots[i].get("guns", false) else 0.48))
 		for j in i:
+			if lots[j].get("bare", false):
+				continue
 			var other := Camera.ground(lots[j].pos)
 			var span: float = reach + lots[j].radius / Camera.UNITS
 			if at.distance_to(other) < span + 1.15:
@@ -229,7 +240,7 @@ static func _pick(id: int, salt: int) -> float:
 func _equip(lots: Array) -> void:
 	var places := {}
 	for lot: Dictionary in lots:
-		if lot.get("paved", 1.0) < 1.0 or lot.get("guns", false):
+		if lot.get("paved", 1.0) < 1.0 or lot.get("guns", false) or lot.get("bare", false):
 			continue
 		var at := Camera.ground(lot.pos)
 		var radius: float = lot.radius / Camera.UNITS

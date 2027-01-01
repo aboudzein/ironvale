@@ -71,20 +71,25 @@ static func field_service(actor: Dictionary, unit: Dictionary, clock: float) -> 
 ## The simulation reserves a free spot at completion. Turn out of the bay
 ## along the apron before parking there, yielding immediately to player orders.
 static func rollout(actor: Dictionary, destination: Vector3, time: float, course := INF) -> void:
-	var model: Node3D = actor.node
 	var u := clampf((time - actor.released) / ROLLOUT_SECONDS, 0.0, 1.0)
+	actor.node.transform = leaving(actor.gate, destination, u, course)
+	if u >= 1.0:
+		actor.erase("gate")
+
+
+## Where a vehicle stands on its way from the assembly line to its first spot.
+static func leaving(gate: Vector3, destination: Vector3, u: float, course := INF) -> Transform3D:
 	var cradle := Vector3(-0.149,0,0.52).rotated(Vector3.UP, Arsenal.YAW)
 	var outward := cradle.normalized()
-	var offset: Vector3 = destination - actor.gate
+	var offset := destination - gate
 	var heading := -atan2(offset.z, offset.x)
 	var turn := outward.signed_angle_to(offset.normalized(), Vector3.UP)
 	var arc := smoothstep(0.34, 1.0, u)
 	var direction := outward.rotated(Vector3.UP, turn * arc)
 	var radius := lerpf(cradle.length(), offset.length(), smoothstep(0.0, 0.65, u))
-	model.position = actor.gate + direction * radius
-	model.position.y += 0.181 * (1.0 - smoothstep(0.20,0.52,u))
-	model.rotation.y = lerp_angle(Arsenal.YAW - PI * 0.5, heading, arc)
+	var at := gate + direction * radius
+	at.y += 0.181 * (1.0 - smoothstep(0.20,0.52,u))
+	var yaw := lerp_angle(Arsenal.YAW - PI * 0.5, heading, arc)
 	if is_finite(course):
-		model.rotation.y = lerp_angle(model.rotation.y, course, smoothstep(0.55, 1.0, u))
-	if u >= 1.0:
-		actor.erase("gate")
+		yaw = lerp_angle(yaw, course, smoothstep(0.55, 1.0, u))
+	return Transform3D(Basis(Vector3.UP, yaw), at)

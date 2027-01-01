@@ -69,9 +69,9 @@ func _ready() -> void:
 		_posts.append(marker)
 
 
-func set_claimed(index: int) -> void:
+func set_claimed(index: int, held := true) -> void:
 	if index >= 0 and index < _posts.size():
-		_posts[index].mesh = _flags[1]
+		_posts[index].mesh = _flags[1 if held else 0]
 
 
 func _generate() -> void:
