@@ -47,7 +47,7 @@ func _main_menu() -> void:
 	extensions.discover()
 	maps.discover()
 	var opening := maps.find(opening_map)
-	Terrain.use_map(opening if not opening.is_empty() else Maps.default_map())
+	Terrain.use_map(opening if opening and not opening.has("sea") else Maps.default_map())
 	_start()
 	hud.at_title = true
 	hud.menu = "title"
@@ -242,11 +242,33 @@ func _open(page: String) -> void:
 		extensions.discover()
 
 
+# Keep the complete catalog for Skirmish and saved games. Both wave modes
+# browse only the land maps, including after a local map is imported.
+func _survey_maps() -> Array[Dictionary]:
+	if hud.survey.skirmish:
+		return maps.items
+	return maps.items.filter(func(item): return not item.has("sea"))
+
+
+func _map_number() -> void:
+	var choices := _survey_maps()
+	hud.survey.count = choices.size()
+	hud.survey.index = choices.find_custom(func(entry): return entry.digest == Terrain.current.digest)
+
+
 func _preview_map(item: Dictionary) -> void:
 	Terrain.use_map(item)
 	hud.survey.reset(hud.size)
-	hud.survey.count = maps.items.size()
-	hud.survey.index = maps.items.find_custom(func(entry): return entry.digest == item.digest)
+	_map_number()
+
+
+func _change_mode(mode: String) -> void:
+	hud.survey.change_mode(mode)
+	if Terrain.coastal and not hud.survey.skirmish:
+		var choices := _survey_maps()
+		_preview_map(choices.front() if choices else Maps.default_map())
+	else:
+		_map_number()
 
 
 func _pick_map() -> void:
@@ -269,7 +291,9 @@ func _import_map(path: String) -> void:
 	if not result.is_empty():
 		hud.survey.message = result
 		return
-	_preview_map(maps.find(maps.installed_id))
+	var item := maps.find(maps.installed_id)
+	if hud.survey.skirmish or not item.has("sea"):
+		_preview_map(item)
 
 
 func map_point(at: Vector2) -> Vector2:
@@ -305,13 +329,14 @@ func action(key: String) -> void:
 					orders.rally_mode()
 		"pause", "restart", "help", "extensions", "survey": _open(key)
 		"map_prev", "map_next":
-			if not maps.items.is_empty():
+			var choices := _survey_maps()
+			if not choices.is_empty():
 				var step := 1 if key == "map_next" else -1
-				_preview_map(maps.items[posmod(hud.survey.index + step, maps.items.size())])
+				_preview_map(choices[posmod(hud.survey.index + step, choices.size())])
 		"map_import": _pick_map()
 		"map_start": hud.survey.next_site()
 		"site": hud.survey.choose(hud.pointer)
-		"skirmish", "no_rush", "classic": hud.survey.change_mode(key)
+		"skirmish", "no_rush", "classic": _change_mode(key)
 		"outpost": _start(Mission.IDLE, hud.survey.no_rush, hud.survey.skirmish)
 		"deploy":
 			if hud.survey.ready():

@@ -88,6 +88,7 @@ suites=(
   rehearsal
   client
   skirmish_client
+  skirmish_sea_client
   console
   console_pace
 )
