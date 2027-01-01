@@ -28,7 +28,8 @@ func _run() -> void:
 		for change in [
 			{"type": "built"}, {"type": "alert", "kind": "attack"}, {"type": "power", "low": true},
 			{"type": "collapse"}, {"type": "shot", "kind": "rifle"}, {"type": "shot", "kind": "launcher"},
-			{"type": "trained", "kind": "engineer"},
+			{"type": "trained", "kind": "engineer"}, {"type": "hack", "state": "breaking"}, {"type": "hack", "state": "connected"}, {"type": "hack", "state": "cut"},
+			{"type": "alert", "kind": "breach"}, {"type": "alert", "kind": "traced"}, {"type": "project"}, {"type": "trade"},
 		]:
 			change.side = "player"
 			var cue: String = audio._cue(change)
@@ -36,6 +37,9 @@ func _run() -> void:
 			sounds.append(audio._clips[cue].data)
 		_check(audio._cue({"type": "power", "low": false}) == "", "Restored power cannot sound like a power cut")
 		_check(audio._cue({"type": "built", "side": "rival"}) == "", "No announcement of hidden construction")
+		for change in [{"type": "hack", "state": "connected"}, {"type": "project"}, {"type": "trade"}, {"type": "siphon"}]:
+			change.side = "rival"
+			_check(audio._cue(change) == "", "The Union's hackers and trucks make no sound")
 		_check(audio._cue({"type": "shot", "kind": "tesla"}) == "tesla", "Wave gun cues remain available")
 	var threats = root.get_node_or_null("Module_threats")
 	if threats:

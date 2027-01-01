@@ -31,6 +31,14 @@ func _ready() -> void:
 		"rifle": _effect(0.09, 720, 113, 0.91),
 		"launcher": _effect(0.36, 280, 75, 0.72),
 		"squad": _effect(0.13, 340, 560, 0.37),
+		# Signals are notes, so they stand apart from everything that is fired or built.
+		"dial": _tune([[523, 0.05], [784, 0.05], [587, 0.05], [880, 0.07]], 0.34),
+		"link": _tune([[587, 0.07], [880, 0.07], [1175, 0.24]], 0.40),
+		"cut": _tune([[932, 0.05], [466, 0.06], [233, 0.20]], 0.46),
+		"found": _tune([[659, 0.06], [988, 0.06], [1319, 0.18]], 0.36),
+		"intruder": _tune([[988, 0.09], [0, 0.03], [740, 0.09], [0, 0.03], [988, 0.09], [0, 0.03], [740, 0.14]], 0.46),
+		"project": _tune([[392, 0.10], [494, 0.10], [587, 0.10], [784, 0.34]], 0.38),
+		"paid": _tune([[1319, 0.05], [1760, 0.22]], 0.30),
 	}
 
 
@@ -49,6 +57,29 @@ func _effect(duration: float, start: float, end: float, noise: float) -> AudioSt
 		var wave := lerpf(sin(phase), 2.5 * rumble, noise)
 		var envelope := minf(1, i / 64.0) * pow(1.0 - t, 2.4)
 		pcm.encode_s16(i * 2, clampi(int(wave * envelope * 10500), -32768, 32767))
+	var sample := AudioStreamWAV.new()
+	sample.mix_rate = RATE
+	sample.format = AudioStreamWAV.FORMAT_16_BITS
+	sample.data = pcm
+	return sample
+
+
+## A few notes in a row, as [pitch, seconds]. A pitch of 0 is a rest.
+func _tune(notes: Array, loud: float) -> AudioStreamWAV:
+	var pcm := PackedByteArray()
+	var phase := 0.0
+	for i in notes.size():
+		var size := int(notes[i][1] * RATE)
+		var last := i == notes.size() - 1
+		for k in size:
+			phase += TAU * notes[i][0] / RATE
+			var t := float(k) / size
+			# Every note starts and ends in silence, and the last one rings out.
+			var envelope := minf(1.0, k / 90.0) * (pow(1.0 - t, 1.8) if last else minf(1.0, (size - k) / 90.0))
+			var wave := sin(phase) + 0.28 * sin(phase * 2.0) + 0.10 * sin(phase * 3.0)
+			var at := pcm.size()
+			pcm.resize(at + 2)
+			pcm.encode_s16(at, clampi(int(wave * envelope * loud * 13000 if notes[i][0] else 0.0), -32768, 32767))
 	var sample := AudioStreamWAV.new()
 	sample.mix_rate = RATE
 	sample.format = AudioStreamWAV.FORMAT_16_BITS
@@ -79,8 +110,14 @@ func on_event(event: String, payload: Dictionary) -> void:
 			_last.clear()
 		"cue": _play(payload.name, -12.0)
 		"combat":
+			# Both sides are told about a trace. It is good news only for the one who
+			# found somebody.
+			var caught: bool = payload.events.any(func(change: Dictionary) -> bool:
+				return change.type == "hack" and change.state == "cut" and change.get("side", "player") == "player")
 			for change in payload.events:
 				var cue := _cue(change)
+				if cue == "found" and caught:
+					continue
 				if cue != "":
 					_play(cue, -10.0 if change.type == "shot" else (-2.0 if cue == "strike" else -6.0))
 
@@ -92,10 +129,13 @@ func _cue(change: Dictionary) -> String:
 		return ""
 	match change.type:
 		"build", "upgrade", "refit", "refitted", "pickup", "clear", "victory", "mended", "taken": return "build"
-		"trained": return "squad" if change.kind in ["rifle", "rocket", "engineer"] else "build"
+		"trained": return "squad" if change.kind in ["rifle", "rocket", "engineer", "operator"] else "build"
 		"entered", "left": return "squad"
 		"built": return "ready"
-		"alert": return "attack" if change.kind == "attack" else ""
+		"alert": return {"attack": "attack", "breach": "intruder", "traced": "found"}.get(change.kind, "")
+		"hack": return {"breaking": "dial", "connected": "link", "cut": "cut"}.get(change.state, "")
+		"project": return "project"
+		"trade": return "paid"
 		"power": return "power" if change.low else ""
 		"collapse": return "collapse"
 		"wave", "war": return "wave"
