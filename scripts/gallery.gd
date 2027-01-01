@@ -13,6 +13,9 @@ extends SceneTree
 ##   time    animation clock in seconds    frames  also save later frames, 0.25 s apart
 ##   state   key:value pairs for the pose, for example working:1,progress:0.6,busy:tank
 ##   gap     metres between models         labels  0 hides the captions
+##   losses  soldiers hit after the first frame
+##   turn    heading of units in radians
+##   ground  turf colour. 30351e renders as dark as the game's own grass
 ##
 ## A fort is a walled yard with a gate, corners, a joint and a slanted spur. It
 ## ignores show. A squad that walks also moves, so its feet can be checked
@@ -25,7 +28,7 @@ const PITCH := 0.52
 var _options := {
 	"show": "hq,power,refinery", "type": "structure", "levels": "1,2,3", "styles": "vale",
 	"zoom": "1.0", "yaw": "0", "time": "2.0", "frames": "1", "state": "working:1", "gap": "2.9",
-	"labels": "1", "out": "user://gallery.png",
+	"labels": "1", "losses": "0", "turn": "0", "ground": "6c7a48", "out": "user://gallery.png",
 }
 
 
@@ -56,7 +59,7 @@ func _stage() -> Node3D:
 	var plane := PlaneMesh.new()
 	plane.size = Vector2(160, 160)
 	var turf := StandardMaterial3D.new()
-	turf.albedo_color = Color("6c7a48")
+	turf.albedo_color = Color(_options.ground)
 	turf.roughness = 1.0
 	plane.material = turf
 	floor.mesh = plane
@@ -136,6 +139,8 @@ func _shoot() -> void:
 			var offset := Vector2(column - (levels.size() - 1) * 0.5, row - (ids.size() * styles.size() - 1) * 0.5) * gap
 			var at := middle + offset * Vector2(1.0, 0.72) * Camera.UNITS
 			model.position = Camera.ground(at)
+			if squads:
+				model.rotation.y = _options.turn.to_float()
 			stage.add_child(model)
 			var file: GDScript = model.get_meta("file") if model.has_meta("file") else null
 			var soil: float = file.get_script_constant_map().get("CONTACT", 0.85) if file else (0.40 if squads else 0.85)
@@ -160,8 +165,11 @@ func _shoot() -> void:
 				var pose := state.duplicate()
 				pose.phase = i * 0.37
 				pose.walked = pose.get("speed", 0.0) * clock
-				models[i].position.x += pose.get("speed", 0.0) * 0.25 if frame else 0.0
-				Library.animate_unit(models[i], pose, clock, 0.05)
+				if frame:
+					models[i].position += models[i].basis.x * pose.get("speed", 0.0) * 0.25
+				if frame:
+					pose.alive = int(pose.alive) - _options.losses.to_int()
+				Library.animate_unit(models[i], pose, clock, 0.25)
 			else:
 				var pose := state.duplicate()
 				if models[i].has_meta("links"):
