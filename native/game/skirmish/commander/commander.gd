@@ -1,6 +1,7 @@
 extends RefCounted
 ## Only public map landmarks, the side's own records and its observations
 ## enter the plan. Orders in transit are part of the checkpoint too.
+const Air = preload("air.gd")
 const Buildings = preload("res://game/catalogs/structures.gd")
 const Siege = preload("siege.gd")
 const Base = preload("base.gd")
@@ -49,7 +50,7 @@ func restore(data: Dictionary) -> bool:
 	if not plan.get("regrouped", false) is bool or not data.get("hook", false) is bool \
 			or not plan.get("switched", false) is bool or not data.get("guarded", false) is bool:
 		return false
-	if not Signals.valid(data) or not data.get("offensive", false) is bool or not data.get("breached", false) is bool \
+	if not Air.valid(data.get("air", {})) or not Signals.valid(data) or not data.get("offensive", false) is bool or not data.get("breached", false) is bool \
 			or not plan.get("retry", false) is bool or (data.has("offensive") and not plan.has("retire")) \
 			or not plan.get("retire", []) is Array:
 		return false
@@ -227,6 +228,10 @@ func _dispatch(s) -> void:
 		state.initial = 0
 
 
+func _air_plan(s, contacts: Array) -> void:
+	Air.plan(s, state, contacts)
+
+
 func _observe(g, s) -> void:
 	var hq: Dictionary = g.find(s.hq)
 	var nearest := 850.0 if state.plan.has("threat") else 650.0
@@ -242,7 +247,9 @@ func _observe(g, s) -> void:
 					and state.plan.get("opening") == s.size and Terrain.distance(b.pos, hq.pos) < 1650:
 				Base.shelter(state.plan, b.pos)
 			state.goal = b.id
-	for c in s.contacts():
+	var contacts: Array = s.contacts()
+	_air_plan(s, contacts)
+	for c in contacts:
 		if c.kind in ["truck", "freight"]:
 			state.truck = {"id": c.id, "pos": c.pos, "at": g.tick}
 			continue

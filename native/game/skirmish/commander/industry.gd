@@ -1,5 +1,6 @@
 extends RefCounted
 ## Spend from the live ledger. An unstarted site is just a reservation.
+const Air = preload("air.gd")
 const Buildings = preload("res://game/catalogs/structures.gd")
 const Projects = preload("res://game/catalogs/projects.gd")
 const Siege = preload("siege.gd")
@@ -8,7 +9,7 @@ const Refit = preload("../refit.gd")
 const Units = preload("res://game/catalogs/units.gd")
 const Terrain = preload("res://game/terrain.gd")
 const RESTORE := ["power", "refinery", "factory", "barracks", "district", "yard",
-	"cannon", "gatling", "tesla", "bunker", "radar", "shield", "depot", "bureau", "veil", "lab", "freight"]
+	"flak", "skyguard", "cannon", "gatling", "tesla", "bunker", "radar", "airfield", "shield", "depot", "bureau", "veil", "lab", "freight"]
 
 
 static func _place(s, state: Dictionary, site: Dictionary) -> bool:
@@ -84,10 +85,17 @@ static func _build(s, state: Dictionary, by_kind: Dictionary, occupied: Dictiona
 	if spare < 0:
 		_power(s, plants)
 		return
+	# New air sightings take precedence over optional upgrades. Use the
+	# barracks if we have one, otherwise a radar battery on a small lot.
+	var air: Dictionary = state.get("air", {})
+	if air.get("flak") and _expand(s, state, by_kind, occupied, spare, 0, ["flak", "skyguard"]):
+		return
+	if air.get("field") and _expand(s, state, by_kind, occupied, spare, reserve, ["radar", "airfield"]):
+		return
 	# More tax and crew first, then speed up the first ore run and unlock
 	# heavy armor. Alternate growth and upgrades so neither starves.
 	for step in [["hq", 2], ["refinery", 2], ["hq", 3], ["factory", 2],
-			["district", 2], ["factory", 3], ["refinery", 3], ["barracks", 2]]:
+			["district", 2], ["airfield", 2], ["factory", 3], ["refinery", 3], ["barracks", 2]]:
 		var kind: String = step[0]
 		if not by_kind.has(kind):
 			continue
@@ -106,27 +114,11 @@ static func _build(s, state: Dictionary, by_kind: Dictionary, occupied: Dictiona
 			elif s.credits >= Buildings.price("veil", b.level + 1) + reserve:
 				s.upgrade(b.id)
 			return
-	for site in plans:
-		if site.kind == "veil" and not by_kind.has("bureau"):
-			continue
-		if site.pos in state.started or s.missing(site.kind) \
-				or _exposed(s, site):
-			continue
-		if occupied.has(site.pos) and site.pos not in state.plan.retire:
-			continue
-		if Buildings.spec(site.kind).power > spare:
-			_power(s, plants)
-			return
-		if s.credits < Buildings.price(site.kind) + reserve:
-			return
-		if s.size >= state.limit or occupied.has(site.pos):
-			if not _convert(s, state.plan, site):
-				continue
-		if _place(s, state, site):
-			return
+	if _expand(s, state, by_kind, occupied, spare, reserve, []):
+		return
 	if Siege.reserve(s, state) and s.game.time >= 1200 and s.credits < 1800:
 		return
-	for kind in ["district", "refinery", "factory", "yard", "bunker", "barracks", "cannon",
+	for kind in ["district", "refinery", "factory", "airfield", "flak", "skyguard", "yard", "bunker", "barracks", "cannon",
 			"depot", "tesla", "gatling", "shield", "radar", "power", "lab", "freight"]:
 		for b in by_kind.get(kind, []):
 			if b.pos in state.plan.retire or b.raising or b.level == 3 or s.missing(kind):
@@ -136,6 +128,32 @@ static func _build(s, state: Dictionary, by_kind: Dictionary, occupied: Dictiona
 			elif s.credits >= Buildings.price(kind, b.level + 1) + reserve:
 				s.upgrade(b.id)
 			return
+
+
+static func _expand(s, state: Dictionary, by_kind: Dictionary, occupied: Dictionary, spare: int,
+		reserve: int, priority: Array) -> bool:
+	var plants: Array = by_kind.get("power", [])
+	for site in state.plan.sites:
+		if priority and site.kind not in priority:
+			continue
+		if site.kind == "veil" and not by_kind.has("bureau"):
+			continue
+		if site.pos in state.started or s.missing(site.kind) \
+				or _exposed(s, site):
+			continue
+		if occupied.has(site.pos) and site.pos not in state.plan.retire:
+			continue
+		if Buildings.spec(site.kind).power > spare:
+			_power(s, plants)
+			return true
+		if s.credits < Buildings.price(site.kind) + reserve:
+			return true
+		if s.size >= state.limit or occupied.has(site.pos):
+			if not _convert(s, state.plan, site):
+				continue
+		if _place(s, state, site):
+			return true
+	return false
 
 
 static func _convert(s, plan: Dictionary, site: Dictionary) -> bool:
@@ -237,7 +255,11 @@ static func step(s, state: Dictionary) -> void:
 	for kind in ["engineer", "scout", "rocket", "rifle"]:
 		if _exhausted(s, state, kind):
 			goals.erase(kind)
-	var reserve := 250
+	if state.get("air", {}).get("tracks") and state.air.get("tank"):
+		goals = {"flaktrack": 1}.merged(goals)
+	if state.get("air", {}).get("flak") and not by_kind.has("flak") and not by_kind.has("skyguard") and s.credits < 400:
+		return
+	var reserve := 250 + Air.train(s, by_kind.get("airfield", []), counts, state)
 	var seats := 0
 	if by_kind.has("radar") and state.plan.sites.any(func(site): return site.kind == "bureau"):
 		if not by_kind.has("bureau") or Signals.saving_for_move(s, state, by_kind.bureau[0]):

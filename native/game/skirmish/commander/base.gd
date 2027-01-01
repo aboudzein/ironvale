@@ -249,6 +249,22 @@ static func modernize(state: Dictionary, offensive: bool) -> void:
 		if state.limit == LIMIT.large:
 			kinds.append_array(["refinery", "yard", "depot", "power", "district", "bunker"])
 			kinds.append_array(["lab", "freight"] if signals else ["factory", "shield"])
+	var air: Dictionary = state.get("air", {})
+	if small and (air.get("field") or air.get("skyguard") or (signals and air.get("flak"))):
+		# Eight lots. A signals outpost has already traded its barracks
+		# away, so use a radar battery and cover the column with a Track.
+		kinds = ["hq", "power", "refinery", "factory", "district", "radar"]
+		if air.get("field"):
+			kinds.append("airfield")
+		if air.get("flak"):
+			kinds.append("skyguard")
+		if kinds.size() < LIMIT.small:
+			kinds.append("bureau" if signals else "cannon")
+	else:
+		for kind in ["flak", "skyguard", "airfield"]:
+			if air.get("field" if kind == "airfield" else kind):
+				kinds.erase("cannon" if "cannon" in kinds else "gatling")
+				kinds.append(kind)
 	state.offensive = offensive
 	# This also upgrades 0.11 plans. Keep built sites and their original
 	# footprints wherever possible, including the old player's Tesla.
@@ -276,6 +292,10 @@ static func modernize(state: Dictionary, offensive: bool) -> void:
 	if "veil" in kinds:
 		kinds.erase("veil")
 		kinds.push_front("veil")
+	for kind in ["airfield", "skyguard", "radar", "flak"]:
+		if kind in kinds and (air.get("flak") or air.get("field")):
+			kinds.erase(kind)
+			kinds.push_front(kind)
 	plan.pending = kinds
 	plan.index = 0
 	plan.best = 1e9
