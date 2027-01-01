@@ -29,6 +29,8 @@ suites=(
   every_building
   strategic
   strategic_save
+  strategic_orders
+  coast_orders
   skirmish_air
   skirmish_sea
   sea_combat
