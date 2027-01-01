@@ -5,9 +5,10 @@ extends RefCounted
 const Sidebar = preload("res://client/ui/sidebar.gd")
 const Rulebook = preload("res://client/skirmish/console/rulebook.gd")
 const Cards = preload("res://client/skirmish/console/cards.gd")
+const Arsenal = preload("res://client/skirmish/console/arsenal.gd")
 const COLUMNS := 3
 const ROWS := 16
-## Who or what stands beside a topic.
+## Who or what stands beside a topic. A missile is drawn as on its clock.
 const ART := {
 	"WIN AND LOSE": "hq", "MONEY": "refinery", "POWER": "power", "CREW AND BUILDERS": "yard", "SCOUT": "vanguard", "AN ARMY": "factory", "GUNS": "gatling", "WAR": "tank", "PLACE A BUILDING": "barracks",
 	"CARDS": "district", "UPGRADES": "cannon", "POWER CUTS": "tesla", "INCOME": "refinery", "REPAIR AND REBUILD": "depot", "WALLS AND GATES": "gate", "SHIELDS AND VEILS": "shield",
@@ -15,7 +16,7 @@ const ART := {
 	"SELECT": "rifle", "GROUPS": "scout", "MOVE AND ATTACK": "tank", "HOLD": "rocket", "BUNKERS": "bunker", "ENGINEERS": "engineer", "REFIT": "siege", "RADAR": "radar", "ALERTS": "mortar",
 	"PADS": "airfield", "IN THE AIR": "gunship", "PATROL": "drone", "AIRSTRIKE": "jet", "TARGETS FOR JETS": "jet", "GUNS THAT AIM UP": "flak", "HARBOR": "shipyard", "UNDER WATER": "submarine", "LANDINGS": "lander",
 	"HIRE THEM": "bureau", "BREAK IN": "operator", "WHAT THEY DO": "power", "INVESTIGATE": "hq", "WHEN THEY HACK YOU": "bureau", "RESEARCH": "lab", "FREIGHT": "freight", "LET THEM WORK": "operator",
-	"FOR A LONG WAR": "lab", "FUSION REACTOR": "reactor", "SATELLITE STATION": "satellite", "MISSILE SILO": "silo", "LAUNCH": "silo", "INTERCEPTORS": "interceptor", "BASTION PROJECTOR": "bastion",
+	"FOR A LONG WAR": "lab", "FUSION REACTOR": "reactor", "SATELLITE STATION": "satellite", "MISSILE SILO": "silo", "LAUNCH": "silo", "EVERY CLOCK": "rising", "A MISSILE IS COMING": "falling", "INTERCEPTORS": "interceptor", "BASTION PROJECTOR": "bastion",
 }
 const PICTURE := Vector2(84, 62)
 const CHAPTERS := [
@@ -159,7 +160,10 @@ static func _chapter(h, r: Rect2, list: Array) -> void:
 			var kind: String = ART[list[i][0]]
 			h.well(stage)
 			h.gradient(stage.grow(-1), Color("313a3e"), Color("14191b"))
-			(Cards.structure if not Rulebook.spec(kind).is_empty() else Cards.portrait).call(h, stage.grow(-3), kind)
+			if kind in ["rising", "falling"]:
+				Arsenal.rocket(h, stage.get_center(), h.CYAN if kind == "rising" else h.RED, 2.2, 0.0 if kind == "rising" else PI)
+			else:
+				(Cards.structure if not Rulebook.spec(kind).is_empty() else Cards.portrait).call(h, stage.grow(-3), kind)
 			left = PICTURE.x + 14
 		h.paragraph(list[i][1].format(known), at.x + left, at.y+33, wide - left, 5, h.WHITE, 17)
 

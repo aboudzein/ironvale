@@ -564,7 +564,7 @@ func _from_creators() -> void:
 	var c := _open(g)
 	var built := {}
 	for kind in ["skyport", "pit", "dish", "umbrella", "net", "sun"]:
-		built[kind] = g.build(g.player, kind, 1, Vector2(3000 + built.size() * 300, 5600))
+		built[kind] = g.build(g.player, kind, 1, g.of("hq").pos + Vector2(built.size() * 90 - 200, 330))
 	built.pit.clock = 0
 	built.umbrella.ready_in = 0
 	c.look()
@@ -635,7 +635,7 @@ func _book() -> void:
 	_check(c.chapter == 0, "After the last one it starts again")
 	for topic in Manual.ART:
 		_check(Manual.CHAPTERS.any(func(chapter): return chapter[1].any(func(each): return each[0] == topic)), "A picture without a topic: " + topic)
-		_check(not Rulebook.Buildings.spec(Manual.ART[topic]).is_empty() or not Rulebook.Soldiers.spec(Manual.ART[topic]).is_empty() or Manual.ART[topic] in FIVE, "Nothing looks like " + Manual.ART[topic])
+		_check(not Rulebook.Buildings.spec(Manual.ART[topic]).is_empty() or not Rulebook.Soldiers.spec(Manual.ART[topic]).is_empty() or Manual.ART[topic] in FIVE + ["rising", "falling"], "Nothing looks like " + Manual.ART[topic])
 	hud.menu = ""
 
 
