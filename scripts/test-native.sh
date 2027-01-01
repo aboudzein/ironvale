@@ -26,6 +26,9 @@ suites=(
   coast
   seascape
   skirmish_catalogs
+  every_building
+  strategic
+  strategic_save
   skirmish_air
   skirmish_sea
   sea_combat
