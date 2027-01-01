@@ -19,6 +19,30 @@ static func heading(origin: Vector2) -> Vector2:
 	return aim.normalized() if aim.length() > 10 else Vector2.RIGHT
 
 
+static func assembly(home: Vector2, sites: Array, units: Array) -> Vector2:
+	for radius in [230, 350, 490]:
+		for i in 16:
+			var turn := ceili(i / 2.0) * (-1 if i % 2 else 1)
+			var p: Vector2 = home + heading(home).rotated(turn * TAU / 16) * radius / Terrain.GROUND
+			if clear(p, 55, sites):
+				return p
+	return units[0].pos if units else home
+
+
+static func escape_route(apron: Vector2, sites: Array) -> Array:
+	var routes := Routes.new(sites, 40)
+	return [apron] + routes.route(apron, Terrain.TANK_START)
+
+
+static func _in_lane(lane: Array, pos: Vector2, radius: float) -> bool:
+	for i in range(1, lane.size()):
+		var point := Geometry2D.get_closest_point_to_segment(pos * Terrain.GROUND,
+				lane[i - 1] * Terrain.GROUND, lane[i] * Terrain.GROUND)
+		if point.distance_to(pos * Terrain.GROUND) < radius + 58:
+			return true
+	return false
+
+
 static func local_ore(origin: Vector2) -> Array:
 	var reach := 700 + 295 * (Terrain.regional_scale() - 1)
 	return Terrain.ORE.filter(func(p): return Terrain.distance(origin, p) <= reach)
@@ -70,17 +94,21 @@ static func advance(plan: Dictionary, budget := 16, rejected := []) -> void:
 		return
 	var kind: String = plan.pending.front()
 	var radius: float = Buildings.spec(kind).radius
-	var gap := 97
+	var inherited := plan.has("lane")
+	var gap := 90 if inherited else 97
+	var pitch := 145 if inherited else 277
 	var origin: Vector2 = plan.sites[0].pos
 	var near_outpost := Terrain.distance(origin, Terrain.START[0]) <= 1000
 	for i in range(plan.index, mini(plan.index + budget, POINTS)):
 		var x := i % WIDTH - 6
 		var y := floori(float(i) / WIDTH) - 6
 		var offset := Vector2(x * 0.8660254, y + (0.5 if x % 2 else 0.0))
-		var p: Vector2 = (origin + offset.rotated(plan.front.angle()) * 277 / Terrain.GROUND).round()
+		var p: Vector2 = (origin + offset.rotated(plan.front.angle()) * pitch / Terrain.GROUND).round()
 		plan.index += 1
 		# A 40-radius vehicle needs room to turn and find a grid anchor.
 		if Terrain.distance(p, plan.apron) < radius + 91 or not clear(p, radius, plan.sites, gap):
+			continue
+		if inherited and _in_lane(plan.lane, p, radius):
 			continue
 		# Reserve the public outpost and its approaches even if the
 		# opposition actually deployed somewhere else under fog.

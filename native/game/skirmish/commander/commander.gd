@@ -45,7 +45,9 @@ func restore(data: Dictionary) -> bool:
 	for kind in plan.pending:
 		if not kind is String or not Buildings.spec(kind):
 			return false
-	for p in data.objectives + plan.ore + data.last_positions.values():
+	if not plan.get("lane", []) is Array:
+		return false
+	for p in data.objectives + plan.ore + plan.get("lane", []) + data.last_positions.values():
 		if not p is Vector2 or not Terrain.inside(p):
 			return false
 	for order in data.messengers:
@@ -76,7 +78,9 @@ func prepare(g, s) -> void:
 		state.style = STYLES[posmod(g.config.seed, STYLES.size())]
 	state.limit = Base.LIMIT.get(state.size if state.size else g.config.rival_size, 14)
 	var home: Vector2 = g.find(s.hq).pos
-	var apron: Vector2 = g.find(s.vanguard).get("pos", home + Base.heading(home) * 230 / Terrain.GROUND)
+	var apron: Vector2 = g.find(s.vanguard).get("pos", Vector2.INF)
+	if apron == Vector2.INF:
+		apron = Base.assembly(home, s.buildings, s.units)
 	var kinds := Base.OPENING + Base.GROWTH
 	# A second commander can take over an existing outpost for sparring.
 	var remaining := kinds.duplicate()
@@ -85,6 +89,10 @@ func prepare(g, s) -> void:
 		state.started.append(b.pos)
 	kinds = s.buildings.map(func(b): return b.kind) + remaining.slice(0, state.limit - s.size)
 	state.plan = Base.begin(s.buildings, kinds, apron, s.deposits)
+	# Old saves can have an irregular cluster wedged between two lakes.
+	# Try more positions at the same per-tick budget around existing sites.
+	if not s.vanguard:
+		state.plan.lane = Base.escape_route(apron, s.buildings)
 	var starts: Array = Terrain.current.starts.duplicate()
 	starts.sort_custom(func(a, b): return Terrain.distance(home, a) > Terrain.distance(home, b))
 	for p in [Terrain.START[0]] + starts + Terrain.CAMPS:

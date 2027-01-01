@@ -1,5 +1,7 @@
 extends SceneTree
 const Game = preload("res://game/skirmish/skirmish.gd")
+const Legacy = preload("res://game/skirmish/legacy.gd")
+const Routes = preload("res://game/navigation.gd")
 const Save = preload("res://game/skirmish/save.gd")
 const Commander = preload("res://game/skirmish/commander/commander.gd")
 const Weapon = preload("res://game/skirmish/jobs/weapon.gd")
@@ -24,6 +26,7 @@ func _initialize() -> void:
 	_recall()
 	_column()
 	_checkpoint()
+	_inherited()
 	print("Union command: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
 
@@ -139,3 +142,22 @@ func _checkpoint() -> void:
 	data.rival.commander.plan.pending.append("uninstalled")
 	_check(Save.restore(data, func(_game, _side): return Commander.new()) == null,
 		"Reject corrupt commander plans")
+
+
+func _inherited() -> void:
+	for name in ["war.iv", "ceasefire.iv"]:
+		var file := FileAccess.open("res://tests/fixtures/skirmish-010/" + name, FileAccess.READ)
+		var g := Legacy.convert(file.get_var(false), {}, func(_game, _side): return Commander.new())
+		_check(g != null and g.rival.size == 3, "Take command of the original three sites")
+		if not g:
+			continue
+		var s := g.rival
+		var plan: Dictionary = s.commander.state.plan
+		_check(not s.vanguard and s.units and plan.sites.size() == 3, "Keep the paid reserve")
+		g.update(3)
+		_check(plan.sites.size() == 14 and Routes.new(plan.sites, 40).route(plan.apron, Terrain.TANK_START).size() > 0,
+			"Keep a route between the old refinery and the new barracks")
+		g.update(27)
+		_check(s.size >= 4 and s.buildings[3].kind == "power" and s.buildings[3].ready, "Buy power on the inherited site")
+		var copy := Save.restore(Save.capture(g), func(_game, _side): return Commander.new())
+		_check(copy != null and copy.rival.commander.snapshot() == s.commander.snapshot(), "Save the inherited plan")
