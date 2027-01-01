@@ -65,7 +65,7 @@ func _specialties() -> void:
 		"Two empty freight trucks")
 	var raw := Save.capture(g)
 	var copy := Save.restore(raw)
-	check(raw.version == 4 and copy != null and Save.capture(copy) == raw, "Save the project, trucks and orders")
+	check(raw.version == Save.VERSION and copy != null and Save.capture(copy) == raw, "Save the project, trucks and orders")
 	var t := g.find(dock.freight[0])
 	var metal := s.alloy
 	var bank := s.credits

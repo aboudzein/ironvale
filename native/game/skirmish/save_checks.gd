@@ -55,6 +55,8 @@ static func fields(row: Dictionary, template: Dictionary, keys: Array) -> bool:
 
 
 static func building(row: Dictionary, b: Dictionary) -> bool:
+	if b.jobs.has("dock") and not ids(row.get("dock"), 2147483647):
+		return false
 	if not Research.valid_lab(row, b) or row.trade not in Trade.MODES:
 		return false
 	if (row.trade != "hold" or row.freight) and (not row.ready or not b.jobs.has("trade")):
@@ -88,6 +90,34 @@ static func building(row: Dictionary, b: Dictionary) -> bool:
 			and (not row.truck or b.jobs.has("truck"))
 
 
+static func ship(row: Dictionary, u: Dictionary, g) -> bool:
+	if row.level != 1 or row.inside or row.refitting or row.breach or not integer(row.heard_at, -1, g.tick):
+		return false
+	if u.has("shown") and not integer(row.shown, 0, 360):
+		return false
+	if u.has("hold") and (not ids(row.aboard, 2147483647) or row.aboard.size() > u.hold):
+		return false
+	if not point(row.order.get("pos")) or row.order.get("type") not in ["hold", "guard", "move", "attack", "patrol", "repair", "unload"]:
+		return false
+	if row.order.type == "unload" and not u.has("hold"):
+		return false
+	if row.order.type == "patrol" and not point(row.order.get("to")):
+		return false
+	# The path is derived. Preserve usable waypoints exactly. A broken
+	# path will be replanned from the order before any movement.
+	if row.path.size() > 4096 or not row.path.all(point) or row.moving != (not row.path.is_empty()) \
+			or row.destination != (row.path.back() if row.moving else Rules.IDLE):
+		row.path = []
+		row.moving = row.order.type != "hold"
+		row.destination = row.order.to if row.order.type == "patrol" and row.chasing else row.order.pos
+		if row.moving:
+			row.path = [row.destination]
+		else:
+			row.destination = Rules.IDLE
+		row.route_revision = -1
+	return true
+
+
 static func unit(row: Dictionary, u: Dictionary, g, next_id: int) -> bool:
 	if not integer(row.hp, 1, u.max_hp) or not number(row.cooldown, 0, u.interval) or not number(row.slow, 0, 0.85):
 		return false
@@ -97,7 +127,7 @@ static func unit(row: Dictionary, u: Dictionary, g, next_id: int) -> bool:
 		return false
 	if not row.refitting and row.refit_progress != 0 or not integer(row.route_revision, -1, g.layout_revision):
 		return false
-	if row.order.get("type") not in ORDERS or not point(row.order.get("pos")) \
+	if (u.layer != "sea" and row.order.get("type") not in ORDERS) or not point(row.order.get("pos")) \
 			or not integer(row.order.get("target"), 0, next_id - 1) \
 			or not integer(row.breach, 0, next_id - 1) or row.retreating != (row.order.type == "repair"):
 		return false
@@ -189,7 +219,8 @@ static func transients(g, data: Dictionary) -> bool:
 				or a.get("kind") not in ["attack", "power", "ready", "lost", "blocked", "air", "fuel"] or a.get("owner") not in OWNERS:
 			return false
 	for ruin in data.ruins:
-		if not record(ruin, 0, data.next_id) or g.find(ruin.id) or not number(ruin.get("at"), g.time - 60, g.time) \
+		if not record(ruin, 0, data.next_id) or not integer(ruin.get("burn"), 0, 2400 if ruin.kind == "offshore" else 0) \
+				or g.find(ruin.id) or not number(ruin.get("at"), g.time - 60, g.time) \
 				or not number(ruin.get("work"), 0, 1) or ruin.get("style") != ("vale" if ruin.owner == "player" else "cinder") \
 				or Buildings.spec(ruin.kind).get("radius", -1) != ruin.get("radius"):
 			return false
@@ -316,12 +347,14 @@ static func routes(g) -> void:
 		for u in side.units:
 			if u.inside or u.layer == "air":
 				continue
-			if not planners.has(u.radius):
-				planners[u.radius] = Routes.new(layout, u.radius - CLEARANCE_EPSILON)
-			var soft: Routes = planners[u.radius]
+			var sea: bool = u.layer == "sea"
+			var key: float = -u.radius if sea else u.radius
+			if not planners.has(key):
+				planners[key] = Routes.new(layout, u.radius - CLEARANCE_EPSILON, "", sea)
+			var soft: Routes = planners[key]
 			if (u.route_revision != g.layout_revision and soft._open(u.pos)) or soft.valid_path(u.pos, u.path):
 				continue
-			var live: Routes = g.planner(side.id, u.radius)
+			var live: Routes = g.planner(side.id, u.radius, 0, sea)
 			# The first leg out of a closing gate uses the exact radius.
 			if live.valid_path(u.pos, u.path):
 				continue

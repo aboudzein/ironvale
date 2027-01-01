@@ -1,5 +1,5 @@
 extends RefCounted
-## Version 4 keeps decisions, not generated weapons, navigation or field
+## Version 5 keeps decisions, not generated weapons, navigation or field
 ## indexes. A commander supplies snapshot() -> Dictionary and restore(data)
 ## -> bool. Pass restore a factory Callable(game, side) returning a NEW
 ## commander. Never reuse a live commander for a candidate save.
@@ -14,8 +14,8 @@ const Upgrades = preload("upgrades.gd")
 const Research = preload("jobs/research.gd")
 const Crew = preload("jobs/crew.gd")
 const Air = preload("save_air.gd")
-const VERSION := 4
-const VERSIONS := [2, 3, VERSION]
+const VERSION := 5
+const VERSIONS := [2, 3, 4, VERSION]
 const BASE := ["id", "kind", "owner", "pos", "angle", "level", "hp", "mending", "cooldown"]
 const BUILDING := BASE + ["ready", "work", "raising", "on", "wait", "charge", "queue",
 	"progress", "garrison", "open", "repair_requested", "auto_repair", "rally", "retry", "truck", "lost",
@@ -53,6 +53,8 @@ static func capture(g: Game) -> Dictionary:
 			row.scouted[id] = Upgrades.memory(s.scouted[id])
 		row.orders = s.orders.snapshot()
 		row.siren_until = s.siren_until
+		if Terrain.coastal:
+			row.sea_until = s.sea_until
 		row.explored = s.intel.explored()
 		row.samples = s.intel.samples()
 		row.revision = s.intel.revision
@@ -64,13 +66,13 @@ static func capture(g: Game) -> Dictionary:
 				return {}
 		data[s.id] = row
 	for b in g.structures:
-		data.structures.append(_pick(b, BUILDING + Air.site_keys(b)))
+		data.structures.append(_pick(b, BUILDING + Air.site_keys(b) + Game.Sea.site_keys(b)))
 	for id in g.gate_walls:
 		data.gate_walls[id] = []
 		for wall in g.gate_walls[id]:
 			data.gate_walls[id].append(_pick(wall, BUILDING))
 	for u in g.units:
-		data.units.append(_pick(u, UNIT + Air.unit_keys(u)))
+		data.units.append(_pick(u, UNIT + Air.unit_keys(u) + Game.Sea.keys(u)))
 	for t in g.trucks:
 		data.trucks.append(_pick(t, TRUCK))
 	return data.duplicate(true)
@@ -109,6 +111,8 @@ static func restore(data: Dictionary, make_commander := Callable()) -> Game:
 	if d.version == 2 and not Upgrades.two_to_three(d):
 		return null
 	if d.version == 3 and not Upgrades.three_to_four(d):
+		return null
+	if d.version == 4 and not Upgrades.four_to_five(d):
 		return null
 	var g := Game.new(d.config, Rules.IDLE, true)
 	g.phase = d.phase
@@ -153,6 +157,9 @@ static func restore(data: Dictionary, make_commander := Callable()) -> Game:
 			Crew.count(s)
 	Game.Hack.sync(g)
 	Check.routes(g)
+	if Terrain.coastal:
+		for s in g.sides:
+			Game.Sea.scan(g, s, false)
 	for i in g.player.outposts:
 		if i in g.rival.outposts:
 			return null
@@ -191,7 +198,7 @@ static func _site(g: Game, side, row: Dictionary, ignore := 0) -> Dictionary:
 	var b := g.structure(side, row.kind, row.pos, row.angle, false)
 	if not row.has("replacements"):
 		row.replacements = 0
-	var keys := BUILDING + Air.site_keys(b)
+	var keys := BUILDING + Air.site_keys(b) + Game.Sea.site_keys(b)
 	if row.size() != keys.size() or not Check.fields(row, b, keys):
 		return {}
 	if row.ready:
@@ -261,9 +268,12 @@ static func _units(g: Game, d: Dictionary) -> bool:
 			row.get_or_add("heard_at", -1)
 			if not Check.integer(row.heard_at, -1, g.tick):
 				return false
-		var keys := UNIT + Air.unit_keys(u)
+		var keys := UNIT + Air.unit_keys(u) + Game.Sea.keys(u)
 		if row.size() != keys.size() or not Check.fields(row, u, keys):
 			return false
+		if u.layer == "sea":
+			if not Terrain.coastal or not Check.ship(row, u, g):
+				return false
 		if u.layer == "air":
 			if not Air.aircraft(row, u, d.next_id):
 				return false
@@ -355,6 +365,9 @@ static func _side(g: Game, s, data: Dictionary) -> bool:
 	if not Check.integer(data.get("siren_until", 0), 0, g.tick + Game.Weapon.Air.REPEAT):
 		return false
 	s.siren_until = data.get("siren_until", 0)
+	if not Check.integer(data.get("sea_until", 0), 0, g.tick + Game.Weapon.Air.REPEAT):
+		return false
+	s.sea_until = data.get("sea_until", 0)
 	if not s.orders.restore(data.get("orders")) or not _projects(g, s, data.projects):
 		return false
 	if not s.orders.marks.all(func(id): return data.scouted.has(id)):
@@ -378,7 +391,7 @@ static func _side(g: Game, s, data: Dictionary) -> bool:
 		if i >= data.samples.size() or not Check.point(data.samples[i]):
 			return false
 		if Vector2i(data.samples[i] / 20) != Vector2i(u.pos / 20):
-			if u.layer != "air":
+			if u.layer == "ground":
 				return false
 			# An obsolete landing or pass can leave a valid aircraft
 			# away from its last sample. Repaint from its actual place.
@@ -418,7 +431,7 @@ static func _projects(g: Game, s, projects: Array) -> bool:
 # the value of each paid level, always come from the installed catalogs.
 static func _remembered(b: Dictionary, template: Dictionary) -> bool:
 	var spec := Buildings.spec(b.kind)
-	if not spec or not Check.integer(b.get("hp"), 1):
+	if not spec or (not Terrain.coastal and spec.has("site")) or not Check.integer(b.get("hp"), 1):
 		return false
 	for key in Upgrades.DERIVED:
 		if b.has(key):
@@ -435,11 +448,12 @@ static func _remembered(b: Dictionary, template: Dictionary) -> bool:
 	b.max_hp = b.stats.health
 	b.hp = mini(b.hp, b.max_hp)
 	b.group = spec.get("group", "production")
+	b.armor = spec.get("hull", "building")
 	b.radius = spec.radius
 	b.breaches = []
 	b.spell = {}
 	b.spent = 0
-	if b.size() != template.size() + Air.site_keys(b).size() or not Check.fields(b, template, template.keys()) or not Air.site(b, b):
+	if b.size() != template.size() + Air.site_keys(b).size() + Game.Sea.site_keys(b).size() or not Check.fields(b, template, template.keys()) or not Air.site(b, b):
 		return false
 	if b.ready:
 		for level in range(1, b.level + 1):

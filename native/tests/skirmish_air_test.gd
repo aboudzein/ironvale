@@ -160,7 +160,7 @@ func _checkpoints() -> void:
 	check(g.player.armed_in(jet) > 0 and g.player.strike_ready() != "", "Arming countdown")
 	g = _twin(g, "arming")
 	var data := Save.capture(g)
-	check(data.version == 4 and not data.player.has("strike_ticks"), "Version four removes the old clock")
+	check(data.version == Save.VERSION and not data.player.has("strike_ticks"), "Version four removes the old clock")
 	var bad := data.duplicate(true)
 	bad.units.filter(func(row): return row.id == jet)[0].pad = 40
 	var fixed := Save.restore(bad)

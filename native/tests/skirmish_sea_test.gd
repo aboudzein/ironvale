@@ -12,6 +12,11 @@ func _initialize() -> void:
 	Terrain.use_map(Terrain.decode(Bay.data))
 	_sites()
 	_routes()
+	_hulls()
+	_warning()
+	for owner in ["player", "rival"]:
+		_launch(owner)
+		_battle(owner)
 	print("Skirmish sea: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
 
@@ -26,7 +31,7 @@ func _bay() -> Game:
 		for i in 3:
 			g.structure(s, "power", origin + Vector2(-900 if west else 900, -950 + i * 160))
 		g.structure(s, "factory", origin + Vector2(-440 if west else 440, 600))
-		g.structure(s, "radar", origin + Vector2(-300 if west else 300, 0))
+		g.structure(s, "radar", origin + Vector2(-300 if west else 220, 0 if west else 800))
 		g.structure(s, "district", origin + Vector2(-420 if west else 420, -480))
 		g.refresh(s, true)
 	return g
@@ -72,3 +77,140 @@ func _routes() -> void:
 	var end := EAST + Vector2(110, 0)
 	var path := land.route(start, end)
 	check(path.size() > 1 and land.valid_path(start, path) and not land.valid_path(start, [end]), "Wheels detour around the bay")
+
+
+func _launch(owner: String) -> void:
+	var g := _bay()
+	var s := g.side(owner)
+	var west := owner == "player"
+	var b := g.structure(s, "shipyard", WEST if west else EAST, 0.0 if west else PI)
+	b.raising = 3
+	g.finish_site(b)
+	g.refresh(s, true)
+	var goal := Vector2(2220 if west else 3000, 2200)
+	check(s.rally(b.id, Terrain.START[0]) != "" and not s.rally(b.id, goal), "Rally at sea")
+	for kind in Game.Units.ids("shipyard"):
+		check(not s.train(b.id, kind), "Build " + kind)
+	g.update(110)
+	check(s.ships.size() == 4 and not b.queue, "All four ships left the slip")
+	check(g.events.filter(func(e): return e.type == "launched" and e.site == b.id).size() == 4, "Four launches")
+	for u in s.ships:
+		check(Terrain.afloat(u.pos, u.radius) and u.layer == "sea", "Launch in clear water")
+	if s.ships.size() < 4:
+		return
+	var group := s.ships.map(func(u): return u.id)
+	check(not s.move(group, Vector2(2570, 2900)), "Four hulls in formation")
+	g.update(2)
+	var boat: Dictionary = s.ships[0]
+	check(not s.patrol([boat.id], Vector2(2080, 2970), Vector2(3010, 2990)), "Set a sea patrol")
+	check(s.home(group) != "" and s.refit(boat.id) != "", "No air or vehicle work on ships")
+	check(s.patrol([s.vanguard], WEST, EAST) != "", "No land patrol")
+	var raw := Save.capture(g)
+	var copy := Save.restore(bytes_to_var(var_to_bytes(raw)))
+	check(copy != null and raw == Save.capture(copy), "Save on a patrol")
+	if not copy:
+		return
+	g.events.clear()
+	for tick in 900:
+		g.update(Game.TICK)
+		copy.update(Game.TICK)
+	check(g.events == copy.events and Save.capture(g) == Save.capture(copy) and boat.moving, "Patrol replays after load")
+	var row: Dictionary = raw.units.filter(func(u): return u.id == boat.id)[0]
+	row.pos = Terrain.START[0]
+	row.path = [Vector2.INF]
+	var fixed := Save.restore(raw)
+	check(fixed != null and Terrain.afloat(fixed.find(boat.id).pos, boat.radius), "Restore a misplaced ship on water")
+
+
+func _battle(owner: String) -> void:
+	var g := _bay()
+	var s := g.side(owner)
+	var other := g.enemy(owner)
+	var frigate := g.spawn(s, "frigate", Vector2(2240, 2180))
+	var boat := g.spawn(s, "boat", Vector2(2200, 2290))
+	var battery := g.structure(other, "coastal", Vector2(1630, 2200))
+	var rig := g.structure(other, "offshore", Terrain.DEPOSITS[2])
+	var sub := g.spawn(other, "submarine", Vector2(2650, 2260))
+	var tank := g.spawn(s, "tank", Vector2(1650, 2360))
+	g.spawn(other, "drone", tank.pos)
+	g.spawn(s, "drone", sub.pos)
+	g.spawn(s, "drone", battery.pos)
+	for team in g.sides:
+		g.refresh(team, true)
+	g._observe()
+	s.declare_war()
+	check(s.sees(sub.pos) and not s.shows(sub) and sub not in other.field_records, "Hidden submarine stays out of sight and weapons")
+	check(s.attack([boat.id], sub.id) != "", "Cannot target a hidden submarine")
+	var inland := g.structure(other, "power", Vector2(1100, 2600))
+	s.intel.remember(s, inland)
+	check(s.attack([boat.id], inland.id) == "Out of reach from the water", "No firing point inland")
+	var issue := s.attack([boat.id], battery.id)
+	check(not issue and boat.moving, "Approach from the water " + issue)
+	check(other.in_reach(battery.id) == 0 and Weapon._choose(g, battery, battery.stats, false).armor == "ship", "Battery targets hulls")
+	check(not s.attack([frigate.id], rig.id) and s.in_reach(frigate.id) == rig.id, "Aim at a rig")
+	g.update(Game.TICK)
+	check(rig.hp <= rig.max_hp - 84 and frigate.hp == 700 - 154, "Siege and coastal shells use ship armor")
+	check(g.events.any(func(e): return e.type == "alert" and e.kind == "sea" and e.side == other.id and e.id == rig.id and e.pos == rig.pos), "Sea alert at our nearest building")
+	check(other.attack([sub.id], tank.id) == "Weapon cannot target that layer", "Torpedoes require an enemy hull")
+	Weapon.hit(g, boat, 1000, battery.id)
+	Weapon.resolve(g)
+	check(boat not in s.ships and g.events.any(func(e): return e.type == "destroy" and e.id == boat.id and e.layer == "sea" and e.why == "sunk"), "Sink and release crew")
+
+
+func _hulls() -> void:
+	var g := Game.new({"commander": false})
+	var pos := Terrain.DEPOSITS[2]
+	var guns := []
+	for kind in Game.Buildings.ids():
+		var stats := Game.Buildings.stats(kind, 1)
+		if "hull" in stats.get("aims", []):
+			guns.append(g.structure(g.player, kind, pos - Vector2(180, 0)))
+	for kind in Game.Units.ids():
+		if "hull" in Game.Units.spec(kind).get("aims", []):
+			guns.append(g.spawn(g.player, kind, pos - Vector2(180, 0)))
+	check(guns.size() >= 2, "Battery and submarine have hull weapons")
+	g.spawn(g.rival, "tank", pos)
+	g.structure(g.rival, "radar", pos)
+	g.spawn(g.rival, "submarine", pos)
+	g.spawn(g.rival, "jet", pos)
+	var parked := g.spawn(g.rival, "gunship", pos)
+	parked.armor = "light"
+	parked.flight = "parked"
+	for kind in ["", "offshore", "boat", "submarine"]:
+		var target := {}
+		if kind == "offshore":
+			target = g.structure(g.rival, kind, pos)
+		elif kind:
+			target = g.spawn(g.rival, kind, pos)
+			if kind == "submarine":
+				Game.Sea.reveal(g, target)
+		g.refresh(g.rival, true)
+		for gun in guns:
+			var mobile: bool = gun.has("order")
+			var stats: Dictionary = gun if mobile else gun.stats
+			check(Weapon._choose(g, gun, stats, mobile) == target, "%s selects only a visible hull (%s)" % [gun.kind, kind])
+		if target:
+			g.remove(target)
+
+
+func _warning() -> void:
+	var g := Game.new({"commander": false})
+	var point := Vector2(1800, 2590)
+	var site := g.structure(g.player, "coastal", point - Vector2(170, 0))
+	var sub := g.spawn(g.rival, "submarine", point)
+	var boat := g.spawn(g.rival, "boat", site.pos + Vector2(1301, 0))
+	g.refresh(g.rival, true)
+	g.events.clear()
+	g.update(Game.TICK)
+	check(not g.events, "No warning for a hidden sub or a ship beyond 1300")
+	boat.pos.x -= 1
+	g.update(Game.TICK)
+	check(g.events.size() == 1 and g.events[0] == {"type": "alert", "kind": "sea", "side": "player",
+			"pos": site.pos, "id": site.id}, "1300 includes the boundary and discloses only the nearest site")
+	g.spawn(g.rival, "lander", point)
+	g.events.clear()
+	g.update(11)
+	check(not g.events.any(func(e): return e.get("kind") == "sea"), "No repeat for a lingering fleet or arrival during cooldown")
+	Game.Sea.reveal(g, sub)
+	g.update(Game.TICK)
+	check(g.events.any(func(e): return e.get("kind") == "sea" and e.id == site.id), "A newly surfaced submarine sounds over lingering ships")

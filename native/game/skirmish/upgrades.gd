@@ -56,3 +56,12 @@ static func three_to_four(d: Dictionary) -> bool:
 		side.orders.merge({"watch_at": Vector2(-1, -1), "marks": [], "cover": 0})
 	d.version = 4
 	return true
+
+
+static func four_to_five(d: Dictionary) -> bool:
+	for ruin in d.ruins:
+		if not ruin is Dictionary:
+			return false
+		ruin.burn = 0
+	d.version = 5
+	return true
