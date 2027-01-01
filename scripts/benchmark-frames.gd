@@ -2,6 +2,7 @@ extends SceneTree
 ## Frame time of a whole Skirmish on this computer: rules, battlefield and
 ## sidebar together, in a real window. Two sides with sixty buildings and a
 ## hundred and fifty units each, first at peace, then at war with fires burning.
+## The last row puts sixty aircraft over that war, and twenty guns that shoot at them.
 ##
 ##   godot --path native --resolution 1600x900 --script "$PWD/scripts/benchmark-frames.gd" -- --detail=high
 ##
@@ -60,6 +61,7 @@ func _run() -> void:
 		for label: String in VIEWS:
 			await _measure("%s, %s" % ["war" if war else "peace", label], war, VIEWS[label], true)
 	await _measure("war, no sidebar", true, VIEWS.normal, false)
+	await _measure("war, 60 aircraft", true, VIEWS.normal, true, 60)
 	quit()
 
 
@@ -80,9 +82,12 @@ func _prepare(field: Node3D) -> void:
 		print("Prepared the battlefield in %.1f s and %d frames, the slowest %.0f ms" % [(Time.get_ticks_usec() - start) / 1e6, count, slowest])
 
 
-func _measure(label: String, war: bool, zoom: float, sidebar: bool) -> void:
+func _measure(label: String, war: bool, zoom: float, sidebar: bool, aircraft := 0) -> void:
 	var stage := Stage.new("highland-reach", Vector2(2140, 1450))
 	stage.battlefield()
+	if aircraft:
+		stage.explore("player")
+		stage.scramble(aircraft, Vector2(-900, 0))
 	stage.open(war)
 	var game := stage.game
 	var camera := Camera.new()
