@@ -38,6 +38,7 @@ func _harbor(g: Game, p: Vector2) -> void:
 func _orders(g: Game, kind: String) -> void:
 	var sea := kind != "tank"
 	var planner := g.planner("player", Game.Units.spec(kind).radius, 0, sea)
+	var full := Game.Routes.new(Game.Routes.obstacles(g, "player"), planner._radius, "", sea)
 	var count := 0
 	var u := {}
 	for attempt in 20000:
@@ -49,9 +50,10 @@ func _orders(g: Game, kind: String) -> void:
 				continue
 			u = g.spawn(g.player, kind, goal)
 			continue
+		check(planner._visible(u.pos, goal) == full._visible(u.pos, goal), "Indexed sweep agrees with every terrain ellipse")
 		if g.player.move([u.id], goal):
 			continue
-		check(_clear(planner, u, sea), "%s %s from %s via %s" % [Terrain.current.name, kind, u.pos, u.path])
+		check(full.valid_path(u.pos, u.path) and _clear(planner, u, sea), "%s %s from %s via %s" % [Terrain.current.name, kind, u.pos, u.path])
 		u.pos = u.destination
 		Game.Movement.stop(u)
 		count += 1

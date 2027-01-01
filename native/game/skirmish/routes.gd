@@ -341,7 +341,22 @@ func _clear(a: Vector2, b: Vector2, leaving: Array) -> bool:
 		var center := Vector2(obstacle.x, obstacle.y) * Terrain.GROUND
 		if center.distance_squared_to(Geometry2D.get_closest_point_to_segment(center, start, end)) < obstacle.z * obstacle.z:
 			return false
-	for shape: Vector4 in (_terrain.get(key, []) if nearby else _shapes):
+	# At sea most of the terrain ellipses lie far inland. Each
+	# half-step fits within the padding of its midpoint's bucket.
+	if _indexed and _sea and not nearby:
+		var count := ceili(start.distance_to(end) / (2 * PAD - 1))
+		var previous := Vector2i(-1, -1)
+		for i in count:
+			key = Vector2i(a.lerp(b, (i + 0.5) / count) / BLOCK)
+			if key != previous and _terrain.has(key) and not _clear_shapes(_terrain[key], a, b, lo, hi):
+				return false
+			previous = key
+		return true
+	return _clear_shapes(_terrain.get(key, []) if nearby else _shapes, a, b, lo, hi)
+
+
+func _clear_shapes(shapes: Array, a: Vector2, b: Vector2, lo: Vector2, hi: Vector2) -> bool:
+	for shape: Vector4 in shapes:
 		if shape.x + shape.z < lo.x or shape.x - shape.z > hi.x or shape.y + shape.w < lo.y or shape.y - shape.w > hi.y:
 			continue
 		var center := Vector2(shape.x, shape.y)

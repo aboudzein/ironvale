@@ -10,6 +10,7 @@ func _initialize() -> void:
 	_standing()
 	_closed_slip()
 	_launch_angle()
+	_opposite_slips()
 	_mixed()
 	print("Sea traffic: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
@@ -180,3 +181,18 @@ func _launch_angle() -> void:
 	var ship: Dictionary = g.player.ships.front()
 	check(ship.pos.is_equal_approx(Harbor.slip(yard.pos, yard.angle)) and is_equal_approx(ship.angle, yard.pos.angle_to_point(ship.pos))
 			and not is_equal_approx(ship.angle, yard.angle), "Ship faces down the slip in map coordinates")
+
+
+func _opposite_slips() -> void:
+	var g := _bay()
+	var site := Terrain.shore(Vector2(2400, 950))
+	var opposite := Terrain.shore(Vector2(2696, 950))
+	var angle: float = site.normal.angle()
+	g.structure(g.player, "radar", Vector2(2170, 940))
+	g.refresh(g.player, true)
+	g.update(Game.TICK)
+	check(not g.player.problem("shipyard", site.pos), "Room for the first slip in the inlet")
+	var other := g.structure(g.rival, "shipyard", opposite.pos, opposite.normal.angle())
+	g.refresh(g.rival, true)
+	check(g.player.problem("shipyard", site.pos) == "No way out to sea", "A facing Shipyard closes the narrow inlet")
+	check(not g.rival.sell(other.id) and Harbor.exit_clear(g, g.player, site.pos, angle), "The opposite shore opens again after sale")
