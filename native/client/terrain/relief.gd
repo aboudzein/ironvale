@@ -2,6 +2,7 @@ extends RefCounted
 ## The traversable valley is at sea level. Only the blocked perimeter rises
 ## into ridges or drops below the waterline, keeping the orders plane exact.
 const Land = preload("res://game/terrain.gd")
+const Coastline = preload("res://client/terrain/coastline.gd")
 # Preserve the native sampling pitch on small maps. Grow each cell with
 # the selected map once the terrain reaches its vertex budget, leaving an
 # offshore margin measured in metres rather than a fixed fraction of the map.
@@ -14,6 +15,8 @@ const LEAF := 32
 const FINEST := 4
 ## No bank is deep enough for its lip to shade anything further back than this.
 const SHADE := 1.6
+## Metres of sand between the sea and the meadow.
+const BEACH := 2.0
 var region: Vector2
 var inner: Vector2i
 var pad: int
@@ -27,6 +30,10 @@ var _soil := PackedFloat32Array()
 var _trail := PackedFloat32Array()
 var _shore := PackedFloat32Array()
 var _canopy := PackedFloat32Array()
+## Only on a map with a sea.
+var coast: Coastline
+# How deep each corner lies inside blocked ground, for the cliffs.
+var _bulk := PackedFloat32Array()
 var _noise := FastNoiseLite.new()
 var _ridges := FastNoiseLite.new()
 
@@ -53,6 +60,8 @@ func _init() -> void:
 	_ridges.frequency = 0.062
 	_ridges.fractal_type = FastNoiseLite.FRACTAL_RIDGED
 	_ridges.fractal_octaves = 4
+	if Land.coastal:
+		_bulk.resize(count)
 	for lake in [false, true]:
 		for i in Land.EDGES.size():
 			if lake != (i in Land.LAKES):
@@ -82,6 +91,10 @@ func _init() -> void:
 			heights[k] = lerpf(h, -1.12, smoothstep(-2.5, 3.5, d))
 			_shore[k] = maxf(_shore[k], smoothstep(-4.5, -0.5, d))
 			_soil[k] = maxf(_soil[k], smoothstep(-3.4, 0.0, d))
+	if Land.coastal:
+		coast = Coastline.new(_stride, _grid.y + 1, _cell, _offset)
+		_shape_coast()
+		coast.survey(heights)
 	for p in Land.GROVES + Land.ROCKS:
 		_disturb(Vector2(p.x, p.y) * Land.GROUND / 100, p.z / 100.0 + 0.25)
 	for p in Land.CAMPS + Land.ORE:
@@ -99,12 +112,15 @@ func _bounds(at: Vector2, radius: Vector2) -> Rect2i:
 func _crest(at: Vector2, radius: Vector2, lake: bool) -> void:
 	var reach := radius + Vector2.ONE * 0.65 if lake else radius * 1.05
 	var area := _bounds(at, reach)
+	var coast_bulk := not _bulk.is_empty()
 	var amplitude := clampf(minf(radius.x, radius.y) * 0.68, 0.24, 2.7)
 	for y in range(area.position.y, area.end.y):
 		for x in range(area.position.x, area.end.x):
 			var k := x + y * _stride
 			var d := (((Vector2(x, y) - _offset) * _cell - at) / radius).length()
 			var rough := _noise.get_noise_2d(x / _fine, y / _fine)
+			if coast_bulk and not lake:
+				_bulk[k] = maxf(_bulk[k], 1.0 - d)
 			if not lake:
 				# Erode the outline inward only. Blocked ground stays honest.
 				d += maxf(0.0, _noise.get_noise_2d(x * 2.1 / _fine + 400, y * 2.1 / _fine) + 0.12) * 0.42 * smoothstep(0.35, 0.8, d)
@@ -120,6 +136,31 @@ func _crest(at: Vector2, radius: Vector2, lake: bool) -> void:
 			elif not lake and h > 0.0:
 				var ridge := (1.0 - 0.46 * d) * amplitude * (1.0 + rough * 0.5) * (0.52 + 0.82 * _crag(x, y))
 				heights[k] = maxf(heights[k], _ledges(h * ridge, rough))
+
+
+# Sand runs out level and dips under the water. Rock stands up at its very edge, with
+# deep water at the foot, and only where the map blocks the ground.
+func _shape_coast() -> void:
+	for k in heights.size():
+		var d := coast.reach[k]
+		if d <= -Coastline.BAND:
+			continue
+		var soft := coast.sand[k]
+		if d > 0.0:
+			var shelf := maxf(-0.30 * d, Coastline.FLOOR)
+			var drop := maxf(-0.20 - 1.9 * d, Coastline.FLOOR)
+			heights[k] = lerpf(drop, shelf, soft) if d < Coastline.BAND else Coastline.FLOOR
+			_soil[k] = 0.0
+			_shore[k] = 1.0 - soft
+			continue
+		var inland := -d
+		var hard := (1.0 - soft) * smoothstep(0.02, 0.34, _bulk[k])
+		if hard > 0.0 and inland < 1.7:
+			var x := k % _stride
+			var y := k / _stride
+			var crest := (0.66 + 0.95 * _crag(x, y)) * smoothstep(1.7, 0.45, inland) * hard
+			heights[k] = maxf(heights[k], _ledges(crest, _noise.get_noise_2d(x / _fine, y / _fine)))
+		_shore[k] = maxf(_shore[k], (1.0 - soft) * smoothstep(1.1, 0.0, inland))
 
 
 func _crag(x: int, y: int) -> float:
@@ -187,7 +228,13 @@ func elevation(at: Vector2) -> float:
 func worn(at: Vector2) -> float:
 	var p := Vector2i((at / _cell + _offset).round()).clamp(Vector2i.ZERO, _grid)
 	var k := p.x + p.y * _stride
-	return maxf(_trail[k], _shore[k])
+	var worn_here := maxf(_trail[k], _shore[k])
+	return maxf(worn_here, _strand(k)) if coast else worn_here
+
+
+## 1 at the water's edge to 0 where the meadow begins, along sand only.
+func _strand(k: int) -> float:
+	return clampf(1.0 + minf(coast.reach[k], 0.0) / BEACH, 0.0, 1.0) * coast.sand[k]
 
 
 ## The land as square tiles, which the engine skips outside the view. Each is a pair
@@ -267,7 +314,7 @@ func tiles() -> Array:
 					if slots[k] >= first:
 						continue
 					slots[k] = first + vertices.size()
-					vertices.append(Vector3(columns[x], tall[k], z))
+					vertices.append(Vector3(columns[x], tall[k], z) if not coast or not coast.edge.has(k) else _brink(k))
 					normals.append(Vector3(tall[k - 1 if x else k] - tall[k + 1 if x < edge else k], rise, tall[up + x] - tall[down + x]).normalized())
 				if y == y0:
 					continue
@@ -340,6 +387,19 @@ func tiles() -> Array:
 	return list
 
 
+# The grid is too coarse for a cliff. Its corners move to the shore itself, the upper
+# ones to the brink and the lower ones right below, so the rock follows the outline.
+func _brink(k: int) -> Vector3:
+	var at: Vector2 = coast.edge[k]
+	var here := (Vector2(k % _stride, k / _stride) - _offset) * _cell
+	var off := here - at
+	var soft := coast.sand[k]
+	if off.length() > 0.001:
+		at += off.normalized() * (0.06 if coast.reach[k] > 0.0 else 0.015)
+	at = at.lerp(here, smoothstep(0.3, 0.8, soft))
+	return Vector3(at.x, heights[k], at.y)
+
+
 static func _mesh(vertices: PackedVector3Array, normals: PackedVector3Array, indices: PackedInt32Array) -> ArrayMesh:
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
@@ -388,6 +448,9 @@ func _split(x: int, y: int, size: int, restless: PackedInt32Array, fine: PackedI
 	var base := top + (deep + 1) * wide
 	var count := restless[base + across + 1] - restless[base] - restless[top + across + 1] + restless[top]
 	if count == 0 and across > 1 and deep > 1:
+		# The sea floor is level too, and nobody ever sees it.
+		if coast and heights[x + y * _stride] == Coastline.FLOOR:
+			return
 		level.append_array([x, y, across, deep])
 	elif size <= FINEST or count > (across + 1) * (deep + 1) * 0.9:
 		fine.append_array([x, y, across, deep])
@@ -401,7 +464,10 @@ func _split(x: int, y: int, size: int, restless: PackedInt32Array, fine: PackedI
 
 ## Wheel tracks in red, trodden soil in green and shingle in blue, one texel for each
 ## corner of the grid. The shader blends them over the same triangles a full mesh had.
+## On a map with a sea, blue is wet rock and alpha is sand.
 func cover() -> Texture2D:
+	if coast:
+		return _coastal_cover()
 	var bytes := PackedByteArray()
 	bytes.resize(heights.size() * 3)
 	var slot := 0
@@ -420,6 +486,39 @@ func cover() -> Texture2D:
 			bytes[slot] = int(amount * 255.0)
 		slot += 3
 	return ImageTexture.create_from_image(Image.create_from_data(_stride, _grid.y + 1, false, Image.FORMAT_RGB8, bytes))
+
+
+func _coastal_cover() -> Texture2D:
+	var bytes := PackedByteArray()
+	bytes.resize(heights.size() * 4)
+	var slot := 0
+	for k in heights.size():
+		bytes[slot] = int(_trail[k] * 255.0)
+		bytes[slot + 1] = int(_soil[k] * 255.0)
+		bytes[slot + 2] = int(_shore[k] * 255.0)
+		if coast.sand[k] > 0.0:
+			bytes[slot + 3] = int(_strand(k) * 255.0)
+		slot += 4
+	return ImageTexture.create_from_image(Image.create_from_data(_stride, _grid.y + 1, false, Image.FORMAT_RGBA8, bytes))
+
+
+## Metres from the sea's shore in red, reflected skyline in green and the depth of lakes
+## and of the ocean around the map in blue, and how sandy the shore is in alpha. Half floats keep the breakers smooth.
+func soundings() -> Texture2D:
+	var skyline := heights if _canopy.is_empty() else _canopy
+	var values := PackedFloat32Array()
+	values.resize(heights.size() * 4)
+	var slot := 0
+	for k in heights.size():
+		var d := coast.reach[k]
+		values[slot] = maxf(d, 0.0)
+		values[slot + 1] = maxf(skyline[k], 0.0)
+		values[slot + 2] = maxf(-heights[k], 0.0) if d <= 0.0 else 0.0
+		values[slot + 3] = coast.sand[k]
+		slot += 4
+	var image := Image.create_from_data(_stride, _grid.y + 1, false, Image.FORMAT_RGBAF, values.to_byte_array())
+	image.convert(Image.FORMAT_RGBAH)
+	return ImageTexture.create_from_image(image)
 
 
 ## What the shader needs to find a place in cover().

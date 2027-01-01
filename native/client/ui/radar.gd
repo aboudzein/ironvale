@@ -2,6 +2,7 @@ extends RefCounted
 ## The radar is always north-up. The footprint follows all four corners of the
 ## playable area, including when the commander turns the camera.
 const Terrain = preload("res://game/terrain.gd")
+const Coastline = preload("res://client/terrain/coastline.gd")
 static var _plate: ImageTexture
 static var _revision := -1
 const RESOLUTION := Vector2i(560, 372)
@@ -25,6 +26,45 @@ static func _patch(image: Image, shape: Vector4, color: Color) -> void:
 			image.fill_rect(Rect2i(x, y, end-x, 1), color)
 
 
+# Water between every pair of crossings of a row, then the shore in the two colours that
+# tell where a Landing Craft can unload.
+static func _sea(image: Image) -> void:
+	var scale := Vector2(RESOLUTION) / Terrain.WORLD
+	for y in RESOLUTION.y:
+		var row := (y + 0.5) / scale.y
+		var hits := []
+		for outline: Array in Terrain.current.sea:
+			for i in outline.size():
+				var a: Vector2 = outline[i - 1]
+				var b: Vector2 = outline[i]
+				if (a.y > row) != (b.y > row):
+					hits.append((a.x + (b.x - a.x) * (row - a.y) / (b.y - a.y)) * scale.x)
+		hits.sort()
+		for i in range(0, hits.size() - 1, 2):
+			var from := clampi(roundi(hits[i]), 0, RESOLUTION.x)
+			var to := clampi(roundi(hits[i + 1]), 0, RESOLUTION.x)
+			if to > from:
+				image.fill_rect(Rect2i(from, y, to - from, 1), Color("1f5a74"))
+	for outline: Array in Terrain.current.sea:
+		for i in outline.size():
+			var a: Vector2 = outline[i - 1]
+			var b: Vector2 = outline[i]
+			var out := ((b - a) * Terrain.GROUND).orthogonal().normalized()
+			var middle := (a + b) * 0.5
+			if not Terrain.inside(middle):
+				continue
+			if not Terrain.water(middle + out * 6.0 / Terrain.GROUND):
+				out = -out
+			var sand := Coastline.landable(middle, out)
+			var steps := maxi(1, ceili((b - a).length() * scale.x))
+			for k in steps:
+				var at := Vector2i(a.lerp(b, float(k) / steps) * scale - out * (1.0 if sand else 0.4))
+				image.fill_rect(Rect2i(at - Vector2i.ONE, Vector2i(3, 3) if sand else Vector2i(2, 2)).intersection(Rect2i(Vector2i.ZERO, RESOLUTION)), Color("dcc794") if sand else Color("35322b"))
+	for rock: Vector3 in Terrain.ROCKS:
+		if Terrain.water(Vector2(rock.x, rock.y)):
+			_patch(image, Vector4(rock.x, rock.y, maxf(rock.z, 34.0), maxf(rock.z, 34.0) * Terrain.ASPECT), Color("756d56"))
+
+
 static func _terrain() -> ImageTexture:
 	if _revision == Terrain.revision:
 		return _plate
@@ -38,6 +78,8 @@ static func _terrain() -> ImageTexture:
 		var water := i in Terrain.LAKES
 		_patch(image, e, Color("748973") if water else Color("7b7557"))
 		_patch(image, Vector4(e.x,e.y,e.z*0.94,e.w*0.94), Color("245870") if water else Color("524f43"))
+	if Terrain.coastal:
+		_sea(image)
 	_plate = ImageTexture.create_from_image(image)
 	_revision = Terrain.revision
 	return _plate
@@ -64,6 +106,9 @@ static func draw(h, bay: Rect2, rect: Rect2) -> void:
 		if game.intel.known(pos):
 			var p := rect.position + pos * scale
 			h.poly([p - Vector2(0,5), p + Vector2(5,0), p + Vector2(0,5), p - Vector2(5,0)], h.GOLD)
+	for pos: Vector2 in Terrain.DEPOSITS:
+		if game.intel.known(pos):
+			deposit(h, rect.position + pos * scale, 4.5)
 	for i in Terrain.SUPPLIES.size():
 		if i not in game.claimed and game.intel.visible(Terrain.SUPPLIES[i]):
 			var p: Vector2 = rect.position + Terrain.SUPPLIES[i] * scale
@@ -145,6 +190,16 @@ static func rival(h, p: Vector2, radius: float) -> void:
 	h.draw_polyline(diamond, HOSTILE, 2.4, true)
 	if radius > 5:
 		h.draw_circle(p, 2, h.WHITE, true, -1, true)
+
+
+## Oil under the sea, as a drop with a golden rim.
+static func deposit(h, p: Vector2, radius: float) -> void:
+	var drop := PackedVector2Array([p + Vector2(0, -1.5) * radius])
+	for i in 9:
+		drop.append(p + Vector2.from_angle(-0.5 + i * (PI + 1.0) / 8.0) * radius)
+	h.draw_colored_polygon(drop, Color("0d1214"))
+	drop.append(drop[0])
+	h.draw_polyline(drop, h.GOLD, maxf(1.3, radius * 0.24), true)
 
 
 static func _flag(h, p: Vector2, tint: Color) -> void:

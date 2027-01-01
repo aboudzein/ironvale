@@ -352,3 +352,29 @@ func _pennant(tone: Color) -> void:
 		_face(p + drop, q, q + drop, tone)
 	_pole(Vector3(-0.222,1.15,0.045), 0.039, 0.06, tone)
 	_pole(Vector3(0.19,0.575,0.06), 0.057, 0.092, tone)
+
+
+## Two wings and a body, seven triangles. gull.gdshader does the flying.
+func gull(shader: Shader) -> ArrayMesh:
+	var points := PackedVector3Array()
+	var marks := PackedVector2Array()
+	for side: float in [-1.0, 1.0]:
+		var root := [Vector3(0.022, 0, side * 0.008), Vector3(-0.016, 0, side * 0.008)]
+		var elbow := [Vector3(0.030, 0.004, side * 0.048), Vector3(-0.006, 0.004, side * 0.050)]
+		var tip := Vector3(-0.006, 0, side * 0.108)
+		for corner: Vector3 in [root[0], elbow[0], elbow[1], root[0], elbow[1], root[1], elbow[0], tip, elbow[1]]:
+			points.append(corner)
+			marks.append(Vector2(corner.z / 0.108, 1.0 if corner == tip else 0.0))
+	for corner: Vector3 in [Vector3(0.044, 0.002, 0), Vector3(-0.046, 0, 0.013), Vector3(-0.046, 0, -0.013)]:
+		points.append(corner)
+		marks.append(Vector2.ZERO)
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = points
+	arrays[Mesh.ARRAY_TEX_UV] = marks
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	var feathers := ShaderMaterial.new()
+	feathers.shader = shader
+	mesh.surface_set_material(0, feathers)
+	return mesh

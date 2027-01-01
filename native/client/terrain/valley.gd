@@ -5,17 +5,21 @@ const Land = preload("res://game/terrain.gd")
 const Relief = preload("res://client/terrain/relief.gd")
 const Scenery = preload("res://client/terrain/scenery.gd")
 const EARTH = preload("res://client/terrain/meadow.gdshader")
+const STRAND = preload("res://client/terrain/strand.gdshader")
+const SEA = preload("res://client/terrain/sea.gdshader")
 const LAKE = preload("res://client/terrain/lake.gdshader")
 const GRANITE = preload("res://client/terrain/granite.gdshader")
 const OUTPOST = preload("res://client/terrain/outpost.gdshader")
 const FOLIAGE = preload("res://client/terrain/foliage.gdshader")
+const GULL = preload("res://client/terrain/gull.gdshader")
+const Flotsam = preload("res://client/terrain/flotsam.gd")
 const SURFACE = preload("res://client/terrain/textures/ground.webp")
 const BUMPS = preload("res://client/terrain/textures/ground_normal.webp")
 const MACRO = preload("res://client/terrain/textures/macro.webp")
 const RIPPLE = preload("res://client/terrain/textures/ripple.webp")
 const SPRAYS = preload("res://client/terrain/textures/foliage.webp")
 # Too low to throw a shadow anyone would miss.
-const LITTLE := ["Grass", "Sward", "Sedge", "Shale", "Deadfall"]
+const LITTLE := ["Gull", "Grass", "Sward", "Sedge", "Shale", "Deadfall"]
 # Horizontal reach from a root to the outer leaves, measured before scaling.
 const SPREAD := {"Pine": 0.29, "Shrub": 0.44, "Deadfall": 0.52,
 	"Grass": 0.06, "Sward": 0.06, "Sedge": 0.09, "Shale": 0.52}
@@ -33,6 +37,8 @@ var ground_cover: Array[MultiMeshInstance3D] = []
 # Who holds each lookout, and the one draw call that shows all of them.
 var _posts: Array[bool] = []
 var _outposts: MultiMesh
+# The buoys over the offshore deposits, until somebody drills there.
+var _buoys: MultiMesh
 var _rng := RandomNumberGenerator.new()
 var _placements := {}
 var _grove_ground: Relief
@@ -67,6 +73,9 @@ func _ready() -> void:
 				# Posts change hands, and another scene may share this survey.
 				_outposts = _batch(batch.mesh, batch.get_meta("places"), true)
 				cluster.multimesh = _outposts
+			elif type == "Buoy":
+				_buoys = _batch(batch.mesh, batch.get_meta("places"))
+				cluster.multimesh = _buoys
 			var kind: String = type.rstrip("0123456789")
 			if kind in LITTLE:
 				cluster.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -89,11 +98,18 @@ func set_claimed(index: int, held := true) -> void:
 		_outposts.set_instance_custom_data(index, Color(1.0 if held else 0.0, 0, 0, 0))
 
 
+## A rig takes the place of the buoy. `index` is the deposit's in Terrain.DEPOSITS.
+func set_drilled(index: int, drilled := true) -> void:
+	if _buoys and index >= 0 and index < _buoys.instance_count:
+		var at := Land.DEPOSITS[index] * Land.GROUND / 100.0
+		_buoys.set_instance_transform(index, Transform3D(Basis.from_scale(Vector3.ONE * (0.0001 if drilled else 1.0)), Vector3(at.x, -2.0 if drilled else -0.085, at.y)))
+
+
 func _generate() -> void:
 	_rng.seed = 479
 	var relief := Relief.new()
 	_ground = relief.tiles()
-	var earth := _paint(EARTH)
+	var earth := _paint(STRAND if relief.coast else EARTH)
 	relief.dress(earth)
 	for tile: Array in _ground:
 		for mesh: ArrayMesh in tile:
@@ -105,14 +121,23 @@ func _generate() -> void:
 	_minerals()
 	_perimeter(relief)
 	_grass(relief)
+	if relief.coast:
+		_beaches(relief)
+		_cliffs(relief)
+		_landmarks(relief)
 	for point in Land.CAMPS:
 		_add("Station", point * Land.GROUND / 100.0, Vector3.ONE, Color.WHITE, 0.0, _rng.randf_range(-0.66, -0.23))
 	for trees in ["Pine0", "Pine1", "Pine2", "Pine3"]:
 		for item in _placements.get(trees, []):
 			var tree: Transform3D = item[0]
 			relief.shade(Vector2(tree.origin.x, tree.origin.z), tree.origin.y + tree.basis.y.length() * 0.85)
-	var water := _paint(LAKE)
-	water.set_shader_parameter("depth_map", relief.bathymetry())
+	var water := _paint(SEA if relief.coast else LAKE)
+	if relief.coast:
+		water.set_shader_parameter("soundings", relief.soundings())
+		water.set_shader_parameter("chart_map", relief.coast.chart())
+		water.set_shader_parameter("chart_size", Vector2(relief.coast.size))
+	else:
+		water.set_shader_parameter("depth_map", relief.bathymetry())
 	water.set_shader_parameter("cells", Vector2(relief.inner))
 	water.set_shader_parameter("padding", float(relief.pad))
 	water.set_shader_parameter("region", relief.region)
@@ -143,13 +168,26 @@ func _generate() -> void:
 	for i in 3:
 		meshes["Granite%d" % i] = Scenery.new(904 + i).rock(stone, 2 if Detail.light else 3)
 		meshes["Boulder%d" % i] = Scenery.new(944 + i).rock(stone, 2)
+	for type: String in ["Wreck", "Lighthouse", "Buoy"]:
+		if _placements.has(type):
+			var thing := Flotsam.new()
+			thing.call(type.to_lower())
+			meshes[type] = thing.finish()
+	if _placements.has("Gull"):
+		meshes["Gull"] = Scenery.new(1).gull(GULL)
 	for i in 2:
 		meshes["Shale%d" % i] = Scenery.new(622 + i).rock(stone, 1)
 	# Keep the number of batches in check at continental scale.
 	var finest := clampf(relief.region.length() * 0.106, 5.5, 10.5)
 	for type: String in _placements:
-		if type == "Station":
-			# Each scene draws its own posts, so this only keeps what they need.
+		if type == "Gull":
+			# They fly where the shader sends them, so the box has to hold their rounds.
+			var flock := _batch(meshes[type], _placements[type])
+			flock.custom_aabb = AABB(Vector3(0, -1, 0), Vector3(relief.region.x, 4, relief.region.y)).grow(4.0)
+			_batches[type] = [flock]
+			continue
+		if type == "Station" or type == "Buoy":
+			# Each scene draws its own, so this only keeps what they need.
 			var posts := MultiMesh.new()
 			posts.mesh = meshes[type]
 			posts.set_meta("places", _placements[type])
@@ -286,6 +324,9 @@ func _minerals() -> void:
 	for p in Land.ROCKS:
 		var at := Vector2(p.x, p.y) * Land.GROUND / 100.0
 		var radius: float = p.z / 100.0
+		if Land.water(Vector2(p.x, p.y)):
+			_reef(at, radius)
+			continue
 		for i in 7:
 			var width := radius * (1.55 if i == 0 else _rng.randf_range(0.52, 1.02))
 			var point := at + Vector2.from_angle(i * 2.4 + p.x) * radius * sqrt(i / 7.0) * 0.72
@@ -401,3 +442,100 @@ func _grass(relief: Relief) -> void:
 		for j in _rng.randi_range(2, 6):
 			var tint := Color.WHITE.lerp(Color(1.35, 1.15, 0.9), _rng.randf() * 0.6)
 			_add("Sward" if i % 5 == 0 else "Grass", _scatter(at, 0.24), Vector3.ONE * _rng.randf_range(0.6, 1.3), tint)
+
+
+# The coast --------------------------------------------------------------------
+
+## Dune grass where the sand ends, driftwood and shells on it, and reeds wherever the
+## water is too quiet to keep them out.
+func _beaches(relief: Relief) -> void:
+	for piece: Array in relief.coast.shore:
+		var soft: float = minf(piece[2], piece[3])
+		if soft < 0.6:
+			continue
+		var a: Vector2 = piece[0]
+		var b: Vector2 = piece[1]
+		var inland: Vector2 = -piece[4]
+		var length := a.distance_to(b)
+		var still := relief.coast.exposure(a + piece[4] * 0.5) < 0.40
+		for i in ceili(length * 7.0):
+			var p: Vector2 = a.lerp(b, _rng.randf()) + inland * _rng.randf_range(1.35, 2.35)
+			if relief.elevation(p) == 0.0:
+				_add("Sward" if i % 3 else "Grass", p, Vector3.ONE * _rng.randf_range(0.8, 1.7), Color(1.55, 1.40, 1.0))
+		for i in ceili(length * 3.0):
+			var p: Vector2 = a.lerp(b, _rng.randf()) + inland * _rng.randf_range(0.25, 1.3)
+			var w := _rng.randf_range(0.02, 0.06)
+			_stone("Shale", 2, p, Vector3(w, w * 0.5, w), 0.0, Color(1.5, 1.42, 1.28))
+		if _rng.randf() < 0.16:
+			_add("Deadfall", a.lerp(b, _rng.randf()) + inland * _rng.randf_range(0.5, 1.0), Vector3.ONE * _rng.randf_range(0.35, 0.62), Color(1.9, 1.75, 1.55))
+		if still and sin(a.x * 1.3 + a.y * 0.9) > 0.1:
+			for i in ceili(length * 16.0):
+				var p: Vector2 = a.lerp(b, _rng.randf()) - inland * _rng.randf_range(-0.10, 0.34)
+				_add("Sedge", p, Vector3.ONE * _rng.randf_range(0.9, 1.7), Color.WHITE, minf(relief.elevation(p), -0.06))
+
+
+## Blocks that have come off the cliffs lie in the surf, black with water.
+func _cliffs(relief: Relief) -> void:
+	for piece: Array in relief.coast.shore:
+		if maxf(piece[2], piece[3]) > 0.35:
+			continue
+		var a: Vector2 = piece[0]
+		var b: Vector2 = piece[1]
+		var group := sin(a.x * 1.1 + a.y * 0.7) + sin(a.y * 1.7 - a.x * 0.4)
+		for i in ceili(a.distance_to(b) * (2.6 if group > 0.2 else 0.9)):
+			var w := _rng.randf_range(0.10, 0.34) * (1.25 if group > 0.9 else 1.0)
+			var p: Vector2 = a.lerp(b, _rng.randf()) + piece[4] * _rng.randf_range(-0.02, 0.10 + w * 0.9)
+			_stone("Boulder", 3, p, Vector3(w, w * _rng.randf_range(0.55, 0.95), w * 0.85), -0.085 - w * 0.22, Color(0.50, 0.49, 0.47))
+
+
+func _reef(at: Vector2, radius: float) -> void:
+	for i in 6:
+		var width := radius * (1.25 if i == 0 else _rng.randf_range(0.42, 0.85))
+		var point := at + Vector2.from_angle(i * 2.4 + at.x) * radius * sqrt(i / 6.0) * 0.85
+		_stone("Granite", 3, point, Vector3(width, width * (1.15 - i * 0.10), width * _rng.randf_range(0.74, 0.98)), -0.11, Color(0.62, 0.61, 0.59))
+
+
+## One wreck on the busiest reef, one lighthouse on the most exposed rock, a buoy over
+## every deposit, and gulls where the sand meets the cliffs.
+func _landmarks(relief: Relief) -> void:
+	for point: Vector2 in Land.DEPOSITS:
+		_add("Buoy", point * Land.GROUND / 100.0, Vector3.ONE, Color.WHITE, -0.085)
+	var reefs := []
+	for rock: Vector3 in Land.ROCKS:
+		if Land.water(Vector2(rock.x, rock.y)):
+			reefs.append(Vector2(rock.x, rock.y) * Land.GROUND / 100.0)
+	var crowd := []
+	for at: Vector2 in reefs:
+		var group := reefs.filter(func(other: Vector2) -> bool: return other.distance_to(at) < 2.4)
+		if group.size() > crowd.size():
+			crowd = group
+	if crowd.size() > 1:
+		var middle := Vector2.ZERO
+		for at: Vector2 in crowd:
+			middle += at / crowd.size()
+		_add("Wreck", middle, Vector3.ONE, Color.WHITE, 0.0, -(crowd[0] - crowd[1]).angle())
+	var best := -INF
+	var head := Vector2.ZERO
+	var flocks := []
+	var pieces := relief.coast.shore
+	for i in pieces.size():
+		var piece: Array = pieces[i]
+		var p: Vector2 = piece[0] - piece[4] * 0.95
+		if maxf(piece[2], piece[3]) < 0.05 and Land.blocked(p * 100.0 / Land.GROUND, 0.0):
+			var score := relief.coast.exposure(p) + relief.elevation(p) * 0.06
+			if score > best and relief.elevation(p) > 0.25:
+				best = score
+				head = p
+		elif piece[2] > 0.3 and piece[2] < 0.7 and flocks.all(func(other: Vector2) -> bool: return other.distance_to(piece[0]) > 6.0):
+			flocks.append(piece[0])
+	if best > -INF:
+		for type: String in _placements:
+			if type.begins_with("Pine") or type.begins_with("Shrub"):
+				_placements[type] = _placements[type].filter(func(item: Array) -> bool:
+					return Vector2(item[0].origin.x - head.x, item[0].origin.z - head.y).length() > 0.75)
+		_add("Lighthouse", head, Vector3.ONE * 1.15, Color.WHITE, relief.elevation(head), -0.3)
+	for home: Vector2 in flocks.slice(0, 12):
+		var when := _rng.randf()
+		for i in 7:
+			# The tint tells the shader when, how wide and how high this one flies.
+			_add("Gull", _scatter(home, 0.8), Vector3.ONE, Color(when + i * 0.006, _rng.randf(), _rng.randf(), _rng.randf()), 0.0, 0.0)

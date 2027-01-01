@@ -86,6 +86,9 @@ static func _ground(c, rect: Rect2, scale: Vector2) -> void:
 		if game.intel.known(pos):
 			var p := rect.position + pos * scale
 			h.poly([p - Vector2(0,4), p + Vector2(4,0), p + Vector2(0,4), p - Vector2(4,0)], h.GOLD)
+	for pos: Vector2 in Terrain.DEPOSITS:
+		if game.intel.known(pos):
+			Radar.deposit(h, rect.position + pos * scale, 3.6)
 	for i in Terrain.SUPPLIES.size():
 		if not game.claimed.has(i) and game.intel.visible(Terrain.SUPPLIES[i]):
 			var p: Vector2 = rect.position + Terrain.SUPPLIES[i] * scale

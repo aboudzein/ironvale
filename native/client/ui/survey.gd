@@ -6,7 +6,13 @@ const Start = preload("res://game/skirmish/start.gd")
 const Rules = preload("res://game/rules.gd")
 const Deployment = preload("res://game/deployment.gd")
 const Camera = preload("res://client/input/camera.gd")
+const Radar = preload("res://client/ui/radar.gd")
 const Ink = preload("res://client/world/ink.gd")
+## Names worth knowing before the first shot. The map format has no room for them.
+const PLACES := {"kestrel-sound": {
+	"Kestrel Isle": Vector2(5130, 3790), "The Strand": Vector2(2360, 3800), "High Pass": Vector2(1010, 3960),
+	"Tern Sands": Vector2(8990, 1560), "Long Strand": Vector2(8800, 6130),
+}}
 const NONE := Vector2(-1, -1)
 ## How far the rival may grow before war is declared, in buildings.
 const SIZES := Rules.LIMITS
@@ -109,9 +115,16 @@ func draw(h) -> void:
 			Ink.ellipse(h, p, Deployment.FRONT_BUFFER * camera.zoom, Terrain.ASPECT, Color("df493422"))
 			Ink.ellipse(h, p, Deployment.FRONT_BUFFER * camera.zoom, Terrain.ASPECT, Color("ff8b6388"), 1.2)
 			h.poly([p + Vector2(0,-10), p + Vector2(10,8), p + Vector2(-10,8)], h.RED)
+	var places: Dictionary = PLACES.get(Terrain.current.id, {})
+	for place: String in places:
+		var p := camera.to_screen(places[place])
+		for shade: Array in [[Vector2(1, 1.5), Color("0a1418c0")], [Vector2.ZERO, Color("f3ead2")]]:
+			h.label(place, p.x - 70 + shade[0].x, p.y + shade[0].y, 15, shade[1], 140, HORIZONTAL_ALIGNMENT_CENTER, h.BODY)
 	for point in Terrain.ORE:
 		var p := camera.to_screen(point)
 		h.poly([p + Vector2(0,-7), p + Vector2(7,0), p + Vector2(0,7), p + Vector2(-7,0)], h.GOLD)
+	for point: Vector2 in Terrain.DEPOSITS:
+		Radar.deposit(h, camera.to_screen(point), 6.5)
 	for point in Terrain.CAMPS:
 		var p := camera.to_screen(point)
 		h.line(p + Vector2(0,4), p - Vector2(0,14), h.WHITE, 2)
@@ -170,9 +183,12 @@ func draw(h) -> void:
 		_rival_size(h, x, 419)
 		# The legend folds into one line to make room for the choice above it.
 		for i in 3:
-			var at: float = x + [0, 88, 154][i]
+			var at: float = x + ([0, 79, 133] if Terrain.coastal else [0, 88, 154])[i]
 			h.draw_circle(Vector2(at+6, 497), 5, [h.RED,h.GOLD,h.CYAN][i], true, -1, true)
 			h.label(["Rival HQ", "Ore", "Lookout"][i], at+17, 497, 16, h.WHITE, -1, HORIZONTAL_ALIGNMENT_LEFT, h.BODY)
+		if Terrain.coastal:
+			Radar.deposit(h, Vector2(x + 218, 498), 4.5)
+			h.label("Offshore", x + 228, 497, 16, h.WHITE, -1, HORIZONTAL_ALIGNMENT_LEFT, h.BODY)
 		below = 516.0
 	else:
 		for i in 3:
