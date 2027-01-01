@@ -16,9 +16,9 @@ func _check(ok: bool, label: String) -> void:
 
 
 func _initialize() -> void:
-	var start := Game.new({}, Terrain.START[0])
+	var start := Game.new({"commander": false}, Terrain.START[0])
 	_check(start.player.size == 1 and start.player.credits == 3150, "Custom site budget")
-	var g := Game.new()
+	var g := Game.new({"commander": false})
 	_check(g.deployment_error == "" and g.player.size == 5 and g.rival.size == 8, "Outpost")
 	_check(g.rival.supply == 100 and g.rival.demand == 70 and g.player.demand == 50, "Grid")
 	_check(g.player.sees(Terrain.START[0]) and not g.rival.sees(Terrain.START[0]), "Independent fog")

@@ -1,0 +1,121 @@
+extends SceneTree
+const Game = preload("res://game/skirmish/skirmish.gd")
+const Commander = preload("res://game/skirmish/commander/commander.gd")
+const Weapon = preload("res://game/skirmish/jobs/weapon.gd")
+const Terrain = preload("res://game/terrain.gd")
+var failed := 0
+var passed := 0
+
+
+func _check(ok: bool, message: String) -> void:
+	if ok:
+		passed += 1
+	else:
+		failed += 1
+		push_error(message)
+
+
+func _initialize() -> void:
+	_check(Game.new({"commander": false}).rival.commander == null, "Manual control")
+	_rebuild()
+	_fog()
+	_replay()
+	_recall()
+	_column()
+	print("Union command: %d passed, %d failed" % [passed, failed])
+	quit(1 if failed else 0)
+
+
+func _rebuild() -> void:
+	for cash in [999, 1000]:
+		var g := Game.new({"rival_size": "small"})
+		var s := g.rival
+		g.update(Game.TICK)
+		s.cancel(s.hq)
+		var works: Dictionary = s.buildings[4]
+		Weapon.hit(g, works, works.hp, g.player.hq)
+		Weapon.resolve(g)
+		s.credits = cash
+		g.update(59 * Game.TICK)
+		s.credits = cash
+		g.update(Game.TICK)
+		_check(s.size == (8 if cash == 1000 else 7), "Replacement budget")
+		if cash == 1000:
+			_check(s.credits == 0 and s.buildings.back().pos == works.pos and not s.buildings.back().ready,
+					"Paid replacement on the same footprint")
+			g.update(34)
+			_check(s.buildings.back().working and s.size == 8, "Vehicle Works back online")
+
+
+func _fog() -> void:
+	var a := Game.new({"seed": 19})
+	var b := Game.new({"seed": 19})
+	var hidden: Dictionary = b.player.buildings[3]
+	_check(not b.rival.detected(hidden.pos) and not b.rival.contacts(), "Hidden fixture")
+	b.player.switch(hidden.id)
+	b.player.credits += 3000
+	for g in [a, b]:
+		g.update(1)
+	_check(a.rival.commander.snapshot() == b.rival.commander.snapshot(), "Unseen grid changed plans")
+	_check(a.rival.units == b.rival.units and a.rival.projects == b.rival.projects and
+		a.rival.credits == b.rival.credits, "Unseen activity changed orders")
+	var radar := b.structure(b.rival, "radar", b.find(b.rival.hq).pos)
+	b.refresh(b.rival, true)
+	_check(b.rival.contacts().any(func(c): return c.id == 0 and c.kind == ""), "Anonymous radar blip")
+	b.rival.switch(radar.id)
+
+
+func _replay() -> void:
+	var a := Game.new({"seed": 8, "rival_size": "large", "style": "air"})
+	var b := Game.new(a.config)
+	a.update(0.75)
+	b.update(0.75)
+	var checkpoint: Dictionary = b.rival.commander.snapshot()
+	b.rival.commander = Commander.new()
+	_check(b.rival.commander.restore(checkpoint), "Valid plan checkpoint")
+	checkpoint.plan.sites.clear()
+	_check(not b.rival.commander.restore(checkpoint), "Reject a plan without headquarters")
+	a.update(15)
+	for i in 15:
+		b.update(1)
+	_check(a.rival.commander.snapshot() == b.rival.commander.snapshot() and a.events == b.events,
+		"Resume in the middle of planning")
+	_check(a.rival.commander.state.plan.sites.size() == 22 and a.rival.commander.state.goal != 0,
+		"Planned a large base and found the outpost")
+	_check(a.phase == "prep" and not a.rival.commander.intent().is_empty() and
+		a.rival.commander.next_attack().size > 0, "Plan is readable without ending the truce")
+
+
+func _recall() -> void:
+	var g := Game.new()
+	var s := g.rival
+	g.update(3)
+	s.declare_war()
+	var hq: Dictionary = g.find(s.hq)
+	Weapon.hit(g, hq, 6000, g.player.hq)
+	g.update(1)
+	var scout: Dictionary = g.find(s.vanguard)
+	_check(scout and scout.order.type == "guard" and Terrain.distance(scout.order.pos, hq.pos) < 350,
+		"Threatened HQ recalls scouts")
+
+
+# A controlled reserve lets the short suite check the dispatch boundary.
+# The long tournament buys and trains every unit and plays to HQ loss.
+func _column() -> void:
+	var g := Game.new({"rival_size": "small"})
+	var s := g.rival
+	g.update(9)
+	var apron: Vector2 = s.commander.state.plan.apron
+	var first := g.spawn(s, "siege", apron)
+	g.refresh(s, true)
+	g.player.declare_war()
+	g.update(1)
+	_check(first.order.type != "attack" and s.commander.state.wave.is_empty(), "Wait for the column")
+	var second := g.spawn(s, "siege", apron)
+	g.refresh(s, true)
+	g.update(1)
+	var attack: Dictionary = s.commander.next_attack()
+	_check(attack.target == g.player.hq and attack.target in s.scouted and attack.size >= 2,
+		"Commit against an observed HQ")
+	_check(first.order.type == "attack" and first.order.target == second.order.target,
+		"Commit both siege vehicles to the same target")

@@ -32,6 +32,7 @@ suites=(
   skirmish_save
   skirmish_legacy
   skirmish_slots
+  union
   spacing
   vision
   targeting

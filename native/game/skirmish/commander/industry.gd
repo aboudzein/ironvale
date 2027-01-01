@@ -1,0 +1,137 @@
+extends RefCounted
+## Spend from the live ledger. An unstarted site is just a reservation.
+const Buildings = preload("res://game/catalogs/structures.gd")
+const Units = preload("res://game/catalogs/units.gd")
+const Terrain = preload("res://game/terrain.gd")
+const RESTORE := ["power", "refinery", "factory", "barracks", "district", "yard",
+	"cannon", "gatling", "tesla", "bunker", "radar", "shield", "depot"]
+
+
+static func _place(s, state: Dictionary, site: Dictionary) -> bool:
+	if s.place(site.kind, site.pos) == "":
+		if site.pos not in state.started:
+			state.started.append(site.pos)
+		return true
+	# A returning squad may be standing on its own building's ruins.
+	for u in s.units:
+		if not u.moving and not u.inside and Terrain.distance(u.pos, site.pos) < site.radius + u.radius:
+			s.move([u.id], state.plan.apron)
+			break
+	return false
+
+
+static func _power(s, plants: Array) -> void:
+	for b in plants:
+		if b.raising:
+			return
+	for b in plants:
+		if b.level < 3:
+			s.upgrade(b.id)
+			return
+
+
+static func _build(s, state: Dictionary, by_kind: Dictionary, occupied: Dictionary) -> void:
+	if s.builders_used >= s.builders_total:
+		return
+	var plans: Array = state.plan.sites
+	var plants: Array = by_kind.get("power", [])
+	var reserve := 250 if s.trucks else 0
+	var spare: int = s.supply - s.demand
+	for b in s.buildings:
+		if b.raising and b.stats.power > 0:
+			spare -= b.stats.power if not b.ready else 5
+	for kind in RESTORE:
+		for site in plans:
+			if site.kind != kind or occupied.has(site.pos) or site.pos not in state.started or s.missing(kind):
+				continue
+			if Buildings.spec(kind).power > maxi(0, spare):
+				_power(s, plants)
+				return
+			if _place(s, state, site) or s.credits < Buildings.price(kind):
+				return
+	if spare < 0:
+		_power(s, plants)
+		return
+	# More tax and crew first, then speed up the first ore run and unlock
+	# heavy armor. Alternate growth and upgrades so neither starves.
+	for step in [["hq", 2], ["refinery", 2], ["hq", 3], ["factory", 2],
+			["district", 2], ["factory", 3], ["refinery", 3], ["barracks", 2]]:
+		var kind: String = step[0]
+		if not by_kind.has(kind):
+			continue
+		var b: Dictionary = by_kind[kind][0]
+		if b.raising or b.level >= step[1] or s.missing(kind):
+			continue
+		if b.stats.power > 0 and spare < 5:
+			_power(s, plants)
+		elif s.credits >= Buildings.price(kind, b.level + 1) + reserve:
+			s.upgrade(b.id)
+		return
+	for site in plans:
+		if s.size >= state.limit or occupied.has(site.pos) or site.pos in state.started or s.missing(site.kind):
+			continue
+		if Buildings.spec(site.kind).power > spare:
+			_power(s, plants)
+			return
+		if s.credits < Buildings.price(site.kind) + reserve or _place(s, state, site):
+			return
+	for kind in ["district", "refinery", "factory", "yard", "bunker", "barracks", "cannon",
+			"depot", "tesla", "gatling", "shield", "radar", "power"]:
+		for b in by_kind.get(kind, []):
+			if b.raising or b.level == 3 or s.missing(kind):
+				continue
+			if b.stats.power > 0 and spare < 5:
+				_power(s, plants)
+			elif s.credits >= Buildings.price(kind, b.level + 1) + reserve:
+				s.upgrade(b.id)
+			return
+
+
+static func step(s, state: Dictionary) -> void:
+	var by_kind := {}
+	var occupied := {}
+	var counts := {}
+	for b in s.buildings:
+		if not by_kind.has(b.kind):
+			by_kind[b.kind] = []
+		by_kind[b.kind].append(b)
+		occupied[b.pos] = true
+		if b.jobs.has("produce") and b.rally != state.plan.apron:
+			s.rally(b.id, state.plan.apron)
+		for kind in b.queue:
+			counts[kind] = counts.get(kind, 0) + 1
+	for u in s.units:
+		counts[u.kind] = counts.get(u.kind, 0) + 1
+	_build(s, state, by_kind, occupied)
+	if not by_kind.has("power") or not by_kind.has("refinery") or not by_kind.has("factory"):
+		return
+	# Spend surplus beyond the next replacement and training bill on
+	# range. Never interrupt a march, emergency defence or withdrawal.
+	if s.credits >= 2350 and s.alloy >= 26 and not state.danger:
+		for u in s.units:
+			if u.kind == "siege" and u.level < 3 and not u.moving and not u.refitting \
+					and not u.retreating and u.id not in state.wave:
+				s.refit(u.id)
+				break
+	var small: bool = state.limit == 8
+	var goals := {"rifle": 0 if small else 1, "tank": 1 if small else 2,
+		"rocket": 0 if small else 3, "scout": 0 if small else (1 if state.style == "armor" else 3),
+		"siege": 2 if small else 15}
+	if state.style == "shadow" and not small:
+		goals.scout = 2
+		goals.engineer = 1
+	if state.counter:
+		goals.siege += 3
+		goals.tank = 0 if small else 1
+	for kind in goals:
+		if counts.get(kind, 0) >= goals[kind]:
+			continue
+		var spec := Units.spec(kind)
+		if s.alloy < spec.alloy or s.crew_used + spec.crew > s.crew_total:
+			continue
+		for b in by_kind.get(spec.from, []):
+			if not b.working or b.level < spec.level or b.queue.size() >= b.stats.lines:
+				continue
+			if s.credits >= spec.price + 250:
+				s.train(b.id, kind)
+			return

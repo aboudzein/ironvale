@@ -15,7 +15,7 @@ func _check(ok: bool, label: String) -> void:
 
 
 func _initialize() -> void:
-	var g := Game.new()
+	var g := Game.new({"commander": false})
 	g.update(4)
 	for s in g.sides:
 		_check(s.earned == 20 and s.alloy == 12 and s.trucks.size() == 1, "No passive refinery income")
@@ -65,7 +65,7 @@ func _initialize() -> void:
 
 
 func _parallel() -> void:
-	var g := Game.new()
+	var g := Game.new({"commander": false})
 	var s := g.rival
 	var b: Dictionary = s.buildings[3]
 	s.credits = 4000
@@ -81,7 +81,7 @@ func _parallel() -> void:
 
 
 func _blocked() -> void:
-	var g := Game.new()
+	var g := Game.new({"commander": false})
 	var s := g.rival
 	var b: Dictionary = s.buildings[3]
 	for i in 12:
@@ -96,7 +96,7 @@ func _blocked() -> void:
 
 
 func _deposits() -> void:
-	var g := Game.new()
+	var g := Game.new({"commander": false})
 	var s := g.player
 	for p in [Vector2(2320, 1190), Vector2(2500, 1200), Vector2(2500, 1500)]:
 		g.structure(s, "refinery", p)

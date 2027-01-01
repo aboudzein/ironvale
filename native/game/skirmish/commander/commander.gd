@@ -1,0 +1,478 @@
+extends RefCounted
+## Only public map landmarks, the side's own records and its observations
+## enter the plan. Orders in transit are part of the checkpoint too.
+const Buildings = preload("res://game/catalogs/structures.gd")
+const Base = preload("base.gd")
+const Industry = preload("industry.gd")
+const Terrain = preload("res://game/terrain.gd")
+const STYLES := ["armor", "air", "shadow"]
+var state := {}
+
+
+func _init(style := "", size := "") -> void:
+	state = {"style": style, "size": size, "reason": "Survey the approaches",
+		"plan": {}, "started": [], "seen": {}, "objectives": [], "cursor": 0,
+		"goal": 0, "target": 0, "need": 0, "wave": [], "initial": 0,
+		"launched": 0, "rest": 0, "sortie": 0, "failed": false, "counter": "",
+		"defend": 0, "commit": 0, "forming": false, "cause": "", "last_positions": {}, "approach": Vector2.ZERO,
+		"messengers": [], "raid": [], "truck": {}, "sweep": 0, "escort": 0, "danger": {}, "limit": 0}
+
+
+func snapshot() -> Dictionary:
+	return state.duplicate(true)
+
+
+func restore(data: Dictionary) -> bool:
+	for key in state:
+		if typeof(data.get(key)) != typeof(state[key]):
+			return false
+	if data.style not in STYLES or data.limit not in Base.LIMIT.values():
+		return false
+	var plan: Dictionary = data.plan
+	if not plan.get("sites") is Array or not plan.sites or plan.sites.size() > data.limit \
+			or not plan.get("pending") is Array or plan.pending.size() + plan.sites.size() > data.limit:
+		return false
+	if not plan.get("index") is int or plan.index < 0 or plan.index >= Base.POINTS \
+			or not plan.get("best") is float or not plan.get("ore") is Array:
+		return false
+	for key in ["apron", "front", "point"]:
+		if not plan.get(key) is Vector2 or not plan[key].is_finite():
+			return false
+	for b in plan.sites:
+		if not b is Dictionary or not b.get("pos") is Vector2 or not Terrain.inside(b.pos) \
+				or not b.get("kind") is String or Buildings.spec(b.kind).get("radius") != b.get("radius"):
+			return false
+	for kind in plan.pending:
+		if not kind is String or not Buildings.spec(kind):
+			return false
+	for p in data.objectives + plan.ore + data.last_positions.values():
+		if not p is Vector2 or not Terrain.inside(p):
+			return false
+	for order in data.messengers:
+		if not order is Dictionary or not order.get("ids") is Array or order.ids.size() > 3 \
+				or not order.get("target") is int or not order.get("pos") is Vector2:
+			return false
+	if data.truck and (not data.truck.get("at") is int or not data.truck.get("id") is int \
+			or not data.truck.get("pos") is Vector2):
+		return false
+	if data.danger and not data.danger.get("pos") is Vector2:
+		return false
+	state = data.duplicate(true)
+	return true
+
+
+func intent() -> String:
+	return state.reason
+
+
+func next_attack() -> Dictionary:
+	return {"size": state.wave.size() if state.wave else state.need + state.escort, "target": state.target}
+
+
+func prepare(g, s) -> void:
+	if not state.style:
+		state.style = g.config.style
+	if state.style not in STYLES:
+		state.style = STYLES[posmod(g.config.seed, STYLES.size())]
+	state.limit = Base.LIMIT.get(state.size if state.size else g.config.rival_size, 14)
+	var home: Vector2 = g.find(s.hq).pos
+	var apron: Vector2 = g.find(s.vanguard).get("pos", home + Base.heading(home) * 230 / Terrain.GROUND)
+	var kinds := Base.OPENING + Base.GROWTH
+	# A second commander can take over an existing outpost for sparring.
+	var remaining := kinds.duplicate()
+	for b in s.buildings:
+		remaining.erase("cannon" if b.kind == "tesla" else b.kind)
+		state.started.append(b.pos)
+	kinds = s.buildings.map(func(b): return b.kind) + remaining.slice(0, state.limit - s.size)
+	state.plan = Base.begin(s.buildings, kinds, apron, s.deposits)
+	var starts: Array = Terrain.current.starts.duplicate()
+	starts.sort_custom(func(a, b): return Terrain.distance(home, a) > Terrain.distance(home, b))
+	for p in [Terrain.START[0]] + starts + Terrain.CAMPS:
+		if Terrain.distance(p, home) > 750 and p not in state.objectives:
+			state.objectives.append(p)
+	# Sweep lanes after the authored starts, including arbitrary manual HQ drops.
+	for y in range(400, int(Terrain.WORLD.y), 680):
+		for x in range(400, int(Terrain.WORLD.x), 940):
+			var point := Vector2(x, y)
+			if not Terrain.blocked(point, 40):
+				state.objectives.append(point)
+	state.need = _strength(g)
+
+
+func _strength(g) -> int:
+	if state.limit == 8:
+		return 2
+	var variation := posmod(g.config.seed + STYLES.find(state.style) * 2, 3)
+	return (7 if state.limit == 14 else 10) + variation
+
+
+func tick(g, s) -> void:
+	if g.finished():
+		return
+	if not state.plan:
+		prepare(g, s)
+	if g.tick == 1:
+		state.plan.ore = s.deposits.duplicate()
+		s.orders.change("auto/enabled/on")
+		s.orders.change("auto/retreat/25")
+	if state.plan.pending:
+		Base.advance(state.plan)
+	# A route request has a much higher cost than a bookkeeping pass.
+	# Send small groups on separate ticks, even for a general recall.
+	match g.tick % 60:
+		1: Industry.step(s, state)
+		11: _observe(g, s)
+		21: _support(s)
+		31: _field(g, s)
+		_:
+			if not state.messengers.is_empty():
+				_dispatch(s)
+
+
+func _send(ids: Array, target: int, pos: Vector2) -> void:
+	for i in range(0, ids.size(), 3):
+		state.messengers.append({"ids": ids.slice(i, i + 3), "target": target, "pos": pos})
+
+
+func _dispatch(s) -> void:
+	var order: Dictionary = state.messengers.pop_front()
+	var ids := []
+	for u in s.units:
+		if u.id in order.ids and not u.inside and not u.retreating and not u.refitting:
+			ids.append(u.id)
+	if not ids:
+		return
+	if order.target and s.attack(ids, order.target) == "":
+		return
+	s.guard(ids, order.pos)
+
+
+func _observe(g, s) -> void:
+	var hq: Dictionary = g.find(s.hq)
+	var nearest := 650.0
+	var danger := {}
+	var artillery := {}
+	for b in s.scouted.values():
+		if s.sees(b.pos):
+			if not state.goal and not state.seen.has(b.id) and not b.fort:
+				state.objectives.insert(mini(state.cursor, state.objectives.size()), b.pos)
+			state.seen[b.id] = g.tick
+		if b.kind == "hq":
+			state.goal = b.id
+	for c in s.contacts():
+		if c.kind == "truck":
+			state.truck = {"id": c.id, "pos": c.pos, "at": g.tick}
+			continue
+		if c.kind == "siege" and state.wave:
+			artillery = c
+		var d := Terrain.distance(c.pos, hq.pos)
+		for t in s.trucks:
+			d = minf(d, Terrain.distance(t.pos, c.pos) + 250)
+		if d < nearest:
+			nearest = d
+			danger = c
+	state.danger = danger
+	if g.tick % 3600 == 11:
+		if g.phase == "combat" and state.style == "shadow" and state.truck and not state.wave \
+				and g.tick - state.truck.at < 3600 and _cover(s, state.truck.pos) == 0:
+			var raiders := []
+			for u in s.units:
+				if u.kind == "scout" and not u.retreating:
+					raiders.append(u.id)
+			if raiders.size() >= 2:
+				_raid(g, s, raiders)
+				state.sweep = g.tick + 1800
+		if state.failed:
+			state.counter = state.cause if state.cause else "armor"
+			state.need = _strength(g) + (2 if state.limit == 22 else 0)
+			state.failed = false
+	if g.phase != "combat" or s.strike_ticks:
+		return
+	if danger and s.sees(danger.pos):
+		s.strike(danger.pos)
+	elif artillery:
+		s.strike(artillery.pos)
+	elif state.wave and s.scouted.has(state.target):
+		var target: Dictionary = s.scouted[state.target]
+		if s.sees(target.pos):
+			s.strike(target.pos)
+
+
+func _support(s) -> void:
+	var repair := {}
+	for b in s.buildings:
+		if b.hp < b.max_hp and b.ready and not b.mending:
+			if not repair or b.kind == "hq" or (repair.kind != "hq" and b.hp < repair.hp):
+				repair = b
+		if b.kind == "bunker" and b.working and b.garrison.size() < b.stats.slots:
+			for u in s.units:
+				if u.kind in ["rocket", "rifle"] and u.id not in state.wave and not u.inside and u.order.type != "enter" and not u.retreating:
+					s.enter([u.id], b.id)
+					return
+	if repair and (repair.kind == "hq" or s.credits >= 300):
+		s.repair(repair.id)
+	for u in s.units:
+		if u.kind != "engineer" or u.moving or u.retreating or u.order.type in ["capture", "mend"]:
+			continue
+		for b in s.scouted.values():
+			if b.kind != "hq" and not b.fort and b.hp * 4 < b.max_hp and s.sees(b.pos):
+				s.capture([u.id], b.id)
+				return
+		if repair:
+			s.mend([u.id], repair.id)
+			return
+
+
+func _scout(g, s) -> void:
+	if not state.objectives or g.tick < state.sweep:
+		return
+	var scout := {}
+	if state.goal and not s.scouted.has(state.goal):
+		state.goal = 0
+	if state.goal:
+		for u in s.units:
+			if u.kind == "vanguard" and not u.moving and Terrain.distance(u.pos, state.plan.apron) > 650:
+				s.guard([u.id], state.plan.apron)
+				return
+	for u in s.units:
+		if u.kind in ["scout", "vanguard"] and not u.retreating and u.id not in state.wave and u.id not in state.raid:
+			scout = u
+			if u.kind == "scout":
+				break
+	if not scout or scout.moving:
+		return
+	if state.goal:
+		if g.phase != "combat" or scout.kind == "vanguard" or state.limit == 8:
+			if Terrain.distance(scout.pos, state.plan.apron) > 650:
+				s.guard([scout.id], state.plan.apron)
+			return
+		var hq: Vector2 = s.scouted[state.goal].pos
+		var flank := Vector2.from_angle(state.cursor * 2.4) * 820 / Terrain.GROUND
+		state.cursor += 1
+		s.move([scout.id], hq + flank)
+		state.sweep = g.tick + 4500
+		return
+	var p: Vector2 = state.objectives[state.cursor % state.objectives.size()]
+	state.cursor += 1
+	s.move([scout.id], p)
+
+
+func _target(s, strength: int) -> int:
+	var best := INF
+	var id := 0
+	for b in s.scouted.values():
+		if b.kind not in ["hq", "refinery", "power", "bunker"] and not b.jobs.has("weapon"):
+			continue
+		var score := Terrain.distance(b.pos, state.plan.apron)
+		if state.limit == 8 and state.counter == b.kind and b.working:
+			score -= 2000
+		if b.kind == "hq":
+			score -= 1600 if strength >= state.need else 100
+		elif b.kind == "refinery":
+			score -= 900 if state.style == "shadow" else 300
+		elif b.working and (b.jobs.has("weapon") or b.kind == "bunker"):
+			score -= 550 if state.counter else 200
+		if score < best:
+			best = score
+			id = b.id
+	return id
+
+
+func _field(g, s) -> void:
+	var hq: Dictionary = g.find(s.hq)
+	var available := []
+	var siege := []
+	var scouts := []
+	var defenders := []
+	for u in s.units:
+		if u.inside or u.retreating or u.refitting or u.order.type == "enter":
+			continue
+		available.append(u.id)
+		if u.kind == "siege":
+			siege.append(u.id)
+		elif u.kind == "scout":
+			scouts.append(u.id)
+		elif u.kind != "engineer":
+			defenders.append(u.id)
+	if state.wave:
+		_track_losses(s, available)
+	state.escort = defenders.size() - (1 if state.limit > 8 and s.vanguard in defenders else 0)
+	if g.phase == "combat" and hq.hp * 2 < hq.max_hp:
+		state.reason = "Recall every column to protect headquarters"
+		state.wave.clear()
+		state.raid.clear()
+		if g.tick >= state.defend:
+			state.messengers.clear()
+			_send(available, 0, state.plan.apron)
+			state.defend = g.tick + 600
+		return
+	if g.phase == "combat" and state.danger:
+		if g.tick >= state.defend:
+			var guard: Array = available.filter(func(id): return id not in state.wave and id not in state.raid)
+			var delta: Vector2 = (state.danger.pos - hq.pos) * Terrain.GROUND
+			_send(guard, 0, hq.pos + delta.limit_length(360) / Terrain.GROUND)
+			state.defend = g.tick + 360
+		if not state.wave:
+			state.reason = "Intercept a threat to the base or ore convoy"
+			return
+	elif not state.wave:
+		if state.defend and g.tick >= state.defend:
+			_send(available, 0, state.plan.apron)
+			state.defend = 0
+		else:
+			_scout(g, s)
+	if state.wave:
+		_fight(g, s, scouts)
+		return
+	if not state.initial and state.raid and g.tick >= state.sweep:
+		_send(state.raid, 0, state.plan.apron)
+		state.raid.clear()
+	if state.initial:
+		state.failed = true
+		state.initial = 0
+		state.rest = g.tick + 1800
+		state.raid.clear()
+	if state.limit > 8 and s.crew_total - s.crew_used < 3 and siege.size() >= 4 and not s.builders_used \
+			and not s.buildings.any(func(b): return "siege" in b.queue):
+		state.need = mini(state.need, siege.size())
+	state.target = _target(s, siege.size())
+	if not state.target:
+		state.reason = "Scout likely headquarters sites"
+		return
+	state.reason = "Gather siege vehicles to break " + (state.counter if state.counter else "the perimeter")
+	if g.phase != "combat" or g.tick < state.rest or siege.size() < state.need:
+		return
+	state.wave = siege
+	state.cause = ""
+	state.last_positions.clear()
+	for id in defenders:
+		if state.limit == 8 or id != s.vanguard:
+			state.wave.append(id)
+	state.initial = state.wave.size()
+	state.launched = g.tick
+	state.sortie += 1
+	state.raid.clear()
+	var target: Dictionary = s.scouted[state.target]
+	state.commit = 0
+	state.forming = state.limit > 8 and target.kind == "hq"
+	if state.forming:
+		state.approach = _approach(g, s, target.pos)
+		_send(state.wave, 0, state.approach)
+	else:
+		_send(state.wave, state.target, target.pos)
+
+
+# Compare last positions with remembered fields of fire. Kills themselves
+# carry no intelligence about an unseen shooter.
+func _track_losses(s, available: Array) -> void:
+	var positions := {}
+	for u in s.units:
+		if u.id in state.wave and u.id in available:
+			positions[u.id] = u.pos
+	for id in state.last_positions:
+		if positions.has(id):
+			continue
+		for b in s.scouted.values():
+			if b.working and (b.kind == "bunker" or b.jobs.has("weapon")) and \
+					Terrain.distance(b.pos, state.last_positions[id]) < maxf(b.stats.range, 330) + 180:
+				state.cause = b.kind
+	state.wave = positions.keys()
+	state.last_positions = positions
+
+
+# Assemble off the direct line of approach. A mass attack order across
+# the entire map would put every gun on the same path into splash fire.
+func _approach(g, s, target: Vector2) -> Vector2:
+	var back: Vector2 = ((state.plan.apron - target) * Terrain.GROUND).normalized()
+	var best := INF
+	var result := target
+	var radius := clampf(Terrain.distance(target, state.plan.apron) * 0.45, 760, 1350)
+	var signum := 1 if (g.config.seed + state.sortie) % 2 else -1
+	for turn in [2.05, -2.05, 1.65, -1.65, 1.1, -1.1, 0.6, -0.6, 0.0]:
+		var p := target + back.rotated(turn * signum) * radius / Terrain.GROUND
+		if Terrain.blocked(p, 115):
+			continue
+		var cost := 0.0
+		for b in s.scouted.values():
+			if b.working and (b.jobs.has("weapon") or b.kind == "bunker"):
+				cost += maxf(0, radius + 300 - Terrain.distance(b.pos, p))
+		if cost < best:
+			result = p
+			best = cost
+	return result
+
+
+func _fight(g, s, scouts: Array) -> void:
+	if not s.scouted.has(state.target):
+		state.forming = false
+		state.target = _target(s, state.wave.size())
+		if state.target:
+			_send(state.wave, state.target, s.scouted[state.target].pos)
+	var battered: bool = state.wave.size() * 3 < state.initial
+	if state.target and s.scouted[state.target].hp < 1200:
+		battered = false
+	if not state.target or battered or g.tick - state.launched > 14400:
+		state.reason = "Withdraw the survivors and regroup"
+		_send(state.wave + state.raid, 0, state.plan.apron)
+		state.wave.clear()
+		return
+	if state.forming:
+		state.reason = "Assemble on the weaker flank"
+		var ready := 0
+		for p in state.last_positions.values():
+			if Terrain.distance(p, state.approach) < 420:
+				ready += 1
+		if ready * 4 >= state.wave.size() * 3 or g.tick - state.launched > 5400:
+			state.forming = false
+			var hq: Vector2 = s.scouted[state.target].pos
+			var flank: Vector2 = ((state.approach - hq) * Terrain.GROUND).normalized()
+			# A battered HQ pulls defenders to their front apron. If we
+			# have the space, swing right round it before the final push.
+			var goal: Dictionary = s.scouted[state.target]
+			if goal.hp * 2 < goal.max_hp and Terrain.distance(state.approach, hq) > 1000:
+				var rear: Vector2 = ((hq - state.plan.apron) * Terrain.GROUND).normalized()
+				var behind := hq + rear.slerp(flank, 0.25) * 830 / Terrain.GROUND
+				if not Terrain.blocked(behind, 100):
+					_send(state.wave, 0, behind)
+					state.commit = g.tick + 810
+					return
+			# Guard a broad firing line first. Attack orders alone funnel
+			# every siege vehicle onto the same spot under enemy splash.
+			for i in range(0, state.wave.size(), 3):
+				var angle: float = (float(i) / state.wave.size() - 0.4) * 2.5
+				_send(state.wave.slice(i, i + 3), 0, hq + flank.rotated(angle) * 390 / Terrain.GROUND)
+			state.commit = g.tick + 900
+	elif state.commit and g.tick < state.commit:
+		state.reason = "Clear defenders from the firing line"
+	else:
+		if state.commit:
+			state.commit = 0
+			_send(state.wave, state.target, s.scouted[state.target].pos)
+		state.reason = "Press the attack on " + s.scouted[state.target].kind
+	if not state.raid and scouts and g.tick - state.launched > 300:
+		_raid(g, s, scouts)
+
+
+func _raid(g, s, scouts: Array) -> void:
+	var victim := {}
+	var risk := INF
+	for b in s.scouted.values():
+		if b.kind != "refinery":
+			continue
+		var cover := _cover(s, b.pos)
+		if cover < risk:
+			risk = cover
+			victim = b
+	if state.truck and g.tick - state.truck.at < 3600 and _cover(s, state.truck.pos) <= risk:
+		victim = state.truck
+	if victim:
+		state.raid = scouts
+		_send(scouts, victim.id, victim.pos)
+
+
+func _cover(s, pos: Vector2) -> float:
+	var risk := 0.0
+	for gun in s.scouted.values():
+		if gun.working and (gun.jobs.has("weapon") or gun.kind == "bunker"):
+			risk += maxf(0, maxf(gun.stats.range, 330) + 200 - Terrain.distance(gun.pos, pos))
+	return risk

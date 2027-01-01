@@ -6,6 +6,7 @@ const Rules = preload("res://game/rules.gd")
 const Buildings = preload("res://game/catalogs/structures.gd")
 const Deployment = preload("res://game/deployment.gd")
 const Routes = preload("res://game/navigation.gd")
+const Commander = preload("commander/commander.gd")
 const Base = preload("commander/base.gd")
 
 
@@ -72,4 +73,7 @@ static func setup(g, site: Vector2) -> String:
 		g.structure(g.rival, b.kind, b.pos)
 	g.spawn(g.player, "vanguard", launch)
 	g.spawn(g.rival, "vanguard", best.apron)
+	if g.config.get("commander", true):
+		g.rival.commander = Commander.new()
+		g.rival.commander.prepare(g, g.rival)
 	return ""
