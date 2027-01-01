@@ -90,6 +90,7 @@ func _run() -> void:
 			await _reach(height, complete)
 	await _newcomer()
 	await _card_states()
+	await _wall_job()
 	await _alerts()
 	await _producers()
 	_table()
@@ -391,6 +392,26 @@ func _card_states() -> void:
 	_check(now.sites.size() == 2 and is_equal_approx(now.work, 0.35), "The clock follows the site that is furthest along")
 	_check(_says("×2"), "Two sites of a kind show no count")
 	_check(_region("build/wall").end.x <= _region("build/gate").position.x + 0.01 and _region("build/wall").position.y == _region("build/gate").position.y, "Walls and gates should share a card")
+
+
+func _wall_job() -> void:
+	var home := Terrain.START[0]
+	var g := Skirmish.new({"commander": false}, home)
+	var side := g.player
+	g.structure(side, "barracks", home - Vector2(0, 410))
+	g.refresh(side, true)
+	var start := home + Vector2(260, -260) / Terrain.GROUND
+	var end := home + Vector2(260, 260) / Terrain.GROUND
+	_check(side.place_wall(start, end) == "", "Drag a wall for the cancellation panel")
+	g.update(1)
+	var c := _open(g)
+	hud.orders.click(end, false)
+	await _drawn()
+	var before := side.credits
+	hud.orders.action("halt", c)
+	var refund := side.credits - before
+	_check(side.forts.size() == 1 and refund > Rulebook.structures.price("wall"), "Only finished sections survive cancellation")
+	_check(_says(str(refund)), "The cancel button must quote the refund for the whole unfinished line")
 
 
 func _producers() -> void:

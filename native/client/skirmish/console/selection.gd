@@ -338,7 +338,21 @@ static func _left(c, b: Dictionary) -> float:
 static func _site(c, r: Rect2, b: Dictionary) -> void:
 	var h = c.h
 	var m := Bezel.measure(r)
-	var idle: bool = b.why != "" and b.why != "Under construction"
+	# Cancelling any section stops the entire unfinished part of a wall.
+	var job := [b.id]
+	if c.side.get("projects"):
+		for line: Array in c.side.projects:
+			if b.id in line:
+				job = line
+				break
+	var back := 0
+	var seconds := 0.0
+	for id in job:
+		var site: Dictionary = c.game.find(id)
+		back += floori(Rulebook.structures.price(site.kind) * (1.0 - site.work) + 1e-8)
+		seconds += _left(c, site)
+	var first: Dictionary = c.game.find(job.front())
+	var idle: bool = first.why != "" and first.why != "Under construction"
 	Bezel.heading(c, r, Rulebook.name(b.kind).to_upper(), h.CYAN, "SITE", h.CYAN, true)
 	var x := r.position.x + SIDE
 	var w := r.size.x - SIDE * 2
@@ -346,18 +360,20 @@ static func _site(c, r: Rect2, b: Dictionary) -> void:
 	if m.stage > 0:
 		_stage(c, Rect2(x, y, w, m.stage), b)
 		y += m.stage + 6
-	y = _health(c, Rect2(x, y, w, 20), b, [b.why if idle else "One crew at work", h.GOLD if idle else h.CYAN])
+	y = _health(c, Rect2(x, y, w, 20), b, [first.why if idle else "One crew at work", h.GOLD if idle else h.CYAN])
 	var bar := Rect2(x, y, w, m.gauge)
 	h.well(bar)
 	h.gradient(Rect2(bar.position + Vector2(1,1), Vector2((w-2) * b.work, bar.size.y-2)), Color("3b7583"), Color("204048"))
 	for i in range(1, 12):
 		h.draw_rect(Rect2(bar.position.x + i * w / 12, bar.position.y+1, 1, bar.size.y-2), Color(0,0,0,0.25))
 	h.label("%d%%" % floori(b.work * 100), x+10, bar.get_center().y-0.5, 22, h.WHITE, -1, Sidebar.LEFT, Sidebar.figures())
-	var note := "%s left" % Rulebook.seconds(_left(c, b))
+	var note := "%s left" % Rulebook.seconds(seconds)
+	if job.size() > 1:
+		note = "%s for the line" % Rulebook.seconds(seconds)
 	h.label(note, x, bar.get_center().y-0.5, 14, h.WHITE, w-10, Sidebar.RIGHT, h.BODY)
 	y += m.gauge + m.gap + 2
-	var back := floori(Rulebook.structures.price(b.kind) * (1.0 - b.work))
-	Bezel.command(c, "halt", Rect2(x, y, w, m.row), "CANCEL SITE", "", back, false)
+	var label := "CANCEL %d SECTIONS" % job.size() if job.size() > 1 else "CANCEL SITE"
+	Bezel.command(c, "halt", Rect2(x, y, w, m.row), label, "", back, false)
 	if m.short:
 		return
 	y += m.row + m.gap
