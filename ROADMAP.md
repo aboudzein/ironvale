@@ -11,8 +11,10 @@ Skirmish grows from 12 placeable buildings to 32 over five releases. Each releas
 | **0.11 · A base worth defending** · done | Buildings that rise, burn, fall and get rebuilt. Soldiers, Bunkers, walls and gates, an Engineering Yard, a Repair Depot, and a rival with a real base under the same rules |
 | **0.12 · Hackers** · done | A Signals Bureau whose hackers investigate, steal, black out, lock and take over. A Veil Tower that hides your base. A Research Lab and a Freight Terminal. The Union uses all of them |
 | **0.13 · Air** · done | An Airfield with drones, jets and Gunships. Flak Batteries, Skyguard missiles and a flak vehicle that can keep up with your tanks. An airstrike flown by your own jets, and a rival that flies as well |
-| **0.14 · Sea** | A coastal map, a Shipyard, warships, a Coastal Battery and an Offshore Rig |
+| **0.14 · Sea** · done | Kestrel Sound, a map with a sea. A Shipyard with Patrol Boats, Landing Craft, submarines and Missile Frigates, a Coastal Battery and an Offshore Rig. A rival that hunts rigs, shells coasts and lands behind your base |
 | **0.15 · Strategic weapons** | A Fusion Reactor, a Satellite Station, a Missile Silo and the two buildings that stop it. Extensions can add buildings with any of the jobs above |
+
+From 0.14 on, Ironvale is free to play, change and share, but not to sell. Your extensions are yours. Versions up to 0.13.0 stay under the MIT license.
 
 A release is finished when two computer commanders play full matches with it on every map, saves from every earlier version still open, and a game saved in the middle of any job continues exactly as if it had never been saved.
 
@@ -38,7 +40,8 @@ A release is finished when two computer commanders play full matches with it on 
 - [x] [Hack](README.md#hack-and-be-hacked) what you have scouted: read the next attack, take credits, cut power, lock factories, turn guns and open gates. Get traced if you stay too long, and defend against the same.
 - [x] Research upgrades for the whole army and trade alloy by road.
 - [x] [Fly](README.md#fight-in-the-air) drones, jets and Gunships from pads that arm and repair them, and shoot theirs down.
-- [x] Give [standing orders](README.md#standing-orders) for army targets, building levels, repairs, rebuilding, retreat, reserves, hackers, trade, research and aircraft.
+- [x] [Sail](README.md#fight-at-sea) on maps with a sea: land troops, hide submarines, shell coasts and pump oil.
+- [x] Give [standing orders](README.md#standing-orders) for army targets, building levels, repairs, rebuilding, retreat, reserves, hackers, trade, research, aircraft and ships.
 - [x] Save and load at any moment, and open Skirmish games from every version since 0.10.
 
 **No Rush and Classic**
@@ -51,7 +54,7 @@ A release is finished when two computer commanders play full matches with it on 
 
 **Everywhere**
 
-- [x] Choose a site on Twin Lakes or Highland Reach, or load [local maps](MAPS.md) from JSON.
+- [x] Choose a site on Twin Lakes, Highland Reach or Kestrel Sound, or load [local maps](MAPS.md) from JSON.
 - [x] Mix saved games from all modes in five slots.
 - [x] Add weapons with [JSON packs](native/EXTENSIONS.md) and behavior with trusted modules, and run without either.
 - [x] Run on Linux and Apple silicon from a clean build.

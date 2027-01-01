@@ -1,10 +1,10 @@
 # Ironvale
 
-[Play on desktop](#play-on-desktop) · [Skirmish](#play-a-skirmish) · [Buildings](#what-you-can-build) · [How a base works](#how-a-base-works) · [Hackers](#hack-and-be-hacked) · [Aircraft](#fight-in-the-air) · [Standing orders](#standing-orders) · [Wave modes](#no-rush-and-classic) · [Controls](#controls) · [Maps](MAPS.md) · [Roadmap](ROADMAP.md) · [Make an extension](native/EXTENSIONS.md) · [Architecture](ARCHITECTURE.md) · [Contribute](CONTRIBUTING.md)
+[Play on desktop](#play-on-desktop) · [Skirmish](#play-a-skirmish) · [Buildings](#what-you-can-build) · [How a base works](#how-a-base-works) · [Hackers](#hack-and-be-hacked) · [Aircraft](#fight-in-the-air) · [Ships](#fight-at-sea) · [Standing orders](#standing-orders) · [Wave modes](#no-rush-and-classic) · [Controls](#controls) · [Maps](MAPS.md) · [Roadmap](ROADMAP.md) · [Make an extension](native/EXTENSIONS.md) · [Architecture](ARCHITECTURE.md) · [Contribute](CONTRIBUTING.md)
 
 ![A Vale Command base in Skirmish, with its sidebar, jets on the pads of an Airfield and guns against tanks and aircraft](.github/skirmish.jpg)
 
-Ironvale is a 3D real-time strategy game built in Godot, with its source open to read, change and share. Build a base, wall it in, run it with standing orders, hack your rival, bomb them from the air and destroy the Cinder Union before it destroys you. It runs offline on Linux and Apple silicon Macs.
+Ironvale is a 3D real-time strategy game built in Godot, with its source open to read, change and share. Build a base, wall it in, run it with standing orders, hack your rival, bomb them from the air, land behind their lines and destroy the Cinder Union before it destroys you. It runs offline on Linux and Apple silicon Macs.
 
 To start, choose **New Game → Skirmish → Start with Outpost**. You get a headquarters, a power plant, a refinery with its truck, two guns and your command tank, Vanguard. Nobody attacks until you declare war.
 
@@ -35,6 +35,7 @@ Each building has three levels. An upgrade adds a job, a bigger number or both, 
 | Engineering Yard | 1,000 | Refinery | One more construction crew, up to three. Rebuilds what you lose |
 | Repair Depot | 800 | Vehicle Works | Repairs 2, 4 or 6 vehicles at once. At level 3 it also repairs buildings nearby |
 | Freight Terminal | 800 | Radar Station | Sells 10 alloy for 120 credits or buys 10 for 160. The goods go by road to the edge of the map |
+| Offshore Rig | 1,200 | Shipyard, a deposit in the sea | 400, 520 or 660 credits a minute, without a truck |
 
 | Military | Credits | Needs | What it does |
 | --- | ---: | --- | --- |
@@ -44,6 +45,7 @@ Each building has three levels. An upgrade adds a job, a bigger number or both, 
 | Signals Bureau | 1,200 | Radar Station | Seats for two, three or four hackers. Trains Field Operators, who hack on foot |
 | Research Lab | 2,200 | Radar Station, Vehicle Works | One project for each level, for the whole army |
 | Airfield | 1,400 | Radar Station, Vehicle Works | Two, four or six pads for drones, jets and Gunships |
+| Shipyard | 1,400 | Radar Station, Vehicle Works, a shore | Patrol Boats and Landing Craft, then submarines, then Missile Frigates. Repairs ships at its quay |
 
 | Defense | Credits | Needs | Use it against |
 | --- | ---: | --- | --- |
@@ -60,6 +62,7 @@ Each building has three levels. An upgrade adds a job, a bigger number or both, 
 | Shield Array | 800 | Radar Station | Each charge absorbs one whole hit on a building it covers |
 | Veil Tower | 800 | Radar Station | Enemy radar and hackers. It hides what stands in its circle from radar, and breaking in there takes twice as long |
 | Skyguard Battery | 900 | Radar Station | Single aircraft from far away. Has four, six or eight missiles and then reloads for 10 seconds |
+| Coastal Battery | 900 | Radar Station, a shore nearby | Ships and rigs up to 900 units away, and nothing else. Hears submarines from level 2. Level 3 has a second barrel |
 
 Rifles are good against soldiers and poor against armor. Rockets and shells are the other way round. Siege shells do one and a half times their damage to buildings. Soldiers in a Bunker get a little more range and walk out if it falls.
 
@@ -85,9 +88,9 @@ Select a **Signals Bureau**, hire a hacker for 300 credits, pick an operation an
 | Operation | Works on | While connected | Found after |
 | --- | --- | --- | ---: |
 | Investigate | Any building | You see what it makes, their credits and power. You hear of every attack 20 seconds before it leaves: how big it is and where it goes. Every 10 seconds another building of theirs appears on your map | 90 s |
-| Siphon | Refinery, Freight Terminal | 60 credits move to you every 10 seconds | 45 s |
+| Siphon | Refinery, Freight Terminal, Offshore Rig | 60 credits move to you every 10 seconds | 45 s |
 | Blackout | Power Plant | It gives no power | 20 s |
-| Lock | Barracks, Vehicle Works, Signals Bureau | Nothing is made and nobody leaves | 30 s |
+| Lock | Barracks, Vehicle Works, Shipyard, Signals Bureau | Nothing is made and nobody leaves | 30 s |
 | Take over | A powered gun | It fires at its owner | 12 s |
 | Open | A gate | It stays open, for both sides | 20 s |
 | Defend | Your own base | Break-ins take twice as long and are found twice as fast | Never |
@@ -114,6 +117,27 @@ Build an **Airfield** and train aircraft there. They fly straight over walls, hi
 - **The siren gives you about four seconds.** It names the building that enemy jets and Gunships are closest to. Radar shows you more.
 - **They fly too.** The Union waits at least a minute after its first Airfield is finished before it attacks from the air. It goes for what you left uncovered, and stays away from places where it has lost aircraft.
 
+## Fight at sea
+
+![Frigates shell a coast while Landing Craft cross Kestrel Sound](.github/sea.jpg)
+
+**Kestrel Sound** has a sea through its middle. By land you have to go around it and over one of two passes, almost twice as far as straight across. Build a **Shipyard** on the shore, and it builds, launches and repairs your ships.
+
+| Ship | Credits | Alloy | Crew | What it does |
+| --- | ---: | ---: | ---: | --- |
+| Patrol Boat | 450 | 5 | 1 | Fast and cheap. Finds submarines within 350 units |
+| Landing Craft | 500 | 5 | 1 | Carries four squads or vehicles to any beach |
+| Submarine | 900 | 10 | 2 | Sinks ships and rigs with torpedoes. Needs level 2 |
+| Missile Frigate | 1,400 | 16 | 3 | Shells buildings and guns from 700 units away. Needs level 3 |
+
+- **Land where they don't expect you.** Select soldiers or vehicles and right-click a Landing Craft, or press `J` and click it. They meet it at the nearest beach. Then right-click a beach on the other side. If the craft is sunk on the way, everyone on board goes down with it.
+- **Nobody sees a submarine until it fires.** Then it shows for 6 seconds. Patrol Boats find it, and so do Coastal Batteries from level 2.
+- **The buoys mark oil.** An Offshore Rig on a deposit earns money without a truck, but it is far from your guns. When a rig is lost, the sea burns for 40 seconds before anyone can build there again.
+- **The horn gives you about five seconds.** It names the building that enemy ships are closest to, and never where they are.
+- **They sail too.** The Union sends submarines after your rigs and Frigates after your guns, and lands tanks behind your base. If your Coastal Battery sinks a submarine, it comes back with Frigates.
+
+You don't need a single ship to win there. In our tests, matches on Kestrel Sound were won by land alone and by sea.
+
 ## Standing orders
 
 Press **O** and the base looks after itself while you fight.
@@ -129,6 +153,7 @@ Press **O** and the base looks after itself while you fight.
 - **Hackers.** Keep one watching the rival and one on defense, cut their power when your attack arrives, and siphon when your bank runs low.
 - **Trade and research.** Keep alloy between two numbers, and list the projects you want in order.
 - **Aircraft.** Keep a drone over a place you choose. Jets bomb the buildings you have marked, two at a time, and as many as you like stay home for an airstrike.
+- **Ships and rigs.** On a map with a sea, set how many of each ship and how many rigs you want. Damaged ships go to the Shipyard by themselves.
 
 **Industry**, **Army** and **Defense** fill in sensible targets with one click. The top of the page says what happens next and why something is waiting. Automatic orders cost the same as your own and use the same crews.
 
@@ -153,7 +178,7 @@ Buildings and upgrades are ready at once in these modes, and your vehicles can't
 
 ## Choose or import a map
 
-Press **N** to [survey the battlefield](.github/deployment.jpg) and start anywhere on clear ground, or pick a numbered start. Highland Reach is nine times the size of Twin Lakes. **Import Map** loads an [Ironvale JSON map](MAPS.md). [Foundry Plains](https://aboudzein.github.io/ironvale/foundry-plains.json) is a good one for building: three starts share a broad, flat plain. Keep the map file installed to open games you saved on it.
+Press **N** to [survey the battlefield](.github/deployment.jpg) and start anywhere on clear ground, or pick a numbered start. Highland Reach is nine times the size of Twin Lakes. Kestrel Sound has a sea and is for Skirmish only. **Import Map** loads an [Ironvale JSON map](MAPS.md). [Foundry Plains](https://aboudzein.github.io/ironvale/foundry-plains.json) is a good one for building: three starts share a broad, flat plain. Keep the map file installed to open games you saved on it.
 
 ## Play on desktop
 
@@ -188,8 +213,8 @@ These work in every mode unless the table says otherwise. Press **H** in the gam
 | Groups | `Ctrl` + `1`–`9` saves the selection and `Alt` + the number recalls it. Press it twice to go there. Skirmish only. |
 | Move and attack | Right-click ground, a target or the minimap. |
 | Fight along the way | `V`, then click. Skirmish only. |
-| Fly | `Z` and two clicks patrol between them. `,` sends aircraft home. `.` marks a building for your jets. Skirmish only. |
-| Hold, enter, repair, capture | `X`, `J`, `K`, `Y`. Any squad can enter a Bunker. Repairs and captures need Engineers. Skirmish only. |
+| Fly and sail | `Z` and two clicks patrol between them, for aircraft and ships. `,` sends aircraft home. `.` marks a building for your jets. Skirmish only. |
+| Hold, enter, repair, capture | `X`, `J`, `K`, `Y`. Any squad can enter a Bunker, and any ground unit a Landing Craft. With Landing Craft selected, `J` unloads them. Repairs and captures need Engineers. Skirmish only. |
 | Train | `B` picks the next building that trains units. Click a unit card. In Skirmish, right-click ground to set where its new units gather. |
 | Upgrade | `U` upgrades the selected buildings or refits the selected unit. |
 | Hack | With a Signals Bureau or a Field Operator selected, `1`–`7` pick an operation and `8` leaves. Then click a target. `Shift` keeps the operation for the next free hacker. Skirmish only. |
