@@ -1,0 +1,276 @@
+extends "res://client/models/machinery.gd"
+## Veil Tower. A slim dark mast with long panels folded against it. With power
+## they open like a flower, and their inner faces turn out to be veined with cold
+## light. Each level has more and longer panels, and from level two a second,
+## steeper whorl stands above the first.
+##
+## It stands on three legs in a bed of black gravel, without the pale drum every
+## gun, coil and generator has.
+##
+## How far the panels are open depends on when the power last changed, so each
+## model remembers that moment. One that is first seen working is already open.
+
+const HEIGHT := [1.10, 1.36, 1.62]
+## The Union's flag leans on nothing: it stands clear of the open panels.
+const MAST := [Vector3(-0.46, 0.05, -0.40), 0.92, Vector2(0.36, 0.21)]
+const CONTACT := 0.60
+const LOOSE := ["Panel*", "Bud*", "Glow"]
+const GRAVEL := Color("3b3d40", 0.93)
+const PITCH := Color("2c3038", 0.98)
+const SLATE := Color("424854", 0.98)
+const LINING := Color("302a4a", 0.99)
+const RIM := Color("9aa0ad", 0.99)
+const VEIN := Color("7a5fe0")
+const PALE_VEIN := Color("b09cff")
+
+## Panels to a whorl, where they are hinged, how long and wide they are, and how
+## far they lean out when open. Folded, they stand straight up along the mast.
+const WHORLS := [
+	[{"count": 6, "at": 0.55, "long": 0.46, "wide": 0.150, "lean": 1.32}],
+	[{"count": 7, "at": 0.62, "long": 0.53, "wide": 0.160, "lean": 1.34}, {"count": 5, "at": 0.92, "long": 0.34, "wide": 0.120, "lean": 0.84}],
+	[{"count": 9, "at": 0.70, "long": 0.60, "wide": 0.165, "lean": 1.36}, {"count": 7, "at": 1.06, "long": 0.44, "wide": 0.130, "lean": 0.90}],
+]
+const COLLAR := 0.058
+## Seconds to open and to fold. Machinery coasts for less than that after a cut,
+## so folding has to be done while there is still some way on it.
+const OPENS := 2.2
+const FOLDS := 0.62
+## The last panel starts this far behind the first.
+const RIPPLE := 0.45
+
+
+static func parts(level: int, team: Color) -> Array:
+	var list := []
+	var body = new(team, level)
+	body._tower()
+	add(list, "Body", body)
+	var glow = new(team, level)
+	glow._lights()
+	add(list, "Glow", glow)
+	var tip = new(team, level)
+	tip._rotor()
+	add(list, "Rotor", tip, Y * (HEIGHT[level - 1] - 0.05))
+	var whorls: Array = WHORLS[level - 1]
+	for w in whorls.size():
+		var plan: Dictionary = whorls[w]
+		var panel = new(team, level)
+		panel._panel(plan.long, plan.wide)
+		var mesh: ArrayMesh = panel.finish()
+		for i: int in plan.count:
+			list.append({"name": ("Bud%d" if w else "Panel%d") % i, "mesh": mesh, "pos": Vector3.ZERO, "yaw": 0.0})
+	return list
+
+
+static func animate(model: Node3D, time: float, state: Dictionary) -> void:
+	if not model.has_meta(&"bloom"):
+		model.set_meta(&"bloom", Bloom.new(model))
+	model.get_meta(&"bloom").pose(time, state.get("working", false), state.has("working"))
+
+
+## Without power nothing moves once the panels are folded.
+static func rests(state: Dictionary) -> bool:
+	return not state.get("working", false)
+
+
+static func vents(_level: int) -> Array:
+	return []
+
+
+static func fires(level: int) -> Array[Vector3]:
+	return [Vector3(0.16, 0.14, 0.12), Vector3(0.0, WHORLS[level - 1][0].at, 0.05)]
+
+
+## The panels of one tower, and when they were last told to move. Once they are
+## open only the rotor at the tip turns, so a standing tower costs one node.
+class Bloom:
+	var _panels: Array[Node3D] = []
+	# Where each panel folds to, its turn around the mast, its lean and its delay.
+	var _seats := PackedVector3Array()
+	var _turns := PackedFloat32Array()
+	var _leans := PackedFloat32Array()
+	var _delays := PackedFloat32Array()
+	var _rotor: Node3D
+	var _glow: Node3D
+	var _on := false
+	var _fresh := true
+	var _since := 0.0
+	var _last := 0.0
+	var _from := 0.0
+	var _open := -1.0
+
+
+	func _init(model: Node3D) -> void:
+		_rotor = model.get_node("Rotor")
+		_glow = model.get_node("Glow")
+		var level := 1 if not model.has_node("Bud0") else (2 if not model.has_node("Bud5") else 3)
+		for w in WHORLS[level - 1].size():
+			var plan: Dictionary = WHORLS[level - 1][w]
+			for i: int in plan.count:
+				var turn: float = (i + 0.5 * w) * TAU / plan.count
+				_panels.append(model.get_node(("Bud%d" if w else "Panel%d") % i))
+				_turns.append(turn)
+				_seats.append(Basis(Vector3.UP, turn).z * (COLLAR - 0.012 * w) + Vector3.UP * plan.at)
+				_leans.append(plan.lean)
+				# The lower whorl leads and the upper one follows it around.
+				_delays.append(RIPPLE * (0.65 * i / plan.count + 0.35 * w))
+
+
+	func pose(time: float, on: bool, known: bool) -> void:
+		if not known or _fresh:
+			# A card, a building site or a tower that just came into view.
+			_on = on
+			_from = 1.0 if on else 0.0
+			_since = time
+			_fresh = not known
+		elif on != _on:
+			# It happened some time after the last look. Nobody may have been watching,
+			# and the current that is left has to be enough to fold on.
+			_from = _reached(_last)
+			_on = on
+			_since = minf(_last, time)
+		_last = time
+		var open := _reached(time)
+		if open != _open:
+			_open = open
+			_unfold(open)
+		if _on:
+			_rotor.rotation.y = fmod(time * 0.8, TAU)
+
+
+	func _reached(time: float) -> float:
+		var goal := 1.0 if _on else 0.0
+		return move_toward(_from, goal, maxf(0.0, time - _since) / (OPENS if _on else FOLDS))
+
+
+	func _unfold(open: float) -> void:
+		_glow.visible = open > 0.0
+		for i in _panels.size():
+			var u := smoothstep(0.0, 1.0, clampf((open * (1.0 + RIPPLE) - _delays[i]), 0.0, 1.0))
+			_panels[i].transform = Transform3D(Basis(Vector3.UP, _turns[i]) * Basis(Vector3.RIGHT, _leans[i] * u), _seats[i])
+
+
+# Modelling --------------------------------------------------------------------
+
+func _tower() -> void:
+	# A shallow bed of black gravel inside a low kerb of steel.
+	lathe(Vector3.ZERO, [Vector2(0.575, -0.01), Vector2(0.565, 0.022), Vector2(0.535, 0.030)], [PITCH, GRAVEL], 12)
+	for i in 12:
+		var edge := Basis(Y, i * TAU / 12)
+		box(edge.z * 0.546 + Y * 0.020, Vector3(0.284, 0.044, 0.026), SLATE, 0.004, edge)
+		# Spokes of a buried grid break up the gravel, and loose stones lie between.
+		if i % 2:
+			bar(edge.z * 0.21 + Y * 0.029, edge.z * 0.52 + Y * 0.029, 0.008, RIM.darkened(0.45), 0.016)
+		for j in 3:
+			var stone := Basis(Y, i * 0.5236 + 0.13 + j * 0.11)
+			var size := 0.016 + 0.007 * sin(i * 3.1 + j * 1.9)
+			box(stone.z * (0.25 + 0.085 * j + 0.03 * sin(i * 2.3)) + Y * 0.032, Vector3(size * 1.5, size, size * 1.2),
+				GRAVEL.lightened(0.16 + 0.06 * sin(i + j * 2.0)), 0, stone * Basis(X, 0.4))
+	_ring(0.345, 0.018)
+	drum(Y * 0.055, 0.155, 0.07, PITCH, 6, 0.135)
+	drum(Y * 0.095, 0.115, 0.03, accent, 6, 0.105)
+	var hinge: float = WHORLS[rank - 1][0].at
+	# Three raking legs carry the mast. Their feet are the only heavy thing here.
+	for i in 3:
+		var facing := Basis(Y, i * TAU / 3 + 0.35)
+		var foot := facing.z * (0.33 + rank * 0.025)
+		box(foot + Y * 0.045, Vector3(0.13, 0.06, 0.13), PITCH, 0.022, facing)
+		box(foot + Y * 0.080, Vector3(0.095, 0.014, 0.095), accent, 0.014, facing)
+		bar(foot + Y * 0.07, facing.z * 0.045 + Y * (hinge * 0.66), 0.036, SLATE, 0.030)
+		bar(foot * 0.55 + Y * 0.05, facing.z * 0.05 + Y * (hinge * 0.40), 0.018, PITCH)
+	# The mast narrows in three steps, with a pale ring at each joint.
+	var top: float = HEIGHT[rank - 1]
+	lathe(Vector3.ZERO, [Vector2(0.072, 0.09), Vector2(0.046, hinge * 0.66), Vector2(0.040, hinge - 0.05)], [SLATE, PITCH], 12)
+	for y: float in [hinge * 0.36, hinge * 0.66]:
+		drum(Y * y, 0.066 - y * 0.025, 0.014, RIM, 12)
+	for whorl: Dictionary in WHORLS[rank - 1]:
+		_collar(whorl)
+	lathe(Vector3.ZERO, [Vector2(0.036, hinge), Vector2(0.024, (hinge + top) * 0.5), Vector2(0.012, top - 0.05)], [PITCH, SLATE], 10)
+	# Power cells lie in the gravel, one for each level.
+	for i in rank:
+		var turn := Basis(Y, 1.35 + i * 0.52)
+		_cell(turn.z * 0.43 + Y * 0.03, turn)
+		tube(turn.z * 0.37 + Y * 0.045, turn.z * 0.13 + Y * 0.055, 0.011, RUBBER, 6)
+
+
+## A flat steel ring let into the gravel.
+func _ring(radius: float, width: float) -> void:
+	for i in 24:
+		var turn := Basis(Y, (i + 0.5) * TAU / 24)
+		box(turn.z * radius + Y * 0.0305, Vector3(radius * 0.262, 0.006, width), RIM.darkened(0.45), 0, turn)
+
+
+func _collar(plan: Dictionary) -> void:
+	drum(Y * (plan.at - 0.016), 0.062, 0.030, SLATE, 12)
+	drum(Y * (plan.at - 0.036), 0.052, 0.014, accent, 12)
+
+
+func _cell(at: Vector3, axis: Basis) -> void:
+	box(at + Y * 0.045, Vector3(0.16, 0.09, 0.10), SLATE, 0.012, axis)
+	box(at + Y * 0.094, Vector3(0.135, 0.012, 0.078), accent, 0.010, axis)
+	for i in 4:
+		box(at + axis * Vector3((i - 1.5) * 0.034, 0.045, 0.052), Vector3(0.020, 0.06, 0.008), PITCH, 0, axis)
+
+
+## One panel, folded: its hinge is the origin, +Y runs along it and +Z away from
+## the mast. Opening tips it forward, which turns the lined side to the sky.
+func _panel(long: float, wide: float) -> void:
+	# Half width and bow along the length, like a willow leaf.
+	var steps := [Vector3(0.0, 0.16, 0.0), Vector3(0.14, 0.60, 0.018), Vector3(0.42, 1.0, 0.034), Vector3(0.72, 0.78, 0.026), Vector3(1.0, 0.07, -0.036)]
+	var thick := 0.012
+	for k in steps.size() - 1:
+		var a: Vector3 = steps[k]
+		var b: Vector3 = steps[k + 1]
+		var low := Vector3(0, a.x * long, a.z)
+		var high := Vector3(0, b.x * long, b.z)
+		var near := X * (a.y * wide * 0.5)
+		var far := X * (b.y * wide * 0.5)
+		var back := Z * thick
+		_plate([low - near, low + near, high + far, high - far], -Z, LINING)
+		_plate([low - near + back, low + near + back, high + far + back, high - far + back], Z, SLATE if k % 2 == 0 else PITCH)
+		for s: float in [-1.0, 1.0]:
+			# A pale rim keeps the outline clear against dark ground.
+			bar(low + near * s + back * 0.5, high + far * s + back * 0.5, 0.010, RIM, 0.016)
+			# Side veins climb from the rib toward the edge.
+			if k in [1, 2]:
+				bar(low - Z * 0.003, high.lerp(high + far * s, 0.72) - Z * 0.003, 0.004, lens(VEIN), 0.0045)
+	for k in steps.size() - 1:
+		var low := Vector3(0, steps[k].x * long, steps[k].z - 0.005)
+		var high := Vector3(0, steps[k + 1].x * long, steps[k + 1].z - 0.005)
+		bar(low, high, 0.006, lens(PALE_VEIN if k < 2 else VEIN), 0.008)
+	# The owner's colour, on the back while folded and on the inner face while open.
+	var tip := Vector3(0, long * 0.58, 0.030)
+	var slope := Basis(X, 0.03)
+	box(tip + Z * (thick + 0.002), Vector3(wide * 0.52, long * 0.17, 0.006), accent, 0, slope)
+	for s: float in [-1.0, 1.0]:
+		box(Vector3(s * wide * 0.27, long * 0.66, 0.026), Vector3(wide * 0.15, long * 0.16, 0.006), accent, 0, slope * Basis(Z, s * 0.16))
+	tube(Vector3(-wide * 0.16, 0, 0.004), Vector3(wide * 0.16, 0, 0.004), 0.011, STEEL, 7)
+
+
+## Four corners facing one way, whichever way round they come.
+func _plate(corners: Array, outward: Vector3, color: Color) -> void:
+	var n: Vector3 = (corners[2] - corners[0]).cross(corners[1] - corners[0])
+	if n.dot(outward) < 0.0:
+		corners.reverse()
+	_face(PackedVector3Array(corners), color)
+
+
+## What only shines while the tower works: seams in the mast and lamps in the bed.
+func _lights() -> void:
+	var hinge: float = WHORLS[rank - 1][0].at
+	for i in 3:
+		var facing := Basis(Y, i * TAU / 3 + 0.35 + PI / 3)
+		bar(facing.z * 0.072 + Y * 0.13, facing.z * 0.046 + Y * (hinge - 0.07), 0.009, lens(VEIN), 0.005)
+	for i in 12:
+		if i % 2 == 0:
+			var edge := Basis(Y, i * TAU / 12)
+			box(edge.z * 0.546 + Y * 0.0435, Vector3(0.10, 0.006, 0.012), lens(VEIN), 0, edge)
+	drum(Y * (hinge + 0.004), 0.050, 0.012, lens(PALE_VEIN), 12)
+
+
+func _rotor() -> void:
+	# A three-armed spindle, too slight to be taken for an antenna.
+	tube(Vector3.ZERO, Y * 0.05, 0.010, RIM, 7, 0.003)
+	for i in 3:
+		var way := Basis(Y, i * TAU / 3).x
+		bar(way * 0.006 - Y * 0.01, way * 0.050 + Y * 0.012, 0.007, RIM)
+		box(way * 0.052 + Y * 0.014, Vector3(0.012, 0.016, 0.012), SLATE, 0, Basis(Y, i * TAU / 3))
