@@ -66,7 +66,7 @@ The options are listed at the top of [the script](scripts/gallery.gd). On a mach
 godot --path native --script "$PWD/scripts/field.gd" -- scene=siege zoom=0.97,2.4 at=-420,20 out=/tmp/siege.png
 ```
 
-[benchmark-field.gd](scripts/benchmark-field.gd) times what drawing 120 buildings and 300 units costs in script, without a display, and shows each part's median and worst frame. Pass `zoom=0.3` to see both bases at once. The [field suite](native/tests/field_test.gd) checks that the picture keeps to the fog, the clock and the simulation's ticks.
+[benchmark-field.gd](scripts/benchmark-field.gd) times what drawing 120 buildings and 300 units costs in script, without a display, and shows each part's median and worst frame. Pass `zoom=0.3` to see both bases at once. [benchmark-marks.gd](scripts/benchmark-marks.gd) counts the 2D draw calls of the selection, bars and signs over it, and needs a display. The [field suite](native/tests/field_test.gd) checks that the picture keeps to the fog, the clock and the simulation's ticks.
 
 ## Preview the sidebar
 
