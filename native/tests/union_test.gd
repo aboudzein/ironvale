@@ -224,5 +224,5 @@ func _raids() -> void:
 	ai.state.plan.apron = hq.pos + Vector2.RIGHT * 1000
 	refinery.pos = ai.state.plan.apron
 	_check(ai._target(s, ai.state.need) == refinery.id, "An exposed refinery attracts an opening raid")
-	ai.state.sortie = 2
+	ai.state.sortie = 1
 	_check(ai._target(s, ai.state.need) == hq.id, "Replacement refineries cannot distract a full column forever")

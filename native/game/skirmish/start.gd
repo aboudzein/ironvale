@@ -48,7 +48,8 @@ static func setup(g, site: Vector2) -> String:
 		for p in fallback:
 			if mining == (not Base.local_ore(p).is_empty()):
 				candidates.append(p)
-	# A tied pair of authored sites must not always favour the first flank.
+	# Nearly equidistant authored flanks should not always favour the
+	# first one. Manual deployments still get the farthest opponent.
 	var choices := []
 	for p in Terrain.current.starts:
 		if Terrain.distance(home, p) >= 1100 and Base.clear(p, 117, g.structures):
@@ -56,7 +57,8 @@ static func setup(g, site: Vector2) -> String:
 	if choices:
 		choices.sort_custom(farther)
 		var farthest := Terrain.distance(home, choices.front())
-		choices = choices.filter(func(p): return is_equal_approx(Terrain.distance(home, p), farthest))
+		var floor_distance := farthest * 0.98 if site == Rules.IDLE else farthest
+		choices = choices.filter(func(p): return Terrain.distance(home, p) >= floor_distance)
 	elif site == Rules.IDLE:
 		choices = _mining_starts(g, fallback, home)
 	if choices.size() > 1:

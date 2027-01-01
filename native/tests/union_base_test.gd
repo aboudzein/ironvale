@@ -28,7 +28,7 @@ func _initialize() -> void:
 
 func _map(map: Dictionary) -> void:
 	Terrain.use_map(map)
-	if map.id in ["twin-lakes", "foundry-plains"]:
+	if map.id in ["highland-reach", "twin-lakes", "foundry-plains"]:
 		_flanks()
 	var homes: Array = [Rules.IDLE] + map.starts
 	if map.id == Terrain.DEFAULT_ID:

@@ -288,7 +288,7 @@ func _target(s, strength: int) -> int:
 		elif b.kind == "refinery":
 			# Leave repeated raids to scouts. A rebuilt refinery should
 			# not divert every full column from a known headquarters.
-			var raid: bool = state.style == "shadow" and (state.sortie < 2 or strength < state.need)
+			var raid: bool = state.style == "shadow" and (state.sortie == 0 or strength < state.need)
 			score -= 900 if raid else 300
 		elif b.working and (b.jobs.has("weapon") or b.kind == "bunker"):
 			score -= 550 if state.counter else 200
