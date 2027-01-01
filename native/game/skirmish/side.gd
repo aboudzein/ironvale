@@ -2,6 +2,7 @@ extends RefCounted
 ## Match-owned side. Commanders attach to side.commander and implement
 ## tick(game, side). Use side.intel, side.detected and side.scouted for
 ## reconnaissance, and the commands here for every order.
+const Garrison = preload("jobs/garrison.gd")
 const Weapon = preload("jobs/weapon.gd")
 const Movement = preload("movement.gd")
 const Produce = preload("jobs/produce.gd")
@@ -196,12 +197,12 @@ func repair(_site: int) -> String:
 	return NOT_YET
 
 
-func enter(_ids: Array, _bunker: int) -> String:
-	return NOT_YET
+func enter(ids: Array, bunker: int) -> String:
+	return Garrison.enter(game, self, ids, _building(bunker))
 
 
-func leave(_bunker: int) -> String:
-	return NOT_YET
+func leave(bunker: int) -> String:
+	return Garrison.leave(game, self, _building(bunker))
 
 
 func mend(_ids: Array, _target: int) -> String:

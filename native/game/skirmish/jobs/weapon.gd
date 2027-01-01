@@ -136,16 +136,22 @@ static func step(g) -> void:
 		if u.hp <= 0:
 			continue
 		var mobile: bool = u.armor != "building"
-		if (not mobile and not u.working) or (mobile and u.inside):
+		if not mobile and not u.working:
 			continue
 		u.cooldown = maxf(0, u.cooldown - g.TICK)
 		if u.cooldown > 1e-10:
 			continue
 		var stats: Dictionary = u if mobile else u.stats
+		if mobile and u.inside:
+			var bunker: Dictionary = g.find(u.inside)
+			if not bunker.working or bunker.hp <= 0:
+				continue
+			stats = u.duplicate()
+			stats.range += bunker.stats.bonus
 		var t := _choose(g, u, stats, mobile)
 		if t:
 			_fire(g, u, t, stats, mobile)
-		elif mobile and not u.moving and u.order.type in ["hold", "guard"] and (g.tick + u.id) % 15 == 0:
+		elif mobile and not u.inside and not u.moving and u.order.type in ["hold", "guard"] and (g.tick + u.id) % 15 == 0:
 			_pursue(g, u)
 	resolve(g)
 

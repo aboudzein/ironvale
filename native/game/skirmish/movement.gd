@@ -56,6 +56,7 @@ static func order(g, side, ids: Array, type: String, pos: Vector2, target := 0) 
 		u.post = u.destination if u.moving else u.pos
 		u.order = {"type": type, "target": target, "pos": u.pos if type == "hold" else pos}
 		u.chasing = false
+		u.retreating = false
 		u.route_revision = g.layout_revision
 	return ""
 
@@ -164,3 +165,57 @@ static func _collect(g, side, u: Dictionary) -> void:
 				side.outposts.append(i)
 				side.intel.reset(side)
 				g.event(side, "capture", {"pos": p, "site": i, "id": u.id})
+
+
+## Reserve paths for the whole selection before detaching anyone from a
+## previous job. Service orders end at the edge, never inside a footprint.
+static func approach(g, side, ids: Array, target: Dictionary, type: String, capability := "") -> String:
+	if g.finished() or ids.is_empty():
+		return "Select available units"
+	var paths := {}
+	for id in ids:
+		if not id is int or id == target.id:
+			return "Invalid unit"
+		var u: Dictionary = g.find(id)
+		if u.get("owner") != side.id or not u.has("order") or u.inside or u.refitting:
+			return "Choose available units of your own"
+		if capability and capability not in u.can:
+			return "Choose a squad that can do this"
+		var path := contact_path(g, u, target)
+		if path.is_empty():
+			return "Cannot reach that site"
+		paths[id] = path
+	var selected := paths.keys()
+	selected.sort()
+	for id in selected:
+		var u: Dictionary = g.find(id)
+		u.order = {"type": type, "target": target.id, "pos": target.pos}
+		u.route_revision = g.layout_revision
+		u.breach = 0
+		u.chasing = false
+		u.retreating = type == "repair"
+		follow(u, paths[id])
+	return ""
+
+
+static func contact_path(g, u: Dictionary, target: Dictionary) -> Array:
+	var touch: float = u.radius + target.radius + 12
+	if Terrain.distance(u.pos, target.pos) <= touch:
+		return [u.pos]
+	var planner := Routes.new(Routes.obstacles(g, u.owner), u.radius)
+	var direction: Vector2 = ((u.pos - target.pos) * Terrain.GROUND).normalized()
+	for turn in [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6]:
+		var p: Vector2 = target.pos + direction.rotated(turn * PI / 6) * touch / Terrain.GROUND
+		var path := planner.route(u.pos, p)
+		if path:
+			return path
+	return []
+
+
+static func stop(u: Dictionary) -> void:
+	follow(u, [])
+	u.order = {"type": "hold", "target": 0, "pos": u.pos}
+	u.post = u.pos
+	u.retreating = false
+	u.chasing = false
+	u.breach = 0

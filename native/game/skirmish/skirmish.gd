@@ -11,6 +11,7 @@ const Start = preload("start.gd")
 const Builders = preload("jobs/builders.gd")
 const Power = preload("jobs/power.gd")
 const Wall = preload("jobs/wall.gd")
+const Garrison = preload("jobs/garrison.gd")
 const Weapon = preload("jobs/weapon.gd")
 const Shield = preload("jobs/shield.gd")
 const Income = preload("jobs/income.gd")
@@ -188,6 +189,8 @@ func spawn(s: Faction, kind: String, pos: Vector2, angle := 0.0) -> Dictionary:
 
 func remove(record: Dictionary) -> void:
 	var s := side(record.owner)
+	if record.has("garrison") and record.garrison:
+		Garrison.leave(self, s, record, true)
 	_records.erase(record.id)
 	shooters.erase(record)
 	if record.has("ready"):
@@ -271,6 +274,8 @@ func _step() -> void:
 	for u in units:
 		if not u.inside:
 			Movement.step(self, u)
+			if u.order.type == "enter":
+				Garrison.arrive(self, u)
 	fleet.advance(self)
 	for s in sides:
 		s.intel.advance()
