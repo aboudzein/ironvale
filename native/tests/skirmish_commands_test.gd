@@ -45,6 +45,7 @@ func _initialize() -> void:
 	_orders()
 	_base()
 	_groups()
+	_lost_orders()
 	_wall()
 	_support()
 	_blocked_attack()
@@ -235,6 +236,30 @@ func _groups() -> void:
 		g.finish_site(home)
 	cmd.action("upgrade", self)
 	_check(plant.raising == 2, "A fully upgraded HQ does not block the next upgrade")
+
+
+func _lost_orders() -> void:
+	var g := Game.new()
+	var s := g.player
+	var cmd := Commands.new(g, Camera.new())
+	var hall := g.structure(s, "barracks", CENTER)
+	var tank := g.spawn(s, "tank", CENTER + Vector2(250, 0))
+	var engineer := g.spawn(s, "engineer", CENTER - Vector2(250, 0))
+	g.refresh(s, true)
+	cmd.click(hall.pos, false)
+	cmd.action("rally", self)
+	_check(cmd.view.rallying, "Choose the Barracks rally point")
+	g.remove(hall)
+	cmd.track(tank.pos)
+	_check(not cmd.busy(), "Losing the producer puts away its rally flag")
+	cmd.cancel()
+	cmd.click(tank.pos, false)
+	cmd.click(engineer.pos, true)
+	cmd.action("capture", self)
+	_check(cmd.view.aim == "capture", "Arm capture for the engineer in a group")
+	g.remove(engineer)
+	cmd.track(tank.pos)
+	_check(not cmd.aiming() and cmd.view.army == [tank.id], "A tank alone cannot finish a capture")
 
 
 func _wall() -> void:

@@ -78,10 +78,14 @@ func _prune() -> void:
 	for i in range(view.army.size() - 1, -1, -1):
 		if not _own(view.army[i]):
 			view.army.remove_at(i)
+	var group: bool = view.sites.size() > 1
 	for i in range(view.sites.size() - 1, -1, -1):
-		if not _own(view.sites[i]) and not game.sees(game.find(view.sites[i]).get("pos", Rules.IDLE)):
+		var b: Dictionary = game.find(view.sites[i])
+		if not b or b.owner != side.id and (group or not game.sees(b.pos)):
 			view.sites.remove_at(i)
-	if view.army.is_empty() and view.aim != "":
+	if view.aim != "" and _eligible(view.aim).is_empty():
+		disarm()
+	if view.rallying and not _preview_orders and not _own(_single()):
 		disarm()
 
 
