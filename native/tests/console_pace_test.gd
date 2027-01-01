@@ -98,6 +98,7 @@ func _run() -> void:
 	await _intruder_left()
 	await _lost_reading()
 	await _signals_on_radar()
+	await _flight_keys()
 	await _lost_strike()
 	await _grounded()
 	await _researched_units()
@@ -1437,3 +1438,24 @@ func _lost_strike() -> void:
 	g.remove(jet)
 	orders.track(field.pos)
 	_check(not orders.aiming(), "Stop offering the strike after losing a jet")
+
+
+func _flight_keys() -> void:
+	var stage := Stage.new("highland-reach")
+	stage.put("player", "hq", -900, 0)
+	stage.put("rival", "hq", 4200, 0)
+	var tank := stage.unit("player", "tank", -300, 0)
+	var jet := stage.craft("player", "jet", 0, 0)
+	stage.open(true)
+	await _open(stage.game)
+	orders._selection(true, [tank.id, jet.id])
+	await _frames(AFTER)
+	var buttons := []
+	for key in ["patrol", "land", "mark"]:
+		var at := _region(key).get_center()
+		_check(hud.hit(at) == key, "Offer " + key + " to a mixed selection")
+		buttons.append(at)
+	stage.game.remove(jet)
+	orders.track(AWAY)
+	for at in buttons:
+		_check(hud.hit(at) == "block", "An order for a lost jet survived: " + hud.hit(at))

@@ -660,9 +660,12 @@ func still(key: String) -> String:
 			return note.kind == "breach" and _ours(note.id) and not game.find(note.id).breaches.is_empty())
 		"incoming": there = hackers().any(func(each):
 			return _reports.has(each.id) and each.op == "investigate" and each.state == "connected")
-		"refit", "hold", "guard", "enter", "mend", "capture", "patrol", "land": there = h.view.army.any(_ours)
+		"refit", "hold", "guard", "enter", "mend", "capture": there = h.view.army.any(_ours)
+		"patrol", "land": there = h.view.army.any(func(unit): return _ours(unit) and Wing.flies(game.find(unit)))
 		"pad": there = _ours(id)
-		"mark": there = h.view.sites.any(_ours) or h.view.army.any(_ours)
+		"mark":
+			there = h.view.sites.any(func(site): return _ours(site) and game.find(site).kind == "airfield") \
+				or h.view.army.any(func(unit): return _ours(unit) and game.find(unit).kind == "jet")
 	return key if there else "block"
 
 
