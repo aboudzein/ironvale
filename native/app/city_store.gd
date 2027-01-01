@@ -1,5 +1,6 @@
 extends RefCounted
 ## Local manual saves. Slot zero keeps the original city.iv location.
+const Buildings = preload("res://game/catalogs/structures.gd")
 const Skirmish = preload("res://game/skirmish/skirmish.gd")
 const Save = preload("res://game/skirmish/save.gd")
 const Legacy = preload("res://game/skirmish/legacy.gd")
@@ -212,7 +213,10 @@ func _resume(extras: Dictionary, catalog: Maps, slot: int, modern: bool, make_co
 	Terrain.use_map(item)
 	var restored: RefCounted
 	if data.version == Save.VERSION:
+		var previous := Buildings.use_packs(extras)
 		restored = Save.restore(data, make_commander)
+		if not restored:
+			Buildings.use_packs(previous)
 	elif modern and data.get("mode") == "skirmish":
 		restored = Legacy.convert(data, extras, make_commander)
 	else:

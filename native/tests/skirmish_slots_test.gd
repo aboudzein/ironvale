@@ -79,6 +79,7 @@ func _initialize() -> void:
 	check(Save.capture(g) == live, "Live match unchanged")
 	_write(store, live, false)
 	check(not store.list_slots()[3].valid and store.resume_match({}, maps, 3) == null, "Version two requires checksum")
+	_pack(store, maps)
 	print("Mixed save slots: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
 
@@ -91,3 +92,20 @@ func _write(store, data: Dictionary, checksum: bool) -> void:
 	if checksum:
 		out.store_buffer(Store._checksum(bytes))
 	out.close()
+
+
+func _pack(store, maps) -> void:
+	Terrain.use_map(maps.find("twin-lakes"))
+	var extras := {"test.launcher": {"sprite": "missile", "damage": 5, "range": 750, "interval": 1.5}}
+	var old := Mission.new(extras, Mission.IDLE, true, true)
+	check(old.build("test.launcher", Vector2(1010.25, 1240.5)) == "" and store.save(old), "0.10 pack site")
+	check(store.resume_match({}, maps) == null, "Missing pack")
+	var g = store.resume_match(extras, maps)
+	check(g != null and g.player.buildings.back().kind == "test.launcher" and
+			g.player.buildings.back().stats.damage == 5, "Convert extension weapon")
+	if not g:
+		return
+	check(store.save(g) and store.resume_match({}, maps) == null, "Never take weapon stats from a file")
+	check(g.player.orders.report().sites["test.launcher"].count == 1, "Rejected load retained enabled pack")
+	var copy = store.resume_match(extras, maps)
+	check(copy != null and Save.capture(copy) == Save.capture(g), "Resume with an enabled pack")

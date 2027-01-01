@@ -1,6 +1,8 @@
 extends RefCounted
 ## Job parameters are exposed as flat, level-specific stats. Unit lists
 ## describe a whole production menu, even when there are exactly three.
+const Catalog = preload("res://game/catalog.gd")
+const Weapons = preload("res://contracts/weapon_schema.gd")
 const Registry = preload("registry.gd")
 const Rules = preload("res://game/rules.gd")
 const Units = preload("units.gd")
@@ -9,6 +11,43 @@ const HEALTH := {"city": 1600, "military": 4000, "defense": 2000}
 const JOBS := ["power", "income", "crew", "truck", "produce", "builders", "mend",
 	"garrison", "weapon", "shield", "radar", "recover", "wall", "gate"]
 static var _scripts := {}
+static var _packs := {}
+
+
+class PackWeapon:
+	var SPEC: Dictionary
+
+
+## The app supplies the enabled, validated API 1 manifests. Only the sprite's
+## built-in job is inherited. Never install a blueprint from a saved game.
+static func use_packs(extras: Dictionary) -> Dictionary:
+	_load()
+	var previous := _packs
+	for id in previous:
+		if _scripts.get(id) is PackWeapon:
+			_scripts.erase(id)
+	_packs = extras
+	if extras.is_empty():
+		return previous
+	var catalog := Catalog.create(extras, true)
+	for id in extras:
+		if _scripts.has(id) or not catalog.has(id) or catalog[id].sprite not in Weapons.SPRITES:
+			continue
+		var source: Dictionary = catalog[id]
+		var rule := PackWeapon.new()
+		var entry := spec(source.sprite).duplicate(true)
+		entry.merge({"name": source.name, "price": source.cost, "power": source.power,
+			"text": source.description, "sprite": source.sprite, "order": 100 + _scripts.size()}, true)
+		var gun: Dictionary = entry.jobs.weapon
+		gun.interval = source.interval
+		for i in 3:
+			var level := Catalog.stats(source, i + 1)
+			gun.damage[i] = level.damage
+			gun.range[i] = level.range
+			entry.adds[i] = "%d damage at %d range" % [level.damage, level.range]
+		rule.SPEC = entry
+		_scripts[id] = rule
+	return previous
 
 
 static func valid(s: Dictionary) -> bool:

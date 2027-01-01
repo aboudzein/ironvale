@@ -18,6 +18,14 @@ static func convert(data: Dictionary, extras: Dictionary, make_commander := Call
 	var old := City.restore(data, extras)
 	if not old or not old.factions:
 		return null
+	var previous := Buildings.use_packs(extras)
+	var match_game := _convert(old, make_commander)
+	if not match_game:
+		Buildings.use_packs(previous)
+	return match_game
+
+
+static func _convert(old: City.Mission, make_commander: Callable) -> Game:
 	var g := Game.new({"outpost": old.factions.outpost_start}, Rules.IDLE, true)
 	g.phase = old.phase
 	g.claimed.assign(old.claimed)
