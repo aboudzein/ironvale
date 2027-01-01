@@ -30,7 +30,7 @@ All fields in the table are required. Use empty arrays for optional scenery. A m
 
 | Field | Format and limits |
 | --- | --- |
-| `api` | The number `1`. |
+| `api` | `1`, or `2` for a map with a [sea](#maps-with-a-sea). |
 | `id` | 1–40 characters. Start with a lowercase ASCII letter, then use lowercase letters, digits, hyphens or underscores. |
 | `name` | Display name of 1–40 characters without leading or trailing whitespace, control characters or square brackets. |
 | `world` | Whole numbers `[width, height]`. Width 1920–16384, height 1280–12288. Width must be 0.75–3 times the height. |
@@ -46,6 +46,19 @@ All fields in the table are required. Use empty arrays for optional scenery. A m
 | `roads` | Up to 32 decorative dirt tracks, each an array of 2–40 points. Tracks guide the eye while vehicles navigate freely. The city adds its own paved roads. |
 
 Keep the sum of squared grove radii below 2,300,000. The sum of X radius times Y radius for edges must be at most 17,000,000. Road rendering also has a work limit. If the loader flags a long diagonal, add intermediate points. Keep buildings, approaches and supply locations on clear ground.
+
+## Maps with a sea
+
+[Kestrel Sound](native/maps/kestrel-sound.json) is a format 2 map, written by [a script](scripts/kestrel-sound.gd) that places every point of its coast by hand and lines the rock with cliffs. Set `api` to `2` and add two fields:
+
+| Field | Format and limits |
+| --- | --- |
+| `sea` | 1 to 4 outlines of open water, each 3 to 400 points. Outlines don't cross, and one inside another is an island. Points may lie up to 400 units outside the world, so that a sea runs off the map |
+| `deposits` | 0 to 32 offshore deposits, at least 160 units from the shore and 400 from each other |
+
+You don't mark beaches. The game looks at the 100 units behind each stretch of coast. Where a soldier can stand, it draws sand and a Landing Craft can unload. Where `edges` or `rocks` block the ground, it draws a cliff. So line a coast with overlapping ellipses to close it, with their centers about 95 units inland. Rocks in the water become reefs.
+
+The two starts farthest from each other need a route by land, and at least two starts have to lie within 900 units of the same sea. These maps are for Skirmish only.
 
 ## Map identity
 
