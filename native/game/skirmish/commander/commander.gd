@@ -33,26 +33,33 @@ func restore(data: Dictionary) -> bool:
 			or not plan.get("pending") is Array or plan.pending.size() + plan.sites.size() > data.limit:
 		return false
 	if not plan.get("index") is int or plan.index < 0 or plan.index >= Base.POINTS \
-			or not plan.get("best") is float or not plan.get("ore") is Array:
+			or not plan.get("best") is float or not is_finite(plan.best) or not plan.get("ore") is Array:
 		return false
 	for key in ["apron", "front", "point"]:
 		if not plan.get(key) is Vector2 or not plan[key].is_finite():
 			return false
 	for b in plan.sites:
 		if not b is Dictionary or not b.get("pos") is Vector2 or not Terrain.inside(b.pos) \
-				or not b.get("kind") is String or Buildings.spec(b.kind).get("radius") != b.get("radius"):
+				or not b.get("kind") is String or not Buildings.spec(b.kind) \
+				or Buildings.spec(b.kind).radius != b.get("radius"):
 			return false
 	for kind in plan.pending:
 		if not kind is String or not Buildings.spec(kind):
 			return false
-	if not plan.get("lane", []) is Array:
+	if plan.sites[0].kind != "hq" or not plan.get("lane", []) is Array or not data.approach.is_finite():
 		return false
-	for p in data.objectives + plan.ore + plan.get("lane", []) + data.last_positions.values():
+	for p in data.started + data.objectives + plan.ore + plan.get("lane", []) + data.last_positions.values():
 		if not p is Vector2 or not Terrain.inside(p):
 			return false
 	for order in data.messengers:
 		if not order is Dictionary or not order.get("ids") is Array or order.ids.size() > 3 \
-				or not order.get("target") is int or not order.get("pos") is Vector2:
+				or not order.get("target") is int or not order.get("pos") is Vector2 or not order.pos.is_finite():
+			return false
+		for id in order.ids:
+			if not id is int or id <= 0:
+				return false
+	for id in data.wave + data.raid:
+		if not id is int or id <= 0:
 			return false
 	if data.truck and (not data.truck.get("at") is int or not data.truck.get("id") is int \
 			or not data.truck.get("pos") is Vector2):
