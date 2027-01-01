@@ -65,6 +65,8 @@ static func refresh(game, side) -> void:
 				side.radars.append(b)
 			if b.jobs.has("shield"):
 				side.shields.append(b)
+	if game.strategic.sweeps:
+		game.enemy(side.id).intel.satellite(game.enemy(side.id))
 	Crew.count(side)
 	if low != (not side.dark.is_empty()):
 		game.event(side, "power", {"low": not low})
@@ -86,6 +88,11 @@ static func reason(b: Dictionary, side) -> String:
 		return "Switched off"
 	if not b.powered:
 		return "Low power"
+	if b.has("clock") and b.clock:
+		if side.game.phase != "combat":
+			return "Waiting for the ceasefire to end"
+		if not b.paid and (side.credits < b.stats.price or side.alloy < b.stats.alloy):
+			return "Needs %d credits and %d alloy" % [b.stats.price, b.stats.alloy]
 	# The narrow truck row has a shorter caption than the site details.
 	if b.jobs.has("trade") and b.wait:
 		for id in b.freight:

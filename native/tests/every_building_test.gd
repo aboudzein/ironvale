@@ -18,13 +18,14 @@ func _initialize() -> void:
 					and spec.needs == [expected[3]], "Rules for " + kind)
 	var g := Game.new({"commander": false})
 	for s in g.sides:
+		check(not s.countdowns() and not s.missiles() and not s.scans() and not s.domes() and not s.craters(), "Quiet start")
+	for s in g.sides:
 		_third(g, s)
 	print("Every building: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
 
 
 func _third(g: Game, s) -> void:
-	check(not s.countdowns() and not s.missiles() and not s.scans() and not s.domes() and not s.craters(), "Quiet start")
 	var home: Vector2 = g.find(s.hq).pos
 	for kind in THIRD:
 		check(s.missing(kind) == [THIRD[kind][3]], "Prerequisite for " + kind)

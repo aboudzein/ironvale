@@ -283,6 +283,8 @@ func _spotting(owner: String) -> void:
 	s.switch(radar.id)
 	check(not s.sees(target.pos) and s.in_reach(ship.id) == target.id, "Radar spots for the gun and its range display")
 	g.update(Game.TICK)
+	check(target.hp == target.max_hp and g.shots.any(func(m): return m.id == ship.id), "Missile airborne")
+	g.update(1.2)
 	check(target.hp == target.max_hp - 84, "Fire on the radar contact")
 
 

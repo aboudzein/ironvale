@@ -1,0 +1,163 @@
+extends "res://tests/skirmish_signals_test.gd"
+
+
+func _initialize() -> void:
+	Terrain.use_map(Terrain.decode(preload("res://maps/highland-reach.json").data))
+	for owner in ["player", "rival"]:
+		_clock(owner)
+		_sight(owner)
+		_meltdown(owner)
+		_rounds(owner)
+		_shield(owner)
+	print("Strategic: %d passed, %d failed" % [passed, failed])
+	quit(1 if failed else 0)
+
+
+func _clock(owner: String) -> void:
+	var g := Game.new({"commander": false})
+	var s := g.side(owner)
+	var foe := g.enemy(owner)
+	var hq := g.find(foe.hq)
+	var plant := g.structure(s, "reactor", AT + Vector2(400, 0))
+	var b := g.structure(s, "silo", AT)
+	g.refresh(s, true)
+	g.update(1)
+	check(b.clock == 18000 and b.why.contains("ceasefire") and not s.countdowns()[0].runs, "No peacetime missiles")
+	check(not foe.countdowns()[0].has("pos") and s.countdowns()[0].pos == AT, "Only show scouted locations")
+	check(s.fire_silo(b.id, hq.pos) != "" and foe.fireable(b.id, AT) != "", "Reject early and hostile launches")
+	s.declare_war()
+	g.update(Game.TICK)
+	check(b.clock == 17999 and foe.countdowns()[0].runs and g.events.any(func(e): return e.type == "alert" and e.kind == "silo" and e.left == 300 and not e.has("pos")), "Public start alert")
+	s.switch(b.id)
+	g.update(1)
+	check(b.clock == 17999 and not s.countdowns()[0].runs, "Switched off")
+	s.switch(b.id)
+	b.spell.lock = true
+	g.update(Game.TICK)
+	check(b.clock == 17999, "Lock pauses construction")
+	b.spell.clear()
+	b.clock = 9000
+	b.raising = 2
+	g.finish_site(b)
+	check(b.clock == 7200 and b.stats.build == 240, "Upgrade keeps fraction built")
+	for n in [120, 60, 30, 10, 0]:
+		b.clock = n * 60 + 1
+		g.events.clear()
+		g.update(Game.TICK)
+		check(g.events.filter(func(e): return e.type == "silo" and e.left == n).size() == 2, "Both hear %d" % n)
+	s.credits = 1499
+	s.alloy = 12
+	check(not s.fire_silo(b.id, hq.pos) and not b.paid and b.why.contains("1500"), "First missile included")
+	check(s.missiles()[0].from == AT and not foe.missiles()[0].has("from") and foe.missiles()[0].to == hq.pos, "Public landing, private launch")
+	s.credits = 1500
+	s.alloy = 11
+	g.update(Game.TICK)
+	check(not b.paid and b.clock == 14400, "Wait for alloy too")
+	s.alloy = 12
+	g.update(Game.TICK)
+	check(s.alloy == 0 and s.credits == 0 and b.paid and b.clock == 14399, "Charge once at start")
+	g.update(Game.TICK)
+	check(b.clock == 14398, "Paid construction continues")
+	Weapon.hit(g, b, b.hp, hq.id)
+	Weapon.resolve(g)
+	g.update(716 * Game.TICK)
+	check(hq.hp == hq.max_hp and s.missiles()[0].left == 1, "Flight outlives Silo")
+	g.update(Game.TICK)
+	check(hq.hp == hq.max_hp - 3000 and hq.hp > 0 and not s.missiles() and s.craters() == foe.craters() and plant.hp == plant.max_hp, "Impact after twelve seconds")
+
+
+func _sight(owner: String) -> void:
+	var g := Game.new({"commander": false})
+	var s := g.side(owner)
+	var foe := g.enemy(owner)
+	var target := g.find(foe.hq)
+	g.structure(s, "reactor", AT + Vector2(400, 0))
+	var station := g.structure(s, "satellite", AT)
+	g.refresh(s, true)
+	check(not s.sees(target.pos) and not s.scan(station.id, target.pos), "Scan a distant base")
+	check(s.sees(target.pos) and s.scouted.has(target.id) and s.scans()[0].radius == 450 and not foe.scans(), "Live and private")
+	check(s.scannable(station.id, AT) != "", "Recharge")
+	s.switch(station.id)
+	g.update(20)
+	check(station.ready_in == 5400 and not s.scans() and not s.sees(target.pos) and s.scouted.has(target.id), "Sight expires, memory remains")
+	s.switch(station.id)
+	station.raising = 3
+	g.finish_site(station)
+	station.ready_in = 0
+	g.structure(foe, "reactor", target.pos + Vector2(800, 0))
+	var veil := g.structure(foe, "veil", target.pos + Vector2(200, 0))
+	g.refresh(foe, true)
+	check(not s.scan(station.id, AT) and s.scans()[0].radius == 0 and s.sees(Vector2.ZERO) and not s.sees(target.pos), "World scan respects Veil")
+	foe.switch(veil.id)
+	check(s.sees(target.pos), "Veil drops during scan")
+	foe.switch(veil.id)
+	check(not s.sees(target.pos), "Restored Veil")
+	g.update(10)
+	check(not s.sees(Vector2.ZERO) and station.ready_in == 3000, "Ten seconds of world sight")
+
+
+func _meltdown(owner: String) -> void:
+	var g := Game.new({"commander": false})
+	var s := g.side(owner)
+	var foe := g.enemy(owner)
+	var a := g.structure(s, "reactor", AT)
+	var b := g.structure(s, "reactor", AT + Vector2(220, 0))
+	var silo := g.structure(s, "silo", AT + Vector2(520, 0))
+	b.hp = 900
+	silo.hp = 750
+	var ship := g.spawn(foe, "tank", AT - Vector2(200, 0))
+	g.refresh(s, true)
+	g.refresh(foe, true)
+	Weapon.hit(g, a, a.hp, foe.hq)
+	Weapon.resolve(g)
+	check(not g.find(b.id) and not g.find(silo.id) and not g.find(ship.id), "Chain and edge damage hit both sides")
+	check(s.craters().size() == 2 and s.craters()[1].id == b.id, "Only reactors leave scars")
+
+
+func _rounds(owner: String) -> void:
+	var g := Game.new({"commander": false})
+	var s := g.side(owner)
+	var foe := g.enemy(owner)
+	var a := g.structure(s, "interceptor", AT)
+	var b := g.structure(s, "interceptor", AT + Vector2(200, 0))
+	var silo := g.structure(foe, "silo", AT + Vector2(1600, 0))
+	for team in g.sides:
+		g.structure(team, "reactor", g.find(team.hq).pos + Vector2(900, 0))
+		g.refresh(team, true)
+	s.declare_war()
+	silo.clock = 0
+	check(not foe.fire_silo(silo.id, AT), "Launch")
+	a.rounds = 1
+	b.rounds = 1
+	a.cooldown = 20.0
+	b.cooldown = 20.0
+	g.update(11)
+	check(a.ration and b.ration and a.rounds == 1 and b.rounds == 1 and s.missiles().size() == 1, "Two rounds do nothing")
+	b.rounds = 2
+	g.update(Game.TICK)
+	check(not s.missiles() and not a.rounds and not b.rounds, "Share three rounds")
+	s.switch(a.id)
+	g.update(9)
+	check(not a.rounds and b.rounds == 1, "Only powered batteries reload")
+	check(not s.ration(b.id, false) and not b.ration and foe.ration(b.id, true) != "", "Manual override")
+
+
+func _shield(owner: String) -> void:
+	var g := Game.new({"commander": false})
+	var s := g.side(owner)
+	var foe := g.enemy(owner)
+	var hq := g.find(s.hq)
+	var dome := g.structure(s, "bastion", hq.pos + Vector2(300, 0))
+	var silo := g.structure(foe, "silo", AT)
+	for team in g.sides:
+		g.structure(team, "reactor", g.find(team.hq).pos + Vector2(900, 0))
+		g.refresh(team, true)
+	s.declare_war()
+	silo.clock = 0
+	foe.fire_silo(silo.id, hq.pos)
+	g.update(719 * Game.TICK)
+	check(s.protectable(dome.id, AT) != "" and not s.protect(dome.id, hq.pos), "Project within range and sight")
+	g.update(Game.TICK)
+	check(hq.hp == hq.max_hp and s.craters()[0].domes.size() == 1 and g.events.any(func(e): return e.type == "held" and e.id == hq.id), "Shield in tick of impact")
+	g.update(719 * Game.TICK)
+	check(not s.domes() and dome.ready_in == 14400, "Four minutes after shield ends")

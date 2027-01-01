@@ -53,6 +53,7 @@ var periods := {}
 var syncing := false
 var ruins := []
 var shots := []
+var strategic := preload("jobs/strategic.gd").new()
 var shooters := []
 var dead := []
 var war_ticks := 0
@@ -220,10 +221,12 @@ func structure(s: Faction, kind: String, pos: Vector2, angle := 0.0, ready := tr
 	if b.jobs.has("silo"):
 		b.clock = stats.build * 60
 		b.paid = true
+		b.started = false
 	if b.jobs.has("scan") or b.jobs.has("bastion"):
 		b.ready_in = 0
 	if b.jobs.has("intercept"):
 		b.ration = false
+		b.manual = false
 	if stats.has("barrels"):
 		b.second = 0
 	if b.jobs.has("dock"):
@@ -285,7 +288,9 @@ func finish_site(b: Dictionary) -> void:
 	if b.jobs.has("pads"):
 		while b.pads.size() < stats.pads:
 			b.pads.append(0)
-	if stats.has("rounds") and (b.level == 1 or b.rounds > 0):
+	if b.has("clock") and b.level > 1:
+		b.clock = ceili(b.clock * float(stats.build) / b.stats.build)
+	if stats.has("rounds") and (b.level == 1 or b.rounds > 0 or b.has("ration")):
 		b.rounds += stats.rounds - (b.stats.rounds if b.level > 1 else 0)
 	b.stats = stats
 	if side(b.owner).researched:
@@ -455,6 +460,8 @@ func _step() -> void:
 	if hackers:
 		Hack.step(self)
 	for b in structures:
+		if b.has("clock") or b.has("ration") or b.has("ready_in"):
+			strategic.building(side(b.owner), b)
 		if not b.queue.is_empty():
 			Produce.step(self, b)
 		if b.project:
@@ -501,6 +508,7 @@ func _step() -> void:
 		for b in s.forts:
 			if b.jobs.has("gate"):
 				Gate.step(s, b)
+	strategic.advance(self)
 	if phase == "combat":
 		war_ticks += 1
 		for s in sides:
@@ -509,6 +517,7 @@ func _step() -> void:
 		Weapon.step(self)
 	elif dead:
 		Weapon.resolve(self)
+	strategic.expire(self)
 	_observe()
 
 

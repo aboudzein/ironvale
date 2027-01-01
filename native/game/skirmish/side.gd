@@ -424,23 +424,23 @@ func hostile_guns() -> Array:
 
 
 func countdowns() -> Array:
-	return []
+	return game.strategic.countdowns(self)
 
 
 func missiles() -> Array:
-	return []
+	return game.strategic.missiles(self)
 
 
 func scans() -> Array:
-	return []
+	return game.strategic.scans(self)
 
 
 func domes() -> Array:
-	return []
+	return game.strategic.domes(self)
 
 
 func craters() -> Array:
-	return []
+	return game.strategic.craters(self)
 
 
 func caught(pos: Vector2, reach: float) -> Array:
@@ -451,29 +451,43 @@ func caught(pos: Vector2, reach: float) -> Array:
 	return ids
 
 
-func scannable(_station: int, _pos: Vector2) -> String:
-	return "Not ready yet"
+func scannable(station: int, pos: Vector2) -> String:
+	return game.strategic.check(self, station, "scan", pos)
 
 
 func scan(station: int, pos: Vector2) -> String:
-	return scannable(station, pos)
+	var reason := scannable(station, pos)
+	if not reason:
+		game.strategic.scan(self, game.find(station), pos)
+	return reason
 
 
-func fireable(_silo: int, _pos: Vector2) -> String:
-	return "Not ready yet"
+func fireable(silo: int, pos: Vector2) -> String:
+	return game.strategic.check(self, silo, "silo", pos)
 
 
 func fire_silo(silo: int, pos: Vector2) -> String:
-	return fireable(silo, pos)
+	var reason := fireable(silo, pos)
+	if not reason:
+		game.strategic.fire(self, game.find(silo), pos)
+	return reason
 
 
-func protectable(_projector: int, _pos: Vector2, _ids := []) -> String:
-	return "Not ready yet"
+func protectable(projector: int, pos: Vector2, ids := []) -> String:
+	return game.strategic.check(self, projector, "bastion", pos, ids)
 
 
 func protect(projector: int, pos: Vector2, ids := []) -> String:
-	return protectable(projector, pos, ids)
+	var reason := protectable(projector, pos, ids)
+	if not reason:
+		game.strategic.protect(self, game.find(projector), pos, ids)
+	return reason
 
 
-func ration(_battery: int, _on: bool) -> String:
-	return "Not ready yet"
+func ration(battery: int, on: bool) -> String:
+	var b := _building(battery)
+	if not b or not b.has("ration") or not b.ready:
+		return "Choose a finished Interceptor Battery"
+	b.ration = on
+	b.manual = true
+	return ""

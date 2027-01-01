@@ -6,6 +6,7 @@ var _stations := {}
 var _seen_revision := -1
 var _seen_layout := -1
 var _visible_sites := []
+var _satellite := []
 
 
 func reset(side, samples := PackedVector2Array()) -> void:
@@ -79,6 +80,7 @@ func advance() -> void:
 
 func observe(side, enemy, layout: int) -> void:
 	if revision != _seen_revision or layout != _seen_layout:
+		side.game.strategic.discover(side)
 		_seen_revision = revision
 		_seen_layout = layout
 		_visible_sites.clear()
@@ -114,6 +116,9 @@ static func _unchanged(a: Dictionary, b: Dictionary) -> bool:
 			and a.replacements == b.replacements and a.freight == b.freight and a.finished == b.finished \
 			and (not b.has("pads") or (a.pads == b.pads and a.booked == b.booked)) \
 			and (not b.has("rounds") or a.rounds == b.rounds) \
+			and (not b.has("clock") or (a.clock == b.clock and a.paid == b.paid and a.started == b.started)) \
+			and (not b.has("ready_in") or a.ready_in == b.ready_in) \
+			and (not b.has("ration") or (a.ration == b.ration and a.manual == b.manual)) \
 			and a.queue == b.queue and a.progress == b.progress and a.garrison == b.garrison and a.links == b.links
 
 
@@ -150,3 +155,44 @@ static func remember(side, b: Dictionary, remote := false) -> void:
 		copy.hp = copy.max_hp
 		copy.cooldown = 0.0
 	side.scouted[b.id] = copy
+
+
+# A sweep is another observer, with the enemy's veil spans punched out.
+# Separate spans let a ground observer still see through those holes.
+func satellite(side) -> void:
+	var next := []
+	var enemy = side.game.enemy(side.id)
+	for scan in side.scans():
+		var mid: Vector2 = scan.pos / CELL - Vector2(0.5, 0.5)
+		var radius: float = float(scan.radius) / CELL
+		for y in height:
+			if radius and absf(mid.y - y) > radius * Terrain.ASPECT:
+				continue
+			var row := _span(mid, radius, y) if radius else Vector2i(y * width, (y + 1) * width)
+			var spans := [row]
+			for tower in enemy.veils:
+				var center: Vector2 = tower.pos / CELL - Vector2(0.5, 0.5)
+				var cover: float = float(tower.stats.cover) / CELL
+				if absf(center.y - y) > cover * Terrain.ASPECT:
+					continue
+				var gap := _span(center, cover, y)
+				for span in spans.duplicate():
+					if span.y <= gap.x or span.x >= gap.y:
+						continue
+					spans.erase(span)
+					if span.x < gap.x:
+						spans.append(Vector2i(span.x, gap.x))
+					if span.y > gap.y:
+						spans.append(Vector2i(gap.y, span.y))
+			next.append_array(spans)
+	if next == _satellite:
+		return
+	full_refresh = true
+	changed_cells.clear()
+	for span in _satellite:
+		_remove(span.x, span.y)
+	for span in next:
+		_add(span.x, span.y)
+	_satellite = next
+	_finish_changes()
+	revision += 1

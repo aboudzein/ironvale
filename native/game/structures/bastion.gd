@@ -6,5 +6,5 @@ const SPEC := {
 	"text": "Makes everything in a circle untouchable for a moment.",
 	"adds": ["12 seconds", "15 seconds", "18 seconds"],
 	"facts": [["SECONDS", "lasts"], ["RADIUS", "reach"]],
-	"jobs": {"bastion": {"reach": 350, "lasts": [12, 15, 18], "wait": 240}},
+	"jobs": {"bastion": {"reach": 350, "away": 2400, "lasts": [12, 15, 18], "wait": 240}},
 }

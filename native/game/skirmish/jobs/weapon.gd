@@ -13,6 +13,8 @@ static func hit(g, target: Dictionary, damage: int, source: int, fired_by := "")
 	if target.hp <= 0 or damage <= 0:
 		return
 	g.alert("attack", target)
+	if g.strategic.shields and g.strategic.holds(g, target):
+		return
 	if target.has("ready") and Shield.absorb(g, target):
 		return
 	var dealt := mini(damage, target.hp)
@@ -139,9 +141,9 @@ static func _fire(g, u: Dictionary, t: Dictionary, stats: Dictionary, mobile: bo
 	if stats.weapon == "flak":
 		Air.fire(g, u, t, stats, committed)
 		return
-	if stats.has("flight"):
+	if stats.has("flight") or u.kind == "frigate":
 		for i in stats.get("salvo", 1):
-			var flight: float = stats.flight + i * Combat.SALVO_DELAY
+			var flight: float = stats.get("flight", 1.2) + i * Combat.SALVO_DELAY
 			var shot := _shot(g, u, look, u.pos, t, flight).duplicate()
 			shot.merge({"damage": stats.damage, "weapon": stats.weapon, "splash": stats.splash})
 			g.shots.append(shot)
@@ -243,6 +245,7 @@ static func step(g) -> void:
 static func resolve(g) -> void:
 	if g.dead.is_empty():
 		return
+	g.strategic.meltdowns(g)
 	g.dead.sort_custom(func(a, b): return a.id < b.id)
 	var changed := {}
 	for record in g.dead:

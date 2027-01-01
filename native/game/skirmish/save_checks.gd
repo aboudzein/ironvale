@@ -225,6 +225,12 @@ static func transients(g, data: Dictionary) -> bool:
 			if shot.structure_kind != "jet" or shot.weapon != "bomb" or shot.get("damage") != 100 or shot.get("splash") != 55.0:
 				return false
 			continue
+		if shot.structure_kind == "frigate":
+			var spec := Units.spec("frigate")
+			if shot.weapon != spec.weapon or shot.get("kind") != spec.look or shot.flight > 1.2 \
+					or shot.get("splash") != spec.splash or not [1, 2, 3].any(func(level): return Units.stats("frigate", level).damage == shot.get("damage")):
+				return false
+			continue
 		var valid := false
 		for level in [1, 2, 3]:
 			var stats := Buildings.stats(shot.structure_kind, level)
