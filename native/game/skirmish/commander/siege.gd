@@ -3,7 +3,6 @@ extends RefCounted
 ## All choices use our own scouts and the current army, including refits.
 const Base = preload("base.gd")
 const Terrain = preload("res://game/terrain.gd")
-const Combat = preload("res://game/combat.gd")
 # Escalation only changes orders to units we have paid for.
 const MOBILIZE := 30 * 60
 const REINFORCE := 34 * 60
@@ -157,33 +156,6 @@ static func strength(s, state: Dictionary, ready: int) -> int:
 			and not s.units.any(func(u): return u.kind == "siege" and u.refitting):
 		wanted = mini(wanted, maxi(4, ready))
 	return wanted
-
-
-static func strike(s, visible: Array, state: Dictionary) -> bool:
-	# Look at at most eight likely centres. Splash should disable a
-	# battery before it shoots through the whole approaching column.
-	var best := 0
-	var point := Vector2.ZERO
-	var checked := 0
-	for unit in visible:
-		if unit.kind != "siege":
-			continue
-		var score := 0
-		for other in visible:
-			if Terrain.distance(unit.pos, other.pos) <= Combat.STRIKE_RADIUS:
-				score += 3 if other.kind == "siege" else 1
-		if score > best:
-			best = score
-			point = unit.pos
-		checked += 1
-		if checked >= 8:
-			break
-	if best >= 4 or (best and (state.wave or state.danger)):
-		return s.strike(point) == ""
-	var hq: Dictionary = s.scouted[state.goal]
-	if state.wave and hq.hp < hq.max_hp and s.sees(hq.pos):
-		return s.strike(hq.pos) == ""
-	return not state.danger or state.danger.kind in ["scout", "vanguard"]
 
 
 static func assemble(g, s, state: Dictionary, send: Callable) -> void:

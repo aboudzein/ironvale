@@ -117,7 +117,7 @@ func next_attack() -> Dictionary:
 	# Old saves may contain a speculative size without a departure time.
 	if not state.target or not state.has("aim") or (not state.wave and not state.has("countdown")):
 		return {}
-	return {"size": state.wave.size() if state.wave else state.expected,
+	return {"by": "ground", "size": state.wave.size() if state.wave else state.expected,
 		"target": state.target, "pos": state.aim, "in": state.get("countdown", 0)}
 
 
@@ -232,7 +232,6 @@ func _observe(g, s) -> void:
 	var nearest := 850.0 if state.plan.has("threat") else 650.0
 	var danger := {}
 	var artillery := {}
-	var visible := []
 	for b in s.scouted.values():
 		if s.sees(b.pos):
 			if not state.goal and not state.seen.has(b.id) and not b.fort:
@@ -247,17 +246,18 @@ func _observe(g, s) -> void:
 		if c.kind in ["truck", "freight"]:
 			state.truck = {"id": c.id, "pos": c.pos, "at": g.tick}
 			continue
-		if c.id:
-			visible.append(c)
-		if c.kind == "siege" and state.wave:
-			artillery = c
+		if c.kind in ["drone", "jet", "gunship"]:
+			continue
 		var d := Terrain.distance(c.pos, hq.pos)
 		for t in s.trucks:
 			d = minf(d, Terrain.distance(t.pos, c.pos) + 250)
+		if c.kind == "siege" and d <= 750 and s.sees(c.pos):
+			artillery = c
 		if d < nearest:
 			nearest = d
 			danger = c
-	state.danger = danger
+	# Do not let a passing scout distract the guard from siege fire.
+	state.danger = artillery if artillery else danger
 	if g.tick % 3600 == 11:
 		if g.phase == "combat" and state.style == "shadow" and state.truck and not state.wave \
 				and g.tick - state.truck.at < 3600 and _cover(s, state.truck.pos) == 0:
@@ -272,18 +272,6 @@ func _observe(g, s) -> void:
 			state.counter = state.cause if state.cause else "armor"
 			state.need = _strength(g) + (2 if state.limit == 22 else 0)
 			state.failed = false
-	if g.phase != "combat" or s.strike_ticks:
-		return
-	if Siege.active(s, state) and Siege.strike(s, visible, state):
-		return
-	if danger and s.sees(danger.pos):
-		s.strike(danger.pos)
-	elif artillery:
-		s.strike(artillery.pos)
-	elif state.wave and s.scouted.has(state.target):
-		var target: Dictionary = s.scouted[state.target]
-		if s.sees(target.pos):
-			s.strike(target.pos)
 
 
 func _support(s) -> void:
@@ -400,7 +388,7 @@ func _field(g, s) -> void:
 	var scouts := []
 	var defenders := []
 	for u in s.units:
-		if u.kind == "operator" or u.inside or u.retreating or u.refitting or u.order.type == "enter":
+		if u.layer == "air" or u.kind == "operator" or u.inside or u.retreating or u.refitting or u.order.type == "enter":
 			continue
 		available.append(u.id)
 		if u.kind == "siege":
@@ -447,7 +435,10 @@ func _field(g, s) -> void:
 			if reserve or forward:
 				guard = guard.filter(func(id): return id not in siege)
 			var delta: Vector2 = (state.danger.pos - hq.pos) * Terrain.GROUND
-			_send(guard, 0, hq.pos + delta.limit_length(360) / Terrain.GROUND)
+			if state.danger.get("kind") == "siege" and state.danger.get("id"):
+				_send(guard, state.danger.id, state.danger.pos)
+			else:
+				_send(guard, 0, hq.pos + delta.limit_length(360) / Terrain.GROUND)
 			state.defend = g.tick + 360
 		if not state.wave and not reserve and not forward:
 			state.reason = "Intercept a threat to the base or ore convoy"

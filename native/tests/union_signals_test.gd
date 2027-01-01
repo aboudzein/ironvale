@@ -72,7 +72,7 @@ func _announcements() -> void:
 		while ai.state.messengers:
 			ai._dispatch(s)
 		var sent := s.units.filter(func(u): return u.order.type == "attack" and u.order.target == b.id)
-		_check(sent.size() == 4 + i % 4 and reading == {"size": sent.size(), "target": b.id,
+		_check(sent.size() == 4 + i % 4 and reading == {"by": "ground", "size": sent.size(), "target": b.id,
 			"pos": b.pos, "in": 20}, "Announced force matches dispatched orders %d" % i)
 		reading["in"] = 0
 		_check(g.player.reading(spy).attack == reading, "Attack underway")
@@ -81,7 +81,7 @@ func _announcements() -> void:
 			var other: Dictionary = g.player.buildings[3]
 			Fog.remember(s, other)
 			ai._field(g, s)
-			_check(g.player.reading(spy).attack == {"size": sent.size(), "target": other.id, "pos": other.pos, "in": 0}
+			_check(g.player.reading(spy).attack == {"by": "ground", "size": sent.size(), "target": other.id, "pos": other.pos, "in": 0}
 					and ai.state.messengers.all(func(order): return order.target == other.id), "Publish the changed orders immediately")
 			s.scouted.clear()
 			ai._field(g, s)

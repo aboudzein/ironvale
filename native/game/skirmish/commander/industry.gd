@@ -18,7 +18,7 @@ static func _place(s, state: Dictionary, site: Dictionary) -> bool:
 		return true
 	# A returning squad may be standing on its own building's ruins.
 	for u in s.units:
-		if not u.moving and not u.inside and Terrain.distance(u.pos, site.pos) < site.radius + u.radius:
+		if u.layer == "ground" and not u.moving and not u.inside and Terrain.distance(u.pos, site.pos) < site.radius + u.radius:
 			s.move([u.id], state.plan.apron)
 			break
 	return false
@@ -192,7 +192,7 @@ static func step(s, state: Dictionary) -> void:
 			by_kind[b.kind] = []
 		by_kind[b.kind].append(b)
 		occupied[b.pos] = true
-		if b.jobs.has("produce"):
+		if b.jobs.has("produce") and not b.jobs.has("pads"):
 			var post: Vector2 = state.plan.apron
 			if b.kind == "factory":
 				post = Siege.rally(s, state)
