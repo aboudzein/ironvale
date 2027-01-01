@@ -1,5 +1,6 @@
 extends SceneTree
 const Game = preload("res://game/skirmish/skirmish.gd")
+const Save = preload("res://game/skirmish/save.gd")
 const Commander = preload("res://game/skirmish/commander/commander.gd")
 const Weapon = preload("res://game/skirmish/jobs/weapon.gd")
 const Terrain = preload("res://game/terrain.gd")
@@ -22,6 +23,7 @@ func _initialize() -> void:
 	_replay()
 	_recall()
 	_column()
+	_checkpoint()
 	print("Union command: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
 
@@ -119,3 +121,21 @@ func _column() -> void:
 		"Commit against an observed HQ")
 	_check(first.order.type == "attack" and first.order.target == second.order.target,
 		"Commit both siege vehicles to the same target")
+
+
+func _checkpoint() -> void:
+	var g := Game.new({"rival_size": "large", "style": "shadow", "seed": 13})
+	g.update(0.75)
+	var data: Dictionary = bytes_to_var(var_to_bytes(Save.capture(g)))
+	var copy := Save.restore(data, func(_game, _side): return Commander.new())
+	_check(copy != null, "Resume a live Union")
+	if not copy:
+		return
+	g.events.clear()
+	g.update(10)
+	copy.update(10)
+	_check(g.events == copy.events and Save.capture(g) == Save.capture(copy),
+		"Restored plans, scouting and production agree after 600 ticks")
+	data.rival.commander.plan.pending.append("uninstalled")
+	_check(Save.restore(data, func(_game, _side): return Commander.new()) == null,
+		"Reject corrupt commander plans")
