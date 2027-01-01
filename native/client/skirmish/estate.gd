@@ -23,11 +23,12 @@ const Intake = preload("res://client/models/intake.gd")
 const Library = preload("res://client/models/library.gd")
 const Structures = preload("res://game/catalogs/structures.gd")
 const Terrain = preload("res://game/terrain.gd")
+const Tidings = preload("tidings.gd")
 const Pads = preload("res://game/skirmish/jobs/pads.gd")
 const Wear = preload("res://client/world/wear/wear.gd")
 const Wing = preload("wing.gd")
 const FORTS := ["wall", "gate"]
-const GUNS := ["cannon", "gatling", "missile", "barrage", "mortar", "tesla", "bunker", "shield", "radar", "veil", "flak", "skyguard", "coastal"]
+const GUNS := ["cannon", "gatling", "missile", "barrage", "mortar", "tesla", "bunker", "shield", "radar", "veil", "flak", "skyguard", "coastal", "interceptor"]
 const DOORS := ["factory", "barracks", "depot", "yard", "refinery", "freight", "bureau", "airfield"]
 ## Working chimneys of the player's original buildings, in the building's frame.
 const STACKS := {
@@ -54,6 +55,12 @@ const OPENS := 0.7
 ## be for it to go down again, in map units.
 const WAKES := 1.2
 const LOSES := 80.0
+## Ticks before a missile is ready in which the doors open, and in which it comes up.
+const SLIDES := Vector2(600, 360)
+const RISES := Vector2(400, 30)
+## Seconds after a launch until they begin to shut, and until they are shut.
+const SHUTS := Vector2(1.2, 3.6)
+const FLIGHT := 720
 ## The bow of a ship on the slip meets the water here, in its progress and along the slip.
 const DIPS := 0.91
 const MOUTH := 1.05
@@ -108,6 +115,8 @@ class Actor:
 	var moves := false
 	var sweeps := false
 	var serves := false
+	# It has a clock, a charge, rounds or a load, which change without any event.
+	var strategic := false
 	# The dimmed copy of its record while it is only remembered.
 	var memory := {}
 	# An event touched it. Look again on this frame, in view or not.
@@ -170,6 +179,7 @@ var patients: Array[Dictionary] = []
 ## Set by the field: signals.gd.
 var signals
 var fire
+var tidings: Tidings
 var _held := {}
 var _seats := {}
 var _sight := []
@@ -236,8 +246,7 @@ func at(pos: Vector2) -> Actor:
 ## How high a finished missile stands in its Silo, in metres.
 func deck(actor: Actor) -> float:
 	var file := _file(actor)
-	var deck: Variant = file.get_script_constant_map().get("DECK") if file else null
-	return deck.y if deck is Vector3 else (deck if deck is float else 0.12)
+	return file.get_script_constant_map().get("STAND", Vector3(0, 0.12, 0)).y if file else 0.12
 
 
 func actors() -> Array:
@@ -271,6 +280,11 @@ func muzzle(actor: Actor, to: Vector3) -> Vector3:
 		return at + actor.mount + Basis(Vector3.UP, yaw) * _file(actor).muzzle(maxi(actor.level, 1), actor.volley)
 	if actor.lofty:
 		return at + actor.mount + Basis(Vector3.UP, yaw) * _tip(actor)
+	if actor.strategic and _file(actor).has_method("mouth"):
+		# The tube that has just been spent, which are the last of those still loaded.
+		var tubes: int = actor.record.stats.rounds
+		var tube: int = actor.record.rounds if actor.own else actor.volley
+		return at + actor.mount + Basis(Vector3.UP, yaw) * _file(actor).mouth(tube % tubes, tubes).origin
 	if actor.turret:
 		var bores := Bores.of(actor.turret.mesh)
 		return at + actor.mount + Basis(Vector3.UP, yaw) * bores[actor.volley % bores.size()]
@@ -317,7 +331,13 @@ func present(events: Array, clock: float, dt: float) -> void:
 			wear.air.burst("dust", Camera.ground(event.pos, 0.08), clock, clampf(size * 0.8, 0.35, 0.9), event.id)
 		elif event.type == "built" and _actors.has(event.id):
 			_actors[event.id].stale = true
-		elif event.type in ["hit", "shield"] and _actors.has(event.id):
+		elif event.type == "intercepted" and event.side == "player" and _actors.has(event.by):
+			var battery: Actor = _actors[event.by]
+			battery.shot = clock
+			battery.volley += 1
+			battery.bearing = Bores.bearing(event.from, event.pos)
+			battery.stale = true
+		elif event.type in ["hit", "held", "shield"] and _actors.has(event.id):
 			_actors[event.id].hurt = clock
 			_actors[event.id].stale = true
 	_serve()
@@ -525,6 +545,9 @@ func _run(actor: Actor, clock: float) -> void:
 	var stirs := actor.sleeps and _rouse(actor, clock - actor.visited)
 	if actor.serves:
 		pose.progress = fposmod(clock / 9.0, 1.0)
+	if actor.strategic:
+		_charge(actor)
+		stirs = true
 	actor.visited = clock
 	if actor.moves or stirs or clock - actor.shot < CALM:
 		Library.animate(actor.node, wear.time(actor.id, clock), pose)
@@ -605,6 +628,8 @@ func _show(record: Dictionary, live: bool, clock: float, dt: float) -> bool:
 			for side: float in [-0.16, 0.16]:
 				fire.splash(actor.node.to_global(Vector3(MOUTH, 0.0, side)), clock, 0.8)
 		actor.slides = slides
+	if actor.strategic:
+		_charge(actor)
 	actor.serves = live and pose.busy == "" and _serving.has(record.id)
 	if actor.serves:
 		pose.busy = _serving[record.id]
@@ -629,6 +654,35 @@ func _show(record: Dictionary, live: bool, clock: float, dt: float) -> bool:
 	actor.asleep = wear.settled(actor.id, clock) and (not live or ((pose.busy == "" or actor.serves) and pose.project == "" and not record.mending and (age > CALM or actor.sweeps) and pose.get("reload", 0.0) <= 0.0))
 	actor.moves = pose.working and not Library.rests(actor.node, pose)
 	return true
+
+
+## How far a missile, a scan, a shield or the next round is, for the model to show. What
+## the player's side doesn't know of somebody else's building looks finished.
+func _charge(actor: Actor) -> void:
+	var record := actor.record
+	var pose := actor.pose
+	if record.has("clock"):
+		var row: Dictionary = Tidings.find(tidings.clocks, record.id)
+		var left: float = row.get("left", INF) if actor.live else INF
+		pose.progress = clampf(1.0 - left / (record.stats.build * 60.0), 0.0, 1.0)
+		pose.doors = smoothstep(SLIDES.x, SLIDES.y, left)
+		pose.rise = smoothstep(RISES.x, RISES.y, left)
+		pose.empty = false
+		for missile: Dictionary in tidings.missiles:
+			var gone: float = (FLIGHT - missile.left) / 60.0
+			if missile.get("from", Vector2.INF) == record.pos and gone < SHUTS.y:
+				pose.doors = 1.0 - smoothstep(SHUTS.x, SHUTS.y, gone)
+				pose.empty = true
+	elif record.has("ration"):
+		if actor.own:
+			pose.rounds = record.rounds
+			pose.reload = 1.0 - clampf(record.cooldown / maxf(record.stats.reload, 0.1), 0.0, 1.0) if record.rounds < record.stats.rounds else 0.0
+	elif record.has("ready_in"):
+		pose.busy = "" if Tidings.find(tidings.domes if record.stats.has("away") else tidings.scans, record.id).is_empty() else "on"
+		var wait: float = record.stats.wait + (record.stats.lasts if record.stats.has("away") else 0)
+		pose.ready = 1.0 - clampf(record.ready_in / (wait * 60.0), 0.0, 1.0) if actor.own else 1.0
+	else:
+		pose.load = clampf(float(_game.player.demand) / maxf(_game.player.supply, 1.0), 0.0, 1.0) if actor.own else 0.5
 
 
 ## What is left of a building once it is out of sight: its shape and how far it
@@ -686,6 +740,7 @@ func _raise(record: Dictionary, level: int) -> Actor:
 	actor.turret = actor.node.get_node_or_null("Turret")
 	actor.sleeps = actor.turret != null and _file(actor) != null and _file(actor).has_method("muzzle")
 	actor.hangar = record.get("jobs", {}).has("pads")
+	actor.strategic = _file(actor) != null and (record.has("clock") or record.has("ration") or record.has("ready_in") or record.stats.has("blast"))
 	actor.lofty = actor.turret != null and Structures.stats(record.kind, level).get("aims", []) == ["air"] and _file(actor) != null
 	if actor.lofty:
 		actor.known = _file(actor).get_script_constant_map()

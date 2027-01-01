@@ -163,17 +163,26 @@ func _city(owner: String) -> void:
 ## leaves, or with owner=rival one that comes in. `left` is where in its flight it begins.
 func flight() -> void:
 	base()
-	var own: bool = _options.owner == "player"
-	var here := _stage.middle + Vector2(60, 90)
-	var there := _stage.middle + Vector2(3200, -900)
-	_stage.launch(_options.owner, here if own else there, there if own else here, own, roundi(_options.left.to_float() * 60.0))
+	_stage.put("rival", "hq", -1900, 900)
+	_stage.put("player", "power", 560, -20, 3)
+	_stage.put("player", "power", 560, 130, 3)
+	var silo := _stage.put("player", "silo", 720, 300, 1, {"started": true})
+	_stage.open(true)
+	var left := roundi(_options.left.to_float() * 60.0)
+	if _options.owner == "player":
+		silo.clock = left
+		_cues = [[_options.left.to_float() + 0.4, func() -> void: print("fired ", _stage.game.player.fire_silo(silo.id, _stage.middle + Vector2(3200, -900)))]]
+	else:
+		_stage.launch("rival", Vector2.ZERO, _stage.middle + Vector2(60, 90), false, left)
 
 
 ## A missile, rockets and mortar shells that are met on their way into the base.
 func intercept() -> void:
 	base()
 	var g := _stage.game
-	var battery := _stage.put("player", "skyguard", 120, 420, 3)
+	_stage.put("player", "interceptor", 120, 420, 3, {"rounds": 5, "manual": true, "ration": false})
+	_stage.put("player", "power", 560, -20, 3)
+	_stage.put("player", "power", 560, 130, 3)
 	_stage.put("rival", "hq", -1900, 900)
 	for i in 2:
 		_stage.put("rival", ["barrage", "mortar"][i], -900, -60 + i * 200, 3)
@@ -183,15 +192,7 @@ func intercept() -> void:
 	for b: Dictionary in g.rival.buildings:
 		b.stats = b.stats.duplicate()
 		b.stats.range = 1200.0
-	var big := _stage.launch("rival", _stage.middle + Vector2(3200, -900), _stage.middle + Vector2(60, 90), false, 150)
-	_cues = [[1.6, func() -> void: _stage.meet("missile", _stage.middle + Vector2(60, 90), battery.pos, battery.id, big)]]
-	for i in 40:
-		_cues.append([1.65 + i * STEP, func() -> void:
-			for shot: Dictionary in g.shots.duplicate():
-				if shot.kind in ["barrage", "mortar"] and shot.flight < 0.4:
-					g.shots.erase(shot)
-					_stage.meet("shell" if shot.kind == "mortar" else "rocket", shot.to, battery.pos, battery.id)])
-	_cues.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+	_stage.launch("rival", Vector2.ZERO, _stage.middle + Vector2(60, 90), false, 150)
 
 
 ## A scan of a Union base in the fog. With army=0 it is one of level 3, which shows the

@@ -129,6 +129,7 @@ func setup(game, camera: Camera) -> void:
 	grounds.setup(_terrain.ground_cover)
 	estate.signals = signals
 	estate.fire = fire
+	estate.tidings = tidings
 	estate.setup(game, camera)
 	ranks.wear = estate.wear
 	ranks.doorway = estate.doorway

@@ -28,7 +28,7 @@ func _initialize() -> void:
 
 
 func _run() -> void:
-	for test: Callable in [_climb, _dive, _unseen, _met, _far, _shells, _salvo, _bombs, _plates, _held, _march, _lid, _whole]:
+	for test: Callable in [_climb, _dive, _unseen, _met, _far, _shells, _salvo, _bombs, _plates, _held, _march, _lid, _whole, _clock, _secrets]:
 		test.call()
 		if _field:
 			_field.free()
@@ -239,6 +239,49 @@ func _bombs() -> void:
 		_shot("bomb", 0.2, _stage.middle + Vector2(-200 + i * 32, 250), 91)
 	_play(1.0)
 	_check(_field.fire._next_scar == scars and _field.fire._rounds.is_empty(), "Bombs that were met still hit")
+
+
+# Buildings --------------------------------------------------------------------
+
+## The doors open and the missile comes up over the last ten seconds, and the one that
+## leaves starts from there.
+func _clock() -> void:
+	_ground()
+	for i in 3:
+		_stage.put("player", "power", -900 + i * 200, -500, 3)
+	var silo := _stage.put("player", "silo", 300, 100, 1, {"started": true, "clock": 660})
+	_stage.open(true)
+	_raise()
+	_play(0.5)
+	var pose: Dictionary = _field.estate.find(silo.id).pose
+	_check(pose.doors == 0.0 and pose.rise == 0.0 and pose.progress > 0.95, "The doors are open %.2f eleven seconds before" % pose.doors)
+	_play(4.5)
+	_check(pose.doors > 0.5 and pose.rise < 0.1, "Six seconds before the doors are open %.2f and the missile is up %.2f" % [pose.doors, pose.rise])
+	_play(6.2)
+	_check(silo.clock == 0 and pose.doors == 1.0 and pose.rise == 1.0 and not pose.empty, "A finished missile doesn't stand in the open doors")
+	_check(_stage.game.player.fire_silo(silo.id, _stage.middle + Vector2(4000, 0)) == "", "It can't be fired")
+	_play(TICK * 2)
+	var missile = _field.launches._missiles.values()[0]
+	_check(pose.empty and missile.body.visible, "There are two missiles, or none")
+	_check(missile.from.distance_to(_field.estate.find(silo.id).node.position + Vector3(0, 0.3, 0)) < 0.01, "It starts from somewhere else than where it stood")
+	_play(4.5)
+	_check(pose.doors == 0.0 and not pose.empty, "The doors stay open")
+
+
+## What the other side's buildings hold, and how far they are, isn't told by their models.
+func _secrets() -> void:
+	_ground()
+	for i in 4:
+		_stage.put("rival", "power", 900 + i * 200, -900, 3)
+	var battery := _stage.put("rival", "interceptor", 300, -300, 3, {"rounds": 1, "cooldown": 20.0, "manual": true, "ration": false})
+	var projector := _stage.put("rival", "bastion", -300, -300, 1, {"ready_in": 9000})
+	var station := _stage.put("rival", "satellite", 0, -500, 1, {"ready_in": 3000})
+	_stage.open(true)
+	_raise()
+	_play(0.3)
+	_check(battery.working and not _field.estate.find(battery.id).pose.has("rounds"), "The player can count the rounds of somebody else's battery")
+	for b: Dictionary in [projector, station]:
+		_check(_field.estate.find(b.id).pose.ready == 1.0, "The %s of the Union shows how far it is" % b.kind)
 
 
 # Shields ----------------------------------------------------------------------
