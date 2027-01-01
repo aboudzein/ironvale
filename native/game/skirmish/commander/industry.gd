@@ -40,6 +40,12 @@ static func _exposed(s, site: Dictionary) -> bool:
 	return false
 
 
+# A protracted siege can exhaust the same position even on a wide map.
+static func _exhausted(s, state: Dictionary, kind: String) -> bool:
+	var losses: int = s.lost.get(kind, 0)
+	return losses >= 2 and (Siege.reserve(s, state) or (losses >= 6 and Siege.active(s, state)))
+
+
 static func _build(s, state: Dictionary, by_kind: Dictionary, occupied: Dictionary) -> void:
 	if s.builders_used >= s.builders_total:
 		return
@@ -53,7 +59,7 @@ static func _build(s, state: Dictionary, by_kind: Dictionary, occupied: Dictiona
 	for kind in RESTORE:
 		# A visible battery can outrange the guns on this footprint.
 		# After two losses fund a mobile battery to clear it first.
-		if Siege.reserve(s, state) and kind in ["gatling", "cannon", "tesla", "bunker"] and s.lost.get(kind, 0) >= 2:
+		if kind in ["gatling", "cannon", "tesla", "bunker"] and _exhausted(s, state, kind):
 			continue
 		for site in plans:
 			if site.kind != kind or occupied.has(site.pos) or site.pos not in state.started or s.missing(kind) \
@@ -214,11 +220,10 @@ static func step(s, state: Dictionary) -> void:
 		# Leave crew and cash for heavy guns. Engineers follow the
 		# assault and can take abandoned structures under observation.
 		goals = {"siege": 17 if state.limit == 22 else 10, "engineer": 2, "scout": 1}
-	if Siege.reserve(s, state):
-		# Do not keep pouring scouts and engineers into the same fight.
-		for kind in ["engineer", "scout", "rocket", "rifle"]:
-			if s.lost.get(kind, 0) >= 2:
-				goals.erase(kind)
+	# Do not keep pouring scouts and engineers into the same fight.
+	for kind in ["engineer", "scout", "rocket", "rifle"]:
+		if _exhausted(s, state, kind):
+			goals.erase(kind)
 	var reserve := 250
 	var seats := 0
 	if by_kind.has("radar") and state.plan.sites.any(func(site): return site.kind == "bureau"):
