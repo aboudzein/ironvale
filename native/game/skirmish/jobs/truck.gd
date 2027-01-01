@@ -92,9 +92,13 @@ func plan(g) -> void:
 	dirty = false
 	var planners := {}
 	var loads := {}
+	var replacements := []
 	for b in g.structures:
 		if b.ready and b.jobs.has("trade"):
-			Trade.provision(g, b)
+			if b.replacements:
+				replacements.append(b)
+			else:
+				Trade.provision(g, b)
 		if not b.ready or not b.jobs.has("truck"):
 			continue
 		var side = g.side(b.owner)
@@ -145,6 +149,10 @@ func plan(g) -> void:
 		elif t.state == "blocked":
 			b.wait = "Truck route blocked"
 		b.why = Power.reason(b, side)
+	# One road search can spend the tick's budget even if the road is
+	# under fire. Rotate first choice on the once-a-second retry pulse.
+	for i in replacements.size():
+		Trade.provision(g, replacements[(floori(g.tick / 60.0) + i) % replacements.size()])
 	for side in g.sides:
 		g.index_field(side)
 

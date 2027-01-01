@@ -11,6 +11,7 @@ func _initialize() -> void:
 		_roads(owner)
 		_budget(owner)
 		_auto(owner)
+		_replacements(owner)
 	_coincide()
 	_markets()
 	print("Skirmish freight: %d passed, %d failed" % [passed, failed])
@@ -114,6 +115,27 @@ func _robbery(owner: String) -> void:
 	g.update(Game.TICK)
 	g.fleet.plan(g)
 	check(s.credits == before - 250 and f.b.freight.size() == 1 and f.b.freight[0] != f.t.id, "Pay once when clear")
+
+
+func _replacements(owner: String) -> void:
+	var f := _port("player")
+	var g: Game = f.g
+	var side := g.side(owner)
+	side.credits = 10000
+	side.alloy = 100
+	var other := g.structure(side, "freight", HOME + Vector2(1400, 0))
+	g.spawn(side, "scout", EDGE + Vector2(1400, 0))
+	g.spawn(g.rival, "tank", EDGE)
+	g.refresh(side, true)
+	g.update(Game.TICK)
+	g.player.declare_war()
+	g.player.trade(f.b.id, "sell")
+	side.trade(other.id, "sell")
+	for id in f.b.freight + other.freight:
+		Weapon.hit(g, g.find(id), 9999, 0)
+	Weapon.resolve(g)
+	g.update(2)
+	check(not f.b.freight and other.freight.size() == 1, "A threatened road cannot block another replacement for " + owner)
 
 
 func _roads(owner: String) -> void:
