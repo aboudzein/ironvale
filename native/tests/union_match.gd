@@ -218,7 +218,7 @@ func _initialize() -> void:
 	for second in 2400:
 		if player == "rush":
 			_opening(g)
-		elif second == (300 if player == "builder" else 540) and g.phase == "prep":
+		elif second == (60 if "early" in args else 300 if player == "builder" else 540) and g.phase == "prep":
 			g.player.declare_war()
 		if timing:
 			for frame in 60:

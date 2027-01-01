@@ -8,15 +8,16 @@
 # AIR_PAIRS=1 FIRST_SEED=151 scripts/union-matches.sh
 # SMALL_ONLY=1 FIRST_SEED=121 scripts/union-matches.sh
 # SHADOW_OPENINGS=1 scripts/union-matches.sh
-# SEA_SERIES=1 JOBS=6 scripts/union-matches.sh   # ranked, openings, pairs and manual starts
+# SEA_PAIRS=1 scripts/union-matches.sh   # twenty distinct fleet games
+# SEA_SERIES=1 JOBS=4 scripts/union-matches.sh   # ranked, openings, pairs and manual starts
 set -euo pipefail
 cd "$(dirname "$0")/.."
 if [[ $# -gt 0 ]]; then
   map="native/maps/$1.json"
   [[ -f "$map" ]] || map="examples/maps/$1.json"
-  [[ -f "$map" && $# -ge 5 ]] || { echo 'Expected map size seed Union-style player-policy [time] [decisions] [swap]' >&2; exit 2; }
+  [[ -f "$map" && $# -ge 5 ]] || { echo 'Expected map size seed Union-style player-policy [time] [decisions] [swap] [early]' >&2; exit 2; }
   shift
-  exec "${GODOT:-godot}" --headless --path native --script res://tests/union_match.gd -- "$PWD/$map" "$@"
+  exec "${GODOT:-godot}" --headless --max-fps 0 --path native --script res://tests/union_match.gd -- "$PWD/$map" "$@"
 fi
 logs="${LOGS:-$(mktemp -d)}"
 mkdir -p "$logs"
@@ -27,6 +28,21 @@ styles=(armor air shadow)
 opponents=(air shadow air shadow armor armor shadow armor armor air)
 matches=()
 maps=(highland-reach twin-lakes foundry-plains kestrel-sound)
+if [[ ${SEA_SERIES:-0} == 1 || ${SEA_PAIRS:-0} == 1 ]]; then
+  # Compare fleets on five openings at each size. Swap who may buy
+  # ships within each pairing, with a fresh seed for every battle.
+  sizes=(medium large)
+  shores=("" swap start=1 start=2 start=3)
+  for ((i=0; i<10; i++)); do
+    for leg in 0 1; do
+      seed=$((${SEA_SEED:-211} + i + leg*10))
+      fleet=rival-sails
+      if ((leg)); then fleet=player-sails; fi
+      shore=${shores[i%5]}
+      matches+=("kestrel-sound ${sizes[i/5]} $seed ${styles[i%3]} ${opponents[i]} $fleet${shore:+ $shore}")
+    done
+  done
+fi
 if [[ ${SEA_SERIES:-0} == 1 ]]; then
   # Seven replays per inland map and nine battles on the Sound.
   sizes=(medium large)
@@ -42,11 +58,16 @@ if [[ ${SEA_SERIES:-0} == 1 ]]; then
       matches+=("kestrel-sound $size 42 armor $opening")
     done
   done
-  for ((i=0; i<10; i++)); do
-    matches+=("kestrel-sound ${sizes[i/2%2]} $((181+i)) shadow shadow pair")
-  done
   for site in 0 1 2 3; do
     matches+=("kestrel-sound medium 191 shadow shadow start=$site")
+  done
+elif [[ ${SEA_PAIRS:-0} == 1 ]]; then
+  : # Only the fleet comparisons above.
+elif [[ ${SEA_REPLAY:-0} == 1 ]]; then
+  # The original 0.14 cases remain available as regressions.
+  sizes=(medium large)
+  for ((i=0; i<10; i++)); do
+    matches+=("kestrel-sound ${sizes[i/2%2]} $((181+i)) shadow shadow pair")
   done
 elif [[ ${AIR_PAIRS:-0} == 1 ]]; then
   for ((round=0; round<10; round++)); do
@@ -94,6 +115,7 @@ fi
 export logs
 printf '%s\n' "${matches[@]}" | nice -n 5 xargs -P "${JOBS:-4}" -L 1 bash -c '
   file="$logs/$1-$2-$3-$4-$5.log"
+  if [[ ${6:-} == *-sails ]]; then file="${file%.log}-$6.log"; fi
   if [[ ${6:-} == pair ]]; then
     status=0
     starts=()
