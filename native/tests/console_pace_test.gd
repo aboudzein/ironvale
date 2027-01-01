@@ -93,6 +93,7 @@ func _run() -> void:
 	await _numbers()
 	await _wires()
 	await _flights()
+	await _tides()
 	await _pads()
 	await _desks()
 	await _intruder_left()
@@ -807,6 +808,75 @@ func _flights() -> void:
 		for change in _sorties(g):
 			change[1].call()
 			await _agree("%s on the %s tab after %s" % [pair[0] if pair[0] else "nothing", pair[1], change[0]])
+
+
+## Everything that ships and harbors change, one at a time.
+func _tides() -> void:
+	for pair in [["shipyard", "military"], ["submarine", "city"], ["lander", "city"], ["frigate", "city"], ["fleet", "city"], ["all", "city"], ["offshore", "city"], ["", "city"], ["placing", "city"]]:
+		var g := StandIn.new("sea")
+		await _open(g)
+		hud.console.open(pair[1])
+		var ships: Array = g.units.filter(func(u): return u.owner == "player" and u.layer == "sea")
+		match pair[0]:
+			"shipyard", "offshore": hud.view.sites = [g.of(pair[0]).id]
+			"submarine": hud.view.army = [ships.filter(func(u): return u.kind == "submarine")[1].id]
+			"lander", "frigate": hud.view.army = [g.of(pair[0]).id]
+			"fleet": hud.view.army = ships.map(func(u): return u.id)
+			"all": hud.view.army = g.player_units()
+			"placing": hud.view.merge({"placing": "offshore", "valid": false}, true)
+		hud.console.hear(g.events)
+		g.events.clear()
+		await _frame()
+		hud.console.alerts.advance(1.0)
+		for change in _currents(g):
+			change[1].call()
+			await _agree("%s on the %s tab after %s" % [pair[0] if pair[0] else "nothing", pair[1], change[0]])
+	StandIn.new("base")
+
+
+func _currents(g) -> Array:
+	var side = g.player
+	var yard: Dictionary = g.of("shipyard")
+	var of := func(kind: String) -> Array: return g.units.filter(func(u): return u.owner == "player" and u.kind == kind)
+	var subs: Array = of.call("submarine")
+	var craft: Dictionary = of.call("lander")[0]
+	var frigate: Dictionary = of.call("frigate")[0]
+	var berth: Dictionary = g.find(yard.dock[0])
+	return [
+		["work on the slip", func(): yard.progress[0] = 0.8],
+		["a launch", func():
+			yard.queue.pop_front()
+			yard.progress[0] = 0.0
+			g.spawn(side, "frigate", yard.pos)],
+		["an empty slip", func(): yard.queue.clear()],
+		["a repair", func(): berth.hp = 220],
+		["the next one's turn", func():
+			berth.mending = false
+			g.find(yard.dock[1]).merge({"mending": true, "why": ""}, true)],
+		["a ship that leaves the quay", func():
+			yard.dock.pop_front()
+			berth.merge({"why": "", "order": {"type": "move", "target": 0, "pos": Vector2(6000, 5600)}}, true)],
+		["a clock that runs", func(): subs[1].shown = 130],
+		["somebody who listens", func(): subs[1].heard = true],
+		["a dive", func(): subs[1].merge({"heard": false, "shown": 0, "hidden": true}, true)],
+		["a landing", func():
+			for id in craft.aboard: g.find(id).inside = 0
+			craft.aboard.clear()],
+		["another boarding", func():
+			craft.aboard.append(g.of("rifle").id)
+			g.of("rifle").inside = craft.id],
+		["a wounded passenger", func(): g.of("rifle").hp = 40],
+		["a beach that is closed", func(): craft.why = "No beach here"],
+		["a target in reach", func():
+			var b: Dictionary = g.build(g.rival, "coastal", 2, frigate.pos + Vector2(200, 0))
+			g.scouted[b.id] = b.duplicate(true)],
+		["a target that is gone", func(): g.structures.erase(g.of("coastal", "rival"))],
+		["a new deposit", func(): g.structures.erase(g.of("offshore"))],
+		["a raise", func(): g.build(side, "offshore", 3, Vector2(8100, 5600))],
+		["a power cut", func(): yard.merge({"working": false, "powered": false, "why": "Low power"}, true)],
+		["an empty bank", func(): side.credits = 3],
+		["a lost ship", func(): g.units.erase(frigate)],
+	]
 
 
 func _sorties(g) -> Array:

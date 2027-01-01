@@ -251,6 +251,8 @@ class Party extends RefCounted:
 
 	func in_reach(unit: int) -> int:
 		var u: Dictionary = game.find(unit)
+		if u.is_empty():
+			return 0
 		var found: Array = game.structures.filter(func(b): return b.owner != id and Terrain.distance(b.pos, u.pos) < u.range + b.radius)
 		return found[0].id if found else 0
 
@@ -518,7 +520,7 @@ func build(side: Party, kind: String, level: int, pos: Vector2) -> Dictionary:
 		b.merge({"pads": range(stats.pads).map(func(_i): return 0), "booked": []})
 	if stats.has("rounds"):
 		b.rounds = stats.rounds
-	if book.spec(kind).get("site") == "shore":
+	if b.jobs.has("dock"):
 		b.dock = []
 	structures.append(b)
 	if kind == "hq":

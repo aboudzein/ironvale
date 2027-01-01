@@ -113,12 +113,21 @@ func _run() -> void:
 			await _reach(height, complete)
 		await _signals(height)
 		await _air(height)
+		await _sea(height)
 	await _hints()
 	await _air_hints()
 	await _wing()
 	await _strike_button()
 	await _air_alerts()
 	await _air_orders()
+	await _sea_hints()
+	await _harbor()
+	await _ships()
+	await _unseen()
+	await _sea_alerts()
+	await _sites()
+	await _rigs()
+	await _survey()
 	await _hackers()
 	await _workplaces()
 	await _break_ins()
@@ -136,6 +145,7 @@ func _run() -> void:
 	await _real_match()
 	await _real_signals()
 	await _real_air()
+	await _real_sea()
 	await _wave_modes()
 	hud.free()
 	Rulebook.structures = Rulebook.Buildings
@@ -1079,6 +1089,487 @@ func _real_air() -> void:
 		_clean("Page %d of real standing orders" % (page + 1))
 	hud.menu = ""
 	hud.view.army = []
+
+
+# --- The sea -----------------------------------------------------------------------
+
+func _own(g, kind := "") -> Array:
+	return g.units.filter(func(u): return u.owner == g.player.id and u.layer == "sea" and kind in ["", u.kind])
+
+
+## Why a ship stays where it is, in the words of the rules.
+const MOORED := ["Too damaged to sail", "Repairs wait for credits", "Out of reach from the water", "No way through for this ship"]
+
+
+## Every state a harbor, a ship, a landing or a place at the water can be in.
+func _waters() -> Dictionary:
+	var yard := func(g, view): view.sites = [g.of("shipyard").id]
+	var one := func(g, view, kind: String, n: int): view.army = [_own(g, kind)[n].id]
+	var scenes := {
+		"a busy Shipyard": yard,
+		"a new Shipyard": func(g, view): view.sites = [g.build(g.player, "shipyard", 1, Terrain.START[0]).id],
+		"a Shipyard without money": func(g, view):
+			view.sites = [g.build(g.player, "shipyard", 3, Terrain.START[0]).id]
+			g.player.credits = 20
+			g.player.alloy = 0
+			g.player.crew_used = g.player.crew_total,
+		"a dark Shipyard": func(g, view):
+			yard.call(g, view)
+			g.of("shipyard").merge({"working": false, "powered": false, "why": "Low power"}, true),
+		"a crowded quay": func(g, view):
+			yard.call(g, view)
+			for kind in ["submarine", "lander", "frigate", "boat"]:
+				g.of("shipyard").dock.append(g.spawn(g.player, kind, Terrain.START[0]).id),
+		"a hidden submarine": one.bind("submarine", 0),
+		"a submarine that has fired": one.bind("submarine", 1),
+		"a submarine that is heard": func(g, view):
+			one.call(g, view, "submarine", 1)
+			_own(g, "submarine")[1].heard = true,
+		"a Frigate with nothing in reach": one.bind("frigate", 0),
+		"a Frigate with a target": func(g, view):
+			one.call(g, view, "frigate", 0)
+			var b: Dictionary = g.build(g.rival, "coastal", 2, _own(g, "frigate")[0].pos + Vector2(200, 0))
+			g.scouted[b.id] = b.duplicate(true),
+		"a half full craft": one.bind("lander", 0),
+		"an empty craft": one.bind("lander", 1),
+		"all ships": func(g, view): view.army = _ids(_own(g)),
+		"ships and tanks": func(g, view): view.army = g.player_units(),
+		"everything, and a jet without a pad": func(g, view):
+			for kind in ["drone", "jet", "gunship"]:
+				g.spawn(g.player, kind, Terrain.START[0])
+			_flock(g, "jet")[0].merge({"flight": "circling", "left": 3590}, true)
+			view.army = g.player_units(),
+		"a crowd of two hundred with everything wrong": func(g, view):
+			for i in 190: g.spawn(g.player, ["jet", "boat", "tank"][i % 3], Terrain.START[0])
+			for u in _flock(g, "jet").slice(0, 12): u.merge({"flight": "circling", "left": 3590}, true)
+			for u in _own(g): u.why = MOORED[0]
+			view.army = g.player_units(),
+		"an Offshore Rig": func(g, view): view.sites = [g.of("offshore").id],
+		"a Coastal Battery": func(g, view): view.sites = [g.of("coastal").id],
+		"their Offshore Rig": func(g, view): view.sites = [g.of("offshore", "rival").id],
+		"a raid by sea": func(g, _view):
+			g.hacker(g.player, g.build(g.player, "bureau", 2, Terrain.START[0]).id, 0, {"op": "investigate", "target": g.of("power", "rival").id, "state": "connected", "trace": 0.3})
+			g.player.intercept = {"size": 4, "by": "sea", "target": g.of("offshore").id, "pos": g.of("offshore").pos, "in": 14.0},
+		"a craft lost with all hands": func(g, _view):
+			_sink(g, _own(g, "lander")[0], ["rocket", "engineer", "operator", "flaktrack"])
+			g.collapse(g.of("offshore")),
+	}
+	for why in MOORED:
+		scenes["a boat that stays: " + why] = func(g, view):
+			one.call(g, view, "boat", 0)
+			_own(g, "boat")[0].why = why
+	for kind in ["shipyard", "coastal", "offshore"]:
+		for issue in ["", "Build it on the shore", "Too far from the shore", "Build it on an offshore deposit", "No way out to sea", "Insufficient credits"]:
+			scenes["placing %s, %s" % [kind, issue if issue else "nowhere yet"]] = func(_g, view): view.merge({"placing": kind, "valid": false, "site_issue": issue}, true)
+		scenes["placing %s well" % kind] = func(_g, view): view.merge({"placing": kind, "valid": true}, true)
+	return scenes
+
+
+func _sink(g, u: Dictionary, aboard := []) -> void:
+	g.units.erase(u)
+	g.events.append({"type": "destroy", "side": u.owner, "id": u.id, "kind": u.kind, "layer": "sea", "pos": u.pos, "angle": 0.0, "aboard": aboard})
+	g.events.append({"type": "alert", "side": u.owner, "kind": "lost", "id": u.id, "pos": u.pos, "aboard": aboard})
+
+
+func _sea(height: int) -> void:
+	var scenes := _waters()
+	for state: String in scenes:
+		var g := StandIn.new("sea")
+		var c := _open(g, height)
+		c.look()
+		scenes[state].call(g, hud.view)
+		c.hear(g.events)
+		g.events.clear()
+		c.alerts.advance(1.0)
+		c.read()
+		await _drawn()
+		_clean("%s at %d" % [state, height])
+		_whole("%s at %d" % [state, height])
+		_uncovered("%s at %d" % [state, height])
+	var g := StandIn.new("sea")
+	var c := _open(g, height)
+	for tab in Rulebook.TABS:
+		for page in c.pages(tab):
+			c.open(tab, page)
+			await _drawn()
+			_clean("The %s tab %d at a coast at %d" % [tab, page + 1, height])
+	for rigs in [0, 2, 5]:
+		g.player.orders.state.rigs = rigs
+		for page in ["orders/1", "orders/2", "economy", "help"]:
+			hud.menu = "directives" if page.begins_with("orders") else page
+			c.act(page)
+			await _drawn()
+			_clean("Page %s at a coast at %d" % [page, height])
+			if page != "economy":
+				_whole("Page %s at a coast at %d" % [page, height])
+	hud.menu = ""
+
+
+func _sea_hints() -> void:
+	for pair in [["shipyard", ["train/", "site/"], ["berth"]], ["lander", ["unload", "patrol"], []], ["coastal", [], ["aims/"]], ["offshore", ["upgrade"], []], ["", ["build/"], []]]:
+		for height in [720, 900, 1200]:
+			var g := StandIn.new("sea")
+			var c := _open(g, height)
+			c.look()
+			var u: Array = _own(g, pair[0])
+			if not u.is_empty():
+				hud.view.army = [u[0].id]
+			elif pair[0] != "":
+				hud.view.sites = [g.of(pair[0]).id]
+			for tab in Rulebook.TABS if pair[0] == "" else ["military"]:
+				c.open(tab, c.pages(tab) - 1)
+				await _drawn()
+				var places: Array = hud.regions.filter(func(region): return pair[1].any(func(key): return region[1].begins_with(key)))
+				for part in c.stack._parts:
+					places.append_array(part.hints.filter(func(hint): return pair[2].any(func(key): return hint[1].begins_with(key))))
+				_check(places.size() >= pair[1].size() + pair[2].size(), "%s lacks something to explain at %d" % [pair[0], height])
+				for place in places:
+					hud.pointer = place[0].get_center()
+					await _drawn()
+					var words: Array = hud.texts.slice(maxi(0, hud.texts.size() - 10))
+					_check(c.stack.get_node("hint").drawn > 0 and words.size() > 0, "Nothing explains " + place[1])
+					hud.texts = words
+					_check(hud.clipped.is_empty(), "The hint of %s at %d cuts off %s" % [place[1], height, hud.clipped])
+					_check(words.all(func(item): return item[1].end.y < height and item[1].position.x > 0), "The hint of %s leaves a %d pixel window" % [place[1], height])
+				hud.pointer = Vector2(-1, -1)
+
+
+func _harbor() -> void:
+	var g := StandIn.new("sea")
+	var c := _open(g)
+	c.look()
+	var yard: Dictionary = g.of("shipyard")
+	hud.view.sites = [yard.id]
+	_check(c.desk() == "", "Without a look the base is still unknown")
+	c.look()
+	_check(c.desk() == "harbor", "A Shipyard has controls of its own")
+	_check(range(4).map(func(i): return c.card(i)) == ["train/boat", "train/lander", "train/submarine", "train/frigate"], "The first keys order ships")
+	_check(c.card(4) == "site/%d" % yard.dock[0] and c.card(5) == "site/%d" % yard.dock[1] and c.card(6) == "", "The next ones lead to the ships at the quay")
+	await _drawn()
+	_check(_says("SLIP") and _says("MISSILE FRIGATE") and _says("35%") and _says("QUAY") and _says("Building Missile Frigate"), "The hull in work and the quay should be on the screen")
+	hud.orders.action("site/%d" % yard.dock[1], c)
+	_check(hud.view.army == [yard.dock[1]], "A ship at the quay can be selected from there")
+	await _drawn()
+	_check(_says("Repairs wait for credits") and _says("PATROL BOAT"), "A ship that can't leave says why")
+	hud.view.army = []
+	hud.view.sites = [yard.id]
+	yard.queue.clear()
+	yard.progress = [0.0]
+	yard.dock.clear()
+	await _drawn()
+	_check(hud.texts.filter(func(item): return item[0] == "FREE").size() == 2 and _says("Ready for orders"), "An empty harbor says so")
+	yard.level = 1
+	await _drawn()
+	_check(_says("LEVEL 2") and _says("LEVEL 3"), "Larger ships wait for a larger yard")
+
+
+func _ships() -> void:
+	var g := StandIn.new("sea")
+	var c := _open(g)
+	c.look()
+	var show := func(u: Dictionary) -> void:
+		hud.view.army = [u.id]
+		await _drawn()
+	var subs := _own(g, "submarine")
+	await show.call(subs[0])
+	_check(_says("HIDDEN") and not _says("SEEN FOR") and "patrol" in _keys() and "land" not in _keys(), "A hidden submarine says so")
+	await show.call(subs[1])
+	_check(_says("SEEN FOR") and _says("5 s") and not _says("HIDDEN"), "After a shot the clock runs")
+	subs[1].heard = true
+	await show.call(subs[1])
+	_check(_says("FOUND") and not _says("SEEN FOR"), "While they hear it no clock helps")
+	var frigate: Dictionary = _own(g, "frigate")[0]
+	await show.call(frigate)
+	_check(_says("IN REACH") and _says("NOTHING"), "A Frigate without a target says so")
+	var target: Dictionary = g.build(g.rival, "coastal", 2, frigate.pos + Vector2(200, 0))
+	g.scouted[target.id] = target.duplicate(true)
+	await show.call(frigate)
+	_check(_says("IN REACH") and _says("COASTAL BATTERY"), "A Frigate names what it can hit")
+	var craft := _own(g, "lander")
+	await show.call(craft[0])
+	_check("unload" in _keys() and _says("UNLOAD"), "A craft with units on board can unload")
+	await show.call(craft[1])
+	_check("unload" not in _keys() and _says("UNLOAD"), "An empty one can't")
+	var button := Rect2()
+	await show.call(craft[0])
+	button = _region("unload")
+	craft[0].aboard.clear()
+	_check(hud.hit(button.get_center()) == "block", "Once they are ashore the button leads nowhere")
+	# In a mixed selection J boards, so the button for the way out has no letter.
+	craft[0].aboard.append(g.of("rifle").id)
+	hud.view.army = [g.of("tank").id, craft[0].id]
+	await _drawn()
+	_check("unload" in _keys() and "hold" in _keys() and "patrol" in _keys(), "Tanks and craft together keep their orders")
+	_check(hud.texts.filter(func(item): return item[0] == "J").is_empty(), "With tanks in hand J means boarding")
+	# How many don't go, in the right word, with a clock where there is no room for more.
+	hud.view.army = _ids(_own(g))
+	await _drawn()
+	_check(_says("SHIPS") and _says("2 CAN’T SAIL"), "A fleet counts who stays")
+	for height in [720, 900]:
+		g = StandIn.new("sea")
+		c = _open(g, height)
+		var jet: Dictionary = g.spawn(g.player, "jet", Terrain.START[0])
+		jet.merge({"flight": "circling", "left": 2520}, true)
+		var late: Dictionary = g.spawn(g.player, "jet", Terrain.START[0])
+		late.merge({"flight": "parked", "why": "Low power"}, true)
+		hud.view.army = g.player_units()
+		await _drawn()
+		_check(_says("3 CAN’T GO") and _says("42 s") and _says("LOST IN"), "A mixed group of %d names both at %d" % [g.player_units().size(), height])
+
+
+## A submarine that nobody has found is in the lists of the game. Nothing on the
+## screen may know: no dot, no echo, no arrow, no count, no name.
+func _unseen() -> void:
+	var g := StandIn.new("sea")
+	var c := _open(g)
+	g.events.clear()
+	# Everything lies in plain view of the base, so only `hidden` keeps the secret.
+	var clear: PackedByteArray = g.intel.coverage
+	clear.fill(0)
+	g.intel.coverage = clear
+	c.look()
+	c.scan()
+	var foe: Dictionary = g.of("submarine", "rival")
+	_check(foe.hidden and g.sees(foe.pos), "The test needs a hidden submarine in plain view")
+	_check(not c.sighted.has(foe.id) and foe not in c.hostiles and not c.shows(foe), "A hidden submarine is counted")
+	_check(c.target(foe.id).is_empty(), "A hidden submarine has a name")
+	await _drawn()
+	var quiet := _picture()
+	var pos: Vector2 = foe.pos
+	for place in [pos + Vector2(700, -300), Terrain.START[0], Vector2(100, 100)]:
+		foe.pos = place
+		await _drawn()
+		_check(_picture() == quiet, "The screen follows a hidden submarine to %s" % place)
+	foe.hp = 5
+	_sink(g, foe)
+	c.hear(g.events)
+	g.events.clear()
+	await _drawn()
+	_check(_picture() == quiet, "The screen knows that a hidden submarine has sunk")
+	g.units.append(foe)
+	foe.merge({"hidden": false, "pos": pos}, true)
+	c.scan()
+	await _drawn()
+	_check(c.sighted.has(foe.id) and _picture() != quiet, "Once it is found it is on the screen")
+	# It goes under between two counts.
+	var marks: int = hud.marker_positions.size()
+	foe.hidden = true
+	_check(c.hostiles.filter(c.shows).size() == c.hostiles.size() - 1 and marks >= 0, "Its arrow goes with it")
+
+
+func _picture() -> int:
+	return hash([hud.texts.map(func(item): return item[0]), hud.regions, hud.marker_positions])
+
+
+func _sea_alerts() -> void:
+	var g := StandIn.new("sea")
+	var c := _open(g)
+	c.look()
+	c.hear(g.events)
+	g.events.clear()
+	c.alerts.advance(1.0)
+	await _drawn()
+	_check(_says("Ship near Offshore Rig"), "The first enemy ship should raise the alarm")
+	_check(c.place_of("alert") == g.of("offshore").pos, "It leads to our own building and not to the ship")
+	_sink(g, _own(g, "lander")[0], ["rifle", "rifle", "tank"])
+	_sink(g, _own(g, "boat")[0])
+	c.hear(g.events)
+	g.events.clear()
+	c.alerts.advance(1.0)
+	await _drawn()
+	_check(_says("Landing Craft lost") and hud.texts.any(func(item): return "2 Rifle Squads" in str(item[0]).replace("\u00a0", " ") and "Tank" in item[0]), "A lost craft names everyone on board")
+	_check(_says("Patrol Boat lost") and _says("Sunk"), "A lost ship has sunk")
+	var rig: Dictionary = g.of("offshore")
+	g.collapse(rig)
+	c.hear(g.events)
+	g.events.clear()
+	c.look()
+	c.alerts.advance(1.0)
+	await _drawn()
+	_check(_says("Still burning") and _says("in 40 s") and "rebuild/%d" % rig.id not in _keys(), "Nobody can build in a fire")
+	g.ruins.back().burn = 0
+	await _drawn()
+	_check(_says("Can be rebuilt") and "rebuild/%d" % rig.id in _keys(), "When it is out the button works")
+	# By sea, in the words of a raid.
+	g.hacker(g.player, g.build(g.player, "bureau", 2, Terrain.START[0]).id, 0, {"op": "investigate", "target": g.of("hq", "rival").id, "state": "connected", "trace": 0.3})
+	g.player.intercept = {"size": 1, "by": "sea", "target": g.of("refinery").id, "pos": g.of("refinery").pos, "in": 14.0}
+	c.read()
+	await _drawn()
+	_check(_says("NEXT RAID BY SEA") and _says("1 ship to Refinery"), "A raid by sea is named")
+
+
+func _sites() -> void:
+	var g := StandIn.new("sea")
+	var c := _open(g)
+	for pair in [["shipyard", "Build it on the shore"], ["coastal", "Build it near the shore"], ["offshore", "Build it on an offshore deposit"]]:
+		hud.view.merge({"placing": pair[0], "valid": false, "site_issue": ""}, true)
+		g.player.builders_used = 0
+		g.player.credits = 90000
+		await _drawn()
+		_check(_says(pair[1]), "%s should say where it belongs before anything is refused" % pair[0])
+		hud.view.site_issue = "No way out to sea"
+		await _drawn()
+		_check(_says("No way out to sea") and _says(pair[1]), "A refusal comes first, and the place stays")
+		hud.view.merge({"valid": true, "site_issue": ""}, true)
+		await _drawn()
+		_check(not _says(pair[1]) and _says("Click to place"), "A good place needs no lesson")
+	hud.view.merge({"placing": "offshore", "valid": false}, true)
+	await _drawn()
+	_check(_says("free deposits in sight so far"), "A rig counts the deposits we know")
+	hud.view.placing = ""
+
+
+func _rigs() -> void:
+	var g := StandIn.new("sea")
+	var c := _open(g)
+	hud.menu = "directives"
+	c.policy = 0
+	await _drawn()
+	_check(_says("PATROL BOAT") and _says("MISSILE FRIGATE"), "The army targets have ships")
+	c.policy = 1
+	await _drawn()
+	_check(_says("KEEP RIGS") and _says("2 OF 5 DEPOSITS HELD") and "auto/rigs/3" in _keys() and "auto/rigs/1" in _keys(), "Standing orders keep rigs")
+	hud.orders.action("auto/rigs/5", c)
+	await _drawn()
+	_check("auto/rigs/4" in _keys() and "auto/rigs/5" not in _keys(), "Never more rigs than deposits")
+	hud.menu = "economy"
+	await _drawn()
+	_check(_says("OFFSHORE RIG") and _says("2 sites") and _says("920"), "The ledger has what the rigs earn")
+	hud.menu = ""
+
+
+## A harbor of the real game on River Bay: placed, launched, loaded, landed and sunk.
+func _real_sea() -> void:
+	var land: Dictionary = Terrain.current
+	Terrain.use_map(Terrain.decode(load("res://tests/fixtures/bay.json").data))
+	var west := Vector2(1740, 1820)
+	var g := Skirmish.new({"commander": false, "seed": 5})
+	var side := g.player
+	side.credits = 60000
+	side.alloy = 900
+	for i in 4:
+		g.structure(side, "power", west + Vector2(-900, -950 + i * 160))
+	for row in [["factory", -440, 600], ["radar", -300, 0], ["district", -420, -480], ["district", -620, -480]]:
+		g.structure(side, row[0], west + Vector2(row[1], row[2]))
+	g.refresh(side, true)
+	var c := _open(g)
+	var step := func(seconds: float) -> void:
+		g.update(seconds)
+		c.hear(g.events)
+		g.events.clear()
+		await _frames(4)
+		await _drawn()
+	hud.orders.choose("shipyard")
+	hud.orders.track(west - Vector2(400, 0))
+	await _drawn()
+	_check(_says("Build it on the shore") and not hud.view.valid, "Inland a Shipyard is refused")
+	_clean("A refused Shipyard")
+	hud.orders.track(west)
+	await _drawn()
+	_check(hud.view.valid and _says("Click to place"), "On the shore it is not: " + hud.view.site_issue)
+	hud.orders.click(west, false)
+	await step.call(48.0)
+	var yard: Dictionary = side.buildings.back()
+	_check(yard.kind == "shipyard" and yard.ready, "The yard stands")
+	hud.view.sites = [yard.id]
+	await _drawn()
+	_check(c.desk() == "harbor" and _says("SLIP") and _says("QUAY"), "A real Shipyard has its controls")
+	for kind in ["boat", "lander"]:
+		hud.orders.action("train/" + kind, c)
+	await step.call(4.0)
+	_check(_says("PATROL BOAT") and _says("Building Patrol Boat") and _says("+1"), "A real hull is on the slip")
+	_clean("A real Shipyard at work")
+	await step.call(40.0)
+	var ships: Array = side.units.filter(func(u): return u.layer == "sea")
+	_check(ships.size() == 2, "Two real ships: %d" % ships.size())
+	var craft: Dictionary = ships.filter(func(u): return u.has("aboard"))[0]
+	hud.view.sites = []
+	hud.view.army = [craft.id]
+	await _drawn()
+	_check(_says("LANDING CRAFT") and "unload" not in _keys() and "patrol" in _keys(), "A real craft starts empty")
+	var squads := []
+	for i in 2:
+		squads.append(g.spawn(side, "rifle", west + Vector2(-260, 260 + i * 60)).id)
+	_check(side.load(craft.id, squads) == "", "Board: " + side.load(craft.id, squads))
+	hud.view.army = [squads[0]]
+	await step.call(0.1)
+	_check(_says("Going on board"), "A squad says that it is on its way")
+	for i in 40:
+		if craft.aboard.size() == 2:
+			break
+		await step.call(1.0)
+	hud.view.army = [craft.id]
+	await _drawn()
+	_check(craft.aboard.size() == 2 and "unload" in _keys(), "Both are on board")
+	_clean("A real craft with two squads")
+	hud.orders.action("unload", c)
+	await step.call(0.1)
+	_check(craft.aboard.is_empty() and "unload" not in _keys(), "One press puts them ashore")
+	# A submarine: hidden, then seen for six seconds that run down.
+	var deep: Vector2 = west + Vector2(330, 60)
+	var sub: Dictionary = g.spawn(side, "submarine", deep)
+	hud.view.army = [sub.id]
+	await step.call(0.1)
+	_check(_says("HIDDEN"), "A real submarine starts hidden")
+	g.Sea.reveal(g, sub)
+	await step.call(1.5)
+	_check(_says("SEEN FOR") and _says("5 s"), "A real shot starts the clock: %d" % sub.shown)
+	# A rig earns, falls and burns.
+	side.place("offshore", Terrain.DEPOSITS[0])
+	await step.call(41.0)
+	var rig: Dictionary = side.buildings.back()
+	hud.view.army = []
+	hud.view.sites = [rig.id]
+	await _drawn()
+	_check(rig.kind == "offshore" and _says("Earning 400 a minute"), "A real rig earns: " + rig.kind)
+	g.structure(side, "yard", west + Vector2(-700, 300))
+	g.refresh(side, true)
+	g.Weapon.hit(g, rig, 99999, 0, "rival")
+	await step.call(0.2)
+	c.alerts.advance(1.0)
+	await _drawn()
+	_check(_says("Offshore Rig lost") and _says("Still burning"), "A real rig burns")
+	# The first enemy ship, and a craft that goes down with two squads.
+	for id in squads:
+		craft.aboard.append(id)
+		g.find(id).inside = craft.id
+	g.Weapon.hit(g, craft, 99999, 0, "rival")
+	g.spawn(g.rival, "boat", deep + Vector2(200, 0))
+	await step.call(0.2)
+	c.alerts.advance(1.0)
+	await _drawn()
+	_check(_says("Landing Craft lost") and hud.texts.any(func(item): return "2 Rifle" in str(item[0]).replace("\u00a0", " ")), "A real loss names both squads")
+	_check(hud.texts.any(func(item): return str(item[0]).begins_with("Ship near ")), "A real enemy ship raises the alarm")
+	_clean("Real trouble at sea")
+	for page in 2:
+		hud.menu = "directives"
+		c.policy = page
+		await _drawn()
+		_clean("Page %d of real standing orders at a coast" % (page + 1))
+	_check(_says("KEEP RIGS") and "auto/rigs/1" in _keys(), "Real standing orders keep rigs")
+	hud.orders.action("auto/rigs/1", c)
+	await _drawn()
+	_check(side.orders.rigs == 1 and "auto/rigs/2" in _keys(), "A press orders one")
+	hud.menu = ""
+	# What the stand-in makes up has to exist.
+	Terrain.use_map(land)
+	var twin := StandIn.new("sea")
+	for pair in [[sub, _own(twin, "submarine")[0], ["hidden", "shown", "heard", "why"]], [craft, _own(twin, "lander")[0], ["aboard", "hold", "why"]], [yard, twin.of("shipyard"), ["dock"]]]:
+		for key in pair[2]:
+			_check(pair[0].has(key) and pair[1].has(key), "The stand-in invents " + key)
+	StandIn.new("base")
+
+
+func _survey() -> void:
+	for sea in [true, false]:
+		_open(StandIn.new("sea" if sea else "base"))
+		hud.survey.change_mode("skirmish")
+		hud.menu = "survey"
+		await _drawn()
+		_check(hud.texts.any(func(item): return "has a sea" in str(item[0])) == sea, "New Game should say whether there is a sea")
+		_check(hud.clipped.is_empty(), "New Game cuts off text: %s" % [hud.clipped])
+		hud.menu = ""
+	StandIn.new("base")
 
 
 ## Everything new explains itself, in the sidebar and on the field.
