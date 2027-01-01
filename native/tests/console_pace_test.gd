@@ -94,6 +94,7 @@ func _run() -> void:
 	await _wires()
 	await _flights()
 	await _tides()
+	await _dive()
 	await _pads()
 	await _desks()
 	await _intruder_left()
@@ -1652,3 +1653,27 @@ func _mark_orders() -> void:
 	g.player.orders.enabled = true
 	g.update(1.0)
 	_check(jet.flight == "flying" and jet.order.target == target.id, "Automation sends the pair to the mark")
+
+
+## Lose contact one frame after the radar paints a submarine. Neither the
+## symbol nor the count should wait for another sweep.
+func _dive() -> void:
+	var g := StandIn.new("sea")
+	g.phase = "combat"
+	g.intel.coverage.fill(0)
+	var sub: Dictionary = g.of("submarine", "rival")
+	await _open(g)
+	var c = hud.console
+	var quiet: int = c.sighted.size()
+	sub.hidden = false
+	c.refresh()
+	await _frame()
+	while c.stack._frame % c.stack.LOOK != 2:
+		await _frame()
+	_check(c.sighted.has(sub.id) and _says("dock", "%d CONTACT" % (quiet + 1)), "Show the surfaced contact")
+	var before := _counts()
+	sub.hidden = true
+	await _frame()
+	_check(not c.sighted.has(sub.id) and _since(before).forces == 1, "Clear the radar on the frame a submarine dives")
+	_check(_says("dock", "%d CONTACT" % quiet if quiet else "NO CONTACTS"), "Remove the diver from the count in the same frame")
+	StandIn.new("base")

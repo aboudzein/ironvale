@@ -55,6 +55,7 @@ const ROUND := 3
 const BASE := 1
 const HAND := 2
 const DETAIL := 4
+const DIVE := 8
 
 var _console
 var _hud
@@ -97,7 +98,7 @@ func _init(console, hud, canvas: GDScript) -> void:
 	_part("land", 1, 0, 0, func(): Scope.land(c, _at.map), func(): return hud.fog_texture)
 	_part("sight", 1, 0, 0, func(): Scope.sight(c, _at.map), _lens)
 	_part("bases", 12, 5, 0, func(): Scope.bases(c, _at.map), Callable(), _around("map"))
-	_part("forces", LOOK, LOOK - 2, 0, func(): Scope.forces(c, _at.map), Callable(), _around("map"))
+	_part("forces", LOOK, LOOK - 2, DIVE, func(): Scope.forces(c, _at.map), Callable(), _around("map"))
 	_part("rings", 2, 0, 0, func(): Scope.rings(c, _at.map), func(): return Scope.pulse(c), _around("map"))
 	_part("stock", LOOK, 0, BASE, func(): Stock.draw(c, _at.stock), func(): return Stock.face(c), _around("stock"))
 	_part("tabs", LOOK, 1, BASE | HAND, func(): Cards.tabs(c, _at.tabs), func(): return Cards.tabs_face(c), _around("tabs"))
@@ -109,7 +110,7 @@ func _init(console, hud, canvas: GDScript) -> void:
 	_part("muster", LOOK, 3, HAND | DETAIL, func(): Muster.draw(c, _at.jump), func(): return Muster.face(c), _around("jump"))
 	_part("panel", ROUND, 1, BASE | HAND | DETAIL, func(): Selection.draw(c, _at.panel), func(): return Selection.face(c), _around("panel"))
 	_part("strip", 30, 1, 0, func(): c.strip(_at.orders), func(): return hash(c.brief(true)), _around("orders"))
-	_part("dock", LOOK, 5, BASE | HAND, func(): Dock.draw(c, _at.dock), func(): return Dock.face(c), _around("dock"))
+	_part("dock", LOOK, 5, BASE | HAND | DIVE, func(): Dock.draw(c, _at.dock), func(): return Dock.face(c), _around("dock"))
 	_part("tray", 4, 1, BASE | HAND, func(): Tray.draw(c), func(): return Tray.face(c), func(): return Tray.place(c), true)
 	_part("reading", 12, 8, BASE | HAND, func(): Tray.reading(c), _intercepts, func(): return Tray.place(c), true)
 	_part("alerts", 1, 0, 0, func(): c.alerts.draw(c), func(): return c.alerts.face(c), func(): return c.alerts.place(), true)
@@ -204,7 +205,10 @@ func present() -> void:
 		c.look()
 	_hand = _held()
 	_stirred = false
-	if whole or _frame % LOOK == 2:
+	# The radar and the count keep their pictures between sweeps.
+	if c.divers.any(func(u): return u.hidden):
+		news |= DIVE
+	if whole or news & DIVE or _frame % LOOK == 2:
 		c.scan()
 	if whole or _frame % LOOK == 3:
 		_choose = true

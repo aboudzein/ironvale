@@ -175,6 +175,8 @@ var vanguard := {}
 ## Enemy units by id: true in sight, false for an echo on the radar.
 var sighted := {}
 var hostiles := []
+# Contacts that can disappear even in clear water, including radar echoes.
+var divers := []
 ## The few of them with an arrow at the edge of the field.
 var outlying := []
 var _missing := {}
@@ -284,6 +286,7 @@ func scan() -> void:
 	var traced: Variant = side.get("traced")
 	sighted = {}
 	hostiles = []
+	divers = []
 	for u: Dictionary in game.units:
 		if u.owner == us or u.inside:
 			continue
@@ -293,6 +296,8 @@ func scan() -> void:
 			hostiles.append(u)
 		elif not u.get("hidden", false) and (game.detected(u.pos) or traced and traced.has(u.id)):
 			sighted[u.id] = false
+		if u.has("hidden") and sighted.has(u.id):
+			divers.append(u)
 
 
 # --- Selection -------------------------------------------------------------------
