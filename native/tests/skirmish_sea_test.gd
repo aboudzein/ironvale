@@ -14,6 +14,7 @@ func _initialize() -> void:
 	_sites()
 	_hidden()
 	_rigs()
+	_replacement()
 	_routes()
 	_hulls()
 	_warning()
@@ -356,3 +357,25 @@ func _hidden() -> void:
 	g.update(1)
 	check(s.buildings.back().kind == "offshore" and s.buildings.back().pos == Terrain.DEPOSITS[2],
 			"A refused rig order tries the next known deposit")
+
+
+func _replacement() -> void:
+	var g := _bay()
+	var s := g.player
+	g.structure(s, "yard", WEST - Vector2(400, 200))
+	g.structure(s, "shipyard", WEST)
+	var rig := g.structure(s, "offshore", Terrain.DEPOSITS[0])
+	g.spawn(s, "lander", Terrain.DEPOSITS[2] + Vector2(160, 0))
+	g.refresh(s, true)
+	s.orders.change("auto/rigs/1")
+	s.orders.rebuild = true
+	s.orders.enabled = true
+	Weapon.hit(g, rig, rig.hp, g.rival.hq)
+	Weapon.resolve(g)
+	check(s.can_rebuild() and s.orders.plans.size() == 1, "Mark the lost rig for rebuilding")
+	g.update(1)
+	check(s.buildings.back().pos == Terrain.DEPOSITS[2] and not s.orders.plans,
+			"A replacement at another deposit fulfills the rebuild order")
+	g.update(90)
+	check(s.buildings.filter(func(b): return b.kind == "offshore").size() == 1,
+			"No extra rig when the old site reopens")

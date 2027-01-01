@@ -383,8 +383,16 @@ func _rigs(execute: bool) -> String:
 	for choice in choices:
 		if not execute:
 			return "Build Offshore Rig"
+		var marked := plans.size()
 		waiting = side.place("offshore", Terrain.DEPOSITS[choice[1]])
 		if not waiting:
+			# built() consumes any plan at this deposit. When the old site
+			# is still burning, the new rig replaces one lost elsewhere.
+			if rebuild and plans.size() == marked:
+				for site in plans:
+					if site.kind == "offshore" and site.has("ruin"):
+						plans.erase(site)
+						break
 			_record("Build Offshore Rig")
 			return "Build Offshore Rig"
 	return waiting.left(36)
