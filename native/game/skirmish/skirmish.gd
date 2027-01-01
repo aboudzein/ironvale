@@ -197,6 +197,8 @@ func structure(s: Faction, kind: String, pos: Vector2, angle := 0.0, ready := tr
 		s.size += 1
 	if ready:
 		finish_site(b)
+	elif s.researched:
+		Research.building(b, s.researched)
 	return b
 
 

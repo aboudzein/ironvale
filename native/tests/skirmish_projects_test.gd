@@ -60,9 +60,14 @@ func _projects(owner: String) -> void:
 	check(extra.working and gun.working and s.supply < s.demand and s.dark, "Guns stay on after power cuts")
 	check(s.sell(lab.id) == "" and s.researched.size() == 6, "Finished projects outlive the Lab")
 	g.update(Game.TICK)
+	var site := g.structure(s, "mortar", CENTER + Vector2(490, 0), 0.0, false)
+	s.projects.append([site.id])
+	g.refresh(s, true)
 	var raw := Save.capture(g)
 	var saved := Save.restore(raw)
 	check(saved != null and Save.capture(saved) == raw, "Project save round trip")
 	if saved:
+		check(site.stats.range == 874 and saved.find(site.id).stats == site.stats
+				and saved.find(site.id).applied == site.applied, "Unfinished guns keep research on load")
 		check(saved.enemy(owner).scouted[gun.id].stats.range == 874 and saved.find(siege.id).max_hp == 432
 				and saved.find(siege.id).range == siege.range, "Observed stats and refits survive")
