@@ -2,6 +2,7 @@ extends "res://tests/skirmish_sea_test.gd"
 const Commander = preload("res://game/skirmish/commander/commander.gd")
 const Navy = preload("res://game/skirmish/commander/navy.gd")
 const Ports = preload("res://game/skirmish/commander/ports.gd")
+const Signals = preload("res://game/skirmish/commander/signals.gd")
 const Siege = preload("res://game/skirmish/commander/siege.gd")
 const Industry = preload("res://game/skirmish/commander/industry.gd")
 const Fog = preload("res://game/skirmish/fog.gd")
@@ -12,6 +13,8 @@ func _initialize() -> void:
 	Terrain.use_map(Terrain.decode(Sound.data))
 	_starts()
 	_passes()
+	_column()
+	_report()
 	_perimeter()
 	_ports()
 	_air_budget()
@@ -42,6 +45,60 @@ func _passes() -> void:
 		var target: Vector2 = g.find(g.enemy(s.id).hq).pos
 		var post := Siege.deploy(s, plan, target)
 		check(post.x < target.x and post != plan.apron, "Both shores rally on the near side of the pass")
+
+
+func _column() -> void:
+	var g := Game.new({"style": "shadow", "seed": 181})
+	var s = g.rival
+	var ai: Commander = s.commander
+	var target: Dictionary = g.find(g.player.hq)
+	Fog.remember(s, target)
+	g.player.declare_war()
+	g.tick = 91
+	ai._observe(g, s)
+	var st := ai.state
+	st.target = target.id
+	st.aim = target.pos
+	st.launched = 31
+	var gun := g.spawn(s, "siege", st.plan.apron)
+	st.wave = [gun.id, g.spawn(s, "tank", st.plan.apron).id, g.spawn(s, "rocket", st.plan.apron).id]
+	st.initial = st.wave.size()
+	check(s.attack(st.wave, target.id) == "", "Dispatch the mixed column")
+	var report := ai.next_attack()
+	check(Siege.gather(g, s, st, ai._send), "Stop on the actual route across the pass")
+	if not st.has("march"):
+		return
+	var post: Vector2 = st.march.post
+	check(Terrain.distance(post, target.pos) > 1400 and post.x < target.pos.x, "Gather outside the western perimeter")
+	check(ai.next_attack() == report, "No new countdown or change of force")
+	var saved := ai.snapshot()
+	var invalid := ai.snapshot()
+	invalid.march.post = Vector2.INF
+	check(not ai.restore(invalid) and ai.restore(saved), "Validate the saved rendezvous")
+	st = ai.state
+	g.tick += 60
+	st.last_positions[st.wave[1]] = post
+	check(Siege.gather(g, s, st, ai._send), "Tanks wait for the guns")
+	var timeout := ai.snapshot()
+	for id in st.wave:
+		st.last_positions[id] = post
+	check(not Siege.gather(g, s, st, ai._send) and st.messengers.back().target == target.id, "Press together")
+	ai.restore(timeout)
+	g.tick = ai.state.march.until
+	check(not Siege.gather(g, s, ai.state, ai._send), "A trapped gun cannot hold up the column indefinitely")
+
+
+func _report() -> void:
+	var g := Game.new({"style": "shadow"})
+	var s = g.rival
+	var st: Dictionary = s.commander.state
+	st.offensive = true
+	st.wait_until = g.tick + 9000
+	check(not Signals.awaiting_report(s, st), "No report from an empty Bureau")
+	var u := g.spawn(s, "operator", st.plan.apron)
+	check(Signals.awaiting_report(s, st), "Allow a field operator to reach its target")
+	g.remove(u)
+	check(not Signals.awaiting_report(s, st), "Stop waiting after losing the investigator")
 
 
 func _perimeter() -> void:

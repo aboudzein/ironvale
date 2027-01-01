@@ -170,11 +170,29 @@ static func _approach(s, state: Dictionary, u: Dictionary, b: Dictionary) -> voi
 static func awaiting_report(s, state: Dictionary) -> bool:
 	if state.sortie or not state.offensive or state.has("report") or state.danger:
 		return false
+	# A coastal journey can take most of the grace period. Only wait
+	# for a field operator underway or in production, or a Bureau
+	# investigator with a contact in range. A defender cannot report.
+	if Terrain.coastal and not _investigator(s):
+		return false
 	if not state.has("wait_until"):
 		if not s.buildings.any(func(b): return b.kind in ["district", "radar", "bureau"]):
 			return false
 		state.wait_until = s.game.tick + 150 * 60
 	return s.game.tick < state.wait_until
+
+
+static func _investigator(s) -> bool:
+	for h in s.hackers:
+		if h.op == "investigate":
+			return true
+		if h.op or h.rest:
+			continue
+		if h.unit and not s.game.find(h.unit).get("inside", 0):
+			return true
+		if h.seat and s.scouted.keys().any(func(id): return s.hackable(h.id, "investigate", id) == ""):
+			return true
+	return s.buildings.any(func(b): return b.kind == "bureau" and b.working and "operator" in b.queue)
 
 
 static func _near(s, state: Dictionary) -> bool:
