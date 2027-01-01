@@ -27,6 +27,7 @@ func _initialize() -> void:
 		_gate(owner)
 		_return(owner)
 		_interrupted(owner)
+		_repair_queue(owner)
 		_refit(owner)
 	print("Skirmish service: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
@@ -249,3 +250,30 @@ func _interrupted(owner: String) -> void:
 	Weapon.resolve(g)
 	g.update(10)
 	check(not tank.retreating and tank.pos == post and tank.post == post, "Return after the only station is destroyed")
+
+
+func _repair_queue(owner: String) -> void:
+	var g := Game.new({"commander": false})
+	var s := g.side(owner)
+	var first := g.structure(s, "power", AT)
+	var second := g.structure(s, "power", AT + Vector2(300, 0))
+	g.refresh(s, true)
+	first.hp -= 200
+	second.hp -= 200
+	s.orders.change("auto/enabled/on")
+	s.orders.change("auto/repair/on")
+	s.orders.change("auto/reserve/5000")
+	s.credits = 500
+	s.repair(first.id, true)
+	s.repair(second.id)
+	g.update(0.2)
+	check(first.hp == 1400 and second.hp == 1401, "Manual repair bypasses a blocked automatic request")
+	s.credits = 6000
+	g.update(0.2)
+	check(first.hp == 1400 and second.hp == 1402, "Serve the manual request before an affordable automatic one")
+	var hq: Dictionary = g.find(s.hq)
+	hq.hp -= 2
+	s.repair(hq.id, true)
+	s.credits = 0
+	g.update(0.2)
+	check(hq.hp == hq.max_hp - 1, "An unpaid manual job does not stop a free HQ repair")

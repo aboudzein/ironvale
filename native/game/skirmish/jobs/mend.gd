@@ -130,15 +130,25 @@ static func step(g, side) -> void:
 	for b in side.buildings:
 		if b.working and (b.jobs.has("mend") or (b.jobs.has("recover") and b.stats.has("reach"))):
 			_service(g, side, b)
-	# The HQ crew takes one outstanding request at a time.
-	for b in side.buildings:
-		if b.repair_requested and not b.mending:
-			if b.auto_repair and not (side.orders.enabled and side.orders.repair):
-				b.repair_requested = false
-				continue
-			_heal(g, side, b, 1, b.auto_repair)
-			break
+	_crew(g, side)
 	_retreat(g, side)
+
+
+# One paid pulse per crew. A request can remain queued while the next
+# one is affordable, especially when only standing orders use a reserve.
+static func _crew(g, side) -> void:
+	for automatic in [false, true]:
+		for b in side.buildings:
+			if not b.repair_requested or b.mending or b.auto_repair != automatic:
+				continue
+			if automatic and not (side.orders.enabled and side.orders.repair):
+				b.repair_requested = false
+				b.auto_repair = false
+				continue
+			var before: int = b.hp
+			_heal(g, side, b, 1, automatic)
+			if b.hp > before:
+				return
 
 
 static func _retreat(g, side) -> void:
