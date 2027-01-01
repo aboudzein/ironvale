@@ -234,6 +234,9 @@ func _run() -> void:
 	_settle()
 	_key(KEY_I)
 	_settle()
+	await _drawn()
+	var followed := preload("res://client/skirmish/sky.gd").to_screen(app.camera, g.find(selected), plane.spot, plane.up)
+	_check(followed.distance_to(app.camera.anchor()) < 2, "Center the visible jet during take-off")
 	_key(KEY_Z)
 	_click(app.camera.anchor() + Vector2(90, 140))
 	var point: Vector2 = app.orders.view.patrol

@@ -186,8 +186,12 @@ func group(number: int, save: bool, now := Time.get_ticks_msec()) -> void:
 
 # Take-off and approach ease between the pad and the simulated position.
 # Use the last frame for input. A fresh match has no frame yet.
+func _drawn(record: Dictionary):
+	return wing.find(record.id) if wing and Aloft.flies(record) else null
+
+
 func _screen(record: Dictionary) -> Vector2:
-	var craft = wing.find(record.id) if wing and Aloft.flies(record) else null
+	var craft = _drawn(record)
 	if craft:
 		return Aloft.to_screen(camera, record, craft.spot, craft.up)
 	return Aloft.to_screen(camera, record)
@@ -225,7 +229,8 @@ func inspect() -> void:
 		camera.inspect(b.pos, 3.05, Library.height(b.kind, b.level) * 0.4)
 	elif Aloft.flies(b):
 		# Keep the horizon steady and enough ground in view to read a fast pass.
-		camera.inspect(b.pos, 1.8, Aloft.lift(b), true)
+		var craft = _drawn(b)
+		camera.inspect(craft.spot if craft else b.pos, 1.8, Aloft.lift(b, craft.up if craft else b.height), true)
 	else:
 		camera.inspect(b.pos, clampf(245.0 / b.radius, 5.2, 7.8), 0.26)
 
@@ -745,7 +750,11 @@ func track(pos: Vector2, map_size := Vector2.ZERO) -> void:
 	if camera.inspecting:
 		var inspected: Dictionary = game.find(_truck if _truck else _single())
 		if inspected and inspected.owner == side.id:
-			camera.follow_inspection(inspected.pos, Aloft.lift(inspected))
+			var craft = _drawn(inspected)
+			if craft:
+				camera.follow_inspection(craft.spot, Aloft.lift(inspected, craft.up))
+			else:
+				camera.follow_inspection(inspected.pos, Aloft.lift(inspected))
 		else:
 			camera.release_inspection()
 	view.pointer = pos
