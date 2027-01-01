@@ -17,7 +17,8 @@ const STATES := [{}, {"working": true}, {"working": false}, {"working": true, "b
 	{"working": true, "pads": ["ready", "arming", "away", "", "arming", "ready"], "armed": [1.0, 0.4, 0.0, 0.0, 0.8, 1.0], "door": 0.5},
 	{"working": true, "rounds": 2, "shot_age": 0.2}, {"working": true, "rounds": 0, "reload": 0.6},
 	{"working": true, "busy": "lander", "progress": 0.4, "open": 0.7}, {"working": true, "busy": "boat", "progress": 0.95},
-	{"working": true, "progress": 0.99, "doors": 0.7, "rise": 0.4}, {"working": true, "progress": 0.0, "doors": 0.5, "rise": 1.0, "empty": true}]
+	{"working": true, "progress": 0.99, "doors": 0.7, "rise": 0.4}, {"working": true, "progress": 0.0, "doors": 0.5, "rise": 1.0, "empty": true},
+	{"working": true, "load": 0.8}, {"working": true, "ready": 0.5}]
 var _passed := 0
 var _failed := 0
 
@@ -53,6 +54,8 @@ func _initialize() -> void:
 	_signs()
 	_hours()
 	_launch()
+	_climb()
+	_charge()
 	print("Ironvale model library: %d passed, %d failed" % [_passed, _failed])
 	quit(1 if _failed else 0)
 
@@ -451,4 +454,53 @@ func _launch() -> void:
 					break
 		Library.animate(model, 1.0, {"working": true, "progress": 0.0, "doors": 1.0, "rise": 1.0, "empty": true})
 		_check(not missile.visible, "A fired missile still stands on its Silo")
+		model.free()
+
+
+# The rings of a Reactor climb with the demand, one more of them on each level. When the
+# demand changes they go on from where they are, and without power they stand.
+func _climb() -> void:
+	for level in [1, 2, 3]:
+		var model := Library.structure("reactor", level)
+		_check(model.has_node("Ring%d" % level) and not model.has_node("Ring%d" % (level + 1)), "A Reactor of level %d has another number of rings" % level)
+		var went := func(load: float, from: float) -> float:
+			Library.animate(model, from, {"working": true, "load": load})
+			# One that goes out at the top starts again below, so look for one on its way.
+			var before := range(level + 1).map(func(i: int) -> float: return model.get_node("Ring%d" % i).position.y)
+			Library.animate(model, from + 0.05, {"working": true, "load": load})
+			var best := 0.0
+			for i in level + 1:
+				best = maxf(best, model.get_node("Ring%d" % i).position.y - before[i])
+			return best
+		var idle: float = went.call(0.0, 5.0)
+		var full: float = went.call(1.0, 5.05)
+		_check(idle > 0.0 and full > idle * 5.0, "The rings climb %.4f idle and %.4f at full load" % [idle, full])
+		for i in 20:
+			Library.animate(model, 6.0 + i * 0.37, {"working": true, "load": 0.2})
+			var before := _pose(model).filter(func(part: Array) -> bool: return String(part[0]).begins_with("Ring"))
+			Library.animate(model, 6.0 + i * 0.37, {"working": true, "load": 0.9})
+			var after := _pose(model).filter(func(part: Array) -> bool: return String(part[0]).begins_with("Ring"))
+			for k in before.size():
+				_check((before[k][1] as Transform3D).origin.distance_to((after[k][1] as Transform3D).origin) < 0.001, "A ring jumps when the demand changes")
+		Library.animate(model, 20.0, {"working": false, "load": 0.9})
+		var still := _pose(model)
+		Library.animate(model, 21.0, {"working": false, "load": 0.9})
+		_check(_pose(model) == still, "A Reactor without power still turns")
+		model.free()
+
+
+# The arms of a Projector charge one after the other, and open while it holds a shield.
+func _charge() -> void:
+	for level in [1, 2, 3]:
+		var model := Library.structure("bastion", level)
+		for share in 16:
+			Library.animate(model, 0.5, {"working": true, "ready": share / 15.0})
+			var lit := _seen(model, "Cell*")
+			_check(lit.size() == share and lit == range(share).map(func(i: int) -> String: return "Cell%d" % i), "At %d of 15 a Projector lights %s" % [share, lit])
+		_check(not model.get_node("Beam").visible, "An idle Projector shows its beam")
+		var shut: float = model.get_node("Arm0").transform.basis.y.y
+		Library.animate(model, 0.5, {"working": true, "busy": true, "ready": 0.0})
+		_check(model.get_node("Beam").visible and model.get_node("Arm0").transform.basis.y.y < shut - 0.02, "Nobody can see that the shield stands")
+		Library.animate(model, 0.5, {"working": false, "ready": 1.0})
+		_check(_seen(model, "Cell*").is_empty() and not model.get_node("Eye").visible, "A Projector without power still glows")
 		model.free()
