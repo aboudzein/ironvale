@@ -26,7 +26,7 @@ const AIMS := {
 ## of the bank decide what its buttons look like.
 static func face(c) -> Array:
 	var view: Dictionary = c.h.view
-	var list := [Stock.face(c), view.placing, view.planning, view.rallying, view.targeting, view.get("aim", ""),
+	var list := [_purse(c), view.placing, view.planning, view.rallying, view.targeting, view.get("aim", ""),
 		view.get("site_issue", ""), view.valid, c.h.camera.inspecting, c.side.get("rate"),
 		c.brief().get("plans", 0) if view.planning else 0, c.missing(view.placing) if view.placing != "" else [], view.get("hack", {}).hash(), Hacks.safe(c, view.hack.op) if view.get("aim", "") == "hack" else 0.0]
 	for b: Dictionary in c.picked:
@@ -55,6 +55,23 @@ static func face(c) -> Array:
 				list.append(c.side.researched.hash())
 			if b.stats.has("seats"):
 				list.append(c.seated().filter(func(each): return each.op != "").size())
+	return list
+
+
+## What the bank means here. Income counts up all the time, and a single building
+## only asks whether there is enough.
+static func _purse(c) -> Array:
+	var side = c.side
+	var view: Dictionary = c.h.view
+	var b: Dictionary = c.building()
+	if view.placing != "" or not view.army.is_empty() or c.picked.size() > 1:
+		return Stock.face(c)
+	var list := [side.builders_used, side.builders_total]
+	if not b.is_empty():
+		var prices := Rulebook.trained(b.kind).map(func(unit): return Rulebook.units.spec(unit).get("price", 0))
+		prices.append(Rulebook.structures.price(b.kind, mini(Rulebook.LEVELS, b.level + 1)))
+		list.append_array([side.supply, side.demand, side.crew_total - side.crew_used])
+		list.append_array(prices.map(func(price): return side.credits >= price))
 	return list
 
 

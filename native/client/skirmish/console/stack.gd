@@ -96,7 +96,7 @@ func _init(console, hud, canvas: GDScript) -> void:
 	_part("below", 4, 1, 0, func(): _run(&"below"), func(): return _runs(&"below"))
 	_part("clocks", 3, 0, BASE | HAND, func(): c.clocks(_at), func(): return Cards.clocks_face(c), _around("deck"), true)
 	_part("bench", 4, 3, BASE | HAND, func(): c.bench(_at), func(): return c.bench_face(_at), _around("deck"), true)
-	_part("muster", LOOK, 3, HAND | DETAIL, func(): Muster.draw(c, _at.jump), Callable(), _around("jump"))
+	_part("muster", LOOK, 3, HAND | DETAIL, func(): Muster.draw(c, _at.jump), func(): return Muster.face(c), _around("jump"))
 	_part("panel", 3, 1, BASE | HAND | DETAIL, func(): Selection.draw(c, _at.panel), func(): return Selection.face(c), _around("panel"))
 	_part("strip", 30, 1, 0, func(): c.strip(_at.orders), func(): return hash(c.brief(true)), _around("orders"))
 	_part("dock", LOOK, 5, BASE | HAND, func(): Dock.draw(c, _at.dock), func(): return Dock.face(c), _around("dock"))

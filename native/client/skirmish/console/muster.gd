@@ -9,6 +9,17 @@ const Cards = preload("res://client/skirmish/console/cards.gd")
 const ASLEEP := Color(0.34, 0.39, 0.42)
 
 
+static func face(c) -> Array:
+	var scout: Dictionary = c.vanguard
+	var shown: Dictionary = c.building()
+	var list := [scout.get("hp", -1), scout.get("max_hp", 0), c.chosen.has(scout.get("id", 0)), c.army.size(), c.h.view.army.size() > 1,
+		c.upcoming(), shown.get("kind", ""), shown.get("owner", "")]
+	for kind in Rulebook.producers():
+		for b: Dictionary in c.owned.get(kind, []):
+			list.append([kind, b.ready, b.working, b.queue.size(), b.progress.duplicate()])
+	return list
+
+
 static func draw(c, r: Rect2) -> void:
 	var h = c.h
 	var scout: Dictionary = c.vanguard
