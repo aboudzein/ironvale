@@ -152,7 +152,7 @@ func _process(dt: float) -> void:
 		_warming = world.warm()
 	var active := hud.menu.is_empty()
 	var elapsed := minf(dt, 0.1) if active else 0.0
-	camera.advance(elapsed, size, controls.direction(hud.pointer, camera, game is Skirmish) if active else Vector2.ZERO)
+	camera.advance(elapsed, size, controls.direction(hud.pointer, camera) if active else Vector2.ZERO)
 	hud.order_time = maxf(0, hud.order_time - elapsed)
 	hud.alert_time = maxf(0, hud.alert_time - elapsed)
 	var field := active and hud.hit(hud.pointer).is_empty()

@@ -14,11 +14,11 @@ const TOPICS := [
 	["TRAIN", "B cycles through Barracks and Vehicle Works. Pick a unit card to train. Right-click the ground to set a rally point."],
 	["SELECT", "Click or drag a box. Shift toggles members. Double-click a unit for its kind in view. G selects the army, T selects Vanguard."],
 	["GROUPS", "Ctrl + 1–9 saves a selection. Alt + the number recalls it. Recall twice to go there. I inspects your selection and returns."],
-	["ORDERS", "Right-click the field or map to move or attack. A or V, then click to fight along the way. X holds position. J sends squads into a Bunker."],
+	["ORDERS", "Right-click the field or map to move or attack. V, then click to fight along the way. X holds position. J sends squads into a Bunker."],
 	["SUPPORT", "With Engineers, press K and click to repair or Y and click to capture a weak enemy building. Send damaged vehicles to a Repair Depot."],
 	["WALLS AND ALERTS", "Drag a wall, then place a gate on it for your units. Click an alert to go there. Backspace jumps to the newest alert."],
 	["WAR", "Space ends the ceasefire. Press it again and click visible ground to strike. F changes speed. P pauses and opens Save and Load."],
-	["CAMERA", "Pan with arrows or middle-drag. Scroll or use + and − to zoom. Q and R rotate. Home returns to headquarters."],
+	["CAMERA", "Pan with arrows, WASD or middle-drag. Scroll or use + and − to zoom. Q and R rotate. Home returns to headquarters."],
 	["SHORTCUTS", "N opens New Game. H opens this manual. E manages extensions. M mutes sound. F11 switches fullscreen. Esc goes back."],
 ]
 

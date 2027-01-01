@@ -4,5 +4,5 @@ extends RefCounted
 const LETTERS := {
 	"works": "B", "tank": "T", "army": "G", "economy": "C", "directives": "O", "upgrade": "U", "refit": "U",
 	"inspect": "I", "primary": "Space", "speed": "F", "alert": "Backspace",
-	"hold": "X", "guard": "A", "enter": "J", "mend": "K", "capture": "Y",
+	"hold": "X", "guard": "V", "enter": "J", "mend": "K", "capture": "Y",
 }

@@ -116,9 +116,10 @@ func _play(size: Vector2, turns: int) -> void:
 	_press(KEY_T)
 	_press(KEY_9, false, true)
 	_check(v.army == [a.id, b.id, e.id] and not orders.aiming(), "Group shortcuts don't choose cards")
-	_press(KEY_A)
+	_check(not [KEY_W, KEY_A, KEY_S, KEY_D].any(func(key): return key in Controls.SKIRMISH_KEYS), "WASD always moves the camera")
+	_press(KEY_V)
 	_click(camera.to_screen(h + Vector2(-280, -200)))
-	_check([a, b, e].all(func(u): return u.order.type == "guard"), "A then click orders a mixed formation")
+	_check([a, b, e].all(func(u): return u.order.type == "guard"), "V then click orders a mixed formation")
 	_press(KEY_X)
 	_check(not e.moving and a.order.type == "hold", "X holds the selected force")
 	for key in [KEY_J, KEY_K, KEY_Y, KEY_V]:

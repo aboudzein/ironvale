@@ -157,7 +157,7 @@ func _run() -> void:
 	_key(KEY_T)
 	_key(KEY_3, false, true)
 	_check(app.orders.view.army.size() == 2, "Recall Vanguard and a trained squad")
-	_key(KEY_A)
+	_key(KEY_V)
 	_click(app.camera.to_screen(at + Vector2(300, 0)))
 	_check(g.player.units.all(func(u): return u.order.type == "guard"), "Mixed attack-move")
 	_key(KEY_X)

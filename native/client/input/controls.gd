@@ -2,7 +2,7 @@ extends RefCounted
 ## Pointer capture keeps drags separate from building placement and HUD clicks.
 const Commands = preload("res://client/skirmish/commands.gd")
 const SKIRMISH_KEYS := {
-	KEY_A: "guard", KEY_V: "guard", KEY_X: "hold", KEY_J: "enter", KEY_K: "mend",
+	KEY_V: "guard", KEY_X: "hold", KEY_J: "enter", KEY_K: "mend",
 	KEY_Y: "capture", KEY_BACKSPACE: "alert", KEY_C: "economy", KEY_O: "directives",
 	KEY_L: "auto/plan",
 }
@@ -53,12 +53,12 @@ func edge_motion(pointer: Vector2, field: Rect2, screen: Vector2) -> Vector2:
 	return edge.limit_length()
 
 
-func direction(pointer: Vector2, camera, skirmish := false) -> Vector2:
+func direction(pointer: Vector2, camera) -> Vector2:
 	if _selecting:
 		return Vector2.ZERO
 	var keys := Vector2(
 		int(Input.is_physical_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT)) -
-		int((not skirmish and Input.is_physical_key_pressed(KEY_A)) or Input.is_key_pressed(KEY_LEFT)),
+		int(Input.is_physical_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT)),
 		int(Input.is_physical_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN)) -
 		int(Input.is_physical_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP))
 	)
