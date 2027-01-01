@@ -48,6 +48,8 @@ const TICK := 1.0 / 60.0
 ## of them.
 const CALM := 0.8
 const SPACED := 2.5
+## Frames between two looks at who drills where.
+const SURVEYS := 12
 
 var lens := Camera3D.new()
 var shroud := Shroud.new()
@@ -75,6 +77,8 @@ var _epilogue := 0.0
 var _held := []
 var _haulers := {}
 var _frame := 0
+# The deposits that lost their buoy to a rig.
+var _drilled := {}
 var _planning := false
 var _survey_land: Valley
 var _survey_cover: Streets
@@ -234,6 +238,23 @@ class Curtain extends Node2D:
 		draw_rect(Rect2(at - Vector2(110, 0), Vector2(roundf(220.0 * share), 3)), Color("81eaff"))
 
 
+## A rig stands where the buoy was. This goes by what the player knows: a rig that nobody
+## has found leaves its buoy alone, and after one that is gone the buoy is back as soon as
+## somebody looks there, and not before.
+func _drill() -> void:
+	if Terrain.DEPOSITS.is_empty():
+		return
+	var free: Array = _game.player.offshore_deposits()
+	for i in Terrain.DEPOSITS.size():
+		var taken: bool = i not in free and _game.intel.known(Terrain.DEPOSITS[i])
+		if taken != _drilled.has(i) and (taken or _game.sees(Terrain.DEPOSITS[i])):
+			_terrain.set_drilled(i, taken)
+			if taken:
+				_drilled[i] = true
+			else:
+				_drilled.erase(i)
+
+
 func backdrop() -> void:
 	shroud.visible = false
 	wire.visible = false
@@ -291,6 +312,8 @@ func present(view: Dictionary, events: Array, dt: float) -> void:
 	dt = maxf(0.0, now - clock)
 	clock = now
 	_camera.apply_to(lens)
+	if _frame % SURVEYS == 0:
+		_drill()
 	signals.read(_game)
 	estate.present(events, clock, dt)
 	ranks.dishes = signals.dishes

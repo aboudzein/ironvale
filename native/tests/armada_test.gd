@@ -31,7 +31,7 @@ func _initialize() -> void:
 
 
 func _run() -> void:
-	for test: Callable in [_kinds, _sail, _sink, _unseen_loss, _secret, _secret_launch, _dive, _hold, _still, _shore, _slip, _battery, _plots, _wakes, _torpedo, _trails, _ramp, _column, _rush, _queue, _fleet]:
+	for test: Callable in [_kinds, _sail, _sink, _unseen_loss, _secret, _secret_launch, _dive, _hold, _still, _shore, _slip, _battery, _plots, _wakes, _torpedo, _trails, _ramp, _column, _rush, _queue, _buoy, _fleet]:
 		test.call()
 		await process_frame
 	print("Armada: %d passed, %d failed" % [_passed, _failed])
@@ -594,6 +594,47 @@ func _queue() -> void:
 			holds.append(cargo)
 	_check(before < 0.01 and most < 0.01, "Two drive aboard through each other, by %.3f square metres, and %.3f before" % [most, before])
 	_check(holds == [0, Ships.hold(["siege"]), Ships.hold(["siege", "siege"])], "The hold fills up as %s" % [holds])
+	field.free()
+
+
+## A rig takes the place of its buoy, but only as far as the player knows.
+func _buoy() -> void:
+	var stage := _sea()
+	var deposits := Terrain.DEPOSITS
+	var at := func(i: int) -> Vector2: return deposits[i] - stage.middle
+	stage.put("player", "offshore", at.call(0).x, at.call(0).y)
+	var foe := stage.put("rival", "offshore", at.call(1).x, at.call(1).y)
+	stage.open()
+	var field := _raise(stage)
+	# Without a screen the rows of a mesh keep nothing, so ask what the field has told them.
+	var there := func(i: int) -> bool: return not field._drilled.has(i)
+	_play(stage, field, 0.5)
+	_check(not there.call(0), "The buoy stands in the player's own rig")
+	_check(there.call(1) and not stage.game.sees(foe.pos), "A rig that nobody has found takes its buoy away")
+	_check(there.call(2), "A free deposit has no buoy")
+	# Somebody looks, and goes again.
+	var scout := stage.unit("player", "boat", at.call(1).x + 250, at.call(1).y)
+	var see := func() -> void:
+		stage.side("player").intel.reset(stage.side("player"))
+		stage.game.index_field(stage.side("player"))
+	see.call()
+	_play(stage, field, 0.5)
+	_check(stage.game.sees(foe.pos) and not there.call(1), "The buoy stands in a rig that was found")
+	var near: Vector2 = scout.pos
+	scout.pos = stage.middle
+	see.call()
+	_play(stage, field, 0.5)
+	stage.game.Weapon.hit(stage.game, foe, 999999, 0)
+	_play(stage, field, 0.5)
+	_check(not stage.game.sees(foe.pos) and stage.game.find(foe.id).is_empty(), "The rig should have fallen unseen")
+	_check(not there.call(1), "The buoy tells of a rig that fell unseen")
+	# The wreck burns for a while before anybody can build there again.
+	_play(stage, field, 45.0, 0.1)
+	_check(not there.call(1), "The buoy is back before somebody has looked")
+	scout.pos = near
+	see.call()
+	_play(stage, field, 0.5)
+	_check(there.call(1), "The buoy doesn't come back when somebody sees that the rig is gone")
 	field.free()
 
 
