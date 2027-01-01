@@ -27,6 +27,7 @@ func _initialize() -> void:
 	_column()
 	_checkpoint()
 	_inherited()
+	_services()
 	print("Union command: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
 
@@ -161,3 +162,35 @@ func _inherited() -> void:
 		_check(s.size >= 4 and s.buildings[3].kind == "power" and s.buildings[3].ready, "Buy power on the inherited site")
 		var copy := Save.restore(Save.capture(g), func(_game, _side): return Commander.new())
 		_check(copy != null and copy.rival.commander.snapshot() == s.commander.snapshot(), "Save the inherited plan")
+
+
+func _services() -> void:
+	Terrain.use_map(Terrain.decode(preload("res://maps/highland-reach.json").data))
+	var g := Game.new({"style": "shadow"})
+	var s := g.rival
+	var at := Vector2(8000, 3700)
+	var bunker := g.structure(s, "bunker", at)
+	var squad := g.spawn(s, "rocket", at - Vector2(210, 0))
+	g.structure(s, "power", at + Vector2(700, 0))
+	g.structure(s, "depot", at + Vector2(420, 0))
+	var tank := g.spawn(s, "tank", at + Vector2(420, 320))
+	var plant: Dictionary = s.buildings[1]
+	plant.hp -= 200
+	tank.hp = 20
+	s.credits = 3000
+	g.refresh(s, true)
+	g.update(1)
+	_check(tank.retreating and tank.order.type == "repair", "Pull a hurt tank back to a depot")
+	g.update(3)
+	_check(squad.inside == bunker.id, "Shelter rocket squads in a Bunker")
+	_check(plant.hp > plant.max_hp - 200 and plant.mending, "Repair a damaged plant")
+
+	g = Game.new({"style": "shadow"})
+	var factory := g.structure(g.player, "factory", at)
+	factory.hp = 900
+	var engineer := g.spawn(g.rival, "engineer", at - Vector2(220, 0))
+	for side in g.sides:
+		g.refresh(side, true)
+	g.player.declare_war()
+	g.update(4)
+	_check(factory.owner == "rival" and not g.find(engineer.id), "Capture a visible weakened works")
