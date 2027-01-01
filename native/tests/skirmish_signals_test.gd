@@ -46,7 +46,7 @@ func _specialties() -> void:
 			"stock/low/20", "stock/high/80", "project/ghost", "project/grid"]:
 		check(o.change("auto/" + key) == "", "Standing order " + key)
 	var report := o.report()
-	check(report.notes.size() == 10 and report.notes.values().all(func(text): return text.length() <= 36), "Short ledger notes")
+	check(report.notes.size() == 12 and report.notes.has_all(["scan", "dome"]) and report.notes.values().all(func(text): return text.length() <= 36), "Short ledger notes")
 	check(o.change("auto/stock/high/29") != "" and o.stock == [20, 80], "Keep a load between the two thresholds")
 	check(o.change("auto/hack/siphon/6000") == "" and o.siphon == 5000, "Siphon ceiling")
 	check(o.change("auto/project/grid") == "" and o.projects == ["ghost"], "Remove a queued project")
