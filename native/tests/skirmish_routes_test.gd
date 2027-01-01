@@ -24,6 +24,7 @@ func _initialize() -> void:
 	_assaults()
 	_covered_goal()
 	_gate_exit()
+	_truck_roads()
 	print("Skirmish route cache: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
 
@@ -191,3 +192,34 @@ func _assaults() -> void:
 		_check(not previous or grid == previous, "Separate attacks reuse the weighted grid")
 		previous = grid
 		walls[i].hp = walls[i].max_hp
+
+
+# A parked rig can probe the same points for many layout revisions.
+# Compare cached and cold geometry after a new obstacle and its removal.
+func _truck_roads() -> void:
+	var g := Game.new({"commander": false})
+	var s := g.player
+	var center := Vector2(8000, 3700)
+	var site := g.structure(s, "refinery", center)
+	var seam := center + Vector2(650, 0)
+	var dock := center + Vector2(site.radius + 42, 0)
+	var gate := g.structure(s, "gate", center + Vector2(300, 0), PI / 2)
+	g.refresh(s, true)
+	var shuttle := Game.Truck.Shuttle.new([])
+	for i in 6:
+		if i == 2:
+			g.structure(s, "wall", dock)
+			g.refresh(s, true)
+		if i == 4:
+			g.remove(s.buildings.back())
+			g.refresh(s, true)
+		s.switch(gate.id)
+		shuttle.configure(g, s.id)
+		var cold := Routes.new(Routes.obstacles(g, s.id), 30)
+		var expected := cold.route(dock, seam)
+		var path := shuttle.route(dock, seam)
+		_check(path == expected, "Gate and berth changes match a new road search")
+		path.clear()
+		_check(shuttle.route(dock, seam) == expected, "A truck cannot consume another's waypoints")
+		var original := Game.Truck.Planner.new(Routes.obstacles(g, s.id))
+		_check(shuttle._approaches(center, dock) == original._approaches(center, dock), "Invalidate affected loading arcs")

@@ -11,15 +11,80 @@ var dirty := true
 var known := {}
 var freight_tick := -1
 var markets := {}
+var _shuttles := {}
 
 
 # Keep Haul's berth selection and cargo rules. Detours share the same
 # prepared obstacle mask and reachability check as unit movement.
 class Shuttle extends Planner:
 	var routes: Paths
+	var _rims := {}
+	var _mask := {}
+	var _roads := {}
+
+	var layout := []
+	var revision := -1
+
+	func configure(g, owner: String) -> void:
+		routes = g.planner(owner, RADIUS)
+		routes.remember = true
+		_pickups.clear()
+		if revision == g.layout_revision:
+			return
+		revision = g.layout_revision
+		layout = Paths.obstacles(g, owner)
+		_docks.clear()
+		_obstacles.clear()
+		var current := {}
+		for b in layout:
+			_docks[b.pos] = b.radius + DOCK_OFFSET
+			var shape := Vector3(b.pos.x, b.pos.y, b.radius + RADIUS)
+			_obstacles.append(shape)
+			current[shape] = true
+		for shape in _mask:
+			if not current.has(shape):
+				_forget(shape)
+		for shape in current:
+			if not _mask.has(shape):
+				_forget(shape)
+		_mask = current
+
+	func _forget(shape: Vector3) -> void:
+		_roads.clear()
+		var pos := Vector2(shape.x, shape.y)
+		for center in _rims.keys():
+			if Terrain.distance(center, pos) <= shape.z + _rims[center].radius + 1:
+				_rims.erase(center)
+
+	# Keep the exact points, arc order and clearance from Haul. Both the
+	# rim and every visibility probe between neighbours fit in this disk.
+	func _approaches(center: Vector2, preferred: Vector2) -> Array[Vector2]:
+		var radius := Terrain.distance(center, preferred)
+		var rim: Dictionary = _rims.get_or_add(center, {"radius": radius, "options": {}})
+		rim.radius = maxf(rim.radius, radius)
+		if not rim.options.has(preferred):
+			if rim.options.size() >= 64:
+				rim.options.clear()
+			var all := _obstacles
+			_obstacles = []
+			for shape in all:
+				if Terrain.distance(center, Vector2(shape.x, shape.y)) <= shape.z + radius + 1:
+					_obstacles.append(shape)
+			rim.options[preferred] = super(center, preferred)
+			_obstacles = all
+		return rim.options[preferred]
+
+	func open(pos: Vector2) -> bool:
+		return routes._open(pos)
 
 	func route(origin: Vector2, goal: Vector2) -> Array[Vector2]:
-		return routes.route(origin, goal)
+		var key := Vector4(origin.x, origin.y, goal.x, goal.y)
+		if not _roads.has(key):
+			if _roads.size() >= 256:
+				_roads.clear()
+			_roads[key] = routes.route(origin, goal)
+		# Callers prepend berths and consume moving legs.
+		return _roads[key].duplicate()
 
 
 	# A layout revision may be on the other side of the map. If berth
@@ -34,7 +99,7 @@ class Shuttle extends Planner:
 				nearest = p
 		if rig.ore != nearest or rig.dock != _dock_side(rig.home, nearest) or rig.mine != _mine_side(nearest, rig.dock):
 			return false
-		var path := routes.route(rig.dock, rig.mine)
+		var path := route(rig.dock, rig.mine)
 		path.push_front(rig.dock)
 		if path != rig.path or not routes.valid_path(rig.pos, rig.leg):
 			return false
@@ -95,6 +160,9 @@ func _danger(g, owner: String, path: Array) -> bool:
 
 func plan(g) -> void:
 	dirty = false
+	var counts := {}
+	for side in g.sides:
+		counts[side.id] = side.trucks.size()
 	var planners := {}
 	var loads := {}
 	var replacements := []
@@ -112,28 +180,28 @@ func plan(g) -> void:
 			b.why = Power.reason(b, side)
 			continue
 		if not planners.has(b.owner):
-			var obstacles := Paths.obstacles(g, b.owner)
-			var shuttle := Shuttle.new(obstacles)
-			shuttle.routes = g.planner(b.owner, Planner.RADIUS)
-			planners[b.owner] = [shuttle, obstacles]
-		var pair: Array = planners[b.owner]
+			if not _shuttles.has(b.owner):
+				_shuttles[b.owner] = Shuttle.new([])
+			_shuttles[b.owner].configure(g, b.owner)
+			planners[b.owner] = _shuttles[b.owner]
+		var planner: Shuttle = planners[b.owner]
 		_deposits.clear()
 		for p in side.deposits:
 			if loads.get(p, 0) < 2:
 				_deposits.append(p)
 		var t: Dictionary = g.find(b.truck)
 		var rig: Dictionary = t.rig if t else _new_truck(b.pos)
-		var free := _clear_site(rig.pos, pair[0], pair[1])
+		var free := _clear_site(rig.pos, planner, planner.layout)
 		if free != rig.pos:
 			rig.pos = free
 			rig.path = []
-		if not pair[0].retain(rig, _deposits):
-			_assign(rig, pair[0], b.radius)
+		if not planner.retain(rig, _deposits):
+			_assign(rig, planner, b.radius)
 		if b.lost:
 			if not rig.path or _danger(g, b.owner, rig.path):
 				b.wait = "Truck replacement held: route under fire" if rig.path else "No open route to ore"
 				b.why = Power.reason(b, side)
-				pair[0]._pickups.erase(b.pos)
+				planner._pickups.erase(b.pos)
 				continue
 			# A lost truck may spend the standing order reserve to restart ore income.
 			side.credits -= REPLACEMENT
@@ -144,6 +212,8 @@ func plan(g) -> void:
 			Research.vehicle(side, t, 150)
 			g.register(side, t, g.trucks, side.trucks)
 			b.truck = t.id
+		elif t.pos != rig.pos:
+			side.field.moved(t.pos, rig.pos)
 		t.level = b.level
 		_sync(t)
 		if t.ore != NONE:
@@ -159,7 +229,8 @@ func plan(g) -> void:
 	for i in replacements.size():
 		Trade.provision(g, replacements[(floori(g.tick / 60.0) + i) % replacements.size()])
 	for side in g.sides:
-		g.index_field(side)
+		if side.trucks.size() != counts[side.id]:
+			g.index_field(side)
 
 
 func advance(g) -> void:

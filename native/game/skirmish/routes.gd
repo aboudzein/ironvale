@@ -16,9 +16,68 @@ var _ignore := -1
 var _cells := {}
 var _overlap := {}
 var _shapes: Array[Vector4] = []
+# Most line tests are short probes near an endpoint. Index expanded
+# footprints by bucket, with enough margin for an entire short probe.
+const PAD := 64.0
+const BLOCK := 256.0
+var _local := {}
+var _terrain := {}
+var _indexed := false
+# The shuttle asks for the same berths and shortcuts after every
+# collapse. Keep only geometric queries. Connectivity and the cheapest
+# grid path are always checked on the current layout.
+var remember := false
+var _lines := {}
+var _anchors := {}
+
+
+func _invalidate(shape: Vector3) -> void:
+	if not remember:
+		return
+	var p := Vector2(shape.x, shape.y)
+	for point: Vector2 in _anchors.keys():
+		# The anchor search reaches at most two and a half cells on
+		# either axis. Include the grid's extra five units of clearance.
+		if Terrain.distance(point, p) <= shape.z + 120:
+			_anchors.erase(point)
+	var center := p * Terrain.GROUND
+	for line: Vector4 in _lines.keys():
+		var a := Vector2(line.x, line.y) * Terrain.GROUND
+		var b := Vector2(line.z, line.w) * Terrain.GROUND
+		if center.distance_to(Geometry2D.get_closest_point_to_segment(center, a, b)) <= shape.z + 0.1:
+			_lines.erase(line)
+
+
+func _cover(index: Dictionary, center: Vector2, radii: Vector2, shape: Variant, add: bool) -> void:
+	var pad := radii + Vector2.ONE * PAD / Terrain.GROUND
+	var first := Vector2i(((center - pad) / BLOCK).floor())
+	var last := Vector2i(((center + pad) / BLOCK).floor())
+	for y in range(first.y, last.y + 1):
+		for x in range(first.x, last.x + 1):
+			var key := Vector2i(x, y)
+			if add:
+				index.get_or_add(key, []).append(shape)
+			else:
+				index[key].erase(shape)
+
+
+func _open(p: Vector2) -> bool:
+	if not _indexed:
+		return super(p)
+	if _terrain_blocked(p, _radius):
+		return false
+	for b: Vector3 in _local.get(Vector2i(p / BLOCK), []):
+		if Terrain.distance(p, Vector2(b.x, b.y)) < b.z:
+			return false
+	return true
 
 
 func prepare() -> void:
+	_indexed = true
+	for shape: Vector4 in _shapes:
+		_cover(_terrain, Vector2(shape.x, shape.y), Vector2(shape.z, shape.w), shape, true)
+	for b in _obstacles:
+		_cover(_local, Vector2(b.x, b.y), Vector2.ONE * b.z / Terrain.GROUND, b, true)
 	_prepare_grid()
 	_regions = Regions.new(_grid)
 
@@ -132,7 +191,10 @@ func formation(origin: Vector2, goal: Vector2, guides: Dictionary) -> Array:
 		return route(origin, goal)
 	if not _open(goal):
 		return []
-	if _visible(origin, goal):
+	# Over water a long straight sweep may visit dozens of coast
+	# buckets. Followers can try the leader's safe corridor first.
+	var follow := _sea and guides.has(_radius)
+	if not follow and _visible(origin, goal):
 		return [goal]
 	if guides.has(_radius):
 		var guide: Array = guides[_radius]
@@ -167,7 +229,15 @@ func _join(origin: Vector2, goal: Vector2, guide: Array) -> Array:
 # The parent first checks direct visibility, then asks for the two grid
 # anchors. An isolated landing must not make AStar visit the entire map.
 func _anchor(p: Vector2) -> Vector2i:
-	var cell := super(p)
+	var cell := INVALID
+	if remember and _anchors.has(p):
+		cell = _anchors[p]
+	else:
+		cell = super(p)
+		if remember:
+			if _anchors.size() >= 256:
+				_anchors.clear()
+			_anchors[p] = cell
 	if _regions and cell != INVALID:
 		if _first == INVALID:
 			_first = cell
@@ -207,7 +277,10 @@ func configure(g, owner: String, ignore: int, friendly_only := false) -> void:
 				if _regions:
 					_regions.changed(cell.y)
 				_overlap.erase(cell)
+		_invalidate(obstacle)
 		_cells.erase(obstacle)
+		if _indexed:
+			_cover(_local, Vector2(obstacle.x, obstacle.y), Vector2.ONE * obstacle.z / Terrain.GROUND, obstacle, false)
 	for obstacle in _obstacles:
 		if _cells.has(obstacle):
 			continue
@@ -231,13 +304,23 @@ func configure(g, owner: String, ignore: int, friendly_only := false) -> void:
 				else:
 					continue
 				covered.append(cell)
+		_invalidate(obstacle)
 		_cells[obstacle] = covered
+		if _indexed:
+			_cover(_local, p, Vector2.ONE * obstacle.z / Terrain.GROUND, obstacle, true)
 
 
 # Intersect each expanded ellipse directly. Long shortcuts used to resample
 # the terrain at eight-unit intervals on every probe during path smoothing.
 func _visible(a: Vector2, b: Vector2) -> bool:
-	return _clear(a, b, [])
+	if not remember:
+		return _clear(a, b, [])
+	var key := Vector4(a.x, a.y, b.x, b.y)
+	if not _lines.has(key):
+		if _lines.size() >= 1024:
+			_lines.clear()
+		_lines[key] = _clear(a, b, [])
+	return _lines[key]
 
 
 func _clear(a: Vector2, b: Vector2, leaving: Array) -> bool:
@@ -247,7 +330,9 @@ func _clear(a: Vector2, b: Vector2, leaving: Array) -> bool:
 		return false
 	var lo := a.min(b)
 	var hi := a.max(b)
-	for obstacle in _obstacles:
+	var nearby := _indexed and start.distance_squared_to(end) < 4 * PAD * PAD
+	var key := Vector2i((a + b) / (2 * BLOCK))
+	for obstacle: Vector3 in (_local.get(key, []) if nearby else _obstacles):
 		if obstacle.x + obstacle.z < lo.x or obstacle.x - obstacle.z > hi.x \
 				or obstacle.y + obstacle.z < lo.y or obstacle.y - obstacle.z > hi.y:
 			continue
@@ -256,7 +341,7 @@ func _clear(a: Vector2, b: Vector2, leaving: Array) -> bool:
 		var center := Vector2(obstacle.x, obstacle.y) * Terrain.GROUND
 		if center.distance_squared_to(Geometry2D.get_closest_point_to_segment(center, start, end)) < obstacle.z * obstacle.z:
 			return false
-	for shape: Vector4 in _shapes:
+	for shape: Vector4 in (_terrain.get(key, []) if nearby else _shapes):
 		if shape.x + shape.z < lo.x or shape.x - shape.z > hi.x or shape.y + shape.w < lo.y or shape.y - shape.w > hi.y:
 			continue
 		var center := Vector2(shape.x, shape.y)
