@@ -9,12 +9,20 @@ extends RefCounted
 ##   rebuild, repair, replace, fill    on or off
 ##   retreat                    health percentage, 0 to 80
 ##   cuts                       power groups, the first goes dark first
+##   hackers                    how many to keep at the Bureaus
+##   watch, guard, strike       on or off
+##   siphon                     bank below which to steal, 0 is never
+##   stock                      [buy below, sell above] for Terminals on AUTO
+##   projects                   research in this order
+##   notes                      one short line about each of these
 ##
 ## and sends these to `player.orders.change()`:
 ##   auto/toggle  auto/priority/<city|army>  auto/preset/<industry|army|defense>
 ##   auto/more/<unit|reserve|alloy|retreat>  auto/less/<the same>
 ##   auto/tier/<building>/<1|2|3>  auto/<rebuild|repair|replace|fill>
 ##   auto/cut/<group>/<up|down>  auto/undo  auto/clear_rally
+##   auto/hack/<watch|guard|strike>  auto/hack/<count|siphon>/<n>
+##   auto/stock/<low|high>/<n>  auto/project/<id>
 const Sidebar = preload("res://client/ui/sidebar.gd")
 const Old = preload("res://client/ui/standing_panel.gd")
 const Rulebook = preload("res://client/skirmish/console/rulebook.gd")
@@ -23,11 +31,18 @@ const MARGIN := 24.0
 const HEAD := 34.0
 const MOST := {"unit": 99, "reserve": 10000, "alloy": 500, "retreat": 80}
 const RULES := [
-	["rebuild", "REBUILD LOSSES", "Needs an Engineering Yard"],
-	["repair", "REPAIR DAMAGE", "Worst damage first"],
-	["replace", "REPLACE UNITS", "Trains back up to the army targets"],
-	["fill", "FILL BUNKERS", "Free squads walk to empty places"],
+	["rebuild", "REBUILD LOSSES", "Needs a Yard"],
+	["repair", "REPAIR DAMAGE", "Worst first"],
+	["replace", "REPLACE UNITS", "Up to targets"],
+	["fill", "FILL BUNKERS", "Free squads"],
 ]
+## Under each name stands what it means, or what it does while it is on.
+const HACKERS := [
+	["watch", "INVESTIGATE", "Keep one in their headquarters"],
+	["guard", "DEFEND", "Keep one against intruders"],
+	["strike", "BLACK OUT", "Cut power as my attack arrives"],
+]
+const STEPS := {"siphon": 250, "stock": 10}
 const GROUPS := {
 	"research": "RESEARCH", "hackers": "HACKERS", "trade": "TRADE", "production": "PRODUCTION",
 	"radar": "RADAR", "shields": "SHIELDS", "guns": "GUNS",
@@ -37,21 +52,32 @@ const GROUPS := {
 static func draw(c) -> void:
 	var h = c.h
 	var d: Dictionary = c.brief()
-	var size := Vector2(minf(h.size.x - 40, 1480), clampf(h.size.y - 40, 680, 800))
+	var size := Vector2(minf(h.size.x - 40, 1560), clampf(h.size.y - 40, 680, 800))
 	var p: Vector2 = ((h.size - size) / 2).floor()
 	h.panel(Rect2(p, size))
 	var inner := size.x - MARGIN * 2
 	_header(c, Rect2(p + Vector2(MARGIN, 14), Vector2(inner, 62)), d)
 	var top := p.y + 88
 	var tall := size.y - 88 - 78
-	var side := 400.0
-	var wide := (inner - side - 24) * 0.5
-	_army(c, Rect2(p.x + MARGIN, top, wide - 20, tall), d)
-	_levels(c, Rect2(p.x + MARGIN + wide - 8, top, wide + 20, tall), d)
-	var right := p.x + size.x - MARGIN - side
+	# Four columns: units, buildings, signals and everything that holds money back.
+	var columns := []
+	var x := p.x + MARGIN
+	for part in [0.26, 0.336, 0.198, 0.206]:
+		var w := roundf((inner - 36) * part)
+		columns.append(Rect2(x, top, w, tall))
+		x += w + 12
+	_army(c, columns[0], d)
+	_levels(c, columns[1], d)
+	var r: Rect2 = columns[2]
+	var first := roundf((tall - 20) * 0.5)
+	var second := roundf((tall - 20) * 0.28)
+	_signals(c, Rect2(r.position, Vector2(r.size.x, first)), d)
+	_projects(c, Rect2(r.position + Vector2(0, first + 10), Vector2(r.size.x, second)), d)
+	_stock(c, Rect2(r.position + Vector2(0, first + second + 20), Vector2(r.size.x, tall - first - second - 20)), d)
+	r = columns[3]
 	var rules := roundf(tall * 0.59)
-	_rules(c, Rect2(right, top, side, rules), d)
-	_cuts(c, Rect2(right, top + rules + 10, side, tall - rules - 10), d)
+	_rules(c, Rect2(r.position, Vector2(r.size.x, rules)), d)
+	_cuts(c, Rect2(r.position + Vector2(0, rules + 10), Vector2(r.size.x, tall - rules - 10)), d)
 	_footer(c, Rect2(p.x + MARGIN, p.y + size.y - 66, inner, 52), d)
 
 
@@ -104,9 +130,13 @@ static func _box(h, r: Rect2, title: String, note := "") -> Rect2:
 
 
 static func _stepper(h, r: Rect2, key: String, value: String, at_min: bool, at_max: bool, tint: Color) -> void:
+	_steps(h, r, "auto/less/" + key, "auto/more/" + key, value, at_min, at_max, tint)
+
+
+static func _steps(h, r: Rect2, less: String, more: String, value: String, at_min: bool, at_max: bool, tint: Color) -> void:
 	var side := Vector2(r.size.y, r.size.y)
-	h.button("auto/less/" + key, Rect2(r.position, side), "−", false, 20, at_min)
-	h.button("auto/more/" + key, Rect2(Vector2(r.end.x-side.x, r.position.y), side), "+", false, 20, at_max)
+	h.button(less, Rect2(r.position, side), "−", false, 20, at_min)
+	h.button(more, Rect2(Vector2(r.end.x-side.x, r.position.y), side), "+", false, 20, at_max)
 	var window := Rect2(r.position.x+side.x+3, r.position.y, r.size.x-side.x*2-6, r.size.y)
 	h.well(window)
 	h.label(value, window.position.x+2, window.get_center().y-0.5, h.fitted(value, window.size.x-6, 20 if r.size.y > 26 else 17, 12), tint, window.size.x-4, Sidebar.CENTER, Sidebar.figures())
@@ -141,9 +171,11 @@ static func _army(c, r: Rect2, d: Dictionary) -> void:
 		var met: bool = target > 0 and total >= target
 		if roomy:
 			Sidebar.title(h, title, x, y-11, room, h.WHITE if active else h.MUTED, 18, 13)
-			var note := "%d in the field, %d in line" % [field, queued]
+			var note := "%d in the field" % field
 			if target > 0:
-				note += ". Target met" if met else ". %d to go" % (target - total)
+				note = "Target met" if met else "%d to go" % (target - total)
+			if queued > 0:
+				note += ", %d in line" % queued
 			h.label(Sidebar.cut(note, room, 13, h.BODY), x, y+7, 13, h.GREEN if met else h.MUTED, -1, Sidebar.LEFT, h.BODY)
 			if target > 0:
 				h.meter(Rect2(x+1, y+18, room-2, 3), float(total) / target, h.GREEN if met else h.CYAN)
@@ -229,37 +261,128 @@ static func _rules(c, r: Rect2, d: Dictionary) -> void:
 			h.box(row, Color("20282b"), Color.TRANSPARENT, 3)
 		h.label(rule[1], x, y-0.5, 16, h.WHITE if on else h.MUTED)
 		var from := x + Sidebar.span(rule[1], 16) + 10
-		h.label(Sidebar.cut(rule[2], right-66-from, 13, h.BODY), from, y, 13, h.MUTED, -1, Sidebar.LEFT, h.BODY)
+		_aside(h, rule[2], from, y, right - 62 - from)
 		_switch(h, Rect2(right-54, y-10.5, 54, 21), on)
 		h.area(row, "auto/" + rule[0])
 		y += step
 	h.draw_rect(Rect2(x, y - step * 0.5, right-x, 1), Color("2c3437"))
 
-	var wide := 158.0
-	_line(h, x, y, "PULL UNITS BACK", "below this health")
+	var wide := 142.0
+	_line(h, x, y, right - wide, "PULL BACK BELOW", "")
 	_stepper(h, Rect2(right-wide, y-high*0.5, wide, high), "retreat", "%d%%" % d.get("retreat", 0) if d.get("retreat", 0) > 0 else "NEVER", d.get("retreat", 0) <= 0, d.get("retreat", 0) >= MOST.retreat, h.WHITE)
 	y += step
 	var army: bool = d.priority == "army"
-	_line(h, x, y, "SPEND FIRST ON", "")
+	_line(h, x, y, right - wide, "SPEND FIRST ON", "")
 	Old._segments(h, Rect2(right-wide, y-high*0.5, wide, high), [["auto/priority/city", "CITY", not army, true], ["auto/priority/army", "ARMY", army, true]])
 	y += step
-	_line(h, x, y, "KEEP CREDITS", "%s now" % Sidebar.grouped(c.side.credits))
+	_line(h, x, y, right - wide, "KEEP CREDITS", "")
 	_stepper(h, Rect2(right-wide, y-high*0.5, wide, high), "reserve", Sidebar.grouped(int(d.reserve)), d.reserve <= 0, d.reserve >= MOST.reserve, h.GOLD)
 	y += step
-	_line(h, x, y, "KEEP ALLOY", "%s now" % Sidebar.grouped(c.side.alloy))
+	_line(h, x, y, right - wide, "KEEP ALLOY", "%s now" % Sidebar.grouped(c.side.alloy))
 	_stepper(h, Rect2(right-wide, y-high*0.5, wide, high), "alloy", str(int(d.alloy)), d.alloy <= 0, d.alloy >= MOST.alloy, Sidebar.ALLOY)
 
 
-static func _line(h, x: float, y: float, title: String, note: String) -> void:
+static func _line(h, x: float, y: float, right: float, title: String, note: String) -> void:
 	h.label(title, x, y-0.5, 16)
-	h.label(note, x + Sidebar.span(title, 16) + 9, y, 13, h.MUTED, -1, Sidebar.LEFT, h.BODY)
+	var from := x + Sidebar.span(title, 16) + 9
+	_aside(h, note, from, y, right - 8 - from)
+
+
+## A remark that stays away when there is no room for all of it.
+static func _aside(h, note: String, x: float, y: float, room: float) -> void:
+	if Sidebar.span(note, 13, h.BODY) <= room:
+		h.label(note, x, y, 13, h.MUTED, -1, Sidebar.LEFT, h.BODY)
+
+
+# --- Hackers, research and freight -----------------------------------------------
+
+## A name with a line under it, and how far its control may reach to the left.
+static func _order(h, r: Rect2, title: String, note: String, room: float, on: bool) -> void:
+	h.label(title, r.position.x+13, r.get_center().y-7, 15, h.WHITE if on else h.MUTED)
+	h.label(Sidebar.cut(note, room - 15, 12, h.BODY), r.position.x+13, r.get_center().y+8, 12, h.CYAN if on else h.MUTED, -1, Sidebar.LEFT, h.BODY)
+
+
+static func _signals(c, r: Rect2, d: Dictionary) -> void:
+	var h = c.h
+	var desks := 0
+	for b: Dictionary in c.mine:
+		desks += b.stats.get("seats", 0) if b.ready else 0
+	var body := _box(h, r, "HACKERS", "%d OF %d SEATS" % [c.hackers().filter(func(each): return each.seat != 0).size(), desks])
+	var step := body.size.y / (HACKERS.size() + 2.0)
+	var notes: Dictionary = d.notes
+	var high := minf(step - 10, 28)
+	var row := Rect2(body.position, Vector2(body.size.x, step))
+	var keep := Rect2(row.end.x - 12 - 108, row.get_center().y - high * 0.5, 108, high)
+	_order(h, row, "KEEP HIRED", notes.get("hackers", "") if d.hackers > 0 and notes.get("hackers", "") != "" else "Into free seats", keep.position.x - row.position.x, d.hackers > 0)
+	_steps(h, keep, "auto/hack/count/%d" % (d.hackers - 1), "auto/hack/count/%d" % (d.hackers + 1), str(int(d.hackers)) if d.hackers > 0 else "NONE", d.hackers <= 0, d.hackers >= 12, h.WHITE)
+	for rule in HACKERS:
+		row.position.y += step
+		var on: bool = d.get(rule[0], false)
+		h.draw_rect(Rect2(row.position.x+12, row.position.y, row.size.x-24, 1), Color("2c3437"))
+		if row.has_point(h.pointer):
+			h.box(row.grow(-2), Color("20282b"), Color.TRANSPARENT, 3)
+		_order(h, row, rule[1], notes.get(rule[0], "") if on and notes.get(rule[0], "") != "" else rule[2], row.size.x - 70, on)
+		_switch(h, Rect2(row.end.x-66, row.get_center().y-10.5, 54, 21), on)
+		h.area(row, "auto/hack/" + rule[0])
+	row.position.y += step
+	h.draw_rect(Rect2(row.position.x+12, row.position.y, row.size.x-24, 1), Color("2c3437"))
+	var bank: int = d.siphon
+	var steal := Rect2(row.end.x - 12 - 128, row.get_center().y - high * 0.5, 128, high)
+	_order(h, row, "SIPHON", notes.get("siphon", "") if bank > 0 and notes.get("siphon", "") != "" else "While I have less than", steal.position.x - row.position.x, bank > 0)
+	_steps(h, steal, "auto/hack/siphon/%d" % maxi(0, bank - STEPS.siphon), "auto/hack/siphon/%d" % mini(5000, bank + STEPS.siphon), Sidebar.grouped(bank) if bank > 0 else "NEVER", bank <= 0, bank >= 5000, h.GOLD if bank > 0 else h.WHITE)
+
+
+## Pressing them in turn makes the order. A number says whose turn it is.
+static func _projects(c, r: Rect2, d: Dictionary) -> void:
+	var h = c.h
+	var body := _box(h, r, "RESEARCH", "PRESS IN ORDER")
+	var ids: Array = Rulebook.Projects.ids()
+	var step := (body.size.y - 8) / ceilf(ids.size() / 2.0)
+	var w := (body.size.x - 24 - 6) * 0.5
+	var turn := 0
+	var turns := {}
+	for id in d.projects:
+		if id not in c.side.researched:
+			turn += 1
+			turns[id] = turn
+	for i in ids.size():
+		var id: String = ids[i]
+		var cell := Rect2(body.position.x + 12 + i % 2 * (w + 6), body.position.y + 5 + i / 2 * step, w, step - 4)
+		var done: bool = id in c.side.researched
+		var listed := turns.has(id)
+		h.button("auto/project/" + id, cell, "", false, 14, done)
+		if listed:
+			h.draw_rect(cell.grow(-1), h.GOLD, false, 1.5)
+		var mark := Rect2(cell.end.x - 19, cell.get_center().y - 7.5, 15, 15)
+		if done:
+			h.draw_polyline([mark.position + Vector2(2,8), mark.position + Vector2(6,12), mark.position + Vector2(14,3)], h.GREEN, 2.2, true)
+		else:
+			h.box(mark, h.GOLD if listed else Color("0b0e10d8"), Color("5b6568"), 7)
+			h.label(str(turns.get(id, "+")), mark.position.x, mark.get_center().y-0.5, 13, h.INK if listed else h.MUTED, mark.size.x, Sidebar.CENTER)
+		Sidebar.title(h, Rulebook.Projects.spec(id).name.to_upper(), cell.position.x+7, cell.get_center().y-0.5, w - 30, h.GREEN if done else (h.GOLD if listed else h.WHITE), 13, 10)
+
+
+static func _stock(c, r: Rect2, d: Dictionary) -> void:
+	var h = c.h
+	var body := _box(h, r, "FREIGHT ON AUTO", "%s ALLOY NOW" % Sidebar.grouped(c.side.alloy))
+	var step := body.size.y / 2.0
+	var high := minf(step - 6, 28)
+	var low: int = d.stock[0]
+	var top: int = d.stock[1]
+	for i in 2:
+		var y := body.position.y + (i + 0.5) * step
+		var which: String = ["low", "high"][i]
+		var now: int = d.stock[i]
+		_line(h, body.position.x+13, y, body.end.x-140, ["BUY BELOW", "SELL ABOVE"][i], "")
+		_steps(h, Rect2(body.end.x - 12 - 128, y - high * 0.5, 128, high), "auto/stock/%s/%d" % [which, now - STEPS.stock], "auto/stock/%s/%d" % [which, now + STEPS.stock], str(now),
+			now - STEPS.stock < (0 if i == 0 else low + 10), now + STEPS.stock > (top - 10 if i == 0 else 500), Sidebar.ALLOY)
 
 
 ## The list reads downward: the first line goes dark first, the last one never
 ## before everything above it.
 static func _cuts(c, r: Rect2, d: Dictionary) -> void:
 	var h = c.h
-	var body := _box(h, r, "GOES DARK FIRST", "WHEN POWER RUNS SHORT")
+	var body := _box(h, r, "GOES DARK FIRST", "IN A POWER CUT")
 	var groups: Array = d.get("cuts", [])
 	if groups.is_empty():
 		return
@@ -279,8 +402,7 @@ static func _cuts(c, r: Rect2, d: Dictionary) -> void:
 			h.draw_rect(Rect2(row.position.x+12, row.position.y, row.size.x-24, 1), Color("2c3437"))
 		h.label(str(i+1), row.position.x+8, y-0.5, 15, h.RED.lerp(Sidebar.QUIET, i / float(groups.size())), 18, Sidebar.CENTER, Sidebar.figures())
 		h.label(GROUPS.get(group, group.to_upper()), row.position.x+34, y-0.5, 15, h.WHITE if count.has(group) else h.MUTED)
-		var note := "%d building%s" % [count[group], "" if count[group] == 1 else "s"] if count.has(group) else "None yet"
-		h.label(note, row.position.x+132, y, 13, h.MUTED, 96, Sidebar.LEFT, h.BODY)
+		h.label("× %d" % count[group] if count.has(group) else "None", row.position.x+122, y, 13, h.MUTED, 40, Sidebar.LEFT, h.BODY)
 		if draw_of.has(group):
 			var w := Sidebar.figure(h, str(draw_of[group]), row.end.x-84, y, 15, h.CYAN)
 			h.bolt(Vector2(row.end.x-92-w, y+0.5), 5.5, h.CYAN)
