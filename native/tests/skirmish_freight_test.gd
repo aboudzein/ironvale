@@ -94,7 +94,22 @@ func _robbery(owner: String) -> void:
 	Weapon.resolve(g)
 	check(not f.b.freight and s.lost.get("freight_truck") == 1 and s.flows.sold == 0, "Destroy cargo on road")
 	g.update(Game.TICK)
-	check(s.credits == before - 250 and f.b.freight.size() == 1 and f.b.freight[0] != f.t.id and s.alloy == 90, "Paid replacement, cargo gone")
+	check(s.credits == before and not f.b.freight and s.alloy == 90, "Hold keeps the lost truck off the road")
+	s.trade(f.b.id, "sell")
+	s.orders.reserve = before - 249
+	g.fleet.plan(g)
+	check(s.credits == before and not f.b.freight, "Replacement respects the reserve")
+	s.orders.reserve = before - 250
+	s.declare_war()
+	var tank := g.spawn(g.enemy(owner), "tank", EDGE)
+	g.fleet.plan(g)
+	check(s.credits == before and not f.b.freight and "fire" in f.b.wait, "Enemy covers the road")
+	tank.pos = HOME
+	g.fleet.plan(g)
+	check(s.credits == before and not f.b.freight, "Enemy covers the Terminal")
+	g.remove(tank)
+	g.fleet.plan(g)
+	check(s.credits == before - 250 and f.b.freight.size() == 1 and f.b.freight[0] != f.t.id, "Pay once when clear")
 
 
 func _roads(owner: String) -> void:

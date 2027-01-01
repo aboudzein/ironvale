@@ -26,19 +26,31 @@ static func change(b: Dictionary, mode: String) -> String:
 static func provision(g, b: Dictionary) -> void:
 	var s = g.side(b.owner)
 	while b.freight.size() < b.stats.trucks:
-		if b.freight.size() + b.replacements >= b.stats.trucks:
-			if not b.working or s.credits < g.fleet.REPLACEMENT:
-				b.wait = "Need 250 credits for a truck"
-				b.why = Power.reason(b, s)
-				return
-			s.credits -= g.fleet.REPLACEMENT
-			b.replacements -= 1
-			b.lost = b.replacements > 0
 		var rig: Dictionary = g.fleet._new_truck(b.pos)
 		rig.merge({"bill": {}, "resume": "", "layout": -1, "scanned": -1})
 		rig.pos = b.pos
 		var t := {"kind": "freight", "home": b.id, "level": b.level, "rig": rig, "hp": 150,
 			"max_hp": 150, "radius": 30.0, "armor": "light", "slow": 0.0}
+		if b.freight.size() + b.replacements >= b.stats.trucks:
+			if not b.working or _way(s, b) == "hold":
+				_wait(b, s, "Truck replacement on hold")
+				return
+			if s.credits < g.fleet.REPLACEMENT + s.orders.reserve:
+				_wait(b, s, "Need 250 credits above the reserve for a truck")
+				return
+			# Price the actual journey before purchasing the truck or its cargo.
+			t.id = 0
+			t.owner = s.id
+			_plan(g, s, b, t)
+			if not rig.path:
+				return
+			if g.fleet._danger(g, s.id, [b.pos] + rig.path):
+				_wait(b, s, "Truck replacement held: route under fire")
+				return
+			s.credits -= g.fleet.REPLACEMENT
+			b.replacements -= 1
+			b.lost = b.replacements > 0
+			_load(g, s, b, t, _way(s, b))
 		g.fleet._sync(t)
 		Research.vehicle(s, t, 150)
 		g.register(s, t, g.trucks, s.trucks)
@@ -218,16 +230,23 @@ static func _plan(g, s, b: Dictionary, t: Dictionary) -> void:
 				r.dock = dock
 				r.pos = dock
 				r.path = [dock] + leg
-				if r.state == "idle":
-					r.bill = load_goods(g, t, way)
-					if not r.bill:
-						r.path = []
-						_wait(b, s, "Need more alloy" if way == "sell" else "Need more credits")
-						return
-					r.state = "loading"
+				if r.state == "idle" and t.id:
+					_load(g, s, b, t, way)
+					return
 			_wait(b, s, "")
 			return
 	_block(r, b, s, "Scout a map edge" if not points else "Road to the edge blocked")
+
+
+static func _load(g, s, b: Dictionary, t: Dictionary, way: String) -> void:
+	var r: Dictionary = t.rig
+	r.bill = load_goods(g, t, way)
+	if not r.bill:
+		r.path = []
+		_wait(b, s, "Need more alloy" if way == "sell" else "Need more credits")
+		return
+	r.state = "loading"
+	_wait(b, s, "")
 
 
 static func step(g, t: Dictionary) -> void:
