@@ -8,6 +8,7 @@ const Cards = preload("res://client/skirmish/console/cards.gd")
 const Standing = preload("res://client/skirmish/console/standing.gd")
 const Hacks = preload("res://client/skirmish/console/hacks.gd")
 const Freight = preload("res://client/skirmish/console/freight.gd")
+const Wing = preload("res://client/skirmish/console/wing.gd")
 ## Credits that changed hands since the start, as `side.flows` counts them.
 const FLOWS := [["siphoned", "SIPHONED", "Taken by your hackers", 1], ["stolen", "STOLEN", "Lost to theirs", -1], ["sold", "ALLOY SOLD", "By freight", 1], ["bought", "ALLOY BOUGHT", "By freight", -1]]
 const MARGIN := 24.0
@@ -197,8 +198,10 @@ static func _crew(c, r: Rect2) -> void:
 		if count > 0:
 			homes.append([Rulebook.name(kind).to_upper(), "%d" % count, beds])
 	var step := 30.0
-	for i in mini(homes.size(), floori(left.size.y / step)):
+	for i in mini(homes.size(), floori((left.size.y - (step * 2 if Wing.based(c) else 0.0)) / step)):
 		_row(h, Rect2(left.position + Vector2(0, i * step), Vector2(left.size.x, step)), i, homes[i][0], "× " + homes[i][1], "+%d" % homes[i][2], h.GREEN)
+	if Wing.based(c):
+		_wing(c, Rect2(left.position.x, left.end.y - step * 2, left.size.x, step * 2))
 	h.draw_rect(Rect2(left.end.x, left.position.y+8, 1, left.size.y-16), Color("2c3437"))
 	var kinds := ["vanguard"] + Rulebook.soldiers()
 	var queued := {}
@@ -232,6 +235,23 @@ static func _crew(c, r: Rect2) -> void:
 		var tally := str(field) + (" + %d" % next if next > 0 else "")
 		var all := Sidebar.figure(h, tally if busy else "–", cell.end.x-12, y, 16, h.CYAN if busy else Sidebar.QUIET)
 		Sidebar.title(h, Rulebook.name(kind).to_upper(), cell.position.x+54, y, w-72-all, h.WHITE if busy else Sidebar.QUIET, 14, 11)
+
+
+## Pads and arms, which decide how much of the air force can fly.
+static func _wing(c, r: Rect2) -> void:
+	var h = c.h
+	var pads := 0
+	var taken := 0
+	for b: Dictionary in c.mine:
+		if b.ready and b.jobs.has("pads"):
+			pads += b.pads.size()
+			taken += b.pads.size() - Wing.vacant(b)
+	var wing: Array = c.army.filter(Wing.flies)
+	var armed := Wing.armed(wing)
+	var half := Vector2(r.size.x, r.size.y * 0.5)
+	h.draw_rect(Rect2(r.position - Vector2(-12, 1), Vector2(r.size.x - 24, 1)), h.EDGE)
+	_row(h, Rect2(r.position, half), 0, "PADS TAKEN", "", "%d/%d" % [taken, pads], h.CYAN if taken < pads else h.GOLD)
+	_row(h, Rect2(r.position + Vector2(0, half.y), half), 1, "AIRCRAFT ARMED", "", "%d/%d" % armed, h.GREEN if armed[0] == armed[1] else h.GOLD)
 
 
 static func _losses(c, r: Rect2) -> void:
@@ -270,6 +290,9 @@ static func _advice(c) -> String:
 	for b: Dictionary in c.mine:
 		if not b.get("breaches", []).is_empty():
 			return "Somebody is inside your %s. Switch it off, or put a hacker on Defend." % Rulebook.name(b.kind)
+	var homeless: int = c.army.filter(func(u): return u.get("left", 0) > 0).size()
+	if homeless > 0:
+		return "%d aircraft %s no pad and will be lost. Free a pad or finish another Airfield." % [homeless, "has" if homeless == 1 else "have"]
 	var trucks: Array = c.game.trucks.filter(func(t): return t.owner == side.id and not Freight.drives(t))
 	if trucks.is_empty():
 		return "Build a Refinery close to ore. Its truck brings most of the money."

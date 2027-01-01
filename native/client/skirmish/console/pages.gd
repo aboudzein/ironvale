@@ -20,7 +20,10 @@ const TOPICS := [
 	["ORDERS", "Right-click the field or map to move or attack. V, then click to fight along the way. X holds position. J sends squads into a Bunker."],
 	["SUPPORT", "With Engineers, press K and click to repair or Y and click to capture a weak enemy building. Send damaged vehicles to a Repair Depot."],
 	["WALLS AND ALERTS", "Drag a wall, then place a gate on it for your units. Click an alert to go there. Backspace jumps to the newest alert."],
-	["WAR", "Space ends the ceasefire. Press it again and click visible ground to strike. F changes speed. P pauses and opens Save and Load."],
+	["AIRCRAFT", "Each needs a pad on an Airfield. They fight, fly home to arm and go out again. Z patrols between two clicks. The comma key lands them."],
+	["AIR AND GROUND", "A blue arrow marks what can aim up. Flak works close by, Skyguard far out. A siren names the building that aircraft are near."],
+	["WAR", "Space ends the ceasefire. Press it again and click visible ground: two armed jets bomb it. F changes speed. P pauses and opens Save and Load."],
+	["TARGETS FOR JETS", "With jets or an Airfield selected, press the period key and click enemy buildings. Free jets bomb them in turn. O lists them."],
 	["CAMERA", "Pan with arrows, WASD or middle-drag. Scroll or use + and − to zoom. Q and R rotate. Home returns to headquarters."],
 	["SHORTCUTS", "N opens New Game. H opens this manual. E manages extensions. M mutes sound. F11 switches fullscreen. Esc goes back."],
 ]

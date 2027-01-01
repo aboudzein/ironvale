@@ -10,6 +10,7 @@ const Squad = preload("res://client/skirmish/console/squad.gd")
 const Keys = preload("res://client/skirmish/console/keys.gd")
 const Hacks = preload("res://client/skirmish/console/hacks.gd")
 const Freight = preload("res://client/skirmish/console/freight.gd")
+const Wing = preload("res://client/skirmish/console/wing.gd")
 const WIDTH := 356.0
 const PAD := 16.0
 ## Right of the buttons that belong to an alert.
@@ -20,6 +21,13 @@ const ORDERS := {
 	"enter": "Pick a Bunker with room. Only squads can go inside.",
 	"mend": "Pick a damaged building or unit. Engineers repair it on the spot.",
 	"capture": "Pick an enemy building below a quarter of its health.",
+	"patrol": "Pick two places. Aircraft fly between them, arm at home when they have to and come back.",
+	"land": "Fly home and stay on the pad until the next order.",
+	"mark": "Pick scouted enemy buildings. Armed jets without another order bomb them two at a time. Click a marked one to take the mark off.",
+}
+const SIGHTS := {
+	"ground": "Aims at the ground only", "air": "Aims at aircraft only", "ground air": "Aims at the ground first, then at aircraft",
+	"air ground": "Aims at aircraft first, then at the ground",
 }
 const LINES := {
 	"economy": "Ledger with income, trucks, power by group, crew and losses",
@@ -28,7 +36,7 @@ const LINES := {
 	"help": "Field manual    H", "pause": "Pause    P", "extensions": "Manage extensions    E",
 	"survey": "Start a new game    N", "cancel": "Clear the selection    Esc",
 	"lookouts": "Lookouts you hold. Send Vanguard to a gold flag for permanent sight.",
-	"army": "Select every unit    G", "city": "Power, money, crew, repairs and freight", "military": "Production, radar, hackers and research",
+	"army": "Select every unit    G", "city": "Power, money, crew, repairs and freight", "military": "Production, aircraft, radar, hackers and research",
 	"defense": "Guns, shields, veils, bunkers and walls", "cancel_job": "Cancel the last order and get everything back",
 	"switch": "Switch it off to save power. Production and orders wait.",
 	"rally": "Pick the place new units go to when they are ready",
@@ -37,6 +45,8 @@ const LINES := {
 	"abandon": "Stop the project and get back the part that isn’t done",
 	"unhack": "Leave now. Nobody finds out, and the trace fades.",
 	"dismiss": "Send this hacker away. The crew is free again, the credits are not.",
+	"pads": "An aircraft keeps its pad while it is away. Upgrades and more Airfields add pads.",
+	"rounds": "One missile for each tube. All of them are replaced once the last has gone.",
 }
 
 
@@ -66,6 +76,9 @@ static func draw(c) -> void:
 			var why: String = c.defenseless()
 			_line(h, why if why != "" else "Break-ins take twice as long, and intruders are found twice as fast", true, BESIDE)
 		"incoming": _line(h, "Go to where they will strike", true)
+		"aims": _line(h, SIGHTS.get(" ".join(Rulebook.aims(parts[1])), ""))
+		"pad": _pad(c, parts[1].to_int())
+		"auto": _line(h, "Armed jets without another order bomb marked buildings, two at a time")
 		"rebuild": _line(h, "Rebuild it on the same spot with an Engineering Yard crew", true)
 		"page": _line(h, "Page %s of %s" % [parts[2], parts[1].capitalize()])
 		"upgrade": _upgrade(c)
@@ -78,7 +91,7 @@ static func draw(c) -> void:
 		"grid", "crew", "builders", "base", "primary", "rival": _reading(c, parts[0])
 		_:
 			if ORDERS.has(key):
-				card(h, Squad.WORDS[key] + "    /    " + Keys.LETTERS[key], [["text", ORDERS[key]]])
+				card(h, Squad.WORDS[key] + "    /    " + Keys.SPOKEN.get(Keys.LETTERS[key], Keys.LETTERS[key]), [["text", ORDERS[key]]])
 			elif LINES.has(key):
 				_line(h, LINES[key])
 
@@ -183,6 +196,7 @@ static func _building(c, kind: String) -> void:
 	var facts := Rulebook.facts(kind).filter(func(fact): return fact.key != "power")
 	if not facts.is_empty():
 		blocks.append(["row", facts.map(func(fact): return [fact.name, fact.value, h.WHITE])])
+	_aims(h, kind, blocks)
 	blocks.append(["rule"])
 	for level in Rulebook.LEVELS:
 		var price := "" if level == 0 else Sidebar.grouped(Rulebook.structures.price(kind, level+1))
@@ -225,11 +239,14 @@ static func _unit(c, kind: String) -> void:
 		["row", [["HEALTH", str(stats.health), h.WHITE], ["DAMAGE", str(spec.damage) if spec.damage > 0 else "–", h.WHITE],
 			["RANGE", str(roundi(stats.range)) if spec.range > 0 else "–", h.WHITE], ["SPEED", str(roundi(spec.speed)), h.WHITE]]],
 	]
+	_aims(h, kind, blocks)
 	if spec.get("hack_reach", 0) > 0:
 		blocks.append(["row", [["HACKS WITHIN", str(roundi(spec.hack_reach)), h.CYAN]]])
 	var trouble := ""
 	if not line.is_empty() and line.level < spec.level:
 		trouble = "Upgrade the %s to level %d first." % [Rulebook.name(line.kind), spec.level]
+	elif line.has("pads") and Wing.vacant(line) <= 0:
+		trouble = "Every pad is taken. An aircraft needs one of its own."
 	elif side.credits < spec.price:
 		trouble = "%s more credits needed." % Sidebar.grouped(spec.price - side.credits)
 	elif side.alloy < spec.alloy:
@@ -238,7 +255,26 @@ static func _unit(c, kind: String) -> void:
 		trouble = "No crew left. Build or upgrade Housing."
 	if trouble != "":
 		blocks.append(["note", trouble, h.GOLD])
-	card(h, spec.name.to_upper(), blocks, "MK 1", h.CYAN)
+	card(h, spec.name.to_upper(), blocks, "MK 1" if spec.get("layer") != "air" else "AIRCRAFT", h.CYAN)
+
+
+static func _aims(h, kind: String, blocks: Array) -> void:
+	if not Rulebook.aims(kind).is_empty():
+		blocks.append(["row", [["AIMS AT", Rulebook.sights(kind), Cards.SKY if Rulebook.reaches_up(kind) else h.WHITE]]])
+
+
+## Whoever owns a pad, on it or away.
+static func _pad(c, id: int) -> void:
+	var h = c.h
+	var u: Dictionary = c.game.find(id)
+	if u.is_empty():
+		return
+	var now := Wing.state(c, u)
+	var left: int = c.side.armed_in(u)
+	var rows := [["HEALTH", "%d/%d" % [ceili(u.hp), u.max_hp], h.WHITE]]
+	if u.damage > 0:
+		rows.append(["ARMED IN", Rulebook.seconds(left), h.GOLD] if left > 0 else ["ARMS", "%d%%" % ceili(Wing.filled(u) * 100), h.GREEN if u.arms >= 1.0 else h.GOLD])
+	card(h, Rulebook.name(u.kind).to_upper(), [["row", rows], ["text", now.text + "."], ["note", "Click to select it, wherever it is.", h.MUTED]], "PAD %d" % (u.pad + 1), h.CYAN)
 
 
 # --- Hackers, research and freight -----------------------------------------------
@@ -344,7 +380,7 @@ static func _producer(c, kind: String) -> void:
 	var text := "None built yet. This opens its card."
 	if not owned.is_empty():
 		text = "Click again for the next one. B cycles through everything that trains units."
-	card(c.h, Rulebook.name(kind).to_upper(), [["text", "Trains " + ", ".join(names) + "."], ["note", text, c.h.MUTED]], "%d OWNED" % owned.size(), c.h.CYAN)
+	card(c.h, Rulebook.name(kind).to_upper(), [["text", ("Builds " if Rulebook.spec(kind).jobs.has("pads") else "Trains ") + ", ".join(names) + "."], ["note", text, c.h.MUTED]], "%d OWNED" % owned.size(), c.h.CYAN)
 
 
 static func _upgrade(c) -> void:
@@ -443,7 +479,19 @@ static func _reading(c, key: String) -> void:
 			if c.game.phase == "prep":
 				card(h, "DECLARE WAR    /    SPACE", [["text", "Both sides build in peace until you declare war. Then it goes on until one headquarters falls."]])
 			else:
-				card(h, "AIRSTRIKE    /    SPACE", [["text", "Click ground in sight to bomb it. The next strike takes a minute to prepare."]])
+				_strike(c)
+
+
+static func _strike(c) -> void:
+	var h = c.h
+	var jets := Wing.strike(c)
+	var rows := [["READY", str(jets.ready), h.GREEN if jets.ready >= 2 else h.RED], ["JETS", str(jets.jets), h.WHITE]]
+	if jets.ready < 2 and jets.wait > 0:
+		rows.append(["TWO ARMED IN", Rulebook.seconds(jets.wait), h.GOLD])
+	var blocks := [["row", rows], ["text", "Two armed jets take off from their pads, drop twelve bombs on ground in sight and fly home. Whoever shoots them down stops the strike."]]
+	if c.game.phase == "combat" and c.side.strike_ready() != "":
+		blocks.append(["note", "%s. This takes you to %s." % [c.side.strike_ready(), "the Airfield" if Wing.based(c) else "its card"], h.GOLD])
+	card(h, "AIRSTRIKE    /    SPACE", blocks)
 
 
 ## "2 Cannons, Vehicle Works". Counts first, in the order they went dark.
