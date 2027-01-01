@@ -12,6 +12,7 @@ const Units = preload("res://game/catalogs/units.gd")
 const Wall = preload("jobs/wall.gd")
 const Upgrades = preload("upgrades.gd")
 const Research = preload("jobs/research.gd")
+const Crew = preload("jobs/crew.gd")
 const VERSION := 3
 const VERSIONS := [2, VERSION]
 const BASE := ["id", "kind", "owner", "pos", "angle", "level", "hp", "mending", "cooldown"]
@@ -133,6 +134,12 @@ static func restore(data: Dictionary, make_commander := Callable()) -> Game:
 	for s in g.sides:
 		if not _side(g, s, d[s.id]):
 			return null
+	if not Check.hackers(g):
+		return null
+	for s in g.sides:
+		if s.hackers:
+			Crew.count(s)
+	Game.Hack.sync(g)
 	for i in g.player.outposts:
 		if i in g.rival.outposts:
 			return null
@@ -233,7 +240,7 @@ static func _units(g: Game, d: Dictionary) -> bool:
 			return false
 		last = row.id
 		g._next_id = last
-		var u := g.spawn(s, row.kind, row.pos, row.angle)
+		var u := g.spawn(s, row.kind, row.pos, row.angle, true)
 		if row.size() != UNIT.size() or not Check.fields(row, u, UNIT) or not Check.unit(row, u, g, planners, d.next_id):
 			return false
 		u.merge(row, true)
@@ -258,7 +265,7 @@ static func _trucks(g: Game, d: Dictionary) -> bool:
 		last = row.id
 		g._next_id = last
 		var s := g.side(row.owner)
-		var t := {"max_hp": 150, "radius": 30.0, "armor": "light"}
+		var t := {"kind": row.kind, "max_hp": 150, "radius": 30.0, "armor": "light"}
 		t.merge(row)
 		g.fleet._sync(t)
 		if t.ore != Rules.IDLE:
@@ -283,7 +290,7 @@ static func _side(g: Game, s, data: Dictionary) -> bool:
 	for key in SIDE:
 		if typeof(data.get(key)) != typeof(s.get(key)):
 			return false
-	if not Research.valid(data.researched) or data.hackers or data.traced:
+	if not Research.valid(data.researched):
 		return false
 	if data.flows.size() != s.flows.size():
 		return false
@@ -323,8 +330,12 @@ static func _side(g: Game, s, data: Dictionary) -> bool:
 	if not s.orders.restore(data.get("orders")) or not _projects(g, s, data.projects):
 		return false
 	for key in SIDE:
-		s.set(key, data[key])
+		if key != "hackers":
+			s.set(key, data[key])
+	# Build the grid before validating hacker origins. Crew.count must never
+	# see unvalidated seats, even in a damaged save.
 	g.refresh(s)
+	s.hackers = data.hackers
 	Wall.links(s)
 	if not data.get("explored") is PackedByteArray or not s.intel.restore(data.explored) \
 			or not data.get("samples") is PackedVector2Array:

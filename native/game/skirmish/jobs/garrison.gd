@@ -1,4 +1,5 @@
 extends RefCounted
+const Hack = preload("hack.gd")
 const Movement = preload("../movement.gd")
 const Routes = preload("../routes.gd")
 const Terrain = preload("res://game/terrain.gd")
@@ -29,6 +30,8 @@ static func arrive(g, u: Dictionary) -> void:
 		Movement.stop(u)
 		return
 	u.inside = b.id
+	if "hack" in u.can:
+		Hack.sync(g)
 	u.pos = b.pos
 	Movement.stop(u)
 	b.garrison.append(u.id)

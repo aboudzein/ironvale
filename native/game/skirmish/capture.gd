@@ -2,6 +2,7 @@ extends RefCounted
 ## The squad is consumed only if the target still qualifies on arrival.
 const Movement = preload("movement.gd")
 const Garrison = preload("jobs/garrison.gd")
+const Hack = preload("jobs/hack.gd")
 const Gate = preload("jobs/gate.gd")
 const Terrain = preload("res://game/terrain.gd")
 const Rules = preload("res://game/rules.gd")
@@ -33,6 +34,8 @@ static func arrive(g, u: Dictionary) -> void:
 		Movement.stop(u)
 		return
 	var old = g.side(b.owner)
+	if g.hackers:
+		Hack.removed(g, b, "It changed hands")
 	if b.garrison:
 		Garrison.leave(g, old, b, true)
 	if b.raising:

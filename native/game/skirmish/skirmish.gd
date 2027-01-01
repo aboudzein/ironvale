@@ -12,6 +12,7 @@ const Builders = preload("jobs/builders.gd")
 const Power = preload("jobs/power.gd")
 const Wall = preload("jobs/wall.gd")
 const Refit = preload("refit.gd")
+const Hack = preload("jobs/hack.gd")
 const Research = preload("jobs/research.gd")
 const Capture = preload("capture.gd")
 const Mend = preload("jobs/mend.gd")
@@ -42,6 +43,8 @@ var gate_walls := {}
 var units := []
 var trucks := []
 var hackers := []
+var intrusions := {}
+var syncing := false
 var ruins := []
 var shots := []
 var shooters := []
@@ -222,7 +225,7 @@ func finish_site(b: Dictionary) -> void:
 			v.damage = Units.stats("vanguard", b.level).damage
 
 
-func spawn(s: Faction, kind: String, pos: Vector2, angle := 0.0) -> Dictionary:
+func spawn(s: Faction, kind: String, pos: Vector2, angle := 0.0, restoring := false) -> Dictionary:
 	var level: int = find(s.hq).level if kind == "vanguard" else 1
 	var u := Units.stats(kind, level)
 	u.level = level
@@ -234,6 +237,8 @@ func spawn(s: Faction, kind: String, pos: Vector2, angle := 0.0) -> Dictionary:
 		"chasing": false, "route_revision": layout_revision,
 	}, true)
 	register(s, u, units, s.units)
+	if not restoring and "hack" in u.can:
+		Hack.create(self, s, 0, u.id)
 	if u.damage:
 		shooters.append(u)
 	if kind == "vanguard":
@@ -243,6 +248,8 @@ func spawn(s: Faction, kind: String, pos: Vector2, angle := 0.0) -> Dictionary:
 
 func remove(record: Dictionary) -> void:
 	var s := side(record.owner)
+	if hackers:
+		Hack.removed(self, record, "It was destroyed" if record.hp <= 0 else "It was removed")
 	if record.has("garrison") and record.garrison:
 		Garrison.leave(self, s, record, true)
 	_records.erase(record.id)
@@ -284,6 +291,8 @@ func remove(record: Dictionary) -> void:
 func refresh(s: Faction, layout := false) -> void:
 	Power.refresh(self, s)
 	Builders.assign(self, s)
+	if hackers:
+		Hack.sync(self)
 	if layout:
 		layout_revision += 1
 		fleet.dirty = true
@@ -332,6 +341,8 @@ func _step() -> void:
 			if s.buildings.any(func(b): return b.lost and not b.truck and b.working and s.credits >= 250):
 				fleet.dirty = true
 		Recover.step(self, s)
+	if hackers:
+		Hack.step(self)
 	for b in structures:
 		if not b.queue.is_empty():
 			Produce.step(self, b)

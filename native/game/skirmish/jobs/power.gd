@@ -22,7 +22,7 @@ static func refresh(game, side) -> void:
 	var loads := {}
 	for b in side.buildings:
 		b.powered = b.ready and b.on
-		if not b.powered:
+		if not b.powered or b.spell.has("blackout"):
 			continue
 		if b.stats.power <= 0:
 			side.supply -= b.stats.power
@@ -48,7 +48,7 @@ static func refresh(game, side) -> void:
 	side.shields.clear()
 	side.tax = 0
 	for b in side.buildings:
-		b.working = b.ready and b.on and b.powered
+		b.working = b.ready and b.on and b.powered and not b.spell.has("blackout")
 		b.why = reason(b, side)
 		if b.working:
 			side.builders_total = mini(3, side.builders_total + b.stats.get("builders", 0))
@@ -67,6 +67,10 @@ static func refresh(game, side) -> void:
 
 
 static func reason(b: Dictionary, side) -> String:
+	if b.spell.has("blackout"):
+		return "Blacked out by hackers"
+	if b.spell.has("lock"):
+		return "Locked by hackers"
 	if b.ready and b.raising and b not in side.active:
 		return "Waiting for a construction crew"
 	if not b.ready:

@@ -1,4 +1,5 @@
 extends RefCounted
+const Hack = preload("jobs/hack.gd")
 const Routes = preload("routes.gd")
 const Terrain = preload("res://game/terrain.gd")
 const Rules = preload("res://game/rules.gd")
@@ -71,6 +72,8 @@ static func order(g, side, ids: Array, type: String, pos: Vector2, target := 0) 
 		u.chasing = false
 		u.retreating = false
 		u.route_revision = g.layout_revision
+	if side.hackers:
+		Hack.sync(g)
 	return ""
 
 
@@ -239,6 +242,8 @@ static func approach(g, side, ids: Array, target: Dictionary, type: String, capa
 		u.chasing = false
 		u.retreating = type == "repair"
 		follow(u, paths[id])
+	if side.hackers:
+		Hack.sync(g)
 	return ""
 
 

@@ -86,6 +86,7 @@ func observe(side, enemy, layout: int) -> void:
 				_visible_sites.append(b)
 		for id in side.scouted.keys():
 			if visible(side.scouted[id].pos) and side.game.find(id).is_empty():
+				side.game.Hack.forgotten(side, id)
 				side.scouted.erase(id)
 	for b in _visible_sites:
 		remember(side, b)

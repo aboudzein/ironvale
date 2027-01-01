@@ -11,7 +11,7 @@ static func train(side, b: Dictionary, kind: String) -> String:
 	var spec := Units.spec(kind)
 	if not b or not b.jobs.has("produce") or kind not in b.stats.units:
 		return "Select a producer for this unit"
-	if not b.working:
+	if not b.working or b.spell.has("lock"):
 		return b.why
 	if b.level < spec.level:
 		return "Upgrade to level %d" % spec.level
@@ -120,7 +120,7 @@ static func _occupied(g, p: Vector2, radius: float) -> bool:
 
 
 static func step(g, b: Dictionary) -> void:
-	if not b.working or b.queue.is_empty():
+	if not b.working or b.spell.has("lock") or b.queue.is_empty():
 		return
 	var side = g.side(b.owner)
 	var blocked := false

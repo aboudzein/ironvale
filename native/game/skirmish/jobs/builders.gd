@@ -151,7 +151,7 @@ static func assign(g, side) -> void:
 			side.active.append(b)
 			b.why = Power.reason(b, side)
 		else:
-			b.why = "Waiting for a construction crew"
+			b.why = Power.reason(b, side) if b.spell else "Waiting for a construction crew"
 	side.active.sort_custom(func(a, b): return a.id < b.id)
 
 

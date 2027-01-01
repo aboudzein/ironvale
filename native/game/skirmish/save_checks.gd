@@ -8,6 +8,8 @@ const Routes = preload("routes.gd")
 const Haul = preload("res://game/haul_routes.gd")
 const Damage = preload("damage.gd")
 const Research = preload("jobs/research.gd")
+const Operations = preload("res://game/catalogs/operations.gd")
+const Hack = preload("jobs/hack.gd")
 const Trade = preload("jobs/trade.gd")
 const OWNERS := ["player", "rival"]
 const ORDERS := ["hold", "move", "attack", "guard", "enter", "mend", "capture", "repair"]
@@ -182,3 +184,75 @@ static func transients(g, data: Dictionary) -> bool:
 				or Buildings.spec(ruin.kind).get("radius", -1) != ruin.get("radius"):
 			return false
 	return true
+
+
+static func hackers(g) -> bool:
+	var used := {}
+	for walls in g.gate_walls.values():
+		for b in walls:
+			used[b.id] = true
+	for s in g.sides:
+		var assigned := {}
+		var attacks := {}
+		var last := 0
+		for h in s.hackers:
+			if not h is Dictionary or h.size() != 11 or not integer(h.get("id"), last + 1, g._next_id - 1) \
+					or h.get("owner") != s.id or used.has(h.id) or g.find(h.id) or not _hacker(g, s, h):
+				return false
+			last = h.id
+			used[h.id] = true
+			var origin := Hack.source(g, h)
+			assigned[origin.id] = assigned.get(origin.id, 0) + 1
+			if assigned[origin.id] > (origin.stats.seats if h.seat else 1):
+				return false
+			if h.op:
+				var key := [h.target, h.op]
+				if attacks.has(key):
+					return false
+				attacks[key] = true
+			g.hackers.append(h)
+		for u in s.units:
+			if "hack" in u.can and not assigned.has(u.id):
+				return false
+		for id in s.traced:
+			if not integer(id, 1) or not integer(s.traced[id], g.tick + 1, g.tick + 600):
+				return false
+			var unit: Dictionary = g.find(id)
+			if "hack" not in unit.get("can", []) or unit.owner == s.id:
+				return false
+	g.hackers.sort_custom(func(a, b): return a.id < b.id)
+	return true
+
+
+static func _hacker(g, s, h: Dictionary) -> bool:
+	if not integer(h.get("seat")) or not integer(h.get("unit")) or (h.seat == 0) == (h.unit == 0) \
+			or not integer(h.get("target"), 0, g._next_id - 1) or not integer(h.get("held"), 0, g.tick) \
+			or not number(h.get("work"), 0, 1) or not number(h.get("trace"), 0, 1) \
+			or not integer(h.get("rest"), 0, Operations.REST * 60) or not h.get("op") is String:
+		return false
+	var origin := Hack.source(g, h)
+	if origin.get("owner") != s.id:
+		return false
+	if h.seat:
+		if not origin.get("jobs", {}).has("hack") or not origin.ready:
+			return false
+	elif "hack" not in origin.get("can", []):
+		return false
+	if h.get("state") in ["idle", "cut"]:
+		return not h.op and not h.target and not h.held and not h.work and (h.state == "cut") == (h.rest > 0)
+	if h.get("state") not in ["breaking", "connected"] or h.rest or h.trace >= 1:
+		return false
+	if (h.seat and not origin.working) or (h.unit and (origin.moving or origin.inside)):
+		return false
+	var op := Operations.spec(h.op)
+	if not op or (not op.peace and g.phase != "combat"):
+		return false
+	if h.op == "defend":
+		return not h.target and h.work == 1.0 and h.state == "connected"
+	var known: Dictionary = s.scouted.get(h.target, {})
+	if not known or not Hack.accepts(known, h.op) or Terrain.distance(origin.pos, known.pos) > (origin.stats.reach if h.seat else origin.hack_reach):
+		return false
+	if h.state == "breaking":
+		return h.work < 1.0 and h.held == 0
+	var target: Dictionary = g.find(h.target)
+	return h.work == 1.0 and target.get("owner") != s.id and target.get("powered", false) and Hack.accepts(target, h.op)

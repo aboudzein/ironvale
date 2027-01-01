@@ -4,6 +4,7 @@ extends RefCounted
 ## reconnaissance, and the commands here for every order.
 const Rules = preload("res://game/rules.gd")
 const Projects = preload("res://game/catalogs/projects.gd")
+const Hack = preload("jobs/hack.gd")
 const Research = preload("jobs/research.gd")
 const Trade = preload("jobs/trade.gd")
 const Refit = preload("refit.gd")
@@ -92,7 +93,7 @@ func contacts() -> Array:
 	for u in game.units + game.trucks:
 		if u.owner == id or u.get("inside", 0):
 			continue
-		if sees(u.pos):
+		if sees(u.pos) or traced.has(u.id):
 			result.append({"pos": u.pos, "id": u.id, "kind": u.kind})
 		elif Radar.contact(self, u.pos):
 			result.append({"pos": u.pos, "id": 0, "kind": ""})
@@ -273,3 +274,38 @@ func boost(project: String) -> float:
 
 func trade(terminal: int, mode: String) -> String:
 	return Trade.change(_building(terminal), mode)
+
+
+func hacker(number: int) -> Dictionary:
+	for h in hackers:
+		if h.id == number:
+			return h
+	return {}
+
+
+func recruit(bureau: int) -> String:
+	return Hack.recruit(game, self, _building(bureau))
+
+
+func dismiss(number: int) -> String:
+	return Hack.dismiss(game, self, hacker(number))
+
+
+func hackable(number: int, op: String, target := 0) -> String:
+	return Hack.problem(game, self, hacker(number), op, target)
+
+
+func hack(number: int, op: String, target := 0) -> String:
+	return Hack.start(game, self, hacker(number), op, target)
+
+
+func unhack(number: int) -> String:
+	return Hack.stop(game, hacker(number))
+
+
+func due(number: int) -> int:
+	return Hack.due(game, hacker(number))
+
+
+func reading(_number: int) -> Dictionary:
+	return {}
