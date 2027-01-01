@@ -47,6 +47,7 @@ var watch_at := Rules.IDLE
 var watch_after := 0
 var marks := []
 var cover := 0
+var rigs := 0
 
 
 func _init(owner) -> void:
@@ -88,6 +89,8 @@ func change(command: String) -> String:
 	if action == "watch_at" and parts.size() == 3 and key == "clear":
 		_release_watch()
 		watch_at = Rules.IDLE
+	elif action == "rigs" and Terrain.coastal and parts.size() == 3 and key.is_valid_int():
+		rigs = clampi(int(key), 0, Terrain.DEPOSITS.size())
 	elif action == "cover" and parts.size() == 3 and key.is_valid_int():
 		cover = clampi(int(key), 0, 6)
 	elif action == "mark" and parts.size() == 3 and key.is_valid_int():
@@ -347,6 +350,47 @@ func _army(counts: Dictionary, execute: bool) -> String:
 	return waiting
 
 
+func _rigs(execute: bool) -> String:
+	if not rigs:
+		return "No rigs ordered"
+	var yards := []
+	var count := 0
+	for b in side.buildings:
+		if b.has("dock") and b.ready:
+			yards.append(b.pos)
+		if b.jobs.has("rig"):
+			count += 1
+	if count >= rigs:
+		return "Rig target met"
+	if not yards:
+		return "Requires a Shipyard"
+	var issue := _funds(Buildings.price("offshore"), "Offshore Rig")
+	if issue:
+		return issue.left(36)
+	var best := INF
+	var site := Vector2.INF
+	var waiting := "Scout a free offshore deposit"
+	for i in side.offshore_deposits():
+		var p := Terrain.DEPOSITS[i]
+		var problem: String = side.problem("offshore", p)
+		if problem:
+			waiting = problem
+			continue
+		for yard in yards:
+			var distance := Terrain.distance(yard, p)
+			if distance < best:
+				best = distance
+				site = p
+	if not site.is_finite():
+		return waiting.left(36)
+	if execute:
+		issue = side.place("offshore", site)
+		if issue:
+			return issue.left(36)
+		_record("Build Offshore Rig")
+	return "Build Offshore Rig"
+
+
 func step() -> void:
 	if not enabled:
 		return
@@ -358,6 +402,8 @@ func step() -> void:
 	if priority == "army":
 		_army(_counts(), true)
 	_city(true)
+	if Terrain.coastal and rigs:
+		_rigs(true)
 	if priority == "city":
 		_army(_counts(), true)
 	for b in side.buildings:
@@ -374,6 +420,8 @@ func snapshot() -> Dictionary:
 	var data := {}
 	for key in FIELDS:
 		data[key] = get(key)
+	if Terrain.coastal:
+		data.rigs = rigs
 	return data.duplicate(true)
 
 
@@ -391,6 +439,8 @@ func report() -> Dictionary:
 	result.reason = reason
 	result.why = reason
 	result.notes = Directives.run(self, false)
+	if Terrain.coastal:
+		result.notes.rigs = _rigs(false)
 	result.bunkers = fill
 	result.marked = result.plans
 	for site in result.marked:
@@ -402,6 +452,11 @@ func report() -> Dictionary:
 func restore(data: Variant) -> bool:
 	if data is Dictionary:
 		data = data.duplicate()
+		if Terrain.coastal:
+			if not data.get("rigs", 0) is int or data.get("rigs", 0) < 0 or data.get("rigs", 0) > Terrain.DEPOSITS.size():
+				return false
+			rigs = data.get("rigs", 0)
+			data.erase("rigs")
 		data.get_or_add("assigned", {})
 		data.get_or_add("watch_after", 0)
 	if not data is Dictionary or data.size() != FIELDS.size():

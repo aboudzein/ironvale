@@ -11,6 +11,7 @@ func _initialize() -> void:
 	check(dry.player.problem("shipyard", Terrain.START[0]) == "Build it on the shore", "No shipyard inland")
 	Terrain.use_map(Terrain.decode(Bay.data))
 	_sites()
+	_rigs()
 	_routes()
 	_hulls()
 	_warning()
@@ -266,3 +267,36 @@ func _crossing(owner: String) -> void:
 		var u := g.find(id)
 		return not u.inside and not Terrain.blocked(u.pos, u.radius) and (u.pos.x > 3410 if west else u.pos.x < 1740)), "Four units on the far bank")
 	check(g.events.any(func(e): return e.type == "ashore" and e.craft == craft.id and e.ids.size() == 4), "All land together")
+
+
+func _rigs() -> void:
+	var g := _bay()
+	var s := g.player
+	var yard := g.structure(s, "shipyard", WEST)
+	g.refresh(s, true)
+	check(not s.orders.change("auto/rigs/99") and s.orders.report().rigs == Terrain.DEPOSITS.size()
+			and s.orders.report().notes.rigs.length() <= 36, "Bound the rig order by this sea")
+	s.orders.change("auto/rigs/1")
+	s.orders.enabled = true
+	var tax := s.tax
+	g.update(1)
+	var rig: Dictionary = s.buildings.back()
+	check(rig.kind == "offshore" and rig.pos == Terrain.DEPOSITS[0], "Build at the nearest free deposit")
+	if rig.kind != "offshore":
+		return
+	rig.work = 1.0
+	g.update(Game.TICK)
+	check(s.tax == tax + 400 and not rig.truck, "Rig income goes straight to tax")
+	Weapon.hit(g, rig, rig.hp, g.rival.hq)
+	Weapon.resolve(g)
+	check(g.ruins.back().burn == 2400 and 0 not in s.offshore_deposits(), "Keep the burning site clear")
+	var copy := Save.restore(Save.capture(g))
+	check(copy != null and copy.player.orders.rigs == 1 and copy.ruins.back().burn == 2400, "Save a burning rig and its standing order")
+	s.orders.enabled = false
+	g.update(40)
+	check(0 in s.offshore_deposits(), "Reopen the deposit after 40 seconds")
+	var craft := g.spawn(s, "lander", Harbor.slip(yard.pos, yard.angle))
+	g.refresh(s, true)
+	check(not s.load(craft.id, [s.vanguard]), "Board beside a busy Shipyard")
+	g.update(15)
+	check(craft.aboard == [s.vanguard] and not s.unload(craft.id, craft.pos), "Unload immediately at the same beach")
