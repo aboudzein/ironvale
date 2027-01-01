@@ -3,6 +3,9 @@ extends SceneTree
 const Library = preload("res://client/models/library.gd")
 const Forge = preload("res://client/models/forge.gd")
 const Portraits = preload("res://client/ui/portraits.gd")
+const Bores = preload("res://client/skirmish/bores.gd")
+const Structures = preload("res://game/catalogs/structures.gd")
+const Units = preload("res://game/catalogs/units.gd")
 const MAX_TRIANGLES := 12000
 const MAX_PARTS := 24
 const ORIGINAL := ["hq", "power", "refinery", "district", "factory", "radar", "cannon", "gatling", "missile", "tesla", "barrage", "mortar", "shield"]
@@ -41,6 +44,9 @@ func _initialize() -> void:
 	_pads()
 	_barrels()
 	_tubes()
+	_dish()
+	_rails()
+	_signs()
 	print("Ironvale model library: %d passed, %d failed" % [_passed, _failed])
 	quit(1 if _failed else 0)
 
@@ -353,3 +359,38 @@ func _tubes() -> void:
 		Library.animate(model, 2.0, {"working": true, "rounds": all})
 		_check(_pose(model) == full, "A reloaded Skyguard differs from a fresh one")
 		model.free()
+
+
+# The dish over a Skyguard looks around while there is power.
+func _dish() -> void:
+	var model := Library.structure("skyguard", 1)
+	for on in [true, false]:
+		Library.animate(model, 2.0, {"working": on})
+		var before := _pose(model)
+		Library.animate(model, 2.6, {"working": on})
+		_check(("Dish" in _moved(before, _pose(model))) == on, "The dish does not say whether a Skyguard works")
+	model.free()
+
+
+# Missiles lie level and low, and shots leave from the end of every rail.
+func _rails() -> void:
+	for level in [1, 2, 3]:
+		var model := Library.structure("missile", level)
+		Library.animate(model, 2.0, {"working": true})
+		var turret: MeshInstance3D = model.get_node("Turret")
+		_check(Bores.of(turret.mesh).size() == [2, 3, 2][level - 1], "Missiles of level %d have %d rails side by side" % [level, Bores.of(turret.mesh).size()])
+		_check(_seen(model, "Round*").size() == level + 1, "Missiles of level %d do not show every round" % level)
+		for label: String in _seen(model, "Round*"):
+			_check(absf(_rise(model, label)) < 0.05 and model.get_node(label).position.y < 0.5, "Missiles point at the sky")
+		model.free()
+
+
+# Whatever shoots at nothing but aircraft carries their sign, and nothing else does.
+func _signs() -> void:
+	for id in _files("structures"):
+		var sign: StringName = load("res://client/models/structures/%s.gd" % id).get_script_constant_map().get("SIGN", &"")
+		var aims: Array = Structures.stats(id, 1).get("aims", [])
+		_check((sign == &"aircraft") == (aims == ["air"]), "The %s carries the wrong sign for what it shoots at" % id)
+	for id in _files("units"):
+		var sign: StringName = load("res://client/models/units/%s.gd" % id).get_script_constant_map().get("SIGN", &"")
+		_check((sign == &"aircraft") == (Units.stats(id, 1).get("aims", []) == ["air"]), "The %s carries the wrong sign for what it shoots at" % id)
