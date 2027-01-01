@@ -18,6 +18,7 @@ extends SceneTree
 ##   frames  also save later frames, 0.25 s apart
 ##   ground  turf colour. 30351e renders as dark as the game's own grass
 const Library = preload("res://client/models/library.gd")
+const Beach = preload("beach.gd")
 const Camera = preload("res://client/input/camera.gd")
 const Battlefield = preload("res://client/world/battlefield.gd")
 const Details = preload("res://client/world/details.gd")
@@ -26,7 +27,8 @@ const Cinder = preload("res://client/models/cinder.gd")
 const RADIUS := {"hq": 117, "power": 68, "refinery": 77, "district": 78, "factory": 94, "radar": 65, "cannon": 58,
 	"gatling": 58, "missile": 59, "tesla": 53, "barrage": 65, "mortar": 66, "shield": 66, "yard": 92, "barracks": 82,
 	"depot": 90, "bunker": 62, "wall": 30, "gate": 30, "bureau": 84, "lab": 96, "veil": 60, "freight": 92,
-	"airfield": 135, "flak": 62, "skyguard": 66}
+	"airfield": 135, "flak": 62, "skyguard": 66, "shipyard": 110, "coastal": 70, "offshore": 80}
+const AT_SEA := ["shipyard", "offshore"]
 const ACROSS := {
 	"build": "0.02,0.12,0.3,0.45,0.65,0.84,0.93,1", "upgrade": "0,0.15,0.35,0.55,0.75,0.92,1",
 	"damage": "1,0.8,0.6,0.42,0.3,0.2,0.08", "mend": "0.9,0.55,0.25", "collapse": "0.05,0.35,0.8,1.4,2.6,6,30,56",
@@ -62,6 +64,8 @@ func _ground() -> void:
 	turf.roughness = 1.0
 	plane.material = turf
 	floor.mesh = plane
+	if Array(_options.show.split(",")).any(func(id: String) -> bool: return id in AT_SEA):
+		floor.position.y = -1.0
 	_stage.add_child(floor)
 
 
@@ -176,6 +180,15 @@ func _stand(s: Dictionary) -> Node3D:
 	if s.kind in ["wall", "gate"]:
 		model.rotation.y = 0.0
 	_stage.add_child(model)
+	# What stands in the sea gets some. It stays when the building is gone.
+	if Array(_options.show.split(",")).any(func(id: String) -> bool: return id in AT_SEA):
+		var sea := Node3D.new()
+		sea.transform = model.transform
+		_stage.add_child(sea)
+		if s.kind in AT_SEA:
+			Beach.under(sea, 1.35, s.kind == "offshore", Color(_options.ground))
+		else:
+			Beach.land(sea, 1.35, Color(_options.ground))
 	# The file says how wide its shadow on the ground is. Walls draw none.
 	var file: GDScript = model.get_meta("file") if model.has_meta("file") else null
 	var soil: float = file.get_script_constant_map().get("CONTACT", s.radius / 100.0) if file else s.radius / 100.0
