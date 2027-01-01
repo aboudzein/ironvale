@@ -9,6 +9,7 @@ const Units = preload("res://game/catalogs/units.gd")
 const MOBILIZE := 30 * 60
 const REINFORCE := 34 * 60
 const LONG_APPROACH := 3000
+const GATHER_LIMIT := 135 * 60
 
 
 static func valid(wings: Variant) -> bool:
@@ -72,7 +73,7 @@ static func gather(g, s, state: Dictionary, send: Callable) -> bool:
 	if g.tick - state.launched == 60:
 		var post := rendezvous(s, state)
 		if post.is_finite():
-			state.march = {"post": post, "until": g.tick + 135 * 60}
+			state.march = {"post": post, "until": state.launched + GATHER_LIMIT}
 			send.call(state.wave, 0, post)
 	if not state.has("march"):
 		return false

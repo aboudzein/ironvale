@@ -86,6 +86,11 @@ func _column() -> void:
 	ai.restore(timeout)
 	g.tick = ai.state.march.until
 	check(not Siege.gather(g, s, ai.state, ai._send), "A trapped gun cannot hold up the column indefinitely")
+	ai.restore(saved)
+	ai.state.forming = true
+	g.tick = ai.state.launched + Siege.GATHER_LIMIT
+	ai._fight(g, s, [])
+	check(not ai.state.forming and ai.state.commit > g.tick, "No second wait at the same position")
 
 
 func _report() -> void:

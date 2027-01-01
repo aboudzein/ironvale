@@ -727,7 +727,11 @@ func _fight(g, s, scouts: Array) -> void:
 		for p in state.last_positions.values():
 			if Terrain.distance(p, state.approach) < 420:
 				ready += 1
-		if ready * 4 >= state.wave.size() * 3 or g.tick - state.get("deployed", state.launched) > 5400:
+		# A coastal column is already at its flank. Do not start a new
+		# ninety-second wait for the same stragglers at the same post.
+		var elapsed: int = g.tick - state.launched
+		var expired := elapsed >= Siege.GATHER_LIMIT if state.has("deployed") else elapsed > 5400
+		if ready * 4 >= state.wave.size() * 3 or expired:
 			state.forming = false
 			var hq: Vector2 = s.scouted[state.target].pos
 			var flank: Vector2 = ((state.approach - hq) * Terrain.GROUND).normalized()
