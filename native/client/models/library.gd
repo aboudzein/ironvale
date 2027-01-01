@@ -120,12 +120,14 @@ static func _model(kind: String, level: int, style: String) -> Node3D:
 	return model
 
 
-## A vehicle or a squad. Vanguard is a tank that only the player commands.
+## A vehicle, a squad or an aircraft. Vanguard is a tank that only the player commands.
 static func unit(kind: String, level := 1, style := "vale") -> Node3D:
 	var file := _file(UNITS, kind)
 	if file == null:
 		return Arsenal.vehicle("tank" if kind == "vanguard" else kind, style != CINDER, level)
-	var model: Node3D = file.create(Forge.CRIMSON if style == CINDER else Forge.BLUE, style)
+	var team: Color = Forge.CRIMSON if style == CINDER else Forge.BLUE
+	# Only vehicles are refitted. Their files say how many marks they have.
+	var model: Node3D = file.create(team, style, level) if file.get_script_constant_map().has("LEVELS") else file.create(team, style)
 	model.set_meta("sprite", kind)
 	model.set_meta("file", file)
 	return model

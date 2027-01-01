@@ -107,8 +107,12 @@ func _pose(subject: Array) -> Node3D:
 		var unit := Library.unit(subject[1], subject[2], subject[3])
 		unit.rotation.y = PI
 		if unit.has_meta("file"):
+			var file: GDScript = unit.get_meta("file")
 			unit.rotation.y = 0.35
 			Library.animate_unit(unit, STANCE, 1.0, 0.0)
+			# Some have a better side, or look like nothing until they fly.
+			if file.has_method("portrait"):
+				file.portrait(unit)
 		return unit
 	var model := Library.structure(subject[1], subject[2], subject[3])
 	var turret := model.get_node_or_null("Turret")
