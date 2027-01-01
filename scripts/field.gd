@@ -477,12 +477,13 @@ func labs() -> void:
 	const DONE := [["mining"], ["armor", "ghost"], ["mining", "loaders", "barrels"]]
 	for s in 2:
 		var owner: String = ["player", "rival"][s]
-		_stage.put(owner, "hq", -560, -200 + s * 560)
-		_stage.put(owner, "power", -600, -420 + s * 560, 3)
-		_stage.put(owner, "power", -600, 10 + s * 560, 3)
+		_stage.put(owner, "hq", -560, -130 + s * 560)
+		for plant in 2:
+			_stage.put(owner, "power", -640 + plant * 190, -320 + s * 560, 3)
+			_stage.put(owner, "power", -640 + plant * 190, 70 + s * 330, 3)
 		for level in [1, 2, 3]:
 			for row in 3 if s == 0 else 1:
-				var lab := _stage.put(owner, "lab", -300 + level * 235, -420 + (row + s * 3) * 190, level)
+				var lab := _stage.put(owner, "lab", -300 + level * 235, -290 + (row + s * 3) * 190, level)
 				if row + s:
 					lab.finished.assign(DONE[level - 1])
 				if row == 2:
