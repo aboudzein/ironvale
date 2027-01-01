@@ -53,6 +53,16 @@ godot --path native --script "$PWD/scripts/field.gd" -- scene=siege zoom=0.97,2.
 
 [benchmark-field.gd](scripts/benchmark-field.gd) times what drawing 120 buildings and 300 units costs in script, without a display. The [field suite](native/tests/field_test.gd) checks that the picture keeps to the fog, the clock and the simulation's ticks.
 
+## Preview the sidebar
+
+The Skirmish [console](native/client/skirmish/console/) reads cards, hints, panels and both pages from the rules files, so a new building or unit appears on all of them without a change here. The table at the top of [console.gd](native/client/skirmish/console/console.gd) lists every click area and what it does. [console.gd](scripts/console.gd) photographs any tab, selection or page over a real match, or over a stand-in that also knows the buildings planned for later releases.
+
+```sh
+godot --path native --script "$PWD/scripts/console.gd" -- scene=match tab=defense placing=tesla out=/tmp/defense.png
+```
+
+The [console suite](native/tests/console_test.gd) draws every state at six window heights and fails on text that is cut off or crowded and on click areas that overlap.
+
 ## Sharing work
 
 - Keep each commit focused, independently meaningful and runnable. Explain why a gameplay change helps the player.
