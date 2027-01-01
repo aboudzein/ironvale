@@ -2,10 +2,11 @@ extends SceneTree
 ## Writes Skirmish saves with the game it runs on, for later versions to open.
 ## Run it once on each released commit and keep the files:
 ##
-##   godot --headless --path native --script "$PWD/scripts/keep-saves.gd" -- "$PWD/native/tests/fixtures/skirmish-011"
+##   godot --headless --path native --script "$PWD/scripts/keep-saves.gd" -- "$PWD/native/tests/fixtures/skirmish-012"
 ##
 ## The releases suite opens every save in every such folder.
 const Commander = preload("res://game/skirmish/commander/commander.gd")
+const Fog = preload("res://game/skirmish/fog.gd")
 const Game = preload("res://game/skirmish/skirmish.gd")
 const Store = preload("res://app/city_store.gd")
 const Terrain = preload("res://game/terrain.gd")
@@ -19,6 +20,7 @@ func _initialize() -> void:
 	_map("highland-reach")
 	_keep("ceasefire", _ceasefire())
 	_keep("jobs", _jobs())
+	_keep("signals", _signals())
 	_map("twin-lakes")
 	_keep("late", _late())
 	quit()
@@ -37,7 +39,7 @@ func _keep(name: String, game: Game) -> void:
 
 
 func _lot(s, kind: String, from: Vector2, planning := false) -> Vector2:
-	for ring in range(3, 16):
+	for ring in range(3, 26):
 		for i in 32:
 			var at: Vector2 = (from + Vector2.from_angle(TAU * i / 32.0) * ring * 55.0 / Terrain.GROUND).round()
 			if s.game.Builders.problem(s.game, s, kind, at, 0.0, [], planning) == "":
@@ -145,17 +147,133 @@ func _jobs() -> Game:
 	return g
 
 
-## Two commanders, twenty-four minutes in.
+## Hackers of both sides in each other's bases, one of them about to be traced,
+## while a Lab works, freight is on the road and a veil hides part of the base.
+func _signals() -> Game:
+	var g := Game.new({"seed": 13, "rival_size": "medium", "style": "shadow"})
+	var s := g.player
+	var v := g.rival
+	# The Union's commander waits until the scene is set.
+	var mind = v.commander
+	v.commander = null
+	for side in g.sides:
+		side.credits = 90000
+		side.alloy = 400
+		# Somebody has to look at the ground before anything can stand on it.
+		for i in 4:
+			g.spawn(side, "scout", _clear(g, g.find(side.hq).pos + Vector2.from_angle(TAU * i / 4.0) * 700.0 / Terrain.GROUND))
+		g.refresh(side, true)
+		g.update(0.1)
+		for kind in ["power", "power", "district", "district", "radar", "barracks", "factory"]:
+			_raise(side, kind, 3 if kind in ["power", "district"] else 1)
+	var lab := _raise(s, "lab")
+	var terminal := _raise(s, "freight", 2)
+	_raise(s, "veil")
+	_raise(v, "freight")
+	_raise(v, "veil")
+	var wall := _stretch(v, g.find(v.hq).pos)
+	v.place_wall(wall, wall + Vector2(320, 0))
+	g.update(30)
+	var line: Array = v.forts.filter(func(b): return b.kind == "wall" and b.ready)
+	v.place("gate", line[3].pos, line[3].angle)
+	g.update(10)
+	# Each side hacks from a Bureau that stands halfway, within reach.
+	var home: Vector2 = g.find(s.hq).pos
+	var away: Vector2 = g.find(v.hq).pos
+	var bureaus := []
+	for pair in [[s, away, home], [v, home, away]]:
+		var at: Vector2 = pair[1] + ((pair[2] - pair[1]) * Terrain.GROUND).limit_length(1700) / Terrain.GROUND
+		g.spawn(pair[0], "scout", _clear(g, at))
+		g.refresh(pair[0], true)
+		var b := g.structure(pair[0], "bureau", _lot(pair[0], "bureau", at))
+		g.refresh(pair[0], true)
+		for i in 2:
+			pair[0].upgrade(b.id)
+			g.update(60)
+		for i in b.stats.seats:
+			pair[0].recruit(b.id)
+		bureaus.append(b)
+	for pair in [[s, v], [v, s]]:
+		for b in pair[1].buildings:
+			if b.id not in pair[0].scouted:
+				Fog.remember(pair[0], b)
+	var first := func(side, kind: String) -> int: return side.buildings.filter(func(b): return b.kind == kind and b.ready)[0].id
+	var near := func(side, kind: String, from: Vector2) -> int:
+		var found: Array = side.buildings.filter(func(b): return b.kind == kind and b.working)
+		found.sort_custom(func(a, b): return Terrain.distance(a.pos, from) < Terrain.distance(b.pos, from))
+		return found[0].id
+	var gate: Dictionary = g.find(first.call(v, "gate"))
+	var operator := g.spawn(s, "operator", _clear(g, gate.pos))
+	g.refresh(s, true)
+	g.update(1.0)
+	s.declare_war()
+	var order := func(side, seat: int, op: String, target: int) -> void:
+		var h: Dictionary = side.hackers[seat]
+		var error: String = side.hack(h.id, op, target)
+		if error:
+			print("  no %s: %s" % [op, error])
+	s.research(lab.id, "armor")
+	s.trade(terminal.id, "sell")
+	v.trade(first.call(v, "freight"), "buy")
+	order.call(s, 0, "siphon", near.call(v, "refinery", bureaus[0].pos))
+	order.call(s, 1, "lock", near.call(v, "factory", bureaus[0].pos))
+	order.call(v, 0, "investigate", near.call(s, "radar", bureaus[1].pos))
+	order.call(v, 1, "blackout", near.call(s, "power", bureaus[1].pos))
+	g.update(2.0)
+	order.call(s, 2, "blackout", near.call(v, "power", bureaus[0].pos))
+	g.update(18.0)
+	order.call(s, 3, "takeover", near.call(v, "cannon", bureaus[0].pos))
+	for h in s.hackers:
+		if h.unit == operator.id:
+			var error: String = s.hack(h.id, "open", gate.id)
+			if error:
+				print("  no open: " + error)
+	g.update(11.5)
+	for side in g.sides:
+		for h in side.hackers:
+			print("  %s %d: %s %s, work %.2f, trace %.2f" % [side.id, h.id, h.op, h.state, h.work, h.trace])
+	v.commander = mind
+	return g
+
+
+## Where a straight wall fits.
+func _stretch(s, from: Vector2) -> Vector2:
+	for ring in range(4, 26):
+		for i in 32:
+			var at: Vector2 = (from + Vector2.from_angle(TAU * i / 32.0) * ring * 55.0 / Terrain.GROUND).round()
+			if s.wall_line(at, at + Vector2(320, 0)).all(func(p): return s.game.Builders.problem(s.game, s, "wall", p, 0.0, []) == ""):
+				return at
+	return Vector2.INF
+
+
+## Open ground for a squad next to `from`.
+func _clear(g: Game, from: Vector2) -> Vector2:
+	var routes = g.planner("player", 26.0)
+	for ring in range(0, 14):
+		for i in maxi(1, ring * 6):
+			var at: Vector2 = from + Vector2.from_angle(TAU * i / maxi(1, ring * 6)) * ring * 60.0 / Terrain.GROUND
+			if routes._open(at) and g.units.all(func(u): return Terrain.distance(u.pos, at) > 100):
+				return at
+	return from
+
+
+## Two commanders, twenty-four minutes in: the first match that is still going
+## on by then, with a Lab standing and somebody in the other's base.
 func _late() -> Game:
-	var g := Game.new({"seed": 64, "rival_size": "large", "style": "armor"})
-	g.player.commander = Commander.new("shadow", "large")
-	for second in 1440:
-		if second == 540:
-			g.player.declare_war()
-		g.update(1.0)
-		g.events.clear()
-		if g.finished():
+	var g: Game
+	for number in range(64, 84):
+		g = Game.new({"seed": number, "rival_size": "large", "style": ["armor", "air"][number % 2]})
+		g.player.commander = Commander.new("shadow", "large")
+		for second in 1440:
+			if second == 540:
+				g.player.declare_war()
+			g.update(1.0)
+			g.events.clear()
+			if g.finished():
+				break
+		g.player.commander = null
+		g.update(0.4)
+		if not g.finished() and g.intrusions and g.structures.any(func(b): return b.kind == "lab" and b.ready):
+			print("  seed %d" % number)
 			break
-	g.player.commander = null
-	g.update(0.4)
 	return g
