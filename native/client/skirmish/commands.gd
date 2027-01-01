@@ -5,6 +5,7 @@ const Terrain = preload("res://game/terrain.gd")
 const Rules = preload("res://game/rules.gd")
 const Buildings = preload("res://game/catalogs/structures.gd")
 const Library = preload("res://client/models/library.gd")
+const Movement = preload("res://game/skirmish/movement.gd")
 const Wall = preload("res://game/skirmish/jobs/wall.gd")
 const LABEL := {
 	"move": "Move", "attack": "Attack", "guard": "Attack-move", "mend": "Repair",
@@ -279,13 +280,40 @@ func _context(b: Dictionary) -> String:
 	return "move"
 
 
+# A blocked factory exit can strand a single vehicle. Preserve the simulation's
+# all-or-nothing order for each group, then retry smaller groups only on a
+# routing failure. Other refusals (ceasefire, fog) apply to everyone.
+func _attack(ids: Array, target: int) -> String:
+	var issue: String = side.attack(ids, target)
+	if issue != Movement.UNREACHABLE or ids.size() < 2:
+		return issue
+	var blocked := _retry_attack(ids, target)
+	if blocked == ids.size():
+		return issue
+	if blocked:
+		message.emit("%d of %d attacking    •    %d cannot reach the target" % [ids.size() - blocked, ids.size(), blocked], true)
+	return ""
+
+
+func _retry_attack(ids: Array, target: int) -> int:
+	var mid := ids.size() / 2
+	var blocked := 0
+	for group: Array in [ids.slice(0, mid), ids.slice(mid)]:
+		var issue: String = side.attack(group, target)
+		if issue == Movement.UNREACHABLE and group.size() > 1:
+			blocked += _retry_attack(group, target)
+		elif issue:
+			blocked += group.size()
+	return blocked
+
+
 func _issue(kind: String, pos: Vector2, target: int) -> String:
 	var ids := _eligible(kind)
 	match kind:
 		"move": return side.move(ids, pos)
 		"guard": return side.guard(ids, pos)
 		"hold": return side.hold(ids)
-		"attack": return side.attack(ids, target)
+		"attack": return _attack(ids, target)
 		"enter": return side.enter(ids, target)
 		"capture": return side.capture(ids, target)
 		"mend": return side.mend(ids, target)

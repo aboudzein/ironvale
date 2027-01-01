@@ -2,6 +2,7 @@ extends RefCounted
 const Routes = preload("routes.gd")
 const Terrain = preload("res://game/terrain.gd")
 const Rules = preload("res://game/rules.gd")
+const UNREACHABLE := "Cannot reach that target"
 const LEASH := 250.0
 
 
@@ -41,7 +42,7 @@ static func order(g, side, ids: Array, type: String, pos: Vector2, target := 0) 
 				return "Select armed units"
 			routes[id] = assault(g, u, victim, planners, group.size() > 3)
 			if not routes[id]:
-				return "Cannot reach that target"
+				return UNREACHABLE
 	elif type != "hold":
 		if not Terrain.inside(pos):
 			return "Outside the map"

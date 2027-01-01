@@ -46,6 +46,7 @@ func _initialize() -> void:
 	_base()
 	_wall()
 	_support()
+	_blocked_attack()
 	_plans()
 	print("Skirmish commands: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
@@ -319,3 +320,22 @@ func _plans() -> void:
 	cmd.action("auto/fill", self)
 	cmd.action("auto/more/retreat", self)
 	_check(book.rally != at and book.fill and book.retreat == 45, "Standing orders through console keys")
+
+
+func _blocked_attack() -> void:
+	var g := Game.new()
+	var s := g.player
+	var cmd := Commands.new(g, Camera.new())
+	var enemy := g.find(g.rival.hq)
+	var free := g.find(s.vanguard)
+	var boxed := g.spawn(s, "tank", g.find(s.hq).pos)
+	s.scouted[enemy.id] = enemy
+	g.refresh(s, true)
+	var ids := [free.id, boxed.id]
+	_check(cmd._attack(ids, enemy.id) == "Declare war first" and free.order.type == "hold", "All members respect the ceasefire")
+	s.declare_war()
+	var notices := []
+	cmd.message.connect(func(text, bad): notices.append([text, bad]))
+	_check(cmd._attack(ids, enemy.id) == "" and free.order.target == enemy.id and boxed.order.type == "hold",
+			"One blocked vehicle cannot pin the whole army at home")
+	_check(notices.size() == 1 and notices[0][1] and "1 of 2" in notices[0][0], "Tell the player how many could attack")
