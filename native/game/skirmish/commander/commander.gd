@@ -343,11 +343,10 @@ func _scout(g, s) -> void:
 func _target(s, strength: int) -> int:
 	var best := INF
 	var id := 0
-	var guns := Signals.guns(s)
 	for b in s.scouted.values():
 		if b.kind == "bureau" and state.get("breached") and state.get("replied", 0) != b.id:
 			return b.id
-		if b.jobs.has("weapon") and b.working and b not in guns:
+		if b.jobs.has("weapon") and s.weapon_owner(b) == s.id:
 			continue
 		if b.kind not in ["hq", "refinery", "power", "bunker"] and not b.jobs.has("weapon"):
 			continue
@@ -509,7 +508,7 @@ func _track_losses(s, available: Array) -> void:
 	for id in state.last_positions:
 		if positions.has(id):
 			continue
-		for b in Signals.guns(s):
+		for b in s.hostile_guns():
 			if Terrain.distance(b.pos, state.last_positions[id]) < maxf(b.stats.range, 330) + 180:
 				state.cause = b.kind
 	state.wave = positions.keys()
@@ -523,7 +522,7 @@ func _approach(g, s, target: Vector2) -> Vector2:
 	var best := INF
 	var result := target
 	var radius := clampf(Terrain.distance(target, state.plan.apron) * 0.45, 760, 1350)
-	var guns := Signals.guns(s)
+	var guns: Array = s.hostile_guns()
 	var signum := 1 if (g.config.seed + state.sortie) % 2 else -1
 	for turn in [2.05, -2.05, 1.65, -1.65, 1.1, -1.1, 0.6, -0.6, 0.0]:
 		var p := target + back.rotated(turn * signum) * radius / Terrain.GROUND
@@ -641,6 +640,6 @@ func _raid(g, s, scouts: Array) -> void:
 
 func _cover(s, pos: Vector2) -> float:
 	var risk := 0.0
-	for gun in Signals.guns(s):
+	for gun in s.hostile_guns():
 		risk += maxf(0, maxf(gun.stats.range, 330) + 200 - Terrain.distance(gun.pos, pos))
 	return risk

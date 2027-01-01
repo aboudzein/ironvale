@@ -2,7 +2,6 @@ extends RefCounted
 ## A column that keeps reaching the same perimeter needs another route.
 ## All choices use our own scouts and the current army, including refits.
 const Base = preload("base.gd")
-const Signals = preload("signals.gd")
 const Terrain = preload("res://game/terrain.gd")
 const Combat = preload("res://game/combat.gd")
 # Escalation only changes orders to units we have paid for.
@@ -271,7 +270,7 @@ static func _envelop(g, s, state: Dictionary, hq: Dictionary, send: Callable) ->
 	var rear: Vector2 = ((hq.pos - state.plan.apron) * Terrain.GROUND).normalized()
 	var best := INF
 	var aim := rear
-	var guns := Signals.guns(s)
+	var guns: Array = s.hostile_guns()
 	for turn in [0.0, 0.65, -0.65, 1.3, -1.3, 1.95, -1.95]:
 		var p: Vector2 = hq.pos + rear.rotated(turn) * 430 / Terrain.GROUND
 		if Terrain.blocked(p, 55):

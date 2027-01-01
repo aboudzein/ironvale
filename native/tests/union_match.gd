@@ -1,5 +1,6 @@
 extends SceneTree
 ## Headless, command-only sparring. See scripts/union-matches.sh.
+const Veil = preload("res://game/skirmish/jobs/veil.gd")
 const Base = preload("res://game/skirmish/commander/base.gd")
 const Routes = preload("res://game/skirmish/routes.gd")
 const Rules = preload("res://game/rules.gd")
@@ -9,6 +10,7 @@ const Terrain = preload("res://game/terrain.gd")
 var previous := {}
 var attacks := {}
 var rush := false
+var covered := {}
 
 
 class Timed:
@@ -112,8 +114,9 @@ func _initialize() -> void:
 		map.id, size, seed, style, player, g.phase, g.time, float(timer.cost) / g.tick,
 		timer.peak, timer.expensive, g.tick])
 	var ok := g.phase in ["won", "lost"] and (not g.find(g.player.hq) or not g.find(g.rival.hq))
-	if player in Commander.STYLES:
-		ok = ok and g.time >= 720 and g.time <= 2400
+	ok = ok and g.time >= 720 and g.time <= 2400
+	if player == "builder" and size == "small":
+		ok = ok and g.phase == "won"
 	if player in ["idle", "rush"]:
 		ok = ok and g.phase == "lost" and (player != "rush" or rush)
 	quit(0 if ok else 1)
@@ -152,11 +155,20 @@ func _opening(g) -> void:
 func _log(g, second: int) -> void:
 	var stamp := "%02d:%02d " % [floori(g.time / 60), int(g.time) % 60]
 	for e in g.events:
-		if e.type in ["built", "trained", "entered", "refitted", "taken", "collapse", "destroy", "blocked", "truck_lost", "war"]:
+		if e.type == "hack":
+			print(stamp, e.side, " hack ", e.op, " ", e.state, " #", e.target, " ", e.why)
+		elif e.type == "trade":
+			print(stamp, e.side, " trade ", e.way, " ", e.amount)
+		elif e.type == "project":
+			print(stamp, e.side, " researched ", e.project)
+		elif e.type in ["sell", "built", "trained", "entered", "refitted", "taken", "collapse", "destroy", "blocked", "truck_lost", "war"]:
 			print(stamp, e.side, " ", e.type, " ", e.get("kind", ""), " #", e.get("id", 0), " L", e.get("level", 1))
 	for s in g.sides:
 		if not s.commander:
 			continue
+		if not covered.has(s.id) and g.find(s.hq) and Veil.covers(s, g.find(s.hq).pos):
+			print(stamp, s.id, " veil covers headquarters")
+			covered[s.id] = true
 		var ai = s.commander.ai
 		var st: Dictionary = ai.state
 		if st.wave and not attacks.has(s.id):

@@ -4,13 +4,6 @@ const Base = preload("base.gd")
 const Terrain = preload("res://game/terrain.gd")
 
 
-# Core supplies the effective weapon owners once guns can change sides.
-static func guns(s) -> Array:
-	if s.has_method("hostile_guns"):
-		return s.hostile_guns()
-	return s.scouted.values().filter(func(b): return b.working and (b.jobs.has("weapon") or b.kind == "bunker"))
-
-
 static func valid(state: Dictionary) -> bool:
 	for key in ["replied", "report", "retry_hack", "next_move", "next_switch", "surplus", "wait_until"]:
 		if not state.get(key, 0) is int:
@@ -97,7 +90,7 @@ static func _approach(s, state: Dictionary, u: Dictionary, b: Dictionary) -> voi
 		return
 	state.next_move = s.game.tick + 600
 	var back: Vector2 = ((u.pos - b.pos) * Terrain.GROUND).normalized()
-	var danger := guns(s)
+	var danger: Array = s.hostile_guns()
 	for turn in [0.0, 0.5, -0.5, 1.0, -1.0, 1.5, -1.5]:
 		var p: Vector2 = b.pos + back.rotated(turn) * (u.hack_reach - 35) / Terrain.GROUND
 		if Terrain.blocked(p, u.radius) or danger.any(func(gun):

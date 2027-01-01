@@ -34,6 +34,15 @@ func _announcements() -> void:
 		var s := g.rival
 		var ai: Commander = s.commander
 		_check(ai.next_attack().is_empty(), "No target under fog")
+		# Establish a real connection while the script holds the Union
+		# still. All subsequent observations come through the side API.
+		s.commander = null
+		g.spawn(g.player, "operator", ai.state.plan.apron)
+		Fog.remember(g.player, g.find(s.hq))
+		var spy: int = g.player.hackers[0].id
+		_check(g.player.hack(spy, "investigate", s.hq) == "", "Investigate the commander")
+		g.update(8)
+		s.commander = ai
 		var b: Dictionary = g.player.buildings[i % 5]
 		Fog.remember(s, b)
 		for j in 2 + i % 4:
@@ -42,7 +51,7 @@ func _announcements() -> void:
 		g.spawn(s, "engineer", ai.state.plan.apron)
 		g.spawn(s, "operator", ai.state.plan.apron)
 		ai._field(g, s)
-		var reading := ai.next_attack()
+		var reading: Dictionary = g.player.reading(spy).attack
 		g.player.declare_war()
 		ai._field(g, s)
 		while ai.state.messengers:
@@ -51,17 +60,17 @@ func _announcements() -> void:
 		_check(sent.size() == 4 + i % 4 and reading == {"size": sent.size(), "target": b.id,
 			"pos": b.pos, "in": -1}, "Announced force matches dispatched orders %d" % i)
 		reading["in"] = 0
-		_check(ai.next_attack() == reading, "Attack underway")
+		_check(g.player.reading(spy).attack == reading, "Attack underway")
 		if i == 0:
 			s.scouted.erase(b.id)
 			var other: Dictionary = g.player.buildings[3]
 			Fog.remember(s, other)
 			ai._field(g, s)
-			_check(ai.next_attack() == {"size": sent.size(), "target": other.id, "pos": other.pos, "in": 0}
+			_check(g.player.reading(spy).attack == {"size": sent.size(), "target": other.id, "pos": other.pos, "in": 0}
 					and ai.state.messengers.all(func(order): return order.target == other.id), "Publish the changed orders immediately")
 			s.scouted.clear()
 			ai._field(g, s)
-			_check(ai.next_attack().is_empty(), "Withdraw the reading with the column")
+			_check(g.player.reading(spy).attack.is_empty(), "Withdraw the reading with the column")
 
 
 func _plans() -> void:
@@ -147,7 +156,10 @@ func _breach() -> void:
 			"Hire a defender after the first breach")
 	Fog.remember(g.player, g.find(s.hq))
 	_check(g.player.hack(spy.id, "investigate", s.hq) == "" and g.player.due(spy.id) == 16, "Double the next break-in")
-	g.update(62)
+	var tower := g.structure(s, "veil", g.find(s.hq).pos + Vector2.RIGHT * 280)
+	g.refresh(s, true)
+	_check(tower.working and g.player.due(spy.id) == 32, "Veil the HQ in addition to the defender")
+	g.update(78)
 	_check(spy.rest and s.scouted.has(source.id), "Locate the attacker by tracing the connection")
 	s.declare_war()
 	for i in copy.state.need:
@@ -196,6 +208,11 @@ func _support() -> void:
 		Signals.step(s, state)
 		var expected: String = {"armor":"blackout", "air":"lock", "shadow":"takeover"}[style]
 		_check(h.op == expected, style + " supports its column with " + expected + " got " + h.op)
+		if style == "shadow":
+			var gun: Dictionary = s.scouted[h.target]
+			g.update(15)
+			_check(s.weapon_owner(gun) == s.id and gun not in s.hostile_guns()
+					and g.find(gun.id) in g.player.hostile_guns(), "Turn the gun and account for its new owner")
 		s.unhack(h.id)
 		if style == "shadow":
 			var gate := g.structure(g.player, "gate", hq.pos + Vector2.RIGHT * 460)
@@ -205,6 +222,8 @@ func _support() -> void:
 			Fog.remember(s, gate)
 			Signals.step(s, state)
 			_check(h.op == "open" and h.target == gate.id, "Open the gate by the attack")
+			g.update(10.25)
+			_check(gate.spell.has("open") and gate.open == 1.0, "Keep the gate open for the column")
 			s.unhack(h.id)
 			for site in g.player.buildings:
 				Fog.remember(s, site)
