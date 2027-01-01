@@ -1,6 +1,6 @@
 # Ironvale architecture
 
-[Godot 4.8](native/project.godot) owns rendering, audio playback, window management, input events, asset import and native exports. The game implements the skirmish rules in GDScript. The desktop project is self-contained under `native/`. A small kernel loads optional features without any imports from the mission.
+[Godot 4.8](native/project.godot) owns rendering, audio playback, window management, input events, asset import and native exports. The game implements its rules in GDScript. Skirmish has its own [simulation](#skirmish). No Rush and Classic share the older [mission](native/game/mission.gd), which stays as it is so their saved games keep replaying. The desktop project is self-contained under `native/`. A small kernel loads optional features without any imports from the mission.
 
 ## Dependency direction
 
@@ -24,7 +24,8 @@ The [architecture suite](native/tests/architecture_test.gd) checks literal resou
 | Assemble the application and start a fresh mission | [app/main.gd](native/app/main.gd) |
 | Scan packs, persist selections and validate manifests | [kernel/extensions.gd](native/kernel/extensions.gd) and [kernel/manifest.gd](native/kernel/manifest.gd) |
 | Load trusted modules, fan out events and release nodes | [kernel/modules.gd](native/kernel/modules.gd) |
-| Define starting forces, blueprints, income and upgrades | [game/catalog.gd](native/game/catalog.gd) |
+| Add or tune a Skirmish building or unit | [game/structures](native/game/structures/), [game/units](native/game/units/) and [how to add one](CONTRIBUTING.md#add-a-building) |
+| Define starting forces, blueprints, income and upgrades for the wave modes | [game/catalog.gd](native/game/catalog.gd) |
 | Create terrain, starting positions, supplies and ore fields | [Map format](MAPS.md), [bundled maps](native/maps/) and [catalog](native/kernel/maps.gd) |
 | Check a footprint or change incoming formations | [game/terrain.gd](native/game/terrain.gd) and [game/waves.gd](native/game/waves.gd) |
 | Change vehicle marks, running gear or factory tooling | [models](native/client/models/) and [workshop](native/client/world/workshop.gd) |
@@ -53,15 +54,31 @@ The [architecture suite](native/tests/architecture_test.gd) checks literal resou
 | Add a bundled weapon, sound effect or off-screen marker | [Longbow](native/extensions/longbow/), [sound](native/modules/sound/) and [threats](native/modules/threats/) |
 | Verify rules, packs and interaction | [tests](native/tests/) |
 
-## One skirmish
+## From launch to restart
 
 1. The application discovers trusted source modules and data packs. The kernel validates each pack, checks for duplicate IDs and applies the player's saved preferences. Every mission receives its own catalog. A rescan can change the next skirmish without altering an active one.
-2. The player can keep the outpost or use the survey screen to select a new site. Deployment validates the HQ, escort and all enemy routes before replacing the current game. Construction checks explored terrain, footprints, funds and power. The mission computes routes for every entrance and active hostile before accepting a building. Vehicles use straight paths where possible and Godot's AStarGrid2D to find detours.
-3. The mission runs fixed 1/60-second ticks. It owns health, damage, positions, purchases, deployment and outcomes. Camera movement uses elapsed time even at triple combat speed. Modal screens pause the simulation.
+2. The player can keep the outpost or use the survey screen to select a new site. Deployment validates the HQ, the escort and the rival base or enemy routes before it replaces the current game. Vehicles use straight paths where possible and Godot's AStarGrid2D to find detours.
+3. The game runs fixed 1/60-second ticks. It owns health, damage, positions, purchases, deployment and outcomes. Camera movement uses elapsed time even at triple combat speed. Modal screens pause the simulation.
 4. Each frame the application drains the event queue once. Visuals and audio consume the same batch of events. Each trusted listener receives a separate copy. Gameplay changes belong in the game rules or the validated content catalog.
 5. Restarting replaces the mission, camera, orders and battlefield. Source modules receive a fresh `start` event. Exiting frees those modules and their child nodes.
 
-## Tick order and local queries
+## Skirmish
+
+A [match](native/game/skirmish/skirmish.gd) owns two [sides](native/game/skirmish/side.gd), and both are the same object. Each has its own structures, credits, crews, queues, units, fog and standing orders, and takes the same commands. A command returns an empty string or the reason it was refused. The player's input and the [Union commander](native/game/skirmish/commander/commander.gd) call the same ones, so the rival pays, waits and scouts like the player. The commander only reads its own fog. The chosen rival size limits what it builds before war.
+
+- **Rules are data.** The [catalogs](native/game/catalogs/) list the files in [structures](native/game/structures/) and [units](native/game/units/). Each file names the jobs its building does. The simulation asks for a job, such as `weapon` or `truck`, and never for a building by name.
+- **Ids are permanent.** Every building, unit and truck gets the next whole number when it appears. Selection, orders, alerts, saves and captured buildings refer to it by that number, and it is never used twice.
+- **Order within a tick.** Commanders decide first. Each side then builds, runs its standing orders and, once a second, collects taxes. Production, movement, trucks, sight, repairs and gates follow. During war, weapons fire last, and everything that died is removed together. All loops run in id order, and chance comes from one seeded generator, so the same orders give the same match.
+- **Power is recalculated on change.** [power.gd](native/game/skirmish/jobs/power.gd) adds up supply and demand, switches off groups in the side's chosen order and derives crews, taxes, radar and shields from what is still on.
+- **Routes are shared.** [routes.gd](native/game/skirmish/routes.gd) keeps one grid for each side and unit size and updates only the cells around a change. Gates are open on their owner's grid and closed on the other. When no way in exists, an attack takes the route that costs the least to shoot open.
+
+[field.gd](native/client/skirmish/field.gd) draws a match from its records and events and never changes them. [estate.gd](native/client/skirmish/estate.gd) keeps a model for each building the player may know about, [ranks.gd](native/client/skirmish/ranks.gd) moves the units between ticks, [fire.gd](native/client/skirmish/fire.gd) draws shots, and [grounds.gd](native/client/skirmish/grounds.gd) pours one paved yard for each side. [wear](native/client/world/wear/) shows construction, damage, fires, power cuts, collapse and ruins for any model that says where its walls and flames are. A building the Union owns is drawn as it was last seen until someone sees it again.
+
+The [console](native/client/skirmish/console/) reads cards, hints and panels from the rules files. [commands.gd](native/client/skirmish/commands.gd) turns clicks and keys into commands and holds what belongs to the screen, such as the selection and control groups.
+
+The [match tests](native/tests/skirmish_match_test.gd) play whole games on the bundled maps and Foundry Plains, and [union-matches.sh](scripts/union-matches.sh) runs tournaments between commanders.
+
+## Tick order and local queries in the wave modes
 
 [Mission.update](native/game/mission.gd) advances the command vehicle first. In No Rush, industry, standing orders, friendly movement and fire, sight and hauling follow. During war or a wave the hostile decision system runs next, then enemy movement and reinforcements. Projectile impacts, Vanguard and defensive weapons fire before the mission resolves kills and breaches.
 
@@ -71,7 +88,7 @@ The [architecture suite](native/tests/architecture_test.gd) checks literal resou
 
 Only authoritative state belongs in a save. Rebuild these indexes at their owning phase or when loading the map and sources. Keep future unit behaviors independent of camera position and visual detail.
 
-## Vehicle decisions
+## Vehicle decisions in the wave modes
 
 Every hostile owns its route, heading, current action, target, time remaining and number of shots used. Shared rules define its role. On each fixed tick the behavior system resolves decisions before navigation moves vehicles. Scouts keep advancing. Tanks scan every 0.2 seconds, claim an available defense and recheck it when firing. Siege vehicles deploy within range of HQ, aim and fire twice. Units hold their place through deployment, aim, fire and recovery. They resume their route after spending their ammunition.
 
@@ -79,17 +96,11 @@ The [enemy readout](native/client/world/threat_readout.gd) only describes units 
 
 Building, selling and loading refresh the radar and shield indexes. Terrain sight, radar detection and build permission are separate. A jam suppresses a weapon or station for two seconds. The first covering shield with charge absorbs a jam or spends one charge per point of HQ damage. Batteries and shield generators share their normal upgrade and standing-order rules with the other defenses.
 
-## Factions and war
-
-A [Skirmish](native/game/skirmish/skirmish.gd) owns both [sides](native/game/skirmish/side.gd). Each side controls its structures, resources, crews, production queues, units and standing orders. A permanent ID identifies each unit or building through selection, commands, saves and changes of ownership. The survey and deployment share a seed so the preview shows the actual starting sites.
-
-Both economies run and both armies can scout during the ceasefire. Space changes the phase from `prep` to `combat`. The [Union commander](native/game/skirmish/commander/commander.gd) uses the same rules as the player. The chosen rival size limits prewar construction. Destroying headquarters decides the match. The [match tests](native/tests/skirmish_match_test.gd) play on the bundled maps and Foundry Plains.
-
 ## City and wave modes
 
-The title screen runs a disposable outpost on the opening map chosen by [the main scene](native/app/main.tscn). New Game creates a fresh mission. Skirmish is selected by default from the title. A fixed simulation tick advances the city's ten-second production cycle in both preparation and combat. Classic uses the same map and battle rules, with income at the end of a wave. No Rush stages enemies only when the player launches a wave. A paused menu freezes game time.
+The title screen runs a disposable outpost on the opening map chosen by [the main scene](native/app/main.tscn). New Game selects Skirmish by default. In the wave modes a fixed simulation tick advances the city's ten-second production cycle in both preparation and combat. Classic uses the same map and battle rules, with income at the end of a wave. No Rush stages enemies only when the player launches a wave. A paused menu freezes game time.
 
-Each Vehicle Works has a queue keyed by its position. Orders reserve crew, alloy and credits. Selling an occupied factory or housing needed for reserved crews is rejected. A finished vehicle waits when all exits are blocked. A movement order proposes reachable formation slots before assigning any paths. Negative IDs distinguish Vanguard and its allies from the enemy column. Friendly vehicles can cross one another in transit and occupy separate destination slots.
+In No Rush each Vehicle Works has a queue keyed by its position. Orders reserve crew, alloy and credits. Selling an occupied factory or housing needed for reserved crews is rejected. A finished vehicle waits when all exits are blocked. A movement order proposes reachable formation slots before assigning any paths. Negative IDs distinguish Vanguard and its allies from the enemy column. Friendly vehicles can cross one another in transit and occupy separate destination slots.
 
 In No Rush the ten-second city payout covers regular production. The proximity bonus is exclusive to Classic. Each No Rush refinery owns one harvester keyed by its location. A layout change or discovery of ore triggers planning over the known deposits. The planner reuses vehicle navigation and looks for a clear dock and mining face. Multiple trucks prefer different approaches to the same seam. Harvesters yield to construction and keep their loads through detours. They have no combat or crew role. Only the final unloading tick adds credits and alloy, increments the delivery count and emits a `delivery` event. The client drives all moving machinery from that state.
 

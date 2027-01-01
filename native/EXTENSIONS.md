@@ -1,6 +1,6 @@
 # Extend Ironvale
 
-There are two ways to change the native game. Players can drop JSON packs into the user extensions folder. Contributors who need custom behavior can add a trusted Godot module to the source project.
+There are two ways to extend the finished game. Players can drop JSON packs into the user extensions folder. Contributors who need custom behavior can add a trusted Godot module to the source project. To put a new building or unit in the game itself, see [Contributing](../CONTRIBUTING.md#add-a-building).
 
 ## Add a weapon without recompiling
 
@@ -9,7 +9,7 @@ For a ready-made example, copy the entire [harbor folder](../examples/harbor/) i
 1. In Ironvale, press `E` to open **Extensions** and choose **Open Folder**.
 2. Create a subfolder named `harbor` and save the following JSON as `harbor/extension.json`. The filename matters. Keep one manifest per direct subfolder.
 3. Choose **Rescan** and enable **Harbor Guard** if needed. A skipped pack displays its validation error in the list.
-4. Choose **Apply & Restart** to replace the current base with a fresh skirmish, or close the menu to keep playing your existing battle. The registry gives each mission its own copy of the chosen weapons. In Skirmish and No Rush, look under **Defense**. Use the next page if the first is full.
+4. Choose **Apply & Restart** to replace the current base with a fresh game, or close the menu to keep playing your existing battle. The registry gives each game its own copy of the chosen weapons. In Skirmish and No Rush, look under **Defense**. Use the next page if the first is full.
 
 ```json
 {
@@ -73,6 +73,8 @@ Include at least one weapon or tip. All labels and tips are nonempty single line
 
 All weapon fields are required. The interval accepts decimals. Other numeric weapon fields are whole numbers. Income is zero for these weapons. The standard upgrade and resale rules apply.
 
+In Skirmish a pack weapon also takes its health, footprint, sight, kind of damage and required buildings from the built-in weapon it uses for its `sprite`. A weapon based on `missile`, for example, needs a Radar Station. Its build time follows from its `cost`.
+
 The registry scans bundled packs first, then player packs, with folders sorted within each location. The first valid pack keeps its ID even if disabled. Later duplicates are reported and skipped. See [Longbow Artillery](extensions/longbow/extension.json) for a bundled example. Removing every pack leaves the base mission playable.
 
 ## Add a trusted module in source
@@ -100,9 +102,31 @@ The optional `on_event` callback receives the event name and a copy of the paylo
 | Hook | Data |
 | --- | --- |
 | `on_event("start", payload)` | Reset mission state here. Read `mode` for `skirmish`, `no_rush` or `classic`. Older modules can still read `wave`, which stays at 1 throughout Skirmish. |
-| `on_event("combat", payload)` | A chronological `events` array. Preparation also emits events such as `build`, `upgrade`, `sell`, `pickup` and `capture` (lookout `site` index and `pos`). Skirmish and No Rush also emit `delivery` (dock position, refinery `home`, credits in `amount` and `alloy`), `income` (credits in `amount` plus `alloy`), `blocked` (factory position and vehicle type) and `trained` (vehicle ID, kind, position and factory position in `site`). Combat emits `incoming` (attacker ID, origin, target position and damage, with zero indicating suppression), `shield` (source, protected position and charges spent), `jammed` (disabled site position), `wave`, `shot`, `strike`, `destroy`, `breach`, `clear`, `victory` and `defeat`. Skirmish emits `war` on declaration and `rival_destroyed` with the site’s `kind` and `pos` instead of advancing through waves. |
+| `on_event("combat", payload)` | A chronological `events` array, before and during combat. Each event is a dictionary with a `type`. Skirmish and the wave modes send different events, listed below. |
 | `on_event("cue", payload)` | An interface cue named `select` or `error`. |
 | `on_event("mute", payload)` | A `muted` boolean. The [sound module](modules/sound/module.gd) joins the `ironvale_audio` group to expose the mute control. |
+
+### Events in Skirmish
+
+Every event has a `side`, either `player` or `rival`. Both sides send the same events, including what the player can't see. A module that shows or plays something should leave out the rival's private ones, as the [sound module](modules/sound/module.gd) does.
+
+| `type` | When, and what it carries |
+| --- | --- |
+| `build`, `upgrade`, `built`, `sell` | Work started, an upgrade started, work finished, a building was sold. Each has the building's `id`, `kind`, `pos` and `level`. A sale adds the `amount` paid. |
+| `trained`, `blocked`, `refit`, `refitted`, `mended` | A unit left its building (`site`), couldn't leave, went in for a refit, came back, or something was fully repaired. Each has `id`, `kind`, `pos` and `level`. |
+| `income`, `delivery` | Taxes and unloaded ore. `amount` is in credits, plus `alloy`. A delivery adds the refinery in `home` and the truck's `id` and `pos`. |
+| `pickup`, `capture`, `taken` | A supply crate (`amount`), a lookout (`site` is its number on the map) and an enemy building captured by Engineers (`id`, `kind`, `from` names the old owner). |
+| `entered`, `left` | A squad (`id`) went into or out of a `bunker`. |
+| `power` | `low` is true when buildings start to switch off and false when all are back. |
+| `shot`, `hit`, `shield`, `strike` | A shot goes `from` one place `to` another and has the shooter's `id`, its `target`, the weapon's look in `kind` and its `flight` in seconds. A hit has the `id` of what was hit, the `amount` and the shooter in `from`. A shield absorbed a hit at `pos`. A strike is the airstrike at `pos`. |
+| `destroy`, `collapse`, `truck_lost` | A unit, a building and a truck were lost. |
+| `alert` | What the sidebar warns about. `kind` is `attack`, `lost`, `power`, `ready` or `blocked`, with `id` and `pos`. |
+| `automatic` | Standing orders spent something, described in `text`. |
+| `war`, `victory`, `defeat` | The ceasefire ended, or the match did. |
+
+### Events in No Rush and Classic
+
+Preparation sends `build`, `upgrade`, `sell`, `pickup` and `capture` (lookout `site` index and `pos`). No Rush also sends `delivery` (dock position, refinery `home`, credits in `amount` and `alloy`), `income` (credits in `amount` plus `alloy`), `blocked` (factory position and vehicle type) and `trained` (vehicle ID, kind, position and factory position in `site`). Combat sends `incoming` (attacker ID, origin, target position and damage, with zero indicating suppression), `shield` (source, protected position and charges spent), `jammed` (disabled site position), `wave`, `shot`, `strike`, `destroy`, `breach`, `clear`, `victory` and `defeat`.
 
 To add off-screen shortcuts, join the `ironvale_markers` group in `_ready()` and provide `map_markers(state: Dictionary) -> Array`. Each redraw provides `hq` and `tank` world positions and a `hostiles` array of visible enemy positions. Return dictionaries containing a world `pos`, a short `label` or the `armor` icon, and an optional Godot `Color` in `color`. Ironvale handles clipping, overlap, clicks and camera motion. See the [threat module](modules/threats/module.gd).
 
@@ -114,4 +138,4 @@ From the repository root with Godot 4.8 on your path, run the extension suite.
 godot --headless --path native --script res://tests/extensions_test.gd
 ```
 
-The suite uses temporary files and isolated settings. Test the actual skirmish both with and without your extension before sharing it.
+The suite uses temporary files and isolated settings. Play a game both with and without your extension before you share it.

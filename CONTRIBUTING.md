@@ -1,6 +1,6 @@
 # Contributing to Ironvale
 
-Start with [desktop setup and controls](README.md#play-on-desktop). A useful bug report includes the game version, operating system, active packs, wave number, buildings and upgrades, steps to reproduce and what you expected to happen.
+Start with [desktop setup and controls](README.md#play-on-desktop). A useful bug report includes the game version, operating system, active packs, mode, match time or wave number, buildings and upgrades, steps to reproduce and what you expected to happen. A saved game helps most.
 
 ## Choose a home for your feature
 
@@ -15,7 +15,7 @@ scripts/test-native.sh
 godot --path native
 ```
 
-The script checks dependency direction, runs the gameplay and client suites, runs a campaign with only rules, contracts and maps present, then imports a clean desktop copy without packs or source modules. Set `GODOT` to an alternate editor executable if needed. For packaging changes, run `scripts/build-macos.sh` on Apple silicon or `scripts/build-native.sh` on Linux and test the extracted game.
+The script checks dependency direction, runs the gameplay and client suites, runs a campaign with only rules, contracts and maps present, imports a clean desktop copy without packs or source modules, and then adds one building to that copy. Set `GODOT` to an alternate editor executable if needed. For packaging changes, run `scripts/build-macos.sh` on Apple silicon or `scripts/build-native.sh` on Linux and test the extracted game.
 
 Try an extension with a new skirmish, disable it, then start another. Check that changes never rewrite a battle in progress. For a balance change, describe the trade-off and give a reproducible build order or automated test. For a layout change, check a windowed game and fullscreen. Try a custom HQ, rotate the camera and check selection, construction, radar and fog alignment.
 
@@ -29,9 +29,22 @@ Use the same editor, machine and power settings across revisions. Run the test s
 godot --headless --path native --script "$PWD/scripts/benchmark-native.gd"
 ```
 
-The first line of results covers up to 3,600 ticks of wave 12 on Highland Reach with no extra orders. The CSV rows give median microseconds for 15 timed samples after two warmups. At each size, the march moves one mixed hostile column. The sight tests update one scout or every friendly vehicle by one cell, then time a full visibility rebuild separately. The two combat tests run an equal number of friendly and hostile vehicles on distant fronts or in close combat with weapons ready. Setup and resetting the close fight happen outside the timers.
+For Skirmish, run [benchmark-skirmish.gd](scripts/benchmark-skirmish.gd) the same way. It times every tick of a battle between two sides with 60 buildings and 300 units each.
+
+For the wave modes, the first line of results covers up to 3,600 ticks of wave 12 on Highland Reach with no extra orders. The CSV rows give median microseconds for 15 timed samples after two warmups. At each size, the march moves one mixed hostile column. The sight tests update one scout or every friendly vehicle by one cell, then time a full visibility rebuild separately. The two combat tests run an equal number of friendly and hostile vehicles on distant fronts or in close combat with weapons ready. Setup and resetting the close fight happen outside the timers.
 
 Treat each column as a separate workload. These timings exclude rendering, input and route planning. Use the correctness suites to compare results. Machine-specific timing thresholds do not gate a change.
+
+## Add a building
+
+A Skirmish building is two files with the same name. Nothing else changes. The card, its hint, the selection panel, standing orders, saves and the Union's paint all come from them. The Union's commander only builds what its [growth plan](native/game/skirmish/commander/base.gd) lists, so add the name there if the rival should use it.
+
+1. **Write the rules** in [native/game/structures](native/game/structures/). The [Engineering Yard](native/game/structures/yard.gd) is a short one to copy. `price` sets the build time too, at 30 credits of work a second. `needs` lists the buildings that must stand first. `adds` is one line of text for each level. `jobs` says what it does, with one number or a list of three, one for each level.
+2. **Pick its jobs.** `power`, `income`, `crew`, `truck`, `produce`, `builders`, `mend`, `garrison`, `weapon`, `shield`, `radar`, `recover`, `wall` and `gate` are ready to use, and a building can have several. Each is a small file in [native/game/skirmish/jobs](native/game/skirmish/jobs/). A building that does something new needs a new job there.
+3. **Build the model** in [native/client/models/structures](native/client/models/structures/). `parts(level, team)` returns its meshes and `animate(model, time, state)` moves them. The result must depend only on `time` and `state`, so that a paused or loaded game shows the same picture. The model library paints the Union's version.
+4. **Look at it** with the gallery below, then run `scripts/test-native.sh`. The [catalog suite](native/tests/skirmish_catalogs_test.gd) checks the rules file and the [library suite](native/tests/library_test.gd) checks the model. The [last step](native/tests/skirmish_addition_test.gd) of the script adds a building to a copy of the game in just this way and plays with it.
+
+Units work the same way in [native/game/units](native/game/units/) and [native/client/models/units](native/client/models/units/).
 
 ## Preview a model
 
