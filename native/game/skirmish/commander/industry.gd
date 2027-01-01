@@ -1,6 +1,7 @@
 extends RefCounted
 ## Spend from the live ledger. An unstarted site is just a reservation.
 const Ports = preload("ports.gd")
+const Strategy = preload("strategy.gd")
 const Base = preload("base.gd")
 const Air = preload("air.gd")
 const Buildings = preload("res://game/catalogs/structures.gd")
@@ -11,7 +12,7 @@ const Refit = preload("../refit.gd")
 const Units = preload("res://game/catalogs/units.gd")
 const Terrain = preload("res://game/terrain.gd")
 const RESTORE := ["power", "refinery", "factory", "barracks", "district", "yard",
-	"flak", "skyguard", "cannon", "gatling", "tesla", "bunker", "radar", "airfield", "shield", "depot", "bureau", "veil", "lab", "freight", "shipyard", "coastal", "offshore"]
+	"flak", "skyguard", "cannon", "gatling", "tesla", "bunker", "radar", "airfield", "shield", "depot", "bureau", "veil", "lab", "freight", "shipyard", "coastal", "offshore", "reactor", "interceptor", "satellite", "silo", "bastion"]
 
 
 static func _place(s, state: Dictionary, site: Dictionary) -> bool:
@@ -93,6 +94,9 @@ static func _build(s, state: Dictionary, by_kind: Dictionary, occupied: Dictiona
 	if spare < 0:
 		_power(s, plants)
 		return
+	if state.get("strategy", {}).get("alarm") and not by_kind.has("interceptor"):
+		if _expand(s, state, by_kind, occupied, spare, 0, Strategy.DEFENSE):
+			return
 	# New air sightings take precedence over optional upgrades. Use the
 	# barracks if we have one, otherwise a radar battery on a small lot.
 	var air: Dictionary = state.get("air", {})
@@ -148,11 +152,13 @@ static func _build(s, state: Dictionary, by_kind: Dictionary, occupied: Dictiona
 			return
 	if raided and s.credits < 1800 and by_kind.has("district") and s.crew_total - s.crew_used >= 3:
 		return
+	if state.has("strategy") and _expand(s, state, by_kind, occupied, spare, 1250, ["radar", "lab"] + Strategy.SITES):
+		return
 	if _expand(s, state, by_kind, occupied, spare, reserve, []):
 		return
 	if Siege.reserve(s, state) and s.game.time >= 1200 and s.credits < 1800:
 		return
-	for kind in ["district", "refinery", "factory", "coastal", "offshore", "airfield", "flak", "skyguard", "yard", "bunker", "barracks", "cannon",
+	for kind in ["district", "refinery", "factory", "satellite", "silo", "bastion", "interceptor", "coastal", "offshore", "airfield", "flak", "skyguard", "yard", "bunker", "barracks", "cannon",
 			"depot", "tesla", "gatling", "shield", "radar", "power", "lab", "freight"]:
 		for b in by_kind.get(kind, []):
 			if b.pos in state.plan.retire or b.raising or b.level == 3 or s.missing(kind):
@@ -174,7 +180,7 @@ static func _expand(s, state: Dictionary, by_kind: Dictionary, occupied: Diction
 			continue
 		if site.pos in state.started or s.missing(site.kind):
 			continue
-		var urgent: bool = site.kind in ["flak", "skyguard", "airfield"]
+		var urgent: bool = site.kind in ["flak", "skyguard", "airfield"] or (state.has("strategy") and site.kind not in Ports.SITES)
 		if _exposed(s, site) and (not urgent or not _resite(s, state, site)):
 			continue
 		if occupied.has(site.pos) and site.pos not in state.plan.retire:
@@ -187,7 +193,7 @@ static func _expand(s, state: Dictionary, by_kind: Dictionary, occupied: Diction
 		var overlap: bool = s.buildings.any(func(b): return b.pos in state.plan.retire and \
 				Terrain.distance(b.pos, site.pos) < b.radius + site.radius + 8)
 		var cost := Buildings.price(site.kind) + reserve
-		if s.credits < cost and not (urgent and site.kind != "airfield" and state.plan.retire):
+		if s.credits < cost and not (site.kind in ["flak", "skyguard"] and state.plan.retire):
 			return true
 		if s.size >= state.limit or overlap or s.credits < cost:
 			if not _convert(s, state.plan, site, overlap):
@@ -210,11 +216,15 @@ static func _resite(s, state: Dictionary, site: Dictionary) -> bool:
 	var home: Vector2 = state.plan.sites[0].pos
 	var others: Array = state.plan.sites.filter(func(b): return b.pos != site.pos)
 	var toward: Vector2 = state.plan.front * (-1 if site.kind == "airfield" else 1)
+	if state.has("strategy"):
+		others = others.filter(func(b): return b.pos in state.started or b.kind == "reactor")
 	for distance in [300, 450, 600]:
 		for i in 12:
 			var turn := ceili(i * 0.5) * (-1 if i % 2 else 1)
 			var pos: Vector2 = home + toward.rotated(turn * TAU / 12) * distance / Terrain.GROUND
 			if Terrain.distance(pos, state.plan.apron) < site.radius + 95 or not Base.clear(pos, site.radius, others, 60):
+				continue
+			if state.has("strategy") and not Strategy.safe({"sites": others}, site.kind, pos):
 				continue
 			if not s.problem(site.kind, pos) and not _exposed(s, {"pos": pos}):
 				site.pos = pos
@@ -365,7 +375,7 @@ static func step(s, state: Dictionary) -> void:
 		if s.alloy < spec.alloy or s.crew_used + spec.crew + seats > s.crew_total:
 			continue
 		for b in by_kind.get(spec.from, []):
-			if not b.working or b.level < spec.level or b.queue.size() >= b.stats.lines:
+			if b.pos in state.plan.retire or not b.working or b.level < spec.level or b.queue.size() >= b.stats.lines:
 				continue
 			if s.credits >= spec.price + reserve:
 				s.train(b.id, kind)

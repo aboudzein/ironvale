@@ -2,6 +2,7 @@ extends RefCounted
 ## The first eight sites are deployed at match creation. The same search
 ## continues a few grid points at a time for the paid part of the base.
 const Ports = preload("ports.gd")
+const Strategy = preload("strategy.gd")
 const Rules = preload("res://game/rules.gd")
 const Units = preload("res://game/catalogs/units.gd")
 const Routes = preload("res://game/navigation.gd")
@@ -101,6 +102,10 @@ static func _score(plan: Dictionary, kind: String, p: Vector2) -> float:
 	var d := delta.length()
 	var forward := delta.dot(plan.front)
 	var spec := Buildings.spec(kind)
+	if kind == "reactor":
+		return absf(d - 520) + delta.dot(plan.front) * 0.3
+	if kind == "interceptor":
+		return d + forward * 0.2
 	if kind == "skyguard" and plan.has("protection"):
 		return Terrain.distance(plan.protection, p) + d * 0.1
 	if kind == "airfield":
@@ -138,8 +143,10 @@ static func advance(plan: Dictionary, budget := 16, rejected := []) -> void:
 	var kind: String = plan.pending.front()
 	var radius: float = Buildings.spec(kind).radius
 	var inherited := plan.has("lane") or plan.has("retry")
-	var gap := 90 if inherited else 97
+	var gap := 45 if plan.has("strategic") else (90 if inherited else 97)
 	var pitch := 145 if inherited else 277
+	if plan.has("strategic"):
+		pitch = 230 if plan.has("retry") else 125
 	var origin: Vector2 = plan.sites[0].pos
 	var near_outpost := Terrain.distance(origin, Terrain.START[0]) <= 1000
 	for i in range(plan.index, mini(plan.index + budget, POINTS)):
@@ -150,6 +157,8 @@ static func advance(plan: Dictionary, budget := 16, rejected := []) -> void:
 		plan.index += 1
 		# A 40-radius vehicle needs room to turn and find a grid anchor.
 		if Terrain.distance(p, plan.apron) < radius + 91 or not clear(p, radius, plan.sites, gap):
+			continue
+		if (kind in Strategy.SITES or plan.get("strategic")) and not Strategy.safe(plan, kind, p):
 			continue
 		if plan.has("lane") and _in_lane(plan.lane, p, radius):
 			continue
@@ -320,6 +329,9 @@ static func modernize(state: Dictionary, offensive: bool) -> void:
 	state.offensive = offensive
 	if state.has("sea"):
 		Ports.reserve(state, kinds)
+	if state.has("strategy"):
+		Strategy.fit(state, kinds)
+		plan.strategic = true
 	# This also upgrades 0.11 plans. Keep built sites and their original
 	# footprints wherever possible, including the old player's Tesla.
 	var kept := []
@@ -352,6 +364,11 @@ static func modernize(state: Dictionary, offensive: bool) -> void:
 		if kind in kinds and (air.get("flak") or air.get("field")):
 			kinds.erase(kind)
 			kinds.push_front(kind)
+	if state.has("strategy"):
+		for kind in ["bastion", "silo", "satellite", "lab", "radar", "district", "interceptor", "reactor"]:
+			if kind in kinds:
+				kinds.erase(kind)
+				kinds.push_front(kind)
 	plan.pending = kinds
 	plan.index = 0
 	plan.best = 1e9

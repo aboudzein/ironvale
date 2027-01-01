@@ -58,6 +58,7 @@ suites=(
   skirmish_slots
   union
   union_roads
+  union_strategy
   union_signals
   union_air
   union_sea

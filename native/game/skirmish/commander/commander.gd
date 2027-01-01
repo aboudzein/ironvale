@@ -4,6 +4,7 @@ extends RefCounted
 const Reserves = preload("reserves.gd")
 const Navy = preload("navy.gd")
 const Ports = preload("ports.gd")
+const Strategy = preload("strategy.gd")
 const Sorties = preload("sorties.gd")
 const Air = preload("air.gd")
 const Buildings = preload("res://game/catalogs/structures.gd")
@@ -55,6 +56,8 @@ func restore(data: Dictionary) -> bool:
 		return false
 	if not plan.get("regrouped", false) is bool or not data.get("hook", false) is bool \
 			or not plan.get("switched", false) is bool or not plan.get("reversed", false) is bool or not data.get("guarded", false) is bool:
+		return false
+	if not Strategy.valid(data.get("strategy", {})) or not plan.get("strategic", false) is bool:
 		return false
 	if not Air.valid(data.get("air", {})) or not Signals.valid(data) or not data.get("offensive", false) is bool or not data.get("breached", false) is bool \
 			or not plan.get("retry", false) is bool or (data.has("offensive") and not plan.has("retire")) \
@@ -297,7 +300,8 @@ func _observe(g, s) -> void:
 	if Terrain.coastal and not state.has("sea"):
 		state.sea = {}
 	_air_plan(s, contacts)
-	if Terrain.coastal and Ports.observe(s, state, contacts, _fleet()):
+	var mobilize := Strategy.review(s, state)
+	if (Terrain.coastal and Ports.observe(s, state, contacts, _fleet())) or mobilize:
 		Base.modernize(state, state.offensive)
 	for c in contacts:
 		if c.kind in ["truck", "freight"]:
