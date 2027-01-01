@@ -112,9 +112,10 @@ static func _detail(c, event: Dictionary) -> String:
 	return ""
 
 
-## Rebuilding takes a crew from an Engineering Yard, not the headquarters' own.
+## Rebuilding needs an Engineering Yard, not only the headquarters' own crew. The
+## Yard counts in a power cut too, or a lost plant could never come back.
 static func _yard(c) -> bool:
-	return c.mine.any(func(b: Dictionary) -> bool: return b.working and b.id != c.side.hq and b.stats.has("builders"))
+	return c.mine.any(func(b: Dictionary) -> bool: return b.ready and b.id != c.side.hq and b.stats.has("builders"))
 
 
 func draw(c) -> void:

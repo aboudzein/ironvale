@@ -138,7 +138,12 @@ func set_rally(pos: Vector2) -> String:
 
 func lost(record: Dictionary) -> void:
 	if record.has("ready") and rebuild and record.kind != "hq":
-		plans.append({"kind": record.kind, "pos": record.pos, "angle": record.angle, "ruin": record.id})
+		var site := {"kind": record.kind, "pos": record.pos, "angle": record.angle, "ruin": record.id}
+		# A dark base can't wait behind sites that were marked earlier.
+		if record.stats.power < 0:
+			plans.push_front(site)
+		else:
+			plans.append(site)
 	elif not replace and targets.has(record.kind):
 		targets[record.kind] = maxi(0, targets[record.kind] - 1)
 
@@ -166,8 +171,8 @@ func _issue(site: Dictionary) -> String:
 	var missing: Array = side.missing(site.kind)
 	if missing:
 		return "Requires " + Buildings.spec(missing[0]).name
-	if site.has("ruin") and not side.buildings.any(func(b): return b.id != side.hq and b.working and b.jobs.has("builders")):
-		return "Requires a working Engineering Yard"
+	if site.has("ruin") and not side.can_rebuild():
+		return "Requires an Engineering Yard"
 	var spec := Buildings.spec(site.kind)
 	var issue := _funds(spec.price, spec.name)
 	return issue if issue else side.problem(site.kind, site.pos, site.angle)

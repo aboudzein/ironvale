@@ -53,6 +53,7 @@ func _initialize() -> void:
 	Weapon.hit(g, s.buildings.back(), 5000, g.rival.hq)
 	Weapon.resolve(g)
 	check(o.plans.size() == 1 and o.report().marked[0].why.contains("Yard"), "Remember lost sites")
+	_recover()
 	check(o.change("auto/bunkers") == "" and o.report().bunkers, "Console bunker switch")
 	check(o.report().sites.barracks == {"count": 1, "ready": 1}, "Console level progress")
 	var state := o.snapshot()
@@ -60,3 +61,24 @@ func _initialize() -> void:
 	check(state == o.snapshot() and o.change("auto/unknown") != "", "Read-only report")
 	print("Skirmish orders: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
+
+
+# Losing the only plant darkens the Yard. Automation still has to bring it back.
+func _recover() -> void:
+	var g := Game.new({"commander": false})
+	var s = g.player
+	s.credits = 20000
+	s.place("yard", Terrain.START[0] - Vector2(0, 245))
+	g.update(40)
+	var yard: Dictionary = s.buildings.back()
+	check(yard.working, "Yard stands")
+	s.orders.change("auto/rebuild/on")
+	s.orders.change("auto/toggle")
+	s.orders.plans = [{"kind": "district", "pos": Terrain.START[0] + Vector2(0, 245), "angle": 0.0}]
+	var plant: Dictionary = s.buildings.filter(func(b): return b.kind == "power")[0]
+	Weapon.hit(g, plant, plant.hp, g.rival.hq)
+	Weapon.resolve(g)
+	check(yard.id in s.dark and not yard.working and s.builders_total == 1, "The Yard goes dark with the plant")
+	check(s.orders.plans[0].kind == "power", "Power comes back before new sites")
+	g.update(30)
+	check(s.dark.is_empty() and yard.working and s.buildings.any(func(b): return b.kind == "power" and b.working), "Automation restores the grid")

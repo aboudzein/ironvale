@@ -158,11 +158,17 @@ func switch(site: int) -> String:
 	return ""
 
 
+## A finished Yard is enough, even in the dark. Otherwise losing a power plant
+## would also switch off the means to bring it back.
+func can_rebuild() -> bool:
+	return buildings.any(func(b): return b.ready and b.jobs.has("builders") and b.id != hq)
+
+
 func rebuild(site: int) -> String:
 	for ruin in game.ruins:
 		if ruin.id == site and ruin.owner == id:
-			if not buildings.any(func(b): return b.working and b.jobs.has("builders") and b.id != hq):
-				return "Requires a working Engineering Yard"
+			if not can_rebuild():
+				return "Requires an Engineering Yard"
 			var result := place(ruin.kind, ruin.pos, ruin.angle)
 			if result == "":
 				game.ruins.erase(ruin)
