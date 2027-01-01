@@ -179,7 +179,13 @@ func _dispatch(s) -> void:
 		return
 	if order.target and s.attack(ids, order.target) == "":
 		return
-	s.guard(ids, order.pos)
+	if s.guard(ids, order.pos) == "":
+		return
+	# A trapped escort can outlive every gun in the attack. If both
+	# routes fail, the reserve need not wait for it to regroup.
+	if s.game.time >= Siege.MOBILIZE and order.target and state.wave == ids and ids.size() == 1:
+		state.wave.clear()
+		state.initial = 0
 
 
 func _observe(g, s) -> void:

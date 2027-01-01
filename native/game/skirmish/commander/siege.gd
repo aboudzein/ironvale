@@ -186,8 +186,9 @@ static func assemble(g, s, state: Dictionary, send: Callable) -> void:
 			rear_assault = false
 		# Skip the long detour past a recalled guard when only a
 		# few hits are needed. Forward armor already turns straight in.
+		# Large can cover both approaches with its second production line.
 		if g.time >= REINFORCE and target.hp * 4 < target.max_hp \
-				and (reserve(s, state) or state.style != "armor"):
+				and (reserve(s, state) or (state.limit < 22 and state.style != "armor")):
 			state.forming = false
 			state.reason = "Finish the exposed headquarters"
 			_focus(state, target, send)
@@ -300,6 +301,10 @@ static func _focus(state: Dictionary, hq: Dictionary, send: Callable) -> void:
 static func _pass_guard(g, state: Dictionary, hq: Dictionary, send: Callable) -> bool:
 	var direct: bool = state.style == "armor" and state.initial > 3 and not state.plan.get("switched")
 	if hq.hp * 2 >= hq.max_hp or direct:
+		return false
+	# On a short approach the wings have already reached the rear.
+	# A second detour gives the defenders time to repair and turn.
+	if hq.hp * 4 < hq.max_hp and Terrain.distance(hq.pos, state.plan.sites[0].pos) <= LONG_APPROACH:
 		return false
 	var rear: Vector2 = ((hq.pos - state.plan.apron) * Terrain.GROUND).normalized()
 	var distance := 670

@@ -385,8 +385,24 @@ func _standoff() -> void:
 	st.erase("wings")
 	target.hp = target.max_hp / 6
 	Siege.assemble(g, s, st, ai._send)
+	_check(st.forming and st.has("wings"), "Keep flanking cover for the larger army")
+	st.messengers.clear()
+	st.limit = 14
+	st.erase("wings")
+	Siege.assemble(g, s, st, ai._send)
 	_check(not st.forming and st.messengers.size() == st.wave.size() and st.messengers.all(
 			func(order): return order.target == st.goal), "Skip the long detour for the last salvos")
+	# Put the far post on known open terrain. A blocked post would
+	# suppress the maneuver at any health.
+	target = target.duplicate()
+	target.pos = Terrain.START[0] + Vector2.RIGHT * 1020
+	st.plan.apron = target.pos + Vector2.from_angle(-0.25) * 880 / Terrain.GROUND
+	st.plan.sites[0].pos = target.pos + Vector2.RIGHT * 1800
+	target.hp = target.max_hp / 3
+	_check(Siege._pass_guard(g, st, target, ai._send), "Pass the guard against a stronger HQ")
+	target.hp = target.max_hp / 6
+	_check(not Siege._pass_guard(g, st, target, ai._send),
+			"Finish a short flanking move before the wounded HQ recovers")
 
 
 func _lost_target() -> void:
@@ -463,3 +479,15 @@ func _change_flank() -> void:
 	var bad := ai.snapshot()
 	bad.plan.switched = 1
 	_check(not copy.restore(bad), "Reject malformed flank orders")
+
+	# One stranded escort at home can keep a fresh battery waiting
+	# for the entire previous wave's timeout.
+	var escort: Dictionary = g.find(s.vanguard)
+	g.structure(s, "wall", escort.pos)
+	g.refresh(s, true)
+	st.wave = [escort.id]
+	st.initial = 8
+	st.messengers.clear()
+	ai._send(st.wave, st.goal, target.pos)
+	ai._dispatch(s)
+	_check(not st.wave and not st.initial, "Release the reserve if its last escort has no route")
