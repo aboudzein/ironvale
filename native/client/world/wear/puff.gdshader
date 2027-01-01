@@ -172,7 +172,11 @@ void fragment() {
 		float ray = max(0.0, 1.0 - abs(p.x * p.y) * 26.0) * disc;
 		light = color * (pow(disc, 2.6) * 0.8 + ray * 0.55) + vec3(1.0) * smoothstep(0.74, 0.92, disc);
 	} else {
-		light = color * (pow(disc, 2.4) * 0.9 + smoothstep(0.62, 0.95, disc) * 0.6) * pow(1.0 - u, 1.6) * tone.a;
+		// Many flashes in one place settle at their own colour instead of white.
+		float flash = pow(1.0 - u, 1.6) * tone.a;
+		light = color * (pow(disc, 2.4) * 0.9 + smoothstep(0.62, 0.95, disc) * 0.6) * flash;
+		cover = pow(disc, 2.4) * 0.7 * flash;
+		color = vec3(0.0);
 	}
 	cover *= look.w;
 	light *= look.w;

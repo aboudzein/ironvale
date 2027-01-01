@@ -134,10 +134,13 @@ void fragment() {
 		float jet = smoothstep(0.10, 0.0, abs(y - 0.10 - side * 0.10)) * (1.0 - smoothstep(0.3, 1.0, side)) * 0.6;
 		float fade = pow(1.0 - u, 1.3);
 		light = (color * (flame * (1.0 - 0.45 * y) + jet) + vec3(1.0, 0.93, 0.74) * core * 1.2) * fade * 1.15;
-		solid = max(flame, jet) * 0.30 * fade;
+		solid = max(flame, jet) * 0.55 * fade;
 	} else if (kind == POOL) {
+		// Each pool also covers a little of what lies under it, so a whole column
+		// firing at once settles at firelight and never burns out to white.
 		float r = length(vec2(UV.x * 2.0 - 1.0, UV.y * 2.0 - 1.0));
-		light = color * pow(max(0.0, 1.0 - r), 1.7) * (1.0 - u) * (1.0 - u) * 0.55;
+		solid = pow(max(0.0, 1.0 - r), 1.7) * (1.0 - u) * (1.0 - u) * 0.62;
+		light = color * solid * 0.85;
 	} else {
 		float fade = 1.0 - u;
 		float pulse = 0.6 + 0.4 * sin(UV.y * 30.0 - clock * 26.0);

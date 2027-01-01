@@ -331,3 +331,18 @@ func storm() -> void:
 		foe.max_hp *= 30
 		foe.hp = foe.max_hp
 	_stage.open(true)
+
+
+## Twenty siege vehicles shoulder to shoulder, all firing at once and all under
+## fire themselves. Nothing on screen gets brighter than this.
+func volley() -> void:
+	for i in 20:
+		var u := _stage.unit("player", "siege", -190 + (i % 2) * 90 + (i / 2) * 14, -300 + (i / 2) * 62)
+		u.max_hp *= 60
+		u.hp = u.max_hp
+	for i in 5:
+		var foe: Dictionary = _stage.put("rival", ["factory", "cannon", "gatling", "cannon", "barracks"][i], 250, -330 + i * 165, 2)
+		foe.max_hp *= 60
+		foe.hp = foe.max_hp
+	_stage.put("rival", "power", 640, 0, 3)
+	_stage.open(true)
