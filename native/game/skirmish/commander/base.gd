@@ -100,6 +100,11 @@ static func _score(plan: Dictionary, kind: String, p: Vector2) -> float:
 	var d := delta.length()
 	var forward := delta.dot(plan.front)
 	var spec := Buildings.spec(kind)
+	if kind == "airfield":
+		# The apron faces the battle. A runway belongs behind the HQ,
+		# outside a forward battery's range even on a short approach.
+		var toward: Vector2 = ((plan.threat - plan.sites[0].pos) * Terrain.GROUND).normalized() if plan.has("threat") else plan.front
+		return absf(d - 480) + delta.dot(toward) * 0.85 + maxf(0, d - 640)
 	if plan.has("threat"):
 		var danger: Vector2 = ((plan.threat - plan.sites[0].pos) * Terrain.GROUND).normalized()
 		var exposed := delta.dot(danger)

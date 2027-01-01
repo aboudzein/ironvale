@@ -5,6 +5,7 @@ const Base = preload("base.gd")
 const Pads = preload("../jobs/pads.gd")
 const Units = preload("res://game/catalogs/units.gd")
 const Terrain = preload("res://game/terrain.gd")
+const Sorties = preload("sorties.gd")
 
 
 static func valid(a: Variant) -> bool:
@@ -13,7 +14,7 @@ static func valid(a: Variant) -> bool:
 	for key in ["field", "flak", "skyguard", "tank", "tracks"]:
 		if not a.get(key, false) is bool:
 			return false
-	for key in ["ready", "jet", "seen", "first_pass"]:
+	for key in ["ready", "jet", "seen", "first_pass", "drones_lost", "replace_after"]:
 		if not a.get(key, 0) is int:
 			return false
 	return not a.has("jet") or a.has("first_pass")
@@ -23,6 +24,11 @@ static func plan(s, state: Dictionary, contacts: Array, fly := true, cover := tr
 	if not state.has("air"):
 		state.air = {}
 	var a: Dictionary = state.air
+	var lost: int = s.lost.get("drone", 0)
+	if lost > a.get("drones_lost", 0):
+		a.drones_lost = lost
+		if lost >= 2:
+			a.replace_after = s.game.tick + mini(300, lost * 45) * 60
 	var changed := false
 	var field := false
 	var battery := false
@@ -71,14 +77,18 @@ static func train(s, fields: Array, counts: Dictionary, state: Dictionary) -> in
 		if not Pads.operating(b) or b.queue or Pads.available(b) < 0:
 			continue
 		var kind := "jet"
-		if not counts.get("drone"):
+		var air: Dictionary = state.get("air", {})
+		if Sorties._closed(air, b.pos, b.pos) or s.hostile_guns().any(func(gun):
+				return gun.kind == "skyguard" and Terrain.distance(gun.pos, b.pos) <= gun.stats.range):
+			continue
+		if not counts.get("drone") and s.game.tick >= air.get("replace_after", 0):
 			kind = "drone"
 		elif counts.get("jet", 0) >= 2 and not counts.get("gunship") and b.level >= 2:
 			kind = "gunship"
 		var spec := Units.spec(kind)
 		if s.crew_used + spec.crew > s.crew_total or s.alloy < spec.alloy:
 			continue
-		if state.danger or counts.get("jet", 0) >= 2:
+		if state.danger or counts.get("jet", 0) >= 2 or air.get("losses"):
 			if s.credits < spec.price + 1000:
 				continue
 		if s.credits < spec.price + 250:

@@ -54,7 +54,7 @@ static func _closed(a: Dictionary, start: Vector2, end: Vector2) -> bool:
 static func track(s, a: Dictionary) -> void:
 	var positions := {}
 	for u in s.aircraft:
-		if u.flight == "flying":
+		if u.flight in ["flying", "rolling", "parked"]:
 			positions[u.id] = u.pos
 	for id in a.get("positions", {}):
 		if positions.has(id) or s.aircraft.any(func(u): return u.id == id):
@@ -101,6 +101,10 @@ static func _revisit(s, state: Dictionary, guns: Array) -> void:
 
 static func _patrol(s, state: Dictionary, u: Dictionary, guns: Array) -> void:
 	var a: Dictionary = state.air
+	if u.flight == "parked" and (_closed(a, u.pos, u.pos) or _risk(guns, u.pos, u.pos) >= 10):
+		if u.order.type == "patrol":
+			s.hold([u.id])
+		return
 	if u.order.type == "patrol" and s.game.tick < a.get("recon", 0) and not _closed(a, u.order.pos, u.order.to):
 		return
 	var home: Vector2 = state.plan.apron
@@ -108,6 +112,12 @@ static func _patrol(s, state: Dictionary, u: Dictionary, guns: Array) -> void:
 	if end == home and state.objectives:
 		end = state.objectives[state.cursor % state.objectives.size()]
 	# Watch from the edge of the defended area. Recon has 700 sight.
+	if a.get("losses"):
+		# Stay on our side of the site where a patrol was shot down.
+		for loss in a.losses:
+			if _near(loss.pos, home, end, RADIUS):
+				var back: Vector2 = ((home - loss.pos) * Terrain.GROUND).normalized()
+				end = (loss.pos + back * 780 / Terrain.GROUND).clamp(Vector2.ZERO, Terrain.WORLD)
 	var start := end.lerp(home, 0.25)
 	for i in 11:
 		if not _closed(a, home, end) and not guns.any(func(b): return _near(b.pos, home, end, b.stats.range + 140)):
@@ -165,7 +175,7 @@ static func _ready(s) -> Array:
 	var jets := []
 	var escorts := []
 	for u in s.aircraft:
-		if u.kind == "drone" or s.armed_in(u) != 0 or not Pads.operating(s.game.find(u.home)):
+		if u.kind == "drone" or u.hp < u.max_hp or s.armed_in(u) != 0 or not Pads.operating(s.game.find(u.home)):
 			continue
 		if u.kind == "jet":
 			jets.append(u.id)
@@ -212,6 +222,9 @@ static func step(s, state: Dictionary) -> void:
 			or s.game.tick < a.ready + (60 - NOTICE) * 60:
 		return
 	var ids := _ready(s)
+	if ids and ids.any(func(id): return _closed(a, s.game.find(id).pos, state.plan.apron)):
+		a.erase("flight")
+		return
 	if a.has("flight"):
 		var f: Dictionary = a.flight
 		var target: Dictionary = s.scouted.get(f.target, {})
