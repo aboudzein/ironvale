@@ -121,6 +121,7 @@ func _run() -> void:
 	await _drawn()
 	await _press("rival_size/large")
 	app.hud.survey.seed = 2
+	app.hud.survey.preview_rival()
 	rival = app.hud.survey.rival_hq
 	await _press("outpost")
 	g = app.game
