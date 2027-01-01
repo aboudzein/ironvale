@@ -28,7 +28,7 @@ func _initialize() -> void:
 
 
 func _run() -> void:
-	for test: Callable in [_smooth, _rollout, _pause, _fog, _capture, _walls, _losses, _cancel, _load, _people, _ghosts, _bunker, _battle, _match]:
+	for test: Callable in [_smooth, _rollout, _pause, _fog, _capture, _walls, _losses, _cancel, _load, _people, _ghosts, _bunker, _quiet, _awake, _next_frame, _view, _battle, _match]:
 		await test.call()
 		await process_frame
 	print("Field: %d passed, %d failed" % [_passed, _failed])
@@ -335,6 +335,217 @@ func _bunker() -> void:
 	field.free()
 
 
+## What is wrong with the picture right now, or "" when everything stands where the
+## game and the player's sight say it should.
+func _fault(field: Field) -> String:
+	var game = field._game
+	for unit: Dictionary in game.units:
+		var actor = field.ranks.find(unit.id)
+		var due: bool = not unit.inside and (unit.owner == "player" or game.sees(unit.pos))
+		if due != (actor != null):
+			return "%s %d is %s" % [unit.kind, unit.id, "missing" if due else "still drawn"]
+		if not due:
+			continue
+		if actor.level != unit.level or actor.after != unit.pos:
+			return "%s %d is out of date" % [unit.kind, unit.id]
+		var shown: bool = field.ranks._window.has_point(field.ranks._sight * actor.spot)
+		if actor.squad:
+			if shown and (not actor.node.visible or actor.alive != ceili(float(unit.hp) / unit.max_hp * 5.0)):
+				return "%s %d shows %d soldiers" % [unit.kind, unit.id, actor.alive if actor.node.visible else 0]
+		elif shown != actor.stall.inside:
+			return "%s %d has %s rows" % [unit.kind, unit.id, "no" if shown else "left-over"]
+		elif shown and actor.rig == null and actor.stall.poses[actor.pose.pad].origin.distance_to(actor.at) > 0.25:
+			return "%s %d is drawn somewhere else" % [unit.kind, unit.id]
+	if field.ranks._actors.size() != game.units.filter(func(u: Dictionary) -> bool: return field.ranks.find(u.id) != null).size():
+		return "Somebody is drawn who has left the match"
+	for record: Dictionary in game.structures:
+		var actor = field.estate.find(record.id)
+		if record.owner != "player" and not game.sees(record.pos):
+			if actor and actor.live:
+				return "%s %d shows through the fog" % [record.kind, record.id]
+			continue
+		if actor == null or not actor.live:
+			return "%s %d is missing" % [record.kind, record.id]
+		if actor.watched and (actor.level != (record.level if record.ready else 1) or actor.hp != record.hp or actor.style != record.style):
+			return "%s %d is out of date" % [record.kind, record.id]
+	for herd in [field.ranks.herd, field.estate.herd]:
+		for pen in herd._pens.values():
+			if pen.stalls.size() != pen.used or pen.parts.size() != pen.used:
+				return "A shared draw call lost count"
+			for row in pen.used:
+				if pen.stalls[row].slots[pen.parts[row]] != row:
+					return "Two things share a row"
+	return ""
+
+
+## Two rows of everything, standing about.
+func _parade() -> Stage:
+	var stage := Stage.new("highland-reach", OPEN)
+	stage.put("player", "hq", 0, 0, 2)
+	stage.put("player", "power", 260, -130, 3)
+	stage.put("player", "power", 260, 130, 3)
+	stage.put("player", "district", -260, -130)
+	stage.put("player", "cannon", -260, 130)
+	stage.put("player", "barracks", 0, -300, 2)
+	for i in 40:
+		stage.unit("player", ["tank", "rifle", "siege", "rocket", "scout"][i % 5], -500 + (i % 20) * 50, 330 + (i / 20) * 80)
+	stage.open()
+	return stage
+
+
+## Nobody does anything, so nobody is asked for more than a glance.
+func _quiet() -> void:
+	var stage := _parade()
+	var field := _raise(stage)
+	_play(stage, field, 4.0)
+	var units := 0
+	var buildings := 0
+	var most := 0
+	for i in 60:
+		_play(stage, field, TICK)
+		units += field.ranks.visited
+		buildings += field.estate.visited
+		most = maxi(most, field.estate.moved)
+	_check(units == 0, "%d visits to forty units at ease" % units)
+	_check(buildings == 0, "%d visits to six buildings with nothing to do" % buildings)
+	_check(most > 0 and most <= 4, "Fans and radars should turn by halves, not %d at once" % most)
+	_check(_fault(field) == "", _fault(field))
+	# Out of view there is no machinery to move either.
+	field._camera.center += Vector2(0, 2600)
+	_play(stage, field, TICK * 2)
+	_play(stage, field, TICK)
+	_check(field.estate.moved == 0 and field.ranks.herd.rows() == 0, "Something runs where nobody looks")
+	field.free()
+
+
+func _awake() -> void:
+	var stage := _parade()
+	var field := _raise(stage)
+	_play(stage, field, 4.0)
+	var tank: Dictionary = stage.game.player.units[0]
+	stage.game.player.move([tank.id], stage.middle + Vector2(-700, 200))
+	_play(stage, field, TICK * 2)
+	for i in 20:
+		_play(stage, field, TICK)
+		_check(field.ranks.visited == 1, "One tank moved and %d units woke" % field.ranks.visited)
+	_check(field.ranks.find(tank.id).at.distance_to(Camera.ground(tank.pos)) < 0.05, "The tank was left behind")
+	_play(stage, field, 8.0)
+	_check(field.ranks.visited == 0 and not tank.moving, "The tank never came to rest")
+	# One hit wakes one building and one squad.
+	var squad: Dictionary = stage.game.player.units[1]
+	stage.game.phase = "combat"
+	stage.game.Weapon.hit(stage.game, squad, 40, 0)
+	_play(stage, field, TICK)
+	_check(field.ranks.visited == 1 and _fault(field) == "", "A hit on one squad: %d visits. %s" % [field.ranks.visited, _fault(field)])
+	stage.game.Weapon.hit(stage.game, stage.game.player.buildings[3], 700, 0)
+	_play(stage, field, TICK)
+	_check(field.estate.visited == 1 and _fault(field) == "", "A hit on one building: %d visits. %s" % [field.estate.visited, _fault(field)])
+	field.free()
+
+
+## Whatever happens to those at rest shows on the very next frame.
+func _next_frame() -> void:
+	var stage := _parade()
+	var game := stage.game
+	stage.put("rival", "hq", 2600, 1500)
+	var plant := stage.put("rival", "refinery", 620, 420)
+	var lurker := stage.unit("rival", "tank", 1900, 0)
+	stage.open(true)
+	for u: Dictionary in game.units:
+		u.cooldown = 1000.0
+	var field := _raise(stage)
+	_play(stage, field, 3.0)
+	var ids: Array = game.player.units.map(func(u: Dictionary) -> int: return u.id)
+	# Killed, and the last of its kind takes its row.
+	var tank: Dictionary = game.find(ids[0])
+	tank.hp = 0
+	game.dead.append(tank)
+	game.Weapon.resolve(game)
+	_play(stage, field, TICK)
+	_check(_fault(field) == "" and field.estate.wear.census().wrecks == 1, "After a death: " + _fault(field))
+	# Improved in the field.
+	var siege: Dictionary = game.find(ids[2])
+	var issue: String = game.player.refit(siege.id)
+	_check(issue == "", "The siege vehicle can't be refitted: " + issue)
+	_play(stage, field, TICK)
+	_check(field.ranks.find(siege.id).rig != null and _fault(field) == "", "After a refit began: " + _fault(field))
+	while siege.refitting:
+		_play(stage, field, TICK)
+	_check(siege.level == 2 and field.ranks.find(siege.id).rig == null and _fault(field) == "", "After a refit: " + _fault(field))
+	# Selected. The ring belongs around the spot where it is drawn.
+	var view := Marks.blank()
+	view.selected = [ids[5]]
+	_play(stage, field, TICK, TICK, view)
+	_check(field.marks._spot(game.find(ids[5])) == game.find(ids[5]).pos, "A resting unit is marked somewhere else")
+	# Upgraded, and damaged while nobody works on it.
+	var hall: Dictionary = game.player.buildings[3]
+	game.player.upgrade(hall.id)
+	_play(stage, field, TICK)
+	_check(field.estate.wear.census().worn == 1, "No crane over an upgrade")
+	hall.work = 0.99999
+	_play(stage, field, TICK * 2)
+	_check(field.estate.find(hall.id).level == 2 and _fault(field) == "", "After an upgrade: " + _fault(field))
+	# Dark, on the frame the switch is thrown.
+	issue = game.player.switch(hall.id)
+	_play(stage, field, TICK)
+	_check(issue == "", "The hall can't be switched off: " + issue)
+	_check(field.estate.wear.census().worn > 0 and not field.estate.find(hall.id).moves, "The lights stayed on")
+	# Out of the fog, and back into it.
+	_check(field.ranks.find(lurker.id) == null, "The fog hides nothing")
+	var spy := stage.unit("player", "scout", 1750, 0)
+	game.refresh(game.player, true)
+	_play(stage, field, TICK)
+	_check(field.ranks.find(lurker.id) != null and _fault(field) == "", "Out of the fog: " + _fault(field))
+	game.remove(spy)
+	game.refresh(game.player, true)
+	_play(stage, field, TICK)
+	_check(field.ranks.find(lurker.id) == null and _fault(field) == "", "Back in the fog: " + _fault(field))
+	# Taken by engineers standing at its door.
+	stage.hurt(plant, 0.1)
+	var crew := stage.unit("player", "engineer", 620, 640)
+	game.refresh(game.player, true)
+	issue = game.player.capture([crew.id], plant.id)
+	_check(issue == "", "The engineers can't take the refinery: " + issue)
+	for i in 600:
+		_play(stage, field, TICK)
+		if plant.owner == "player":
+			break
+	_check(plant.owner == "player" and field.estate.find(plant.id).style == "vale" and _fault(field) == "", "After a capture: " + _fault(field))
+	field.free()
+
+
+## The camera jumps across the map and back. Nothing may be a frame late.
+func _view() -> void:
+	var stage := _parade()
+	var field := _raise(stage)
+	_play(stage, field, 3.0)
+	var home := field._camera.center
+	for jump: Vector2 in [Vector2(3000, 1500), Vector2.ZERO, Vector2(700, 300), Vector2.ZERO]:
+		field._camera.center = home + jump
+		_play(stage, field, TICK)
+		_check(_fault(field) == "", "After a jump of the camera: " + _fault(field))
+	# A squad that lost men out of view has buried them by the time it is seen.
+	field._camera.center = home + Vector2(3000, 1500)
+	_play(stage, field, TICK)
+	var squad: Dictionary = stage.game.player.units[1]
+	stage.game.phase = "combat"
+	stage.game.Weapon.hit(stage.game, squad, 70, 0)
+	_play(stage, field, 4.0)
+	field._camera.center = home
+	_play(stage, field, TICK)
+	var crew = field.ranks.find(squad.id).node.get_meta("crew")
+	_check(crew._fell[4] >= 3.0 and _fault(field) == "", "Men fell again when the camera came back")
+	# A paused game is brought into view complete, and then holds still.
+	field._camera.center = home + Vector2(700, 300)
+	field.present(Marks.blank(), [], 0.0)
+	_check(_fault(field) == "", "After a jump while paused: " + _fault(field))
+	var before := _pose(field)
+	for i in 4:
+		field.present(Marks.blank(), [], 0.0)
+	_check(_pose(field) == before, "Something moved on after the jump")
+	field.free()
+
+
 ## Sixty buildings and a hundred and fifty units to a side, at war.
 func _battle() -> void:
 	var stage := Stage.new("highland-reach", OPEN)
@@ -350,6 +561,7 @@ func _battle() -> void:
 		events += batch.size()
 		field.present(Marks.blank(), batch, TICK * 2.0)
 	_check(events > 300, "Nobody fought")
+	_check(_fault(field) == "", "In the middle of a battle: " + _fault(field))
 	_check(field.ranks.herd.count() <= 40, "Vehicles take %d draws" % field.ranks.herd.count())
 	_play(stage, field, 6.0, 0.1)
 	field.free()
@@ -378,6 +590,8 @@ func _match() -> void:
 			seen[event.type] = true
 		view.selected = game.player.units.slice(0, 3).map(func(u: Dictionary) -> int: return u.id)
 		field.present(view, events, 0.2)
+		if i % 60 == 0:
+			_check(_fault(field) == "", "%d seconds into a match: %s" % [i / 5, _fault(field)])
 		if i % 300 == 0:
 			_check(game.player.buildings.all(func(b: Dictionary) -> bool: return b.fort or field.estate.find(b.id) != null), "One of the player's buildings isn't drawn")
 			_check(field.ranks._actors.keys().all(func(id: int) -> bool: return not game.find(id).is_empty()), "A unit is drawn after it is gone")
