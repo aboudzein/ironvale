@@ -156,7 +156,7 @@ func present(events: Array, clock: float, dt: float) -> void:
 					for side: float in [-1.0, 1.0]:
 						fire.splash(at + out * side * 0.22, clock, 0.5)
 			"destroy":
-				if _vessels.has(event.id):
+				if _vessels.has(event.id) and Eyes.combat(_game, event):
 					_lose(event.id, clock)
 	if _game.units.size() != _strength or (_strength > 0 and _game.units[-1].id != _newest):
 		_muster()

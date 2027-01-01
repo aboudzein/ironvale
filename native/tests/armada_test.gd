@@ -31,7 +31,7 @@ func _initialize() -> void:
 
 
 func _run() -> void:
-	for test: Callable in [_kinds, _sail, _sink, _secret, _secret_launch, _dive, _hold, _still, _shore, _slip, _battery, _plots, _wakes, _torpedo, _trails, _ramp, _fleet]:
+	for test: Callable in [_kinds, _sail, _sink, _unseen_loss, _secret, _secret_launch, _dive, _hold, _still, _shore, _slip, _battery, _plots, _wakes, _torpedo, _trails, _ramp, _fleet]:
 		test.call()
 		await process_frame
 	print("Armada: %d passed, %d failed" % [_passed, _failed])
@@ -511,4 +511,24 @@ func _trails() -> void:
 	first.pos = fog
 	field.fire.present([], TICK * 4)
 	_check(field.fire._runners.size() == 1 and field.fire._runners.back() == runner, "Leave the second trail alone on losing sight of the first")
+	field.free()
+
+
+## A ship was visible last frame, then sank after leaving sight.
+func _unseen_loss() -> void:
+	var stage := _sea()
+	var scout := stage.unit("player", "frigate", -200, 0)
+	var boat := stage.unit("rival", "boat", 60, 40)
+	stage.open()
+	var g := stage.game
+	var field := _raise(stage)
+	_play(stage, field, TICK)
+	_check(field.armada.find(boat.id) != null, "Observe a ship before losing sight")
+	g.remove(scout)
+	g.refresh(g.player, true)
+	_check(not g.sees(boat.pos), "The scout has left")
+	g.Weapon.hit(g, boat, boat.hp, g.player.hq)
+	g.Weapon.resolve(g)
+	_play(stage, field, TICK)
+	_check(not field.armada.leaving() and not field.estate.wear.air.count() and not field.fire.count(), "A ship last seen afloat sinks in fog")
 	field.free()
