@@ -59,6 +59,10 @@ class Desk extends Console:
 
 
 func _initialize() -> void:
+	_run.call_deferred()
+
+
+func _run() -> void:
 	Terrain.use_map(Terrain.decode(preload("res://maps/highland-reach.json").data))
 	_operations()
 	_shift()
@@ -66,11 +70,12 @@ func _initialize() -> void:
 	_losses()
 	_alerts()
 	_industry()
+	_slots()
 	print("Skirmish signal input: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
 
 
-func _field() -> void:
+func _field(for_save := false) -> void:
 	game = Game.new({"commander": false})
 	camera = Camera.new()
 	camera.center = CENTER
@@ -89,6 +94,9 @@ func _field() -> void:
 	bureau = game.structure(s, "bureau", CENTER - Vector2(490, 0))
 	targets.clear()
 	var kinds := ["power", "refinery", "factory", "cannon", "gate", "power", "power"]
+	if for_save:
+		kinds = ["power", "refinery", "factory"]
+		game.structure(v, "power", CENTER + Vector2(490, -400))
 	for i in kinds.size():
 		var pos := CENTER + Vector2(245 + 245 * (i / 3), 200 * (i % 3 - 1))
 		targets[i] = game.structure(v, kinds[i], pos)
@@ -320,3 +328,62 @@ func _industry() -> void:
 			and report.stock == [20, 80] and report.projects == ["ghost", "grid"], "Standing orders reach the simulation")
 	action("auto/stock/high/29")
 	_check(warning != "" and s.orders.stock == [20, 80], "Bad trade thresholds explain why")
+
+
+func _slots() -> void:
+	const Save = preload("res://game/skirmish/save.gd")
+	var scratch := DirAccess.create_temp("ironvale_signals")
+	var path := scratch.get_current_dir()
+	var app = preload("res://app/main.tscn").instantiate()
+	app.maps = app.Maps.new("res://maps", path.path_join("maps"))
+	app.cities = app.CityStore.new(path.path_join("slots.iv"))
+	app.extensions = app.Extensions.new(path.path_join("empty"), path.path_join("packs"), path.path_join("prefs.json"))
+	root.add_child(app)
+	app.set_process(false)
+	Terrain.use_map(app.maps.find("highland-reach"))
+	_field(true)
+	var s := game.player
+	for level in [2, 3]:
+		bureau.raising = level
+		game.finish_site(bureau)
+	game.refresh(s)
+	for i in 4:
+		_hire()
+	s.declare_war()
+	for i in 3:
+		var op: String = ["blackout", "siphon", "lock"][i]
+		_check(s.hack(s.hackers[i].id, op, targets[i].id) == "", "Start " + op + " before saving")
+	game.update(31.8)
+	_check(s.hackers[0].trace > 0.98 and s.hackers.slice(0, 3).all(func(h): return h.state == "connected"),
+			"Three live connections and a nearly full trace")
+	app._activate(game)
+	app.orders.click(bureau.pos, false)
+	desk.view = app.orders.view
+	var console = app.hud.console if app.hud.console.has_method("hacker") else desk
+	app.orders.action("hacker/%d" % s.hackers.back().id, console)
+	app.orders.action("op/investigate", console)
+	var pending: Dictionary = app.orders.view.hack
+	var before := Save.capture(game)
+	for key in ["pause", "save", "slot/2"]:
+		app.action(key)
+	_check(pending.size() == 2 and app.orders.view.hack == pending and app.cities.list_slots()[2].valid,
+			"Saving keeps the operation armed")
+	app.orders.cancel()
+	for key in ["pause", "load", "slot/2", "restore_ok"]:
+		app.action(key)
+	_check(app.game != game and Save.capture(app.game) == before, "Loading restores the three hackers without starting a fourth")
+	_check(app.orders.view.sites == [bureau.id] and app.orders.view.aim == "hack" and app.orders.view.hack == pending,
+			"Reopen the Bureau and restore the armed operation")
+	if app.game != game:
+		game.update(10)
+		app.game.update(10)
+		_check(Save.capture(app.game) == Save.capture(game), "The next 600 ticks including the trace agree")
+	var after := Save.capture(app.game)
+	for patch in [{"ids": ["bad"]}, {"ids": [targets[0].id]}, {"op": "defend"}, {"op": "unknown"}, {"hacker": -1}]:
+		app.orders.cancel()
+		app.orders.restore_panel(app.cities.resumed_panel.merged(patch, true), app.hud.console)
+		_check(not app.orders.aiming() and Save.capture(app.game) == after, "Ignore unsafe panel data " + str(patch))
+	app.orders.restore_panel(app.cities.resumed_panel, app.hud.console)
+	app.orders.click(targets[1].pos, false)
+	_check(app.game.player.hacker(pending.hacker).target == targets[1].id, "The restored operation accepts a target")
+	app.free()

@@ -411,7 +411,8 @@ func _progress() -> String:
 
 
 func _save_game() -> void:
-	if cities.save(game, hud.chosen_slot):
+	var panel: Dictionary = orders.panel(hud.console) if game is Skirmish else {}
+	if cities.save(game, hud.chosen_slot, panel):
 		_resume_play()
 		_notify("Game saved    •    Slot %d    •    %s" % [hud.chosen_slot + 1, _progress()])
 	else:
@@ -426,6 +427,8 @@ func _load_game() -> void:
 	var restored := cities.resume_match(extensions.structures(), maps, hud.chosen_slot, _commander)
 	if restored:
 		_activate(restored)
+		if restored is Skirmish:
+			orders.restore_panel(cities.resumed_panel, hud.console)
 		_notify("Game loaded    •    Slot %d    •    %s" % [hud.chosen_slot + 1, _progress()])
 	else:
 		_slot_error()

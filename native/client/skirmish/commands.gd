@@ -441,6 +441,55 @@ func _gate(pos: Vector2) -> void:
 		return
 
 
+# A slot may remember the open desk. Keep it separate from the simulation:
+# loading must never spend money, start an operation or confirm a dismissal.
+func panel(console) -> Dictionary:
+	if not at_desk(true) or (aiming() and view.aim != "hack"):
+		return {}
+	console.look()
+	if console.aside():
+		return {}
+	var id: int = view.hack.get("hacker", 0)
+	if not id and console.has_method("hacker"):
+		id = console.hacker().get("id", 0)
+	return {"ids": view.selected.duplicate(), "hacker": id, "op": view.hack.get("op", "")}
+
+
+func restore_panel(data: Dictionary, console) -> void:
+	if not data.get("ids") is Array or not data.get("hacker") is int or not data.get("op") is String:
+		return
+	var ids: Array = data.ids
+	if not ids or ids.size() > maxi(1, side.hackers.size()):
+		return
+	var army := false
+	var seen := {}
+	for id in ids:
+		if not id is int or seen.has(id) or not _own(id):
+			return
+		seen[id] = true
+		var source: Dictionary = game.find(id)
+		army = source.kind == "operator"
+		if not army and (ids.size() != 1 or source.kind not in ["bureau", "lab", "freight"] or not source.ready):
+			return
+	_selection(army, ids)
+	var h: Dictionary = side.hacker(data.hacker)
+	if not h or (h.unit if army else h.seat) not in ids:
+		return
+	console.look()
+	console.act("hacker/%d" % h.id)
+	if data.op in Operations.ids() and data.op != "defend" and _can_connect(h.id, data.op):
+		_arm(h, data.op, console)
+
+
+func _can_connect(id: int, op: String) -> bool:
+	if side.hackable(id, op):
+		return false
+	for target in side.scouted:
+		if side.hackable(id, op, target) == "":
+			return true
+	return false
+
+
 func _seat(h: Dictionary, console) -> void:
 	if not h:
 		_report("Choose one of your hackers")
@@ -530,13 +579,10 @@ func _connect(pos: Vector2, repeat: bool, map_size: Vector2) -> void:
 	console.look()
 	var here: Array = console.seated()
 	for h in here + side.hackers.filter(func(each): return each not in here):
-		if side.hackable(h.id, op):
-			continue
-		for id in side.scouted:
-			if side.hackable(h.id, op, id) == "":
-				_seat(h, console)
-				_arm(h, op, console)
-				return
+		if _can_connect(h.id, op):
+			_seat(h, console)
+			_arm(h, op, console)
+			return
 	message.emit("No free hacker with another target in reach", false)
 
 

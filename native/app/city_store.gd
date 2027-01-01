@@ -14,6 +14,7 @@ const CHECKSUM_BYTES := 32
 
 var path: String
 var message := ""
+var resumed_panel := {}
 
 
 func _init(file := "user://city.iv") -> void:
@@ -105,7 +106,7 @@ func _valid_header(data: Dictionary) -> bool:
 	return true
 
 
-func save(game, slot: int = 0) -> bool:
+func save(game, slot: int = 0, panel := {}) -> bool:
 	var file := _file(slot)
 	if file.is_empty():
 		message = "Choose a valid save slot."
@@ -115,6 +116,8 @@ func save(game, slot: int = 0) -> bool:
 		message = "You cannot save this game right now."
 		return false
 	data.map_name = Terrain.current.name
+	if game is Skirmish and panel:
+		data.panel = panel
 	# Filesystem modification times only distinguish whole seconds. Continue
 	# also needs the order of two saves made in the same second.
 	data.saved_usec = int(Time.get_unix_time_from_system() * 1000000)
@@ -189,6 +192,7 @@ func resume(extras: Dictionary, catalog := Maps.new(), slot: int = 0) -> RefCoun
 
 
 func resume_match(extras: Dictionary, catalog := Maps.new(), slot := 0, make_commander := Callable()) -> RefCounted:
+	resumed_panel = {}
 	if _file(slot).is_empty():
 		message = "Choose a valid save slot."
 		return null
@@ -210,6 +214,8 @@ func resume_match(extras: Dictionary, catalog := Maps.new(), slot := 0, make_com
 	if data.version in Save.VERSIONS:
 		var previous := Buildings.use_packs(extras)
 		restored = Save.restore(data, make_commander)
+		if restored and data.get("panel") is Dictionary:
+			resumed_panel = data.panel
 		if not restored:
 			Buildings.use_packs(previous)
 	elif data.get("mode") == "skirmish":
