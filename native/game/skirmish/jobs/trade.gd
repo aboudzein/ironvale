@@ -86,21 +86,33 @@ static func deliver(g, t: Dictionary, manifest: Dictionary) -> void:
 
 # Sample each fog cell along the outermost legal lane, including the
 # perpendicular projection of the Terminal on all four boundaries.
-static func _edges(s, home: Vector2) -> Array:
+static func _markets(s, home: Vector2) -> Array:
+	var cache: Dictionary = s.game.fleet.markets
+	if cache.has(home):
+		return cache[home]
 	var far := Terrain.WORLD - EDGE
 	var points := []
 	for axis in 2:
 		for bound in [EDGE[axis], far[axis]]:
 			var p := home.clamp(EDGE, far)
 			p[axis] = bound
-			if s.intel.known(p):
-				points.append(p)
+			points.append(p)
 			for i in range(10, int(Terrain.WORLD[1 - axis]), 20):
 				p[1 - axis] = clampf(i, EDGE[1 - axis], far[1 - axis])
-				if s.intel.known(p):
-					points.append(p)
-	points.sort_custom(func(a, b): return Terrain.distance(home, a) < Terrain.distance(home, b))
-	return points
+				points.append(p)
+	var ranked := []
+	for i in points.size():
+		ranked.append([Terrain.distance(home, points[i]), i])
+	ranked.sort()
+	var ordered := []
+	for pair in ranked:
+		ordered.append(points[pair[1]])
+	cache[home] = ordered
+	return ordered
+
+
+static func _edges(s, home: Vector2) -> Array:
+	return _markets(s, home).filter(s.intel.known)
 
 
 static func at_edge(p: Vector2) -> bool:
@@ -165,7 +177,7 @@ static func _plan(g, s, b: Dictionary, t: Dictionary) -> void:
 	var berths := _berths(g, b, t, planner)
 	var new_bay: bool = r.pos == b.pos
 	r.layout = g.layout_revision
-	r.scanned = s.intel.revision
+	r.scanned = -1
 	if r.state == "blocked":
 		r.state = r.resume
 		r.resume = ""
@@ -197,45 +209,48 @@ static func _plan(g, s, b: Dictionary, t: Dictionary) -> void:
 	if r.state in ["trading", "unloading"]:
 		_wait(b, s, "")
 		return
-	if r.state == "returning":
-		berths.sort_custom(func(a, c): return Terrain.distance(a, r.pos) < Terrain.distance(c, r.pos))
-		for dock in berths:
-			var leg := planner.route(r.pos, dock)
-			if leg:
-				r.dock = dock
-				_go(r, "returning", leg)
-				_wait(b, s, "")
-				return
-		_block(r, b, s, "Road back to Terminal blocked")
-		return
+	var returning: bool = r.state == "returning"
 	var way := _way(s, b)
 	if r.state == "idle" and (not b.working or way == "hold"):
 		_wait(b, s, "")
 		return
-	var points := _edges(s, b.pos)
-	if r.state == "outbound":
-		berths = [r.pos]
-	for edge in points:
-		if not planner._open(edge):
-			continue
-		berths.sort_custom(func(a, c): return Terrain.distance(a, edge) < Terrain.distance(c, edge))
-		for dock in berths:
-			var leg := planner.route(dock, edge)
-			if not leg:
-				continue
-			r.mine = edge
+	if g.fleet.freight_tick == g.tick:
+		r.layout = -1
+		_block(r, b, s, "Planning a road")
+		return
+	var points: Array
+	if returning:
+		berths.sort_custom(func(a, c): return Terrain.distance(a, r.pos) < Terrain.distance(c, r.pos))
+		points = berths
+	else:
+		points = _edges(s, b.pos)
+		# Exploration is permanent. The count changes exactly when a
+		# previously unknown exit becomes available, including after load.
+		r.scanned = points.size()
+	var road := planner.road([r.pos] if returning or r.state == "outbound" else berths, points)
+	if road:
+		g.fleet.freight_tick = g.tick
+		var leg := planner.route(road[0], road[1])
+		if leg:
+			_wait(b, s, "")
+			if returning:
+				r.dock = road[1]
+				_go(r, "returning", leg)
+				return
+			r.mine = road[1]
 			if r.state == "outbound":
 				_go(r, "outbound", leg)
 			else:
-				r.dock = dock
-				r.pos = dock
-				r.path = [dock] + leg
+				r.dock = road[0]
+				r.pos = r.dock
+				r.path = [r.dock] + leg
 				if r.state == "idle" and t.id:
 					_load(g, s, b, t, way)
-					return
-			_wait(b, s, "")
 			return
-	_block(r, b, s, "Scout a map edge" if not points else "Road to the edge blocked")
+	if returning:
+		_block(r, b, s, "Road back to Terminal blocked")
+	else:
+		_block(r, b, s, "Scout a map edge" if not points else "Road to the edge blocked")
 
 
 static func _load(g, s, b: Dictionary, t: Dictionary, way: String) -> void:
@@ -254,7 +269,8 @@ static func step(g, t: Dictionary) -> void:
 	var s = g.side(t.owner)
 	var r: Dictionary = t.rig
 	t.level = b.level
-	if r.layout != g.layout_revision or (r.state == "blocked" and g.tick % 60 == 0 and r.scanned != s.intel.revision):
+	if r.layout != g.layout_revision or (r.state == "blocked" and g.tick % 60 == 0 and r.scanned >= 0 \
+			and r.scanned != _edges(s, b.pos).size()):
 		_plan(g, s, b, t)
 	elif r.state == "idle" and b.working and b.trade != "hold" and g.tick % 60 == 0 and _way(s, b) != "hold":
 		_plan(g, s, b, t)

@@ -66,6 +66,39 @@ func valid_path(origin: Vector2, path: Array) -> bool:
 	return super(origin, path)
 
 
+# Destinations are already in preference order. Resolve connectivity
+# before asking AStar for a single road, picking the nearest usable dock.
+func road(docks: Array, destinations: Array) -> Array:
+	if not docks or not destinations:
+		return []
+	var starts := {}
+	for dock in docks:
+		if _open(dock):
+			var cell := super._anchor(dock)
+			if cell != INVALID:
+				starts[dock] = cell
+	if not starts:
+		return []
+	# Navigation looks up to two cells away for an anchor.
+	var area := _regions.extent(_grid, starts.values()).grow(2)
+	for p: Vector2 in destinations:
+		if not area.has_point(Vector2i(p / CELL)) or not _open(p):
+			continue
+		var end := super._anchor(p)
+		if end == INVALID:
+			continue
+		var best := INF
+		var choice := Vector2.INF
+		for dock in starts:
+			var distance := Terrain.distance(dock, p)
+			if distance < best and _regions.connected(_grid, starts[dock], end):
+				best = distance
+				choice = dock
+		if choice.is_finite():
+			return [choice, p]
+	return []
+
+
 # Search the formation's three-ring neighbourhood when a building
 # covers its destination. Check connectivity before spending a route
 # search, so a sealed pocket cannot trigger hundreds of AStar calls.

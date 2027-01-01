@@ -9,6 +9,8 @@ const Power = preload("power.gd")
 const REPLACEMENT := 250
 var dirty := true
 var known := {}
+var freight_tick := -1
+var markets := {}
 
 
 # Keep Haul's berth selection and cargo rules. Detours share the same

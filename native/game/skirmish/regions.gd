@@ -62,10 +62,31 @@ func _component(cell: Vector2i) -> int:
 	return _root(row[edge - 1]) if edge % 2 else -1
 
 
-func connected(grid: AStarGrid2D, a: Vector2i, b: Vector2i) -> bool:
+func _refresh(grid: AStarGrid2D) -> void:
 	if _dirty:
 		for y in _dirty:
 			_row(grid, y)
 		_dirty.clear()
 		_join()
+
+
+func connected(grid: AStarGrid2D, a: Vector2i, b: Vector2i) -> bool:
+	_refresh(grid)
 	return _component(a) == _component(b)
+
+
+# Bound a whole set of destinations at once. A sealed pocket can be
+# rejected without looking for an anchor at every cell along the coast.
+func extent(grid: AStarGrid2D, cells: Array) -> Rect2i:
+	_refresh(grid)
+	var roots := {}
+	for cell in cells:
+		roots[_component(cell)] = true
+	var area := Rect2i()
+	for y in _runs.size():
+		var row: PackedInt32Array = _runs[y]
+		for i in range(0, row.size(), 2):
+			if roots.has(_root(row[i])):
+				var span := Rect2i(row[i] - y * _width, y, row[i + 1] - row[i], 1)
+				area = area.merge(span) if area.has_area() else span
+	return area

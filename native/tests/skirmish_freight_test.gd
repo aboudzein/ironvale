@@ -9,6 +9,7 @@ func _initialize() -> void:
 		_exchange(owner)
 		_robbery(owner)
 		_roads(owner)
+		_budget(owner)
 		_auto(owner)
 	_coincide()
 	print("Skirmish freight: %d passed, %d failed" % [passed, failed])
@@ -105,9 +106,11 @@ func _robbery(owner: String) -> void:
 	g.fleet.plan(g)
 	check(s.credits == before and not f.b.freight and "fire" in f.b.wait, "Enemy covers the road")
 	tank.pos = HOME
+	g.update(Game.TICK)
 	g.fleet.plan(g)
 	check(s.credits == before and not f.b.freight, "Enemy covers the Terminal")
 	g.remove(tank)
+	g.update(Game.TICK)
 	g.fleet.plan(g)
 	check(s.credits == before - 250 and f.b.freight.size() == 1 and f.b.freight[0] != f.t.id, "Pay once when clear")
 
@@ -126,6 +129,10 @@ func _roads(owner: String) -> void:
 	g.refresh(s, true)
 	g.update(Game.TICK)
 	check(f.t.state == "blocked" and f.b.why and s.alloy == 100, "Wait behind a sealed ring")
+	var scanned: int = f.t.rig.scanned
+	s.intel.revision += 1
+	g.update(1)
+	check(f.t.rig.scanned == scanned, "A new sighting inland does not retry a sealed road")
 	_round_trip(g, "blocked")
 	for i in [17, 18, 19]:
 		g.remove(walls[i])
@@ -196,3 +203,16 @@ func _coincide() -> void:
 	check(lock.state == "cut" and s.flows.siphoned == 60 and s.flows.sold == 120 and "mining" in s.researched,
 			"Trace, transfer, sale and research on one tick")
 	_round_trip(g, "simultaneous payments, project and trace")
+
+
+func _budget(owner: String) -> void:
+	var f := _port(owner)
+	f.b.raising = 2
+	f.g.finish_site(f.b)
+	f.g.refresh(f.s, true)
+	f.s.trade(f.b.id, "sell")
+	f.g.update(Game.TICK)
+	check(f.s.alloy == 90, "Only one departure is planned per tick")
+	_round_trip(f.g, "waiting for a search")
+	check(f.s.alloy == 80 and f.b.freight.all(func(id): return f.g.find(id).state == "loading"),
+			"Plan the second truck on the following tick")
