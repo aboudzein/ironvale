@@ -2,10 +2,10 @@ extends Node3D
 ## A transient service rig. Its clock is driven by a construction event for a
 ## structure and the saved, authoritative job progress for a vehicle refit.
 const Rig = preload("res://client/models/service_rig.gd")
+const Coat = preload("res://client/models/coat.gd")
 static var _parts := {}
-static var _variants := {}
-var _surfaces := {}
-var _fresh: Array[MeshInstance3D] = []
+var _fresh: Coat
+var _worn: Coat
 var _old: Node3D
 var _height := 0.0
 var _mast: MeshInstance3D
@@ -26,58 +26,22 @@ func _piece(kind: String) -> MeshInstance3D:
 	return piece
 
 
-# Specialise the two native finishes only for the lifetime of the install.
-# Temporary overrides preserve the original weathering, optics and gear motion.
-static func _cut(source: Shader) -> Shader:
-	if not _variants.has(source):
-		var code := source.code
-		if not code.contains("void vertex() {") or not code.contains("void fragment() {"):
-			return null
-		var variant := Shader.new()
-		code = code.replace("void vertex() {", """
-uniform float install_height;
-uniform bool replacing;
-varying float course;
-void vertex() {
-	course = (MODEL_MATRIX * vec4(VERTEX, 1.0)).y;
-""")
-		variant.code = code.replace("void fragment() {", """
-void fragment() {
-	if ((course <= install_height) == replacing) discard;
-""")
-		_variants[source] = variant
-	return _variants[source]
-
-
-func _coat(model: Node3D, fresh: bool) -> void:
+# Both finishes wear a shared coat for the length of the job. It keeps the
+# original weathering, optics and gear motion.
+func _coat(model: Node3D) -> Coat:
 	for child in model.get_children():
-		if not child is MeshInstance3D or child.name == "Contact":
-			continue
-		var original := child.get_active_material(0) as ShaderMaterial
-		if not original or not original.shader:
-			continue
-		var variant := _cut(original.shader)
-		if not variant:
-			continue
-		var key := [original, fresh]
-		if not _surfaces.has(key):
-			var surface := original.duplicate() as ShaderMaterial
-			surface.shader = variant
-			surface.set_shader_parameter("replacing", not fresh)
-			_surfaces[key] = surface
-		var bounds: AABB = child.transform * child.mesh.get_aabb()
-		_height = maxf(_height, bounds.end.y)
-		child.material_override = _surfaces[key]
-		if fresh:
-			_fresh.append(child)
+		if child is MeshInstance3D and child.name != "Contact" and Coat.worn(child.get_active_material(0)):
+			var bounds: AABB = child.transform * child.mesh.get_aabb()
+			_height = maxf(_height, bounds.end.y)
+	return Coat.new(model, 1.3, false, 7.5, true)
 
 
 func setup(fresh: Node3D, old: Node3D, span: Vector2, yaw: float) -> void:
 	name = "ServiceRig"
-	_coat(fresh, true)
+	_fresh = _coat(fresh)
 	_old = old
 	if old:
-		_coat(old, false)
+		_worn = _coat(old)
 	rotation.y = yaw
 	scale = Vector3(span.x, minf(1.0, span.x), span.y)
 	_height = maxf(0.18, _height + 0.025)
@@ -96,8 +60,9 @@ func setup(fresh: Node3D, old: Node3D, span: Vector2, yaw: float) -> void:
 func advance(u: float, time: float) -> void:
 	var work := smoothstep(0.06, 0.88, u)
 	var cut := lerpf(-0.03, _height, work)
-	for surface: ShaderMaterial in _surfaces.values():
-		surface.set_shader_parameter("install_height", cut)
+	_fresh.rise(cut, cut)
+	if _worn:
+		_worn.rise(cut, cut, Coat.WHOLE, Coat.OLD)
 	var extend := smoothstep(0.0,0.12,u) * (1.0 - smoothstep(0.87,1.0,u))
 	var top := (_height + 0.09) / scale.y
 	_mast.scale.y = maxf(0.01, top * extend)
@@ -115,7 +80,6 @@ func advance(u: float, time: float) -> void:
 
 
 func finish() -> void:
-	for piece in _fresh:
-		piece.material_override = null
+	_fresh.off()
 	if _old:
 		_old.free()

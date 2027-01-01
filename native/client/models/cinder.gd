@@ -3,6 +3,7 @@ extends RefCounted
 ## refinery are original structures. The factory armors the stock assembly hall,
 ## which keeps its working line. Any other stock sprite is repainted and flagged.
 const Arsenal = preload("res://client/models/arsenal.gd")
+const Coat = preload("res://client/models/coat.gd")
 const Forge = preload("res://client/models/cinder_forge.gd")
 const CLOTH = preload("res://client/models/cinder_cloth.gdshader")
 const MELT = preload("res://client/models/cinder_melt.gdshader")
@@ -23,7 +24,6 @@ static var _cache := {}
 static var _flag: ShaderMaterial
 static var _banner: ShaderMaterial
 static var _slag: ShaderMaterial
-static var _char: ShaderMaterial
 
 
 static func building(sprite: String, level: int) -> Node3D:
@@ -197,19 +197,12 @@ static func wreckage(radius: float) -> MeshInstance3D:
 
 ## Blacken a damaged building. A sound one keeps the shared enamel.
 static func scorch(model: Node3D, amount: float) -> void:
-	for part: MeshInstance3D in _shell(model):
-		part.material_override = _charred() if amount > 0.0 else null
-		part.set_instance_shader_parameter("burn", amount)
+	_wear(model, amount, 0.0)
 
 
 ## Bring a building down. At one, only broken walls remain around any wreckage.
 static func crumble(model: Node3D, amount: float) -> void:
-	scorch(model, 1.0)
-	for part: MeshInstance3D in _shell(model):
-		if part.name == "Rubble":
-			part.set_instance_shader_parameter("burn", 0.30)
-		else:
-			part.set_instance_shader_parameter("fall", amount)
+	_wear(model, 1.0, amount)
 	for part in model.get_children():
 		var label := String(part.name)
 		if label == "Slag":
@@ -222,56 +215,12 @@ static func crumble(model: Node3D, amount: float) -> void:
 
 
 ## The building's own enamel. A vehicle on the line keeps its bare metal.
-static func _shell(model: Node3D) -> Array:
+static func _wear(model: Node3D, soot: float, fall: float) -> void:
 	var parts := model.get_children()
 	parts.append(model.get_node_or_null("RoofC/Mark"))
-	return parts.filter(func(part: Node) -> bool:
-		return part is MeshInstance3D and part.name != "Slag" and part.mesh.surface_get_material(0) == Forge.enamel())
-
-
-## Extend the shared enamel with soot, embers and a jagged height above which
-## the building is gone. Later edits to the finish then also show on a ruin.
-static func _charred() -> ShaderMaterial:
-	if _char:
-		return _char
-	var code := Forge.enamel().shader.code
-	if not code.contains("render_mode ") or not code.contains("void vertex() {"):
-		return Forge.enamel()
-	code = code.replace("render_mode ", "render_mode cull_disabled, ")
-	code = code.replace("void vertex() {", """instance uniform float burn = 0.0;
-instance uniform float fall = 0.0;
-varying vec3 stand;
-
-void vertex() {
-	stand = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;""")
-	# The fragment function closes the file.
-	code = code.insert(code.rfind("}"), """
-	float soot = texture(grain, stand.xz * 0.47 + stand.y * 0.31).r * 0.7 + texture(grain, stand.xz * 1.7 - stand.y).g * 0.3;
-	ALBEDO *= 1.0 - 0.88 * smoothstep(0.70 - burn * 0.36, 0.86 - burn * 0.34, soot) * min(burn * 2.5, 1.0);
-	if (fall > 0.0) {
-		// Walls break in blocks about a metre wide, each split along a slant.
-		vec2 block = stand.xz * 7.5;
-		vec2 id = floor(block);
-		float chance = fract(sin(dot(id, vec2(12.9898, 78.233))) * 43758.5453);
-		float mass = texture(grain, (id + 0.5) / 7.5 * 0.36).r;
-		float slant = dot(fract(block) - 0.5, vec2(chance - 0.5, 0.6 - chance)) * 0.16;
-		float top = 0.13 + 0.62 * smoothstep(0.42, 0.72, mass) * (0.45 + 0.75 * chance) + slant;
-		top = mix(2.8 + slant * 4.0, top, smoothstep(0.0, 1.0, fall));
-		if (stand.y > top) {
-			discard;
-		}
-		// Pale ash settles on whatever still faces the sky.
-		ALBEDO = mix(ALBEDO, vec3(0.105, 0.098, 0.092) * (0.6 + 0.8 * soot), fall * smoothstep(0.35, 0.8, up) * 0.85);
-		EMISSION *= 1.0 - fall;
-		EMISSION += vec3(1.0, 0.25, 0.04) * (1.0 - smoothstep(0.0, 0.045, top - stand.y)) * (1.35 - 1.13 * fall) * step(0.15, stand.y);
-		if (!FRONT_FACING) {
-			ALBEDO = vec3(0.020, 0.017, 0.016);
-			EMISSION *= 0.4;
-		}
-	}
-""")
-	_char = ShaderMaterial.new()
-	_char.shader = Shader.new()
-	_char.shader.code = code
-	_char.set_shader_parameter("grain", grain())
-	return _char
+	for part in parts:
+		if not part is MeshInstance3D or part.name == "Slag" or part.mesh.surface_get_material(0) != Forge.enamel():
+			continue
+		var heap: bool = part.name == "Rubble"
+		part.material_override = Coat.material() if soot > 0.0 else null
+		part.set_instance_shader_parameter("hurt", Vector4(0.30 if heap else soot, 0.0 if heap else fall, 0.0, 0.0))
