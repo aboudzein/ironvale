@@ -13,6 +13,9 @@ static func hit(g, target: Dictionary, damage: int, source: int, fired_by := "")
 	if target.hp <= 0 or damage <= 0:
 		return
 	g.alert("attack", target)
+	var s = g.side(target.owner)
+	if s.orders.enabled and s.orders.dome in ["army", "both"] and target.has("order"):
+		g.strategic.dome_order(s, true, target)
 	if g.strategic.shields and g.strategic.holds(g, target):
 		return
 	if target.has("ready") and Shield.absorb(g, target):

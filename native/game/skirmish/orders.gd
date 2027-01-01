@@ -410,6 +410,8 @@ func step() -> void:
 	ticks = (ticks + 1) % 60
 	if ticks:
 		return
+	if scan != "off":
+		side.game.strategic.scan_order(side, true)
 	if hackers or watch or guard or strike or siphon or projects or assigned or marks or watch_at != Rules.IDLE:
 		Directives.run(self, true)
 	if priority == "army":
@@ -452,6 +454,8 @@ func report() -> Dictionary:
 	result.reason = reason
 	result.why = reason
 	result.notes = Directives.run(self, false)
+	result.notes.scan = side.game.strategic.scan_order(side, false)
+	result.notes.dome = side.game.strategic.dome_order(side, false)
 	if Terrain.coastal:
 		result.notes.rigs = _rigs(false)
 	result.bunkers = fill

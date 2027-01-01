@@ -210,6 +210,10 @@ func advance(g) -> void:
 				dome.pos = _middle(group)
 	if g.phase != "combat":
 		return
+	if launches:
+		for s in g.sides:
+			if s.orders.enabled and s.orders.dome in ["hq", "both"]:
+				dome_order(s, true)
 	if launches or g.shots or sticks:
 		Interception.step(g, self)
 	for m in launches.duplicate():
@@ -267,3 +271,88 @@ func _blast(g, id: int, owner: String, kind: String, pos: Vector2, reach: float,
 			var distance := Terrain.distance(pos, t.pos)
 			if distance <= reach:
 				g.Weapon.hit(g, t, roundi(lerpf(damage, edge, distance / reach)), id, owner)
+
+
+# Standing orders use the same readiness and targeting checks as a click.
+# Never look up a live enemy HQ to find a place for a scan.
+func scan_order(s, execute: bool) -> String:
+	var mode: String = s.orders.scan
+	if mode == "off":
+		return "Off"
+	var target := Vector2.INF
+	if mode == "hq":
+		for b in s.scouted.values():
+			if b.kind == "hq":
+				target = b.pos
+				break
+		if not target.is_finite():
+			return "Find the enemy HQ first"
+	else:
+		for u in s.units:
+			if u.order.type != "attack" or u.inside or u.retreating:
+				continue
+			var far: float = Terrain.distance(u.pos, u.order.pos) - u.range
+			if far <= 10 * u.speed:
+				target = u.order.pos
+				break
+		if not target.is_finite():
+			return "Waiting for an attack"
+	for sweep in sweeps:
+		if sweep.side == s.id and (not sweep.radius or Terrain.distance(target, sweep.pos) <= sweep.radius):
+			return "Scan in progress"
+	var note := "Build a Satellite Station"
+	for station in s.buildings:
+		if not station.jobs.has("scan"):
+			continue
+		note = s.scannable(station.id, target)
+		if not note:
+			if execute:
+				s.scan(station.id, target)
+			return "Scanning the enemy HQ" if mode == "hq" else "Scanning ahead"
+	return note.left(36)
+
+
+func dome_order(s, execute: bool, struck := {}) -> String:
+	var mode: String = s.orders.dome
+	if mode == "off":
+		return "Off"
+	var target := Vector2.INF
+	var ids := []
+	if struck:
+		if mode == "hq" or struck.get("order", {}).get("type") != "attack":
+			return ""
+		var groups := {}
+		for u in s.units:
+			if u.order.type == "attack" and not u.inside and not u.retreating:
+				groups.get_or_add(u.order.target, []).append(u)
+		var largest := []
+		for group in groups.values():
+			if group.size() > largest.size():
+				largest = group
+		if struck not in largest:
+			return ""
+		target = _middle(largest)
+		ids = largest.map(func(u): return u.id)
+	elif mode != "army":
+		var hq: Dictionary = s.game.find(s.hq)
+		for m in launches:
+			if hq and m.side != s.id and Terrain.distance(hq.pos, m.to) <= s.game.Buildings.stats(m.kind, m.level).reach:
+				target = hq.pos
+				break
+	var note := "Build a Bastion Projector"
+	for b in s.buildings:
+		if not b.jobs.has("bastion"):
+			continue
+		if not target.is_finite():
+			return "Waiting for incoming fire"
+		for dome in shields:
+			if dome.side == s.id and Terrain.distance(dome.pos, target) <= dome.radius:
+				return "Shield active"
+		note = s.protectable(b.id, target, ids)
+		if not note:
+			if execute:
+				s.protect(b.id, target, ids)
+				# Automatic shields start after this tick’s recharge pass.
+				b.ready_in -= 1
+			return "Shielding the attack" if ids else "Shielding the HQ"
+	return note.left(36)
