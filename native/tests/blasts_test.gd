@@ -1,6 +1,8 @@
 extends SceneTree
 ## The two big explosions and what they leave: burnt ground for the rest of the match,
 ## clean ground under a shield, and buildings that fall when the wave gets to them.
+const Aftermath = preload("res://client/world/wear/aftermath.gd")
+const Air = preload("res://client/world/wear/air.gd")
 const Blast = preload("res://client/world/wear/blast.gd")
 const Burns = preload("res://client/terrain/burns.gd")
 const Terrain = preload("res://game/terrain.gd")
@@ -31,6 +33,10 @@ func _run() -> void:
 	_sources()
 	_falls()
 	_jolt()
+	_aftermath()
+	_heard()
+	# The sound driver lets go of what it played a moment later.
+	await create_timer(0.2).timeout
 	print("Blasts: %d passed, %d failed" % [_passed, _failed])
 	quit(1 if _failed else 0)
 
@@ -189,3 +195,40 @@ func _jolt() -> void:
 	_check(wear.tremor(10.1, HERE, 600.0) == Vector3.ZERO, "It shakes although the player said no")
 	Wear.still = false
 	wear.free()
+
+
+# Every strategic building burns in its own way, and all of it ends before the ruin goes.
+func _aftermath() -> void:
+	var seen := {"half": Vector2(0.8, 0.7)}
+	for kind: String in ["reactor", "silo", "interceptor", "bastion", "satellite", "power"]:
+		var air := Air.new()
+		var fires := Aftermath.start(air, kind, Transform3D.IDENTITY, seen, 10.0, 10.0, 3.0)
+		_check((air.count() > 0) == (kind != "power"), "The ruin of a %s burns like any other, or any other like it" % kind)
+		for fire in fires:
+			_check(fire.until <= 10.0 + 52.0, "A %s burns longer than its ruin stands" % kind)
+			air.drop(fire)
+		air.advance(40.0)
+		_check(air.count() == 0, "The ruin of a %s leaves %d puffs" % [kind, air.count()])
+		_check(Aftermath.start(air, kind, Transform3D.IDENTITY, seen, 10.0, 60.0, 3.0).is_empty() and air.count() == 0,
+			"An old ruin of a %s catches fire again after loading" % kind)
+		air.free()
+
+
+func _heard() -> void:
+	var file := "res://modules/sound/module.gd"
+	if not ResourceLoader.exists(file):
+		return
+	var sound: Node = load(file).new()
+	root.add_child(sound)
+	for what: String in ["impact", "meltdown"]:
+		for side: String in ["player", "rival"]:
+			_check(sound._cue({"type": what, "side": side}) == what, "Nobody hears the %s of the %s" % [what, side])
+		_check(sound._clips[what].get_length() > 2.5, "The %s is over too soon" % what)
+	# Ten walls that fall after it don't cut it off.
+	var big: AudioStreamPlayer = sound._voices[sound._next]
+	_check(sound._lesser(big), "A free voice counts as taken")
+	big.stream = sound._clips.impact
+	big.play()
+	_check(not big.playing or not sound._lesser(big), "A small sound may cut off the impact")
+	big.stop()
+	sound.free()

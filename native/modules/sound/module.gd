@@ -4,6 +4,8 @@ const RATE := 22050
 const VOICES := 10
 ## Milliseconds before the same effect may start again.
 const GAPS := {"flyby": 1100, "flak": 130, "bomb": 90, "siren": 3000, "rotors": 400, "bell": 3000, "horn": 1500, "engines": 1500, "sonar": 900, "torpedo": 150, "ramp": 500}
+## Everything else plays at -6 dB, and a shot at -10.
+const LOUD := {"strike": -2.0, "impact": -3.0, "meltdown": -3.0}
 var _clips := {}
 var _voices: Array[AudioStreamPlayer] = []
 var _next := 0
@@ -60,6 +62,9 @@ func _ready() -> void:
 		"torpedo": _engine(0.85, 150, 380, 0.90, 0.16, 26.0),
 		"ramp": _bell([0.0, 0.11], 0.5, 176),
 		"founder": _groan(1.9),
+		# The two that are heard everywhere, whoever they hit.
+		"impact": _blast(3.2, false),
+		"meltdown": _blast(3.4, true),
 	}
 
 
@@ -160,6 +165,46 @@ func _groan(duration: float) -> AudioStreamWAV:
 		return (steel * 0.62 + blow * 0.8 + hold.air * 0.5) * smoothstep(0.0, 0.002, age) * (1.0 - smoothstep(0.55, 1.0, t)))
 
 
+## A crack, a blow that goes on falling, and a rumble that rolls away over the land. A
+## reactor first hums up for half a second and crackles, and its thunder is thinner.
+## These are the longest sounds here and have no high notes, so they get half the samples.
+func _blast(duration: float, reactor: bool) -> AudioStreamWAV:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 77 if reactor else 41
+	var rate := RATE / 2
+	var size := int(duration * rate)
+	var pcm := PackedByteArray()
+	pcm.resize(size * 2)
+	var fuse := 0.5 if reactor else 0.0
+	var phase := 0.0
+	var air := 0.0
+	for i in size:
+		var age := float(i) / rate - fuse
+		var noise := rng.randf_range(-1, 1)
+		var wave := 0.0
+		if age < 0.0:
+			var up := 1.0 + age / fuse
+			phase += TAU * lerpf(95.0, 760.0, up * up) / rate
+			wave = (sin(phase) + 0.5 * sin(phase * 1.51)) * 0.5 * up
+			if sin(i * 0.022) * sin(i * 0.0074) > 0.55:
+				wave += noise * 0.5 * up
+		else:
+			var early := exp(-age * 4.0)
+			air = lerpf(air, noise, 0.11 + 0.65 * early * early)
+			phase += TAU * (26.0 + 74.0 * early) / rate
+			wave = (sin(phase) + 0.35 * sin(phase * 2.0)) * 1.2 * exp(-age * 1.7)
+			wave += air * (1.4 * early + 5.5 * exp(-age * 0.95) * minf(1.0, age * 5.0) * (0.65 + 0.35 * sin(age * 11.0 + sin(age * 4.3) * 2.0)))
+			if reactor:
+				wave += sin(age * (2400.0 - 300.0 * age)) * exp(-age * 3.5) * 0.28
+			wave *= minf(1.0, age * 900.0) * minf(1.0, (size - i) / (0.9 * rate))
+		pcm.encode_s16(i * 2, clampi(int(wave * 10500), -32768, 32767))
+	var sample := AudioStreamWAV.new()
+	sample.mix_rate = rate
+	sample.format = AudioStreamWAV.FORMAT_16_BITS
+	sample.data = pcm
+	return sample
+
+
 func _sample(duration: float, wave: Callable) -> AudioStreamWAV:
 	var size := int(duration * RATE)
 	var pcm := PackedByteArray()
@@ -205,11 +250,18 @@ func _play(key: String, gain := -6.0) -> void:
 	if now - _last.get(key, -9999) < GAPS.get(key, 60):
 		return
 	_last[key] = now
+	# A whole base falling makes many small sounds. None of them cuts off the big one.
+	while _voices[_next].playing and _voices[_next].stream in [_clips.impact, _clips.meltdown] and _voices.any(_lesser):
+		_next = (_next + 1) % VOICES
 	var voice := _voices[_next]
 	_next = (_next + 1) % VOICES
 	voice.stream = _clips[key]
 	voice.volume_db = gain
 	voice.play()
+
+
+func _lesser(voice: AudioStreamPlayer) -> bool:
+	return not voice.playing or voice.stream not in [_clips.impact, _clips.meltdown]
 
 
 func on_event(event: String, payload: Dictionary) -> void:
@@ -239,7 +291,7 @@ func on_event(event: String, payload: Dictionary) -> void:
 				if cue == "horn":
 					_play("engines", -11.0)
 				if cue != "":
-					_play(cue, -10.0 if change.type == "shot" else (-2.0 if cue == "strike" else -6.0))
+					_play(cue, -10.0 if change.type == "shot" else LOUD.get(cue, -6.0))
 
 
 # Both sides emit the same events. Never announce the Union's private
@@ -249,7 +301,7 @@ func _cue(change: Dictionary) -> String:
 		# Either side's sonar has found somebody. One that fires gives itself away, and
 		# its torpedo says so.
 		return "sonar" if change.why == "sonar" else ""
-	if change.get("side", "player") != "player" and change.type not in ["shot", "strike", "collapse", "destroy", "war"]:
+	if change.get("side", "player") != "player" and change.type not in ["shot", "strike", "collapse", "destroy", "war", "impact", "meltdown"]:
 		return ""
 	match change.type:
 		"build", "upgrade", "refit", "refitted", "pickup", "clear", "victory", "mended", "taken": return "build"
@@ -262,6 +314,7 @@ func _cue(change: Dictionary) -> String:
 		"trade": return "paid"
 		"power": return "power" if change.low else ""
 		"collapse": return "collapse"
+		"impact", "meltdown": return change.type
 		"wave", "war": return "wave"
 		"sell": return "select"
 		"airborne": return "takeoff" if change.kind == "jet" else "rotors"

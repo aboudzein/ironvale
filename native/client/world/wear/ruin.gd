@@ -6,6 +6,7 @@ extends Node3D
 ##   setup(air, entry, model, seen, coat, light, clock)   the ruin owns the model
 ##   present(clock)
 ##   release()                                            drops its smoke
+const Aftermath = preload("aftermath.gd")
 const Air = preload("air.gd")
 const Coat = preload("res://client/models/coat.gd")
 const Cinder = preload("res://client/models/cinder.gd")
@@ -119,6 +120,8 @@ func setup(air: Air, entry: Dictionary, model: Node3D, seen: Dictionary, coat: C
 	add_child(_mark)
 	var seed := float(int(entry.id) % 97)
 	Collapse.blow(air, seen, place, radius, at, clock, seed, rust, light, entry.get("swept", false))
+	if not light:
+		_smoke.append_array(Aftermath.start(air, entry.kind, place, seen, at, clock, seed))
 	if entry.get("swept", false):
 		_cinder(place, seen, clock, int(entry.id))
 	elif not light:
