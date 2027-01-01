@@ -18,7 +18,7 @@ sed -E "s@\]\(\.\./examples/@](examples/@g; s@\]\(\.\./@]($repo/blob/main/@g; s@
 cp native/assets/fonts/OFL.txt "$package/BARLOW-OFL.txt"
 cp scripts/install-linux.sh "$package/install.sh"
 mkdir -p "$package/examples"
-cp -R examples/harbor examples/maps "$package/examples/"
+cp -R examples/harbor examples/relief examples/maps "$package/examples/"
 sed -E "s@\]\((native/[^)]+)\)@]($repo/blob/main/\1)@g" MAPS.md > "$package/MAPS.md"
 chmod +x "$package/Ironvale.x86_64"
 "$package/Ironvale.x86_64" --headless --quit-after 4

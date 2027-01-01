@@ -15,6 +15,7 @@ func _initialize() -> void:
 	_manifests()
 	_hostile()
 	_play()
+	_relief()
 	print("Pack buildings: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
 
@@ -271,3 +272,55 @@ func _hostile() -> void:
 		var entry := _entry({"weapon": "cannon", "scan": "satellite", "silo": "silo", "trade": "freight", "pads": "airfield"}[pair[0]])
 		entry.jobs.merge(_entry({"radar": "radar", "intercept": "interceptor", "mend": "depot", "truck": "refinery", "bastion": "bastion"}[pair[1]]).jobs)
 		check(_parse([entry]).has("error"), "Conflicting jobs " + str(pair))
+
+
+func _relief() -> void:
+	const Veil = preload("res://game/skirmish/jobs/veil.gd")
+	var scratch := DirAccess.create_temp("ironvale_relief")
+	var local := scratch.get_current_dir()
+	var folder := local.path_join("relief")
+	DirAccess.make_dir_recursive_absolute(folder)
+	var path := ProjectSettings.globalize_path("res://").path_join("../examples/relief/extension.json")
+	check(DirAccess.copy_absolute(path, folder.path_join("extension.json")) == OK, "Install Frontline Relief")
+	var registry := Extensions.new(local.path_join("empty"), local, local.path_join("prefs.json"))
+	registry.discover()
+	check(not registry.errors and registry.packs.size() == 1, "Discover the sample " + str(registry.errors))
+	var kind := "relief.hospital"
+	var previous := Buildings.use_packs(registry.structures())
+	if not Buildings.spec(kind):
+		check(false, "Missing Field Hospital")
+		Buildings.use_packs(previous)
+		return
+	Terrain.use_map(Terrain.decode(preload("res://maps/highland-reach.json").data))
+	var g := Game.new({"commander": false})
+	var s := g.player
+	g.structure(s, "power", CENTER + Vector2(500, 0))
+	g.structure(s, "barracks", CENTER + Vector2(250, 0))
+	g.refresh(s, true)
+	s.credits = 950
+	var crew := s.crew_total
+	var demand := s.demand
+	check(not s.orders.plan(kind, CENTER) and not s.orders.change("auto/enabled/on"), "Mark hospital")
+	g.update(1)
+	var b: Dictionary = s.buildings.back()
+	check(b.kind == kind and b.raising == 1, "Build hospital using standing orders")
+	g.update(22)
+	check(b.working and s.crew_total == crew + 2 and s.demand == demand + 15, "Ledger totals after construction")
+	check(s.orders.report().sites[kind] == {"ready": 1, "count": 1}, "Ledger counts the hospital once")
+	var squad := g.spawn(s, "rifle", CENTER - Vector2(220, 0))
+	g.refresh(s, true)
+	s.credits = 0
+	squad.hp -= 15
+	Game.Mend.step(g, s)
+	check(squad.hp == squad.max_hp - 10 and Veil.covers(s, squad.pos), "Heal and hide away from the Barracks")
+	registry.set_enabled("relief", false)
+	registry.discover()
+	var data := Save.capture(g)
+	check(Extensions.missing_pack(data, registry.structures(), registry.packs).contains("Enable Frontline Relief"), "Disabled sample not identified")
+	check(b.working and Buildings.spec(kind).name == "Field Hospital", "Rescan changed the running game")
+	Buildings.use_packs(registry.structures())
+	check(Save.restore(data) == null, "Missing sample loaded")
+	registry.set_enabled("relief", true)
+	Buildings.use_packs(registry.structures())
+	check(Save.restore(data) != null, "Restoring the sample failed")
+	Buildings.use_packs(previous)

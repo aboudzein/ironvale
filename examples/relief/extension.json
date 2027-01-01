@@ -1,0 +1,34 @@
+{
+  "api": 2,
+  "id": "relief",
+  "version": "1.0.0",
+  "name": "Frontline Relief",
+  "description": "A field hospital for infantry fighting far from the Barracks.",
+  "buildings": [
+    {
+      "id": "hospital",
+      "name": "Field Hospital",
+      "short": "Hospital",
+      "tab": "city",
+      "order": 55,
+      "class": "city",
+      "price": 650,
+      "power": 15,
+      "group": "shields",
+      "needs": ["barracks"],
+      "radius": 90,
+      "sight": 450,
+      "model": "depot",
+      "color": "63efbd",
+      "text": "Heals stationary infantry and hides the aid station from radar and scans.",
+      "adds": ["Heal and hide within 260", "360 reach and four crew", "460 reach and six crew"],
+      "facts": [["HEAL", "reach"], ["COVER", "cover"], ["CREW", "crew"]],
+      "jobs": {
+        "recover": {"reach": [260, 360, 460]},
+        "veil": {"cover": [260, 360, 460]},
+        "crew": {"crew": [2, 4, 6]}
+      }
+    }
+  ],
+  "tips": ["Stop wounded squads beside a Field Hospital. They can heal even when you have no credits."]
+}
