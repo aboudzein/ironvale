@@ -77,7 +77,7 @@ static func rollout(g, side, b: Dictionary, kind: String) -> bool:
 		var p: Vector2 = b.pos + Vector2.from_angle(angle) * (Harbor.SLIP if sea else b.radius + radius + 27) / Terrain.GROUND
 		if not planner._open(p) or (sea and not planner.open_sea(p)):
 			continue
-		if _occupied(g, p, radius, sea):
+		if _occupied(g, p, radius, side if sea else null):
 			doors.append(p)
 			continue
 		var heading := (Vector2.from_angle(angle) / Terrain.GROUND).angle() if sea else angle
@@ -120,14 +120,19 @@ static func _clear_door(g, side, b: Dictionary, doors: Array, radius: float) -> 
 		var distance: float = b.radius + 2 * radius + u.radius + 80
 		for turn in [0, 1, -1, 2, -2]:
 			var goal: Vector2 = b.pos + delta.normalized().rotated(turn * PI / 6) * distance / Terrain.GROUND
-			if not _occupied(g, goal, u.radius, b.has("dock")) and side.move([u.id], goal) == "":
+			if not _occupied(g, goal, u.radius, side if b.has("dock") else null) and side.move([u.id], goal) == "":
 				return
 
 
-static func _occupied(g, p: Vector2, radius: float, sea := false) -> bool:
+static func _occupied(g, p: Vector2, radius: float, launching = null) -> bool:
 	for u in g.units:
-		if u.layer == ("sea" if sea else "ground") and not u.inside and (Terrain.distance(u.pos, p) < radius + u.radius + 8 \
-				or (u.moving and Terrain.distance(u.destination, p) < radius + u.radius + 8)):
+		if u.layer != ("sea" if launching else "ground") or u.inside:
+			continue
+		# Enemy sailing orders are private even when the hull itself is visible.
+		if launching and not launching.shows(u):
+			continue
+		if Terrain.distance(u.pos, p) < radius + u.radius + 8 or (u.moving and (not launching or u.owner == launching.id)
+				and Terrain.distance(u.destination, p) < radius + u.radius + 8):
 			return true
 	for i in Terrain.SUPPLIES.size():
 		if i not in g.claimed and Terrain.distance(p, Terrain.SUPPLIES[i]) < radius + 38:

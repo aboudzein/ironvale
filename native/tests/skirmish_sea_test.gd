@@ -11,6 +11,7 @@ func _initialize() -> void:
 	check(dry.player.problem("shipyard", Terrain.START[0]) == "Build it on the shore", "No shipyard inland")
 	Terrain.use_map(Terrain.decode(Bay.data))
 	_sites()
+	_hidden()
 	_rigs()
 	_routes()
 	_hulls()
@@ -325,3 +326,32 @@ func _refit_aboard(owner: String) -> void:
 			and copy.side(owner).credits == cash and copy.side(owner).alloy == metal
 			and copy.find(tank.id).inside == craft.id and Save.restore(Save.capture(copy)) != null,
 			"Honor an already paid refit from a crossing save exactly once")
+
+
+func _hidden() -> void:
+	var g := _bay()
+	var s := g.player
+	var yard := g.structure(s, "shipyard", WEST)
+	yard.raising = 3
+	g.finish_site(yard)
+	var slip := Harbor.slip(yard.pos, yard.angle)
+	for offset in [0, 90, -90]:
+		g.spawn(g.rival, "submarine", slip + Vector2(0, offset) / Terrain.GROUND)
+	for team in g.sides:
+		g.refresh(team, true)
+	check(not s.train(yard.id, "frigate"), "Order a frigate")
+	yard.progress[0] = 1.0
+	g.update(Game.TICK)
+	check(not yard.queue and s.ships.front().pos == slip and not yard.wait,
+			"Hidden submarines cannot move or block a launch")
+	g.spawn(g.rival, "submarine", Terrain.DEPOSITS[0])
+	g.spawn(s, "lander", Terrain.DEPOSITS[2] + Vector2(160, 0))
+	for team in g.sides:
+		g.refresh(team, true)
+	check(not s.problem("offshore", Terrain.DEPOSITS[0]) and s.place("offshore", Terrain.DEPOSITS[0]) == "Cannot build here",
+			"Manual placement gives nothing away")
+	s.orders.change("auto/rigs/1")
+	s.orders.enabled = true
+	g.update(1)
+	check(s.buildings.back().kind == "offshore" and s.buildings.back().pos == Terrain.DEPOSITS[2],
+			"A refused rig order tries the next known deposit")

@@ -367,8 +367,7 @@ func _rigs(execute: bool) -> String:
 	var issue := _funds(Buildings.price("offshore"), "Offshore Rig")
 	if issue:
 		return issue.left(36)
-	var best := INF
-	var site := Vector2.INF
+	var choices := []
 	var waiting := "Scout a free offshore deposit"
 	for i in side.offshore_deposits():
 		var p := Terrain.DEPOSITS[i]
@@ -376,19 +375,19 @@ func _rigs(execute: bool) -> String:
 		if problem:
 			waiting = problem
 			continue
+		var best := INF
 		for yard in yards:
-			var distance := Terrain.distance(yard, p)
-			if distance < best:
-				best = distance
-				site = p
-	if not site.is_finite():
-		return waiting.left(36)
-	if execute:
-		issue = side.place("offshore", site)
-		if issue:
-			return issue.left(36)
-		_record("Build Offshore Rig")
-	return "Build Offshore Rig"
+			best = minf(best, Terrain.distance(yard, p))
+		choices.append([best, i])
+	choices.sort()
+	for choice in choices:
+		if not execute:
+			return "Build Offshore Rig"
+		waiting = side.place("offshore", Terrain.DEPOSITS[choice[1]])
+		if not waiting:
+			_record("Build Offshore Rig")
+			return "Build Offshore Rig"
+	return waiting.left(36)
 
 
 func step() -> void:
