@@ -55,7 +55,7 @@ static func state(c, u: Dictionary) -> Dictionary:
 	if u.retreating or u.arms <= 0 or u.order.type in ["home", "hold"]:
 		return {"word": "RETURNS", "text": "Coming home", "tint": h.GOLD, "clock": false}
 	var words: Array = AWAY.get(u.order.type, AWAY.move)
-	var target: Dictionary = c.game.find(u.order.get("target", 0))
+	var target: Dictionary = c.target(u.order.get("target", 0))
 	var text: String = words[1]
 	if u.order.type == "attack":
 		text = ("Following" if u.damage <= 0 else text) + (" " + Rulebook.name(target.kind) if target.has("kind") else "")

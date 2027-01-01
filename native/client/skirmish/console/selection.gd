@@ -42,7 +42,7 @@ static func face(c) -> Array:
 		if Wing.flies(units[0]):
 			list.append([Wing.aircraft_face(c, units[0]), c.game.find(units[0].home).get("kind", "")])
 		else:
-			list.append([units[0].hash(), c.game.find(units[0].order.get("target", 0)).get("kind", "")])
+			list.append([units[0].hash(), c.target(units[0].order.get("target", 0)).get("kind", "")])
 		for each: Dictionary in c.seated():
 			list.append([each.state, each.op, each.target])
 	elif not units.is_empty():

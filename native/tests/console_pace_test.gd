@@ -98,6 +98,7 @@ func _run() -> void:
 	await _intruder_left()
 	await _lost_reading()
 	await _signals_on_radar()
+	await _hidden_pursuit()
 	await _flight_keys()
 	await _lost_strike()
 	await _grounded()
@@ -1459,3 +1460,29 @@ func _flight_keys() -> void:
 	orders.track(AWAY)
 	for at in buttons:
 		_check(hud.hit(at) == "block", "An order for a lost jet survived: " + hud.hit(at))
+
+
+func _hidden_pursuit() -> void:
+	var stage := Stage.new("highland-reach")
+	stage.put("player", "hq", -900, 0)
+	stage.put("rival", "hq", 4200, 0)
+	var field := stage.put("player", "airfield", 0, 0)
+	var drone := stage.based(field, "drone", 0, Vector2.ZERO)
+	var scout := stage.unit("player", "scout", 1800, 0)
+	var tank := stage.unit("rival", "tank", 1800, 100)
+	stage.open(true)
+	var g := stage.game
+	_check(g.player.attack([drone.id], tank.id) == "", "Follow a visible tank")
+	await _open(g)
+	orders.action("site/%d" % drone.id, hud.console)
+	await _frames(AFTER)
+	_check(_says("panel", "Following " + Rulebook.name("tank")), "Identify the visible target")
+	scout.pos = stage.middle
+	g.player.intel.reset(g.player)
+	g.refresh(g.player, true)
+	await _frames(15)
+	_check(not g.sees(tank.pos) and _says("panel", "Following") and not _says("panel", Rulebook.name("tank")), "The panel still identifies a hidden target")
+	var before: Array = hud.console.stack.get_node("panel").texts.duplicate()
+	g.remove(tank)
+	await _frames(15)
+	_check(hud.console.stack.get_node("panel").texts == before, "A hidden loss changed the pursuit panel")

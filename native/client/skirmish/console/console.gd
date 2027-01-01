@@ -669,6 +669,14 @@ func still(key: String) -> String:
 	return key if there else "block"
 
 
+## An order can outlive sight of its target. Keep only what the player knows.
+func target(id: int) -> Dictionary:
+	var record: Dictionary = game.find(id)
+	if record and (record.owner == side.id or not record.get("inside", 0) and game.sees(record.pos)):
+		return record
+	return game.scouted.get(id, {})
+
+
 func _ours(id: int) -> bool:
 	return game.find(id).get("owner") == side.id
 

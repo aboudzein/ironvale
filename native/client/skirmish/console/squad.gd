@@ -94,7 +94,7 @@ static func doing(c, u: Dictionary) -> Array:
 		if each.unit == u.id and each.op != "":
 			var now := Hacks.status(c, each)
 			return ["Breaking into " + now.where, h.CYAN] if each.state == "breaking" else ["%s. Stay here." % now.title.capitalize(), now.tint]
-	var target: Dictionary = c.game.find(u.order.get("target", 0))
+	var target: Dictionary = c.target(u.order.get("target", 0))
 	var goal := " " + Rulebook.name(target.kind) if target.has("kind") else ""
 	match u.order.type:
 		"attack": return ["Attacking" + goal, h.RED]
