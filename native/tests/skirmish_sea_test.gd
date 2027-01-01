@@ -149,7 +149,7 @@ func _battle(owner: String) -> void:
 	check(s.attack([boat.id], inland.id) == "Out of reach from the water", "No firing point inland")
 	var issue := s.attack([boat.id], battery.id)
 	check(not issue and boat.moving, "Approach from the water " + issue)
-	check(other.in_reach(battery.id) == 0 and Weapon._choose(g, battery, battery.stats, false).armor == "ship", "Battery targets hulls")
+	check(other.in_reach(battery.id) == frigate.id and Weapon._choose(g, battery, battery.stats, false).armor == "ship", "Battery targets hulls")
 	check(not s.attack([frigate.id], rig.id) and s.in_reach(frigate.id) == rig.id, "Aim at a rig")
 	g.update(Game.TICK)
 	check(rig.hp <= rig.max_hp - 84 and frigate.hp == 700 - 154, "Siege and coastal shells use ship armor")
@@ -188,6 +188,7 @@ func _hulls() -> void:
 			if kind == "submarine":
 				Game.Sea.reveal(g, target)
 		g.refresh(g.rival, true)
+		g.refresh(g.player, true)
 		for gun in guns:
 			var mobile: bool = gun.has("order")
 			var stats: Dictionary = gun if mobile else gun.stats

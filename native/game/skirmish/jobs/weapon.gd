@@ -55,7 +55,8 @@ static func _choose(g, u: Dictionary, stats: Dictionary, mobile: bool, committed
 		var focus: Dictionary = g.find(u.breach if u.breach else u.order.target)
 		if focus and Damage.aims_at(stats.aims, focus) and focus.owner != u.owner and focus.hp > 0 and not focus.get("inside", 0) \
 				and (focus.id == u.order.target or g.weapon_owner(focus) != owner) \
-				and Terrain.distance(u.pos, focus.pos) <= stats.range:
+				and Terrain.distance(u.pos, focus.pos) <= stats.range \
+				and (not stats.get("spot", false) or side.detected(focus.pos)):
 			return focus
 	var sky: bool = "air" in stats.aims and not foe.aircraft.is_empty()
 	if stats.aims[0] == "air":

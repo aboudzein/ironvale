@@ -103,10 +103,17 @@ func offshore_deposits() -> Array:
 
 func in_reach(unit_id: int) -> int:
 	var u: Dictionary = game.find(unit_id)
-	if u.get("owner") != id or not u.has("order") or not u.damage or u.inside or u.refitting:
+	if u.get("owner") != id:
 		return 0
-	var t: Dictionary = game.Weapon._choose(game, u, u, true)
-	return t.id if t and shows(t) else 0
+	var mobile := u.has("order")
+	if mobile:
+		if not u.damage or u.inside or u.refitting:
+			return 0
+	elif u.kind != "coastal" or not u.working or game.weapon_owner(u) != id:
+		return 0
+	var stats: Dictionary = u if mobile else u.stats
+	var t: Dictionary = game.Weapon._choose(game, u, stats, mobile)
+	return t.id if t and (stats.get("spot", false) or shows(t)) else 0
 
 
 func detected(pos: Vector2) -> bool:
