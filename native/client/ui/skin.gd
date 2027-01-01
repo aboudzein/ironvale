@@ -118,8 +118,8 @@ func label(text: String, x: float, y: float, px := 20, color := WHITE, w := -1.0
 	var baseline := y + (font.get_ascent(px) - font.get_descent(px)) * 0.5
 	draw_string(font, Vector2(roundf(x),roundf(baseline)),text,align,w,px,color)
 
-func paragraph(text: String, x: float, y: float, w: float, lines := 2, col := MUTED, px := 18) -> void:
-	draw_multiline_string(BODY,Vector2(x,y+BODY.get_ascent(px)),text,HORIZONTAL_ALIGNMENT_LEFT,w,px,lines,col)
+func paragraph(text: String, x: float, y: float, w: float, lines := 2, col := MUTED, px := 18, align := HORIZONTAL_ALIGNMENT_LEFT) -> void:
+	draw_multiline_string(BODY,Vector2(x,y+BODY.get_ascent(px)),text,align,w,px,lines,col)
 
 func button(key: String, r: Rect2, text: String, accent := false, px := 20, disabled := false) -> void:
 	var hover := r.has_point(pointer) and not disabled

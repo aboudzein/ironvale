@@ -1,0 +1,546 @@
+extends RefCounted
+## What the commander has in hand. A building shows its state, its numbers with
+## what the next level adds, and everything that can be done to it. With nothing
+## selected the panel follows the construction crews.
+const Sidebar = preload("res://client/ui/sidebar.gd")
+const Rulebook = preload("res://client/skirmish/console/rulebook.gd")
+const Cards = preload("res://client/skirmish/console/cards.gd")
+const Bezel = preload("res://client/skirmish/console/bezel.gd")
+const Stock = preload("res://client/skirmish/console/stock.gd")
+const Squad = preload("res://client/skirmish/console/squad.gd")
+const HEAD := Bezel.HEAD
+const SIDE := 8.0
+const QUEUE := 5
+const AIMS := {
+	"guard": ["GUARD", "Click the ground to guard", "Units fight whatever they meet on the way and hold the place."],
+	"enter": ["ENTER", "Click a Bunker with room", "Squads inside are under cover and reach farther."],
+	"mend": ["REPAIR", "Click a damaged building or unit", "Engineers restore health while they stand beside it."],
+	"capture": ["CAPTURE", "Click an enemy building", "It has to be below a quarter of its health."],
+}
+
+
+static func draw(c, r: Rect2) -> void:
+	var view: Dictionary = c.h.view
+	var aim: String = view.get("aim", "")
+	if view.placing != "" and not view.planning:
+		_blueprint(c, r, view.placing)
+	elif view.planning:
+		_plan(c, r)
+	elif view.rallying:
+		_mode(c, r, "RALLY POINT", c.h.CYAN, "Click explored ground", "New units go there as soon as they are ready.")
+	elif view.targeting:
+		_mode(c, r, "AIRSTRIKE", c.h.RED, "Click ground in sight", "Bombs hit every enemy close to the mark.")
+	elif AIMS.has(aim):
+		_mode(c, r, AIMS[aim][0], c.h.CYAN, AIMS[aim][1], AIMS[aim][2])
+	elif c.picked.size() > 1:
+		_group(c, r)
+	elif not c.building().is_empty():
+		var b: Dictionary = c.building()
+		if b.owner != c.side.id:
+			_enemy(c, r, b)
+		elif not b.ready:
+			_site(c, r, b)
+		else:
+			_building(c, r, b)
+	elif not c.squad().is_empty():
+		Squad.draw(c, r)
+	else:
+		_crews(c, r)
+
+
+# --- One building ----------------------------------------------------------------
+
+static func _building(c, r: Rect2, b: Dictionary) -> void:
+	var h = c.h
+	var m := Bezel.measure(r)
+	Bezel.heading(c, r, Rulebook.name(b.kind).to_upper(), h.GOLD, "LV %d" % b.level, h.GOLD, true)
+	var x := r.position.x + SIDE
+	var w := r.size.x - SIDE * 2
+	var y := r.position.y + HEAD + 4
+	if m.stage > 0:
+		_stage(c, Rect2(x, y, w, m.stage), b)
+		y += m.stage + 6
+	y = _health(c, Rect2(x, y, w, 20), b, _status(c, b))
+	_numbers(c, Rect2(x, y, w, m.gauge), b)
+	y += m.gauge + m.gap + 2
+	_commands(c, Rect2(x, y, w, m.row), b, m)
+
+
+## A portrait with the sentence that says what the building is for.
+static func _stage(c, r: Rect2, b: Dictionary) -> void:
+	var h = c.h
+	h.well(r)
+	h.gradient(r.grow(-1), Color("313a3e"), Color("0f1315"))
+	var rules := Rulebook.spec(b.kind)
+	var note := ""
+	if b.level < Rulebook.LEVELS and b.owner == c.side.id:
+		note = "Level %d: %s" % [b.level + 1, rules.adds[b.level]]
+	# Beside the picture while the panel is low, below it once there is height.
+	var under := r.size.y > 150
+	var art := Rect2(r.position + Vector2(4,3), Vector2(minf(r.size.y * 1.33, r.size.x * 0.52), r.size.y-6))
+	if under:
+		art.size = r.size - Vector2(8, 66)
+	h.glow(art.grow(4), Color(0.77,0.88,0.96,0.3))
+	if h._portraits.building(b.kind, b.level, b.get("style", "vale")):
+		Cards.structure(h, Rect2(art.position + Vector2(2,3), art.size), b.kind, Color(0,0,0,0.6), b.level, b.get("style", "vale"))
+	Cards.structure(h, art, b.kind, Color.WHITE, b.level, b.get("style", "vale"))
+	var x := r.position.x + 9 if under else art.end.x + 8
+	var room := r.end.x - x - 8
+	h.paragraph(rules.text, x, art.end.y+4 if under else r.position.y+5, room, 2 if under else mini(5, floori((r.size.y - 10) / 16.0)), h.WHITE, 13)
+	if note != "" and r.size.y > 118:
+		var tall: float = h.BODY.get_multiline_string_size(note, Sidebar.LEFT, room, 12).y
+		h.paragraph(note, x, r.end.y-tall-5, room, -1, h.GREEN, 12)
+
+
+## Lamp, what it is doing, and how much of it still stands.
+static func _health(c, r: Rect2, b: Dictionary, state: Array) -> float:
+	var h = c.h
+	var y := r.position.y + 7
+	var ratio: float = clampf(float(b.hp) / maxf(1, b.max_hp), 0, 1)
+	var tint: Color = h.GREEN if ratio > 0.66 else (h.GOLD if ratio > 0.33 else h.RED)
+	var text := "%s/%s" % [Sidebar.grouped(ceili(b.hp)), Sidebar.grouped(roundi(b.max_hp))]
+	var w := Sidebar.figure(h, text, r.end.x, y, 14, h.WHITE if ratio > 0.33 else h.RED, 92)
+	if b.get("mending", false):
+		Stock.wrench(h, Vector2(r.end.x-w-11, y), h.GREEN, 0.9)
+		w += 20
+	Sidebar.lamp(h, Vector2(r.position.x+6, y+0.5), state[1], state[1] != Sidebar.QUIET)
+	h.label(Sidebar.cut(state[0], r.size.x-w-26, 13, h.BODY), r.position.x+17, y, 13, state[1] if state[1] != Sidebar.QUIET else h.MUTED, -1, Sidebar.LEFT, h.BODY)
+	h.meter(Rect2(r.position.x+1, r.position.y+16, r.size.x-2, 3), ratio, tint)
+	return r.position.y + 24
+
+
+## The reason a building stands idle matters more than anything it does.
+static func _status(c, b: Dictionary) -> Array:
+	var h = c.h
+	if b.why != "":
+		return [b.why, Sidebar.QUIET if not b.on else (h.GOLD if b.working or b.raising > 0 else h.RED)]
+	if not b.working:
+		return ["Switched off" if not b.on else ("Low power" if not b.powered else "Not working"), Sidebar.QUIET if not b.on else h.RED]
+	if b.raising > 0:
+		return ["Raising to level %d" % b.raising, h.CYAN]
+	if not b.queue.is_empty():
+		return ["Training %s" % Rulebook.name(b.queue[0]), h.CYAN]
+	if b.mending:
+		return ["Repairs under way", h.GREEN]
+	return ["Ready for orders" if not Rulebook.trained(b.kind).is_empty() else "Working", h.GREEN]
+
+
+static func _numbers(c, r: Rect2, b: Dictionary) -> void:
+	var jobs: Dictionary = Rulebook.spec(b.kind).jobs
+	if jobs.has("produce"):
+		_queue(c, r, b)
+	elif jobs.has("garrison"):
+		_garrison(c, r, b)
+	elif jobs.has("truck") and not c.truck(b.id).is_empty():
+		_haul(c, r, b, c.truck(b.id))
+	else:
+		Sidebar.gauges(c.h, r, readings(c, b))
+
+
+## Facts from the rules file, and the draw on the grid if they leave it out.
+static func readings(c, b: Dictionary) -> Array:
+	var h = c.h
+	var list := []
+	var facts := Rulebook.facts(b.kind, b.level, b)
+	if not facts.any(func(fact): return fact.key == "power") and b.stats.power != 0:
+		var next: Dictionary = Rulebook.structures.stats(b.kind, b.level+1) if b.level < Rulebook.LEVELS else b.stats
+		facts.append({"name": "POWER", "key": "power", "value": Rulebook.reading("power", b.stats.power), "gain": Rulebook.gain("power", b.stats.power, next.power), "good": next.power <= b.stats.power})
+	for fact in facts.slice(0, 4):
+		var item := {"name": fact.name, "value": fact.value, "gain": fact.get("gain", "")}
+		if fact.key == "power":
+			item.tint = h.GREEN if b.stats.power < 0 else h.CYAN
+		if not fact.get("good", true):
+			item.gain_tint = h.MUTED
+		list.append(item)
+	return list
+
+
+static func _queue(c, r: Rect2, b: Dictionary) -> void:
+	var h = c.h
+	h.well(r)
+	var queue: Array = b.queue
+	var slots := clampi(queue.size(), QUEUE, 6)
+	var cell := Vector2(32, r.size.y-8)
+	for i in slots:
+		var box := Rect2(r.position + Vector2(4 + i * (cell.x+2), 4), cell)
+		var filled := i < queue.size()
+		var busy: bool = filled and i < b.progress.size()
+		h.box(box, Color("2f383b") if filled else Color("181d1f"), h.CYAN if busy else Color("343b3e"), 2)
+		if filled:
+			Cards.portrait(h, box.grow(-2), queue[i])
+			if busy:
+				Cards.sweep(h, box.grow(-1), b.progress[i])
+	var x := r.position.x + 8 + slots * (cell.x+2)
+	var room := r.end.x - x - 5
+	if queue.is_empty():
+		h.label("LINE IDLE", x, r.get_center().y-7, 14, h.WHITE, room, Sidebar.CENTER)
+		h.label("Pick a unit", x, r.get_center().y+8, 12, h.MUTED, room, Sidebar.CENTER, h.BODY)
+		return
+	var extra := " +%d" % (queue.size() - slots) if queue.size() > slots else ""
+	h.button("cancel_job", Rect2(x, r.position.y+4, room, r.size.y-8), "")
+	var middle := r.get_center().y
+	h.label("UNDO LAST" + extra, x, middle - (6 if r.size.y > 28 else 0), 13, h.WHITE, room, Sidebar.CENTER)
+	if r.size.y > 28:
+		var left: float = Rulebook.units.seconds(queue[0]) * (1.0 - (b.progress[0] if not b.progress.is_empty() else 0.0))
+		h.label("%s left" % Rulebook.seconds(left), x, middle+7, 12, h.CYAN, room, Sidebar.CENTER, h.BODY)
+
+
+static func _garrison(c, r: Rect2, b: Dictionary) -> void:
+	var h = c.h
+	h.well(r)
+	var slots: int = b.stats.get("slots", b.garrison.size())
+	var w := minf(46, (r.size.x - 92) / maxi(1, slots))
+	for i in slots:
+		var box := Rect2(r.position + Vector2(4 + i * w, 4), Vector2(w-3, r.size.y-8))
+		var unit: Dictionary = c.game.find(b.garrison[i]) if i < b.garrison.size() else {}
+		h.box(box, Color("181d1f") if unit.is_empty() else Color("2f383b"), Color("343b3e") if unit.is_empty() else Color("5b6568"), 2)
+		if unit.is_empty():
+			Sidebar.person(h, box.get_center(), 0.7, Color("39444a"))
+			continue
+		Cards.portrait(h, box.grow_individual(-2,-1,-2,-4), unit.kind)
+		var ratio: float = float(unit.hp) / unit.max_hp
+		h.meter(Rect2(box.position.x+3, box.end.y-4, box.size.x-6, 2), ratio, h.GREEN if ratio > 0.5 else h.RED)
+	var x := r.position.x + 6 + slots * w
+	var room := r.end.x - x - 5
+	h.label("%d/%d INSIDE" % [b.garrison.size(), slots], x, r.get_center().y - 7, 14, h.WHITE, room, Sidebar.CENTER)
+	h.label("+%d range" % b.stats.get("bonus", 0), x, r.get_center().y + 8, 12, h.MUTED, room, Sidebar.CENTER, h.BODY)
+
+
+static func _haul(c, r: Rect2, b: Dictionary, truck: Dictionary) -> void:
+	var h = c.h
+	var words: Dictionary = preload("res://client/ui/city_deck.gd").HARVESTER_STATES
+	var stuck: bool = truck.state in ["blocked", "idle"]
+	var half := r.size.x * 0.5
+	h.well(r)
+	var x := r.position.x
+	var y := r.get_center().y
+	Sidebar.truck(h, Vector2(x+17, y-6), h.RED if stuck else h.WHITE)
+	h.label(words.get(truck.state, str(truck.state).to_upper()), x+32, y-6.5, 14, h.RED if stuck else h.CYAN)
+	h.label("%d%%" % roundi(truck.cargo * 100), x, y-6.5, 13, h.GOLD, half-7, Sidebar.RIGHT, Sidebar.figures())
+	h.meter(Rect2(x+8, y+6, half-16, 3), truck.cargo, h.GOLD)
+	h.line(Vector2(x+half, r.position.y+5), Vector2(x+half, r.end.y-5), Sidebar.HAIRLINE)
+	var facts := Rulebook.facts(b.kind, b.level, b).slice(0, 2)
+	for i in facts.size():
+		var cell := Rect2(x + half + i * half * 0.5, r.position.y, half * 0.5, r.size.y)
+		Sidebar.caption(h, facts[i].name, cell.position.x, y-7, h.MUTED, cell.size.x, Sidebar.CENTER, 11)
+		var gain: String = facts[i].get("gain", "")
+		var value: String = facts[i].value
+		var w := Sidebar.span(value, 16, Sidebar.figures())
+		var all := w + (Sidebar.span(gain, 12, Sidebar.figures()) + 3 if gain != "" else 0.0)
+		var at := cell.get_center().x - all * 0.5
+		h.label(value, at, y+6.5, 16, h.WHITE, -1, Sidebar.LEFT, Sidebar.figures())
+		h.label(gain, at+w+3, y+7, 12, h.GREEN, -1, Sidebar.LEFT, Sidebar.figures())
+
+
+# --- Commands --------------------------------------------------------------------
+
+## What selling returns: three quarters of everything spent, scaled by health.
+static func refund(b: Dictionary) -> int:
+	var spent := 0
+	for level in b.level:
+		spent += Rulebook.structures.price(b.kind, level + 1)
+	return floori(b.get("spent", spent) * 0.75 * b.hp / maxf(1, b.max_hp))
+
+
+static func _commands(c, r: Rect2, b: Dictionary, m: Dictionary) -> void:
+	var home: bool = b.id == c.side.hq
+	var second := Rect2(r.position + Vector2(0, r.size.y + m.gap), r.size)
+	var short: bool = m.short
+	var wide := r.size.x if home and not short else roundf(r.size.x * (0.5 if short else 0.62))
+	_raise(c, Rect2(r.position, Vector2(wide, r.size.y)), b)
+	var jobs: Dictionary = Rulebook.spec(b.kind).jobs
+	var extras := []
+	if not home:
+		extras.append(["switch", "SWITCH OFF" if b.on else "SWITCH ON"])
+	extras.append(["repair", "REPAIRING" if b.mending or b.get("repair_requested", false) else "REPAIR"])
+	if jobs.has("produce"):
+		extras.append(["rally", "RALLY"])
+	if jobs.has("garrison"):
+		extras.append(["leave", "LEAVE"])
+	if short:
+		# Glyphs replace the words, and each keeps its hint.
+		var x := r.position.x + wide + 4
+		if not home:
+			Bezel.command(c, "sell", Rect2(x, r.position.y, 54, r.size.y), "SELL", "", -1, false)
+			x += 58
+		var w := (r.end.x - x + 3) / extras.size() - 3
+		for extra in extras:
+			_glyph_button(c, extra[0], Rect2(x, r.position.y, w, r.size.y), b)
+			x += w + 3
+		return
+	if not home:
+		Bezel.command(c, "sell", Rect2(r.position.x + wide + 4, r.position.y, r.size.x - wide - 4, r.size.y), "SELL", "", refund(b), false)
+	var w := (second.size.x + 4) / extras.size() - 4
+	for i in extras.size():
+		var cell := Rect2(second.position.x + i * (w + 4), second.position.y, w, second.size.y)
+		var idle: bool = (extras[i][0] == "repair" and b.hp >= b.max_hp) or (extras[i][0] == "leave" and b.garrison.is_empty())
+		_word_button(c, extras[i][0], cell, extras[i][1], b, idle)
+
+
+## Upgrade, or how far the upgrade has come and a way to call it off.
+static func _raise(c, r: Rect2, b: Dictionary) -> void:
+	var h = c.h
+	if b.raising > 0:
+		h.well(r)
+		h.draw_rect(Rect2(r.position + Vector2(1,1), Vector2((r.size.x-2) * b.work, r.size.y-2)), Color("2c5a66"))
+		h.draw_rect(Rect2(r.position.x+1, r.end.y-3, (r.size.x-2) * b.work, 2), h.CYAN)
+		h.label("LEVEL %d" % b.raising, r.position.x+8, r.get_center().y-0.5, 14, h.WHITE)
+		h.label("%d%%" % floori(b.work * 100), r.position.x, r.get_center().y-0.5, 14, h.CYAN, r.size.x-27, Sidebar.RIGHT, Sidebar.figures())
+		h.button("halt", Rect2(r.end.x-22, r.position.y+2, 20, r.size.y-4), "×", false, 16)
+		return
+	if b.level >= Rulebook.LEVELS:
+		Bezel.command(c, "upgrade", r, "HIGHEST LEVEL", "", -1, false, true)
+		return
+	var price: int = Rulebook.structures.price(b.kind, b.level+1)
+	var demand: int = Rulebook.structures.stats(b.kind, b.level+1).power - b.stats.power
+	Bezel.command(c, "upgrade", r, "UPGRADE", "U", price, c.side.credits >= price, false, demand)
+
+
+static func _word_button(c, key: String, r: Rect2, text: String, b: Dictionary, idle: bool) -> void:
+	var h = c.h
+	h.button(key, r, "", false, 14, idle)
+	var tint: Color = Color("7c8485") if idle else h.WHITE
+	var w := Sidebar.span(text, 14) + 17
+	var x := r.get_center().x - w * 0.5
+	_glyph(h, key, Vector2(x+6, r.get_center().y-0.5), b, tint)
+	h.label(text, x+17, r.get_center().y-0.5, 14, tint)
+
+
+static func _glyph_button(c, key: String, r: Rect2, b: Dictionary) -> void:
+	c.h.button(key, r, "")
+	_glyph(c.h, key, r.get_center() - Vector2(0,0.5), b, c.h.WHITE)
+
+
+static func _glyph(h, key: String, at: Vector2, b: Dictionary, tint: Color) -> void:
+	match key:
+		"switch":
+			var lit: Color = h.GREEN if b.on else h.RED
+			h.draw_arc(at + Vector2(0,0.5), 5, -PI * 0.5 + 0.7, PI * 1.5 - 0.7, 16, lit, 1.7, true)
+			h.line(at - Vector2(0,6), at, lit, 1.7)
+		"repair":
+			Stock.wrench(h, at, h.GREEN if b.mending else tint, 0.9)
+		"rally":
+			h.line(at + Vector2(-3,6), at - Vector2(3,6), tint, 1.6)
+			h.poly([at - Vector2(3,6), at + Vector2(6,-3), at - Vector2(3,0)], h.GOLD if b.rally.x >= 0 else tint)
+		"leave":
+			h.draw_polyline([at + Vector2(0,-5.5), at + Vector2(-5.5,-5.5), at + Vector2(-5.5,5.5), at + Vector2(0,5.5)], tint, 1.5, true)
+			h.line(at - Vector2(2,0), at + Vector2(6,0), tint, 1.5)
+			h.draw_polyline([at + Vector2(3,-3), at + Vector2(6,0), at + Vector2(3,3)], tint, 1.5, true)
+
+
+# --- Sites and crews -------------------------------------------------------------
+
+static func _left(c, b: Dictionary) -> float:
+	var rate: float = c.side.get("rate") if c.side.get("rate") else 1.0
+	return Rulebook.structures.seconds(b.kind, maxi(1, b.raising)) * (1.0 - b.work) / rate
+
+
+static func _site(c, r: Rect2, b: Dictionary) -> void:
+	var h = c.h
+	var m := Bezel.measure(r)
+	var idle: bool = b.why != "" and b.why != "Under construction"
+	Bezel.heading(c, r, Rulebook.name(b.kind).to_upper(), h.CYAN, "SITE", h.CYAN, true)
+	var x := r.position.x + SIDE
+	var w := r.size.x - SIDE * 2
+	var y := r.position.y + HEAD + 4
+	if m.stage > 0:
+		_stage(c, Rect2(x, y, w, m.stage), b)
+		y += m.stage + 6
+	y = _health(c, Rect2(x, y, w, 20), b, [b.why if idle else "One crew at work", h.GOLD if idle else h.CYAN])
+	var bar := Rect2(x, y, w, m.gauge)
+	h.well(bar)
+	h.gradient(Rect2(bar.position + Vector2(1,1), Vector2((w-2) * b.work, bar.size.y-2)), Color("3b7583"), Color("204048"))
+	for i in range(1, 12):
+		h.draw_rect(Rect2(bar.position.x + i * w / 12, bar.position.y+1, 1, bar.size.y-2), Color(0,0,0,0.25))
+	h.label("%d%%" % floori(b.work * 100), x+10, bar.get_center().y-0.5, 22, h.WHITE, -1, Sidebar.LEFT, Sidebar.figures())
+	var note := "%s left" % Rulebook.seconds(_left(c, b))
+	h.label(note, x, bar.get_center().y-0.5, 14, h.WHITE, w-10, Sidebar.RIGHT, h.BODY)
+	y += m.gauge + m.gap + 2
+	var back := floori(Rulebook.structures.price(b.kind) * (1.0 - b.work))
+	Bezel.command(c, "halt", Rect2(x, y, w, m.row), "CANCEL SITE", "", back, false)
+	if m.short:
+		return
+	y += m.row + m.gap
+	h.label("Cancelling returns the part that isn’t built", x, y + m.row * 0.5, 13, h.MUTED, w, Sidebar.CENTER, h.BODY)
+
+
+## The idle panel. Each crew is a row with its job, or an invitation.
+static func _crews(c, r: Rect2) -> void:
+	var h = c.h
+	var side = c.side
+	var busy: Array = c.raising
+	Bezel.heading(c, r, "CONSTRUCTION", h.GOLD, "%d OF %d CREWS BUSY" % [side.builders_used, side.builders_total], h.GOLD if side.builders_used > 0 else h.MUTED, false, false)
+	var top := r.position.y + HEAD + 4
+	var room := r.end.y - top - 4
+	var rows := clampi(floori(room / 32.0), 2, 6)
+	if busy.size() > rows:
+		rows = mini(busy.size(), floori(room / 24.0))
+	rows = maxi(rows, mini(3, side.builders_total))
+	var step := minf(room / rows, 42)
+	var spare := Rect2(r.position.x + 5, top + maxi(3, mini(rows, busy.size())) * step, r.size.x - 10, 0)
+	spare.size.y = r.end.y - 6 - spare.position.y
+	if spare.size.y > 50:
+		Sidebar.vented(h, spare, -6)
+	for i in rows:
+		var row := Rect2(r.position.x + 5, top + i * step, r.size.x - 10, step - 3)
+		if i < busy.size():
+			if i == rows - 1 and busy.size() > rows:
+				_bare(h, row, "And %d more" % (busy.size() - i), h.GOLD)
+				break
+			_job(c, row, busy[i])
+		elif i < side.builders_total:
+			_bare(h, row, "Crew free. Pick a building above.", Color("c4caca"))
+		elif i < 3:
+			var source := Rulebook.priced().filter(func(kind): return Rulebook.spec(kind).jobs.has("builders"))
+			_bare(h, row, "Another crew needs an %s" % Rulebook.name(source[0]) if not source.is_empty() else "No other crews", Sidebar.QUIET)
+
+
+static func _bare(h, r: Rect2, text: String, tint: Color) -> void:
+	h.box(r, Color("161b1d"), Color("2b3437"), 3)
+	Stock.wrench(h, Vector2(r.position.x+17, r.get_center().y), Color(tint, 0.7), 1.1)
+	h.label(Sidebar.cut(text, r.size.x-42, 13, h.BODY), r.position.x+34, r.get_center().y-0.5, 13, tint, -1, Sidebar.LEFT, h.BODY)
+
+
+static func _job(c, r: Rect2, b: Dictionary) -> void:
+	var h = c.h
+	var hover: bool = r.has_point(h.pointer)
+	var waiting: bool = b.why != "" and b.why != "Under construction"
+	h.box(r, Color("2c3437") if hover else Color("1b2124"), Color("b9c0c0") if hover else Color("343d40"), 3)
+	h.draw_rect(Rect2(r.position + Vector2(1,1), Vector2((r.size.x-2) * b.work, r.size.y-2)), Color(0.29, 0.56, 0.63, 0.28))
+	h.draw_rect(Rect2(r.position.x+1, r.end.y-3, (r.size.x-2) * b.work, 2), h.GOLD if waiting else h.CYAN)
+	var bay := Rect2(r.position + Vector2(3,1), Vector2(36, r.size.y-4))
+	Cards.structure(h, bay, b.kind)
+	var right := r.end.x - 8
+	var text := "%d%%" % floori(b.work * 100)
+	if r.size.y < 27:
+		# A short row keeps the name and how far it is. Waiting turns it gold.
+		h.label(text, r.position.x, r.get_center().y-0.5, 14, h.GOLD if waiting else h.WHITE, r.size.x-8, Sidebar.RIGHT, Sidebar.figures())
+		var w := Sidebar.title(h, Rulebook.name(b.kind).to_upper(), bay.end.x+7, r.get_center().y-0.5, right-bay.end.x-48, h.WHITE, 14, 12)
+		if b.raising > 1:
+			h.label("LV %d" % b.raising, bay.end.x+13+w, r.get_center().y-0.5, 12, h.CYAN)
+		elif waiting:
+			h.label("WAITS", bay.end.x+13+w, r.get_center().y-0.5, 12, h.GOLD)
+		h.area(r, "site/%d" % b.id)
+		return
+	h.label(text, r.position.x, r.get_center().y-7, 14, h.WHITE, r.size.x-8, Sidebar.RIGHT, Sidebar.figures())
+	h.label(Rulebook.seconds(_left(c, b)), r.position.x, r.get_center().y+6.5, 12, h.MUTED, r.size.x-8, Sidebar.RIGHT, h.BODY)
+	var x := bay.end.x + 7
+	Sidebar.title(h, Rulebook.name(b.kind).to_upper(), x, r.get_center().y-7, right-x-40, h.WHITE, 15, 12)
+	var note: String = b.why if waiting else ("New building" if b.raising == 1 else "Upgrade to level %d" % b.raising)
+	h.label(Sidebar.cut(note, right-x-40, 12, h.BODY), x, r.get_center().y+6.5, 12, h.GOLD if waiting else h.MUTED, -1, Sidebar.LEFT, h.BODY)
+	h.area(r, "site/%d" % b.id)
+
+
+# --- Other selections ------------------------------------------------------------
+
+## An order that waits for a click on the battlefield.
+static func _mode(c, r: Rect2, title: String, accent: Color, ask: String, note: String) -> void:
+	var h = c.h
+	Bezel.heading(c, r, title, accent, "CHOOSE", accent)
+	_asking(h, r, ask, note, h.MUTED, "ESC CANCELS")
+
+
+## One thing to click, what it does, and the way out if there is room to say so.
+static func _asking(h, r: Rect2, ask: String, note: String, tint: Color, way_out: String) -> void:
+	var middle := r.position.y + HEAD + (r.size.y - HEAD) * 0.5
+	h.label(ask, r.position.x, middle - 22, h.fitted(ask, r.size.x-20, 19, 13), h.WHITE, r.size.x, Sidebar.CENTER)
+	h.paragraph(note, r.position.x+12, middle-8, r.size.x-24, 2, tint, 14 if r.size.y > 120 else 13, Sidebar.CENTER)
+	if r.size.y > 120:
+		h.label(way_out, r.position.x, r.end.y-12, 12, Sidebar.QUIET, r.size.x, Sidebar.CENTER)
+
+
+static func _blueprint(c, r: Rect2, kind: String) -> void:
+	var h = c.h
+	var m := Bezel.measure(r)
+	var rules := Rulebook.spec(kind)
+	Bezel.heading(c, r, Rulebook.name(kind).to_upper(), h.GOLD, "PLACING", h.GOLD)
+	var x := r.position.x + SIDE
+	var w := r.size.x - SIDE * 2
+	var y := r.position.y + HEAD + 5
+	if m.stage > 0:
+		_stage(c, Rect2(x, y, w, m.stage), {"kind": kind, "level": 1, "owner": ""})
+		y += m.stage + 6
+	var strained: bool = rules.power > 0 and c.side.demand + rules.power > c.side.supply
+	var items := [{"name": "COST", "value": Sidebar.grouped(rules.price), "tint": h.GOLD if c.side.credits >= rules.price else h.RED}]
+	if rules.power != 0:
+		items.append({"name": "POWER", "value": Rulebook.reading("power", rules.power), "tint": h.RED if strained else (h.GREEN if rules.power < 0 else h.CYAN)})
+	items.append({"name": "TIME", "value": Rulebook.seconds(Rulebook.structures.seconds(kind))})
+	for fact in Rulebook.facts(kind):
+		if fact.key != "power" and items.size() < 4:
+			items.append({"name": fact.name, "value": fact.value})
+	Sidebar.gauges(h, Rect2(x, y, w, 36), items)
+	y += 44
+	var issue: String = h.view.get("site_issue", "")
+	if issue != "":
+		h.label(Sidebar.cut(issue, w, 15, h.BODY), x, y+5, 15, h.RED, w, Sidebar.CENTER, h.BODY)
+	elif strained:
+		h.label("Short of power. Something will go dark.", x, y+5, 14, h.GOLD, w, Sidebar.CENTER, h.BODY)
+	elif m.stage == 0:
+		h.label(Sidebar.cut(rules.text, w, 14, h.BODY), x, y+5, 14, h.WHITE, w, Sidebar.CENTER, h.BODY)
+	else:
+		h.label("Ready to build", x, y+5, 14, h.GREEN, w, Sidebar.CENTER, h.BODY)
+	if m.short:
+		return
+	var hint := "Drag along the line you want closed" if rules.jobs.has("wall") else "Click to place. Hold Shift for more."
+	h.label(hint, x, y+27, 13, h.MUTED, w, Sidebar.CENTER, h.BODY)
+	h.label("ESC CANCELS", x, r.end.y-12, 12, Sidebar.QUIET, w, Sidebar.CENTER)
+
+
+static func _plan(c, r: Rect2) -> void:
+	var h = c.h
+	var brief: Dictionary = c.brief()
+	Bezel.heading(c, r, "BUILD PLAN", h.CYAN, "%d MARKED" % brief.get("plans", 0), h.CYAN)
+	var ask: String = "Mark a site for %s" % Rulebook.name(h.view.placing) if h.view.placing != "" else "Pick a card, then mark its site"
+	var issue: String = h.view.get("site_issue", "")
+	var note := issue if issue != "" else "Standing orders build marked sites when they can pay. Click a mark to remove it."
+	_asking(h, r, ask, note, h.RED if issue != "" else h.MUTED, "ESC CLOSES")
+
+
+static func _enemy(c, r: Rect2, b: Dictionary) -> void:
+	var h = c.h
+	var m := Bezel.measure(r)
+	var live: bool = c.game.sees(b.pos)
+	Bezel.heading(c, r, Rulebook.name(b.kind).to_upper(), h.RED, "LV %d" % b.level, h.RED, true)
+	var x := r.position.x + SIDE
+	var w := r.size.x - SIDE * 2
+	var y := r.position.y + HEAD + 4
+	if m.stage > 0:
+		_stage(c, Rect2(x, y, w, m.stage), b)
+		y += m.stage + 6
+	y = _health(c, Rect2(x, y, w, 20), b, ["In sight" if live else "As last seen", h.RED if live else Sidebar.QUIET])
+	Sidebar.gauges(h, Rect2(x, y, w, m.gauge), readings(c, b).map(func(item): return {"name": item.name, "value": item.value}))
+	y += m.gauge + 12
+	if not m.short:
+		h.label(c.game.rival.name.to_upper(), x, y, 15, h.RED, w, Sidebar.CENTER)
+		h.label("Select units and right-click to attack", x, y+18, 13, h.MUTED, w, Sidebar.CENTER, h.BODY)
+
+
+static func _group(c, r: Rect2) -> void:
+	var h = c.h
+	var m := Bezel.measure(r)
+	var mine: Array = c.picked.filter(func(b): return b.owner == c.side.id)
+	Bezel.heading(c, r, "%d BUILDINGS" % mine.size(), h.GOLD)
+	var tally := {}
+	for b in mine:
+		tally[b.kind] = tally.get(b.kind, 0) + 1
+	var x := r.position.x + SIDE
+	var w := r.size.x - SIDE * 2
+	var bottom: float = r.end.y - 5 - (m.row if m.short else m.row * 2 + m.gap)
+	var top := r.position.y + HEAD + 4
+	Bezel.kinds(c, Rect2(x, top, w, bottom - top - 5), tally, {}, Cards.structure)
+	var able := mine.filter(func(b): return b.ready and b.raising == 0 and b.level < Rulebook.LEVELS)
+	var cost := 0
+	var demand := 0
+	for b in able:
+		cost += Rulebook.structures.price(b.kind, b.level+1)
+		demand += Rulebook.structures.stats(b.kind, b.level+1).power - b.stats.power
+	var row := Rect2(x, bottom, w, m.row)
+	if able.is_empty():
+		Bezel.command(c, "upgrade", row, "ALL AT THE HIGHEST LEVEL", "", -1, false, true)
+	else:
+		Bezel.command(c, "upgrade", row, "UPGRADE %d" % able.size() if able.size() == mine.size() else "UPGRADE %d OF %d" % [able.size(), mine.size()], "U", cost, c.side.credits >= cost, false, demand)
+	if not m.short:
+		var hurt := mine.filter(func(b): return b.hp < b.max_hp).size()
+		var half := (w - 4) * 0.5
+		_word_button(c, "repair", Rect2(x, bottom + m.row + m.gap, half, m.row), "REPAIR %d" % hurt if hurt > 0 else "ALL INTACT", mine[0].merged({"mending": false}, true), hurt == 0)
+		_word_button(c, "switch", Rect2(x + half + 4, bottom + m.row + m.gap, half, m.row), "SWITCH", mine[0], false)
