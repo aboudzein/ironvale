@@ -8,10 +8,9 @@ const Wear = preload("res://client/world/wear/wear.gd")
 const Game = preload("res://game/skirmish/skirmish.gd")
 const Weapon = preload("res://game/skirmish/jobs/weapon.gd")
 const Terrain = preload("res://game/terrain.gd")
-const WallStandIn = preload("res://tests/wall_stand_in.gd")
 const DT := 1.0 / 60.0
 const RADII := {"hq": 117.0, "factory": 94.0, "cannon": 58.0, "power": 68.0, "wall": 30.0, "foundry": 80.0,
-	"yard": 92.0, "barracks": 82.0, "depot": 90.0}
+	"yard": 92.0, "barracks": 82.0, "depot": 90.0, "bunker": 62.0, "gate": 30.0}
 
 
 ## A building nobody has heard of, known only by its model file.
@@ -49,7 +48,6 @@ func _check(ok: bool, why: String) -> void:
 
 
 func _initialize() -> void:
-	WallStandIn.lend(Library)
 	Library._files[Library.STRUCTURES % "foundry"] = Foundry
 	_run.call_deferred()
 
@@ -58,7 +56,7 @@ func _run() -> void:
 	var before := _nodes()
 	for style in ["vale", "cinder"]:
 		_healthy(style)
-		for kind in ["factory", "cannon", "foundry", "depot", "wall"]:
+		for kind in ["factory", "cannon", "foundry", "depot", "bunker", "wall", "gate"]:
 			_stages(kind, style)
 			_loading(kind, style)
 			_collapse(kind, style)
@@ -170,12 +168,12 @@ func _stages(kind: String, style: String) -> void:
 			_check(props.stakes.visible and clad < 0.0 and steel < 0.05, kind + " starts with more than stakes")
 		elif step == 34:
 			_check(steel > clad + 0.05, kind + " shows no steel ahead of its panels")
-		elif step == 60 and kind != "wall":
+		elif step == 60 and kind not in ["wall", "gate"]:
 			_check(props.mast.visible and props.scaffold.visible and not props.stakes.visible, kind + " has no crane or scaffolding")
 		elif step == 96:
-			_check(clad >= record.seen.top and (kind == "wall" or not props.mast.visible), kind + " keeps its crane while painting")
+			_check(clad >= record.seen.top and (kind in ["wall", "gate"] or not props.mast.visible), kind + " keeps its crane while painting")
 	_check(wear.census().nodes < 40, "A %s site uses %d nodes" % [kind, wear.census().nodes])
-	if kind == "wall":
+	if kind in ["wall", "gate"]:
 		_check(wear._records[s.id].site.get_child_count() == 1, "A wall section should cost one extra mesh")
 	s.merge({"ready": true, "raising": 0, "work": 1.0}, true)
 	_show(wear, s, model, clock + DT)

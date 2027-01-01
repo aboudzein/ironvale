@@ -32,12 +32,12 @@ var _fires := [{}, {}, {}]
 var _welds: Array[Dictionary] = []
 var _lamp: Node3D
 var _half: Vector2
-# A wall section burns in one place. Its neighbours add the rest.
+# A wall section burns in one place and a gate in two. Their neighbours add the rest.
 var _most := 3
 
 
 ## `at` places the building's own frame in the world.
-func _init(air: Air, seen: Dictionary, at: Transform3D, radius: float) -> void:
+func _init(air: Air, seen: Dictionary, at: Transform3D, radius: float, light := false) -> void:
 	_air = air
 	_at = at
 	_half = seen.half
@@ -47,7 +47,8 @@ func _init(air: Air, seen: Dictionary, at: Transform3D, radius: float) -> void:
 		_places.append(place)
 	if _places.is_empty():
 		_places.append(Vector3(seen.half.x * 0.25, seen.top * 0.80, 0.0))
-		_most = 1
+	if light:
+		_most = mini(_places.size(), 2)
 	if _places.size() > 3:
 		# Keep the first and the worst.
 		_places = [_places[0], _places[_places.size() / 2], _places[-1]]

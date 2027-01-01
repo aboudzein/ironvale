@@ -16,10 +16,12 @@ static var _known := {}
 
 
 ## Walls and gates change shape with their neighbours, so they are measured
-## afresh, without roofs.
+## afresh, without roofs, and burn only where their file says.
 static func of(model: Node3D, kind: String, level: int, style: String, radius: float, light := false) -> Dictionary:
 	if light:
-		return _outline(model, level, INF)
+		var outline := _outline(model, level, INF)
+		outline.fires = _fires(model, level)
+		return outline
 	var key := [kind, level, style]
 	if not _known.has(key):
 		_known[key] = _roofs(model, _outline(model, level, radius), level)
@@ -77,9 +79,7 @@ static func _roofs(model: Node3D, seen: Dictionary, level: int) -> Dictionary:
 			for near: Vector2 in [Vector2.ZERO, Vector2(0.05, 0.05), Vector2(-0.05, -0.05)]:
 				roof = minf(roof, above.call(x + near.x, z + near.y))
 			seen.roofs.append(snappedf(maxf(0.0, roof - 0.03), 0.01))
-	var file: GDScript = model.get_meta("file") if model.has_meta("file") else null
-	if file and file.get_script_method_list().any(func(method: Dictionary) -> bool: return method.name == "fires"):
-		seen.fires = file.fires(level)
+	seen.fires = _fires(model, level)
 	if seen.fires.is_empty():
 		# Spread around the front first, where the camera sees them, and end on
 		# the highest roof.
@@ -88,3 +88,10 @@ static func _roofs(model: Node3D, seen: Dictionary, level: int) -> Dictionary:
 			var z := at.y * half.y
 			seen.fires.append(Vector3(x, maxf(0.12, above.call(x, z)) - 0.02, z))
 	return seen
+
+
+static func _fires(model: Node3D, level: int) -> Array:
+	var file: GDScript = model.get_meta("file") if model.has_meta("file") else null
+	if file and file.get_script_method_list().any(func(method: Dictionary) -> bool: return method.name == "fires"):
+		return file.fires(level)
+	return []

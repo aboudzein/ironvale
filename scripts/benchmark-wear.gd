@@ -10,7 +10,6 @@ const Library = preload("res://client/models/library.gd")
 const Camera = preload("res://client/input/camera.gd")
 const Battlefield = preload("res://client/world/battlefield.gd")
 const Wear = preload("res://client/world/wear/wear.gd")
-const WallStandIn = preload("res://tests/wall_stand_in.gd")
 const KINDS := {"factory": 94, "power": 68, "refinery": 77, "district": 78, "cannon": 58, "gatling": 58, "radar": 65, "tesla": 53}
 const DT := 1.0 / 60.0
 const FRAMES := 240
@@ -25,7 +24,6 @@ var _next := 1
 
 
 func _initialize() -> void:
-	WallStandIn.lend(Library)
 	_run.call_deferred()
 
 

@@ -22,7 +22,6 @@ const Battlefield = preload("res://client/world/battlefield.gd")
 const Details = preload("res://client/world/details.gd")
 const Wear = preload("res://client/world/wear/wear.gd")
 const Cinder = preload("res://client/models/cinder.gd")
-const WallStandIn = preload("res://tests/wall_stand_in.gd")
 const RADIUS := {"hq": 117, "power": 68, "refinery": 77, "district": 78, "factory": 94, "radar": 65, "cannon": 58,
 	"gatling": 58, "missile": 59, "tesla": 53, "barrage": 65, "mortar": 66, "shield": 66, "yard": 92, "barracks": 82,
 	"depot": 90, "bunker": 62, "wall": 30, "gate": 30}
@@ -46,7 +45,6 @@ func _initialize() -> void:
 		var pair := argument.split("=", true, 1)
 		if pair.size() == 2 and not pair[0].begins_with("--"):
 			_options[pair[0]] = pair[1]
-	WallStandIn.lend(Library)
 	_shoot.call_deferred()
 
 
@@ -176,7 +174,11 @@ func _stand(s: Dictionary) -> Node3D:
 	if s.kind in ["wall", "gate"]:
 		model.rotation.y = 0.0
 	_stage.add_child(model)
-	Details.ground(model, s.radius / 100.0, s.kind)
+	# The file says how wide its shadow on the ground is. Walls draw none.
+	var file: GDScript = model.get_meta("file") if model.has_meta("file") else null
+	var soil: float = file.get_script_constant_map().get("CONTACT", s.radius / 100.0) if file else s.radius / 100.0
+	if soil > 0.0:
+		Details.ground(model, soil, s.kind)
 	return model
 
 

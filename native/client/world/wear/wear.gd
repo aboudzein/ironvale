@@ -113,7 +113,7 @@ func building(s: Dictionary, model: Node3D, clock: float, pose := {}) -> float:
 		_finish(record, clock)
 	if health < SOUND or s.mending:
 		if not record.damage:
-			record.damage = Damage.new(air, record.seen, _place(model, record.seen), s.radius / Camera.UNITS)
+			record.damage = Damage.new(air, record.seen, _place(model, record.seen), s.radius / Camera.UNITS, light)
 		record.damage.present(health, s.mending, ceiling, clock, since)
 	elif record.damage:
 		record.damage.release(clock)
