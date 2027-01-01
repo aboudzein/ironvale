@@ -550,3 +550,28 @@ func firing_path(origin: Vector2, goal: Vector2, reach: float, close_in := false
 				point = p
 				best = d
 	return route(origin, point) if point.is_finite() else []
+
+
+# Sample the firing line and the water or land behind it once per group.
+# Keep overflow ranks close enough to fill a vacancy at the front.
+func firing_places(center: Vector2, goal: Vector2, reach: float) -> Array:
+	var ranked := []
+	var step := 2 * _radius + 8
+	var bearing := ((center - goal) * Terrain.GROUND).angle()
+	# Cover the outer arc exactly, even when only a thin strip of the
+	# beach lies within range. Try closer rows before the waiting ranks.
+	for row in range(-floori(reach / step), 6):
+		var radius := reach + step * row
+		var count := maxi(1, floori(TAU * radius / step))
+		for i in count:
+			var angle := bearing + TAU * (i + 0.5 * (row & 1)) / count
+			var p := goal + Vector2.from_angle(angle) * radius / Terrain.GROUND
+			if not _open(p):
+				continue
+			ranked.append([maxi(0, row), Terrain.distance(p, center), p])
+	ranked.sort()
+	var result := []
+	for entry in ranked:
+		result.append(entry[2])
+	result.reverse()
+	return result
