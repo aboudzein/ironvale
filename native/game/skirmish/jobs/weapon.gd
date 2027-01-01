@@ -8,7 +8,7 @@ const Shield = preload("shield.gd")
 const Combat = preload("res://game/combat.gd")
 
 
-static func hit(g, target: Dictionary, damage: int, source: int) -> void:
+static func hit(g, target: Dictionary, damage: int, source: int, fired_by := "") -> void:
 	if target.hp <= 0 or damage <= 0:
 		return
 	g.alert("attack", target)
@@ -18,21 +18,33 @@ static func hit(g, target: Dictionary, damage: int, source: int) -> void:
 	target.hp -= dealt
 	g.event(g.side(target.owner), "hit", {"id": target.id, "amount": dealt, "from": source, "pos": target.pos})
 	if target.hp == 0:
+		var source_record: Dictionary = g.find(source)
+		if not fired_by and source_record:
+			fired_by = g.weapon_owner(source_record)
+		if fired_by and fired_by != target.owner:
+			var kills: Dictionary = g.side(fired_by).kills
+			var kind := _loss_kind(target)
+			kills[kind] = kills.get(kind, 0) + 1
 		g.dead.append(target)
+
+
+static func _loss_kind(record: Dictionary) -> String:
+	return "freight_truck" if record.has("home") and record.kind == "freight" else record.kind
 
 
 static func _impact(g, shot: Dictionary) -> void:
 	var foe = g.enemy(shot.side)
 	for t in foe.field.candidates(shot.to, shot.splash):
-		if t.hp <= 0 or Terrain.distance(shot.to, t.pos) > shot.splash:
+		if t.id == shot.id or t.hp <= 0 or Terrain.distance(shot.to, t.pos) > shot.splash:
 			continue
 		var scale := 1.0 if t.id == shot.target else 0.7
-		hit(g, t, Damage.amount(shot.weapon, t.armor, shot.damage * scale), shot.id)
+		hit(g, t, Damage.amount(shot.weapon, t.armor, shot.damage * scale), shot.id, shot.side)
 
 
 static func _choose(g, u: Dictionary, stats: Dictionary, mobile: bool) -> Dictionary:
-	var side = g.side(u.owner)
-	var foe = g.enemy(u.owner)
+	var owner: String = u.owner if mobile else g.weapon_owner(u)
+	var side = g.side(owner)
+	var foe = g.enemy(owner)
 	if mobile and u.order.type == "attack":
 		var focus: Dictionary = g.find(u.breach if u.breach else u.order.target)
 		if focus and focus.owner != u.owner and focus.hp > 0 and not focus.get("inside", 0) \
@@ -43,10 +55,10 @@ static func _choose(g, u: Dictionary, stats: Dictionary, mobile: bool) -> Dictio
 	var priority: String = stats.get("priority", "")
 	var minimum: float = stats.get("minimum", 0)
 	var indirect: bool = stats.get("spot", false)
-	if not priority and not minimum and not indirect and (not mobile or not u.breach):
+	if owner == u.owner and not priority and not minimum and not indirect and (not mobile or not u.breach):
 		return foe.field.preferred(u.pos, stats.range)
 	for t in foe.field.candidates(u.pos, stats.range):
-		if t.hp <= 0:
+		if t.hp <= 0 or t.id == u.id:
 			continue
 		var d := Terrain.distance(u.pos, t.pos)
 		if d > stats.range or d < minimum or (indirect and not side.detected(t.pos)):
@@ -79,7 +91,7 @@ static func _pursue(g, u: Dictionary, planners: Dictionary) -> void:
 static func _shot(g, u: Dictionary, kind: String, origin: Vector2, target: Dictionary, flight := 0.0) -> Dictionary:
 	var data := {"from": origin, "to": target.pos, "kind": kind, "id": u.id,
 		"site": u.id, "flight": flight, "target": target.id, "structure_kind": u.kind}
-	g.event(g.side(u.owner), "shot", data)
+	g.event(g.side(g.weapon_owner(u)), "shot", data)
 	return data
 
 
@@ -101,13 +113,13 @@ static func _fire(g, u: Dictionary, t: Dictionary, stats: Dictionary, mobile: bo
 		return
 	_shot(g, u, look, u.pos, t)
 	hit(g, t, Damage.amount(stats.weapon, t.armor, stats.damage, u.kind == "rocket"), u.id)
-	var foe = g.enemy(u.owner)
+	var foe = g.enemy(g.weapon_owner(u))
 	if stats.splash > 0:
 		for other in foe.field.candidates(t.pos, stats.splash):
-			if other.id != t.id and Terrain.distance(other.pos, t.pos) <= stats.splash:
+			if other.id != u.id and other.id != t.id and Terrain.distance(other.pos, t.pos) <= stats.splash:
 				hit(g, other, Damage.amount(stats.weapon, other.armor, stats.damage * 0.5), u.id)
 	if stats.weapon == "tesla":
-		var struck := [t.id]
+		var struck := [u.id, t.id]
 		if t.armor != "building":
 			t.slow = 0.85
 		for factor in [0.7, 0.5]:
@@ -200,12 +212,13 @@ static func resolve(g) -> void:
 			home.truck = 0
 			g.fleet.dirty = true
 			data.home = home.id
+			data.kind = _loss_kind(record)
 			g.event(side, "truck_lost", data)
 		else:
 			g.event(side, "destroy", data)
 		if not changed.has(side.id):
 			changed[side.id] = false
-		side.lost[record.kind] = side.lost.get(record.kind, 0) + 1
+		side.lost[data.kind] = side.lost.get(data.kind, 0) + 1
 		side.orders.lost(record)
 		g.remove(record)
 	g.dead.clear()

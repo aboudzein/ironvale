@@ -47,6 +47,7 @@ static func refresh(game, side) -> void:
 	side.builders_total = 0
 	side.rate = 1.0
 	side.radars.clear()
+	side.veils.clear()
 	side.shields.clear()
 	side.tax = 0
 	for b in side.buildings:
@@ -56,6 +57,8 @@ static func refresh(game, side) -> void:
 			side.builders_total = mini(3, side.builders_total + b.stats.get("builders", 0))
 			side.rate = maxf(side.rate, b.stats.get("rate", 1.0))
 			side.tax += b.stats.get("income", 0)
+			if b.jobs.has("veil"):
+				side.veils.append(b)
 			if b.jobs.has("radar"):
 				side.radars.append(b)
 			if b.jobs.has("shield"):

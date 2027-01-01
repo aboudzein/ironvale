@@ -22,7 +22,7 @@ const BUILDING := BASE + ["ready", "work", "raising", "on", "wait", "charge", "q
 const UNIT := BASE + ["aim", "moving", "path", "destination", "post", "inside", "order",
 	"refitting", "refit_progress", "retreating", "slow", "breach", "chasing", "route_revision"]
 const SIDE := ["credits", "alloy", "earned", "per_minute", "tax_remainder", "history", "deposits",
-	"outposts", "scouted", "projects", "strike_ticks", "recovery", "lost", "hackers", "traced", "researched", "flows"]
+	"outposts", "scouted", "projects", "strike_ticks", "recovery", "lost", "kills", "hackers", "traced", "researched", "flows"]
 const TRUCK := ["id", "kind", "owner", "home", "level", "hp", "slow", "rig"]
 
 
@@ -126,7 +126,8 @@ static func restore(data: Dictionary, make_commander := Callable()) -> Game:
 		if not list is Array or not Research.valid(list):
 			return null
 		s.researched = list
-	if not _structures(g, d) or not _gate_walls(g, d.get("gate_walls", {})) or not _units(g, d) or not _trucks(g, d):
+	if not _structures(g, d) or not _gate_walls(g, d.get("gate_walls", {})) or not _passages(g, d) \
+			or not _units(g, d) or not _trucks(g, d):
 		return null
 	for walls in g.gate_walls.values():
 		for wall in walls:
@@ -290,6 +291,8 @@ static func _trucks(g: Game, d: Dictionary) -> bool:
 
 
 static func _side(g: Game, s, data: Dictionary) -> bool:
+	if not data.has("kills"):
+		data.kills = {}
 	if not data.has("lost"):
 		data.lost = {}
 	for key in SIDE:
@@ -306,9 +309,10 @@ static func _side(g: Game, s, data: Dictionary) -> bool:
 			if b.project in started:
 				return false
 			started.append(b.project)
-	for kind in data.lost:
-		if not kind is String or not Check.integer(data.lost[kind], 1, g._next_id):
-			return false
+	for counts in [data.lost, data.kills]:
+		for kind in counts:
+			if not kind is String or not Check.integer(counts[kind], 1, g._next_id):
+				return false
 	for key in ["credits", "alloy", "per_minute", "earned", "revision"]:
 		if not Check.integer(data.get(key)):
 			return false
@@ -406,3 +410,25 @@ static func _remembered(b: Dictionary, template: Dictionary) -> bool:
 		for level in range(1, b.level + 1):
 			b.spent += Buildings.price(b.kind, level)
 	return b.style == ("vale" if b.owner == "player" else "cinder") and Check.building(b, b)
+
+
+# A saved route may legitimately run through an enemy gate. Seed just
+# those passages before path validation. Check.hackers later validates
+# the source, scouting, range, break-in and trace of every connection.
+static func _passages(g: Game, d: Dictionary) -> bool:
+	for side in g.sides:
+		if not d[side.id].get("hackers") is Array:
+			return false
+		for h in d[side.id].hackers:
+			if not h is Dictionary:
+				return false
+			if h.get("op") != "open" or h.get("state") != "connected":
+				continue
+			if not Check.integer(h.get("target"), 1) or not Check.integer(h.get("id"), 1):
+				return false
+			var gate := g.find(h.target)
+			if gate.get("kind") != "gate" or not gate.working or gate.owner == side.id:
+				return false
+			gate.spell.open = h.id
+			g.intrusions[gate.id] = gate
+	return true

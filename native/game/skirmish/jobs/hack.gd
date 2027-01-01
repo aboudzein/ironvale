@@ -1,6 +1,8 @@
 extends RefCounted
 ## Hackers share the match counter but have no footprint. Only the Bureau
 ## or the operator appears in the field index and can be attacked.
+const Gate = preload("gate.gd")
+const Veil = preload("veil.gd")
 const Operations = preload("res://game/catalogs/operations.gd")
 const Terrain = preload("res://game/terrain.gd")
 const Fog = preload("../fog.gd")
@@ -48,6 +50,8 @@ static func dismiss(g, s, h: Dictionary) -> String:
 
 static func accepts(b: Dictionary, op: String) -> bool:
 	if op in ["blackout", "lock"] and b.kind == "hq":
+		return false
+	if op == "takeover" and b.stats.power <= 0:
 		return false
 	var jobs: Array = Operations.spec(op).on
 	return not jobs or jobs.any(func(job): return b.jobs.has(job))
@@ -171,7 +175,9 @@ static func _seconds(g, h: Dictionary) -> float:
 	var protected := defending(g.enemy(h.owner))
 	var spec := Operations.spec(h.op)
 	if h.state == "breaking":
-		return spec.break_in * (2.0 if protected else 1.0)
+		var seen: Dictionary = g.side(h.owner).scouted.get(h.target, {})
+		var covered := not seen.is_empty() and Veil.covers(g.enemy(h.owner), seen.pos)
+		return spec.break_in * (2.0 if protected else 1.0) * (2.0 if covered else 1.0)
 	return spec.trace / ((2.0 if protected else 1.0) * g.side(h.owner).boost("ghost"))
 
 
@@ -186,7 +192,7 @@ static func _cut(g, h: Dictionary) -> void:
 	var origin := source(g, h)
 	var victim = g.enemy(h.owner)
 	if h.seat:
-		Fog.remember(victim, origin)
+		Fog.remember(victim, origin, true)
 	else:
 		victim.traced[origin.id] = g.tick + 600
 	for s in g.sides:
@@ -236,6 +242,8 @@ static func step(g) -> void:
 			continue
 		h.held += 1
 		h.trace += g.TICK / _seconds(g, h)
+		if h.op == "investigate" and h.held % (Operations.TABLE.investigate.period * 60) == 0:
+			_reveal(g, h, b)
 		if h.op == "siphon" and h.held % (Operations.TABLE.siphon.period * 60) == 0:
 			_siphon(g, h, b)
 		if h.trace >= 1.0 - 1e-10:
@@ -262,7 +270,7 @@ static func _publish(g) -> bool:
 	var dropped_guard := false
 	for id in old:
 		var b: Dictionary = old[id]
-		before[id] = [b.spell.has("blackout"), b.spell.has("lock")]
+		before[id] = [b.spell.has("blackout"), b.spell.has("lock"), b.spell.has("open")]
 		b.spell.clear()
 		b.breaches.clear()
 	for h in g.hackers:
@@ -294,8 +302,41 @@ static func _publish(g) -> bool:
 	old.merge(g.intrusions)
 	for id in old:
 		var b: Dictionary = old[id]
-		if before.get(id, [false, false]) != [b.spell.has("blackout"), b.spell.has("lock")]:
+		var was: Array = before.get(id, [false, false, false])
+		if was[2] != b.spell.has("open"):
+			Gate.access(g, b)
+		if was[0] != b.spell.has("blackout") or was[1] != b.spell.has("lock"):
 			changed[b.owner] = true
 	for owner in changed:
 		g.refresh(g.side(owner))
 	return dropped_guard or not changed.is_empty()
+
+
+static func reading(g, h: Dictionary) -> Dictionary:
+	if not h or h.op != "investigate" or h.state != "connected":
+		return {}
+	var b: Dictionary = g.find(h.target)
+	var s = g.side(b.owner)
+	var attack := {}
+	if s.commander and s.commander.has_method("next_attack"):
+		var plan: Dictionary = s.commander.next_attack()
+		if plan.has_all(["size", "target", "pos", "in"]):
+			attack = plan.duplicate(true)
+	return {"kind": b.kind, "level": b.level, "hp": b.hp, "max_hp": b.max_hp,
+		"working": b.working, "why": b.why, "queue": b.queue.duplicate(), "progress": b.progress.duplicate(),
+		"credits": s.credits, "alloy": s.alloy, "supply": s.supply, "demand": s.demand, "attack": attack}
+
+
+static func _reveal(g, h: Dictionary, b: Dictionary) -> void:
+	var s = g.side(h.owner)
+	var nearest := {}
+	var best := INF
+	for site in g.side(b.owner).buildings:
+		if s.scouted.has(site.id):
+			continue
+		var distance := Terrain.distance(b.pos, site.pos)
+		if distance < best:
+			best = distance
+			nearest = site
+	if nearest:
+		Fog.remember(s, nearest, true)

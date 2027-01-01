@@ -150,7 +150,7 @@ func configure(g, owner: String, ignore: int) -> void:
 	_obstacles.clear()
 	_gates.clear()
 	for b in g.structures:
-		if b.id == ignore or (b.owner == owner and b.jobs.has("gate") and b.working):
+		if b.id == ignore or (b.jobs.has("gate") and b.working and (b.owner == owner or b.spell.has("open"))):
 			continue
 		if b.jobs.has("gate"):
 			_gates.append(b)
@@ -227,7 +227,7 @@ func _clear(a: Vector2, b: Vector2, leaving: Array) -> bool:
 static func obstacles(game, owner: String, ignore := 0) -> Array:
 	var result := []
 	for b in game.structures:
-		if b.id == ignore or (b.owner == owner and b.jobs.has("gate") and b.working):
+		if b.id == ignore or (b.jobs.has("gate") and b.working and (b.owner == owner or b.spell.has("open"))):
 			continue
 		for p in b.slots:
 			var shape := {"pos": p, "center": b.pos, "radius": b.radius, "id": b.id, "owner": b.owner, "hp": b.hp}

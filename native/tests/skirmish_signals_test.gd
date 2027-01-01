@@ -78,7 +78,7 @@ func _specialties() -> void:
 			and g.events.back().way == "buy" and g.events.back().amount == 160 and g.events.back().alloy == 10, "Delivery receipt")
 	Weapon.hit(g, t, t.hp, g.rival.hq)
 	Weapon.resolve(g)
-	check(dock.freight.size() == 1 and g.events.any(func(e): return e.type == "truck_lost" and e.kind == "freight"), "Lost freight")
+	check(s.lost == {"freight_truck": 1} and dock.freight.size() == 1 and g.events.any(func(e): return e.type == "truck_lost" and e.kind == "freight_truck"), "Lost freight")
 	var before := s.credits
 	check(s.abandon(lab.id) == "" and s.credits == before + 850 and not lab.project, "Refund only unfinished research")
 	if copy:

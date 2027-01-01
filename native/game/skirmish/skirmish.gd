@@ -383,3 +383,13 @@ func _step() -> void:
 				Shield.step(s)
 		Weapon.step(self)
 	_observe()
+
+
+
+# A takeover changes fire control alone. Ownership, repair and power
+# remain with the builder. Only a takeover can change this answer, so
+# it is safe to ask about a remembered gun without checking live sight.
+func weapon_owner(b: Dictionary) -> String:
+	if intrusions.has(b.id) and intrusions[b.id].spell.has("takeover"):
+		return enemy(b.owner).id
+	return b.owner

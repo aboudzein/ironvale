@@ -66,7 +66,7 @@ func _danger(g, owner: String, path: Array) -> bool:
 	if g.phase != "combat":
 		return false
 	for u in g.shooters:
-		if u.owner == owner or u.hp <= 0 or u.get("refitting", false) or not u.get("working", true):
+		if g.weapon_owner(u) == owner or u.hp <= 0 or u.get("refitting", false) or not u.get("working", true):
 			continue
 		var stats: Dictionary = u.get("stats", u)
 		var reach: float = stats.range

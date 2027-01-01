@@ -1,5 +1,6 @@
 extends "res://game/recon.gd"
 ## There is no permanent Vanguard slot. All observers can disappear.
+const Research = preload("jobs/research.gd")
 var mobiles := []
 var _stations := {}
 var _seen_revision := -1
@@ -94,10 +95,24 @@ func observe(side, enemy, layout: int) -> void:
 
 # Rules and stats are immutable per level. Snapshot the live collections,
 # without disclosing the defending side's list of intruders.
-static func remember(side, b: Dictionary) -> void:
+static func remember(side, b: Dictionary, remote := false) -> void:
 	var copy := b.duplicate()
 	for key in ["queue", "progress", "garrison", "links", "finished", "freight"]:
 		copy[key] = b[key].duplicate()
 	copy.breaches = []
 	copy.spell = {}
+	# A signal reveals a site, not the projects, cargo and queues behind
+	# its walls. A fresh sighting replaces this report in the usual way.
+	if remote and not side.sees(b.pos):
+		Research.building(copy, [])
+		copy.queue.clear()
+		copy.progress.fill(0.0)
+		copy.garrison.clear()
+		copy.freight.clear()
+		copy.finished.clear()
+		copy.project = ""
+		copy.research = 0.0
+		copy.trade = "hold"
+		copy.hp = copy.max_hp
+		copy.cooldown = 0.0
 	side.scouted[b.id] = copy

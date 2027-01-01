@@ -59,12 +59,14 @@ var forts := []
 var active := []
 var projects := []
 var radars := []
+var veils := []
 var shields := []
 var field_records := []
 var field := Targets.new([])
 var intel := Fog.new()
 var outposts := []
 var scouted := {}
+var kills := {}
 var lost := {}
 var strike_ticks := 0
 var vanguard := 0
@@ -307,5 +309,22 @@ func due(number: int) -> int:
 	return Hack.due(game, hacker(number))
 
 
-func reading(_number: int) -> Dictionary:
-	return {}
+func reading(number: int) -> Dictionary:
+	return Hack.reading(game, hacker(number))
+
+
+
+func weapon_owner(b: Dictionary) -> String:
+	return game.weapon_owner(b)
+
+
+func hostile_guns() -> Array:
+	var result := []
+	for b in scouted.values():
+		if b.working and (b.jobs.has("weapon") or b.kind == "bunker") and weapon_owner(b) != id:
+			result.append(b)
+	for b in buildings:
+		if b.working and b.jobs.has("weapon") and weapon_owner(b) != id:
+			result.append(b)
+	result.sort_custom(func(a, b): return a.id < b.id)
+	return result
