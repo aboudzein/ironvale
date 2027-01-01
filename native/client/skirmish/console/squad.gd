@@ -132,7 +132,7 @@ static func _one(c, r: Rect2, u: Dictionary) -> void:
 static func _traits(c, r: Rect2, u: Dictionary) -> void:
 	var h = c.h
 	var spec: Dictionary = Rulebook.units.spec(u.kind)
-	var now: Dictionary = Rulebook.units.stats(u.kind, u.level)
+	var now: Dictionary = Rulebook.unit_stats(c.side, u.kind, u.level)
 	var facts := [["DMG", now.damage], ["RNG", roundi(now.range)], ["SPD", roundi(now.speed)], ["REACH", roundi(spec.get("hack_reach", 0))]].filter(func(fact): return fact[1] > 0)
 	var w := r.size.x / maxi(1, facts.size())
 	for i in facts.size():
@@ -146,8 +146,8 @@ static func _traits(c, r: Rect2, u: Dictionary) -> void:
 ## Each number with what the next refit adds to it.
 static func _gains(c, r: Rect2, u: Dictionary) -> void:
 	var h = c.h
-	var now: Dictionary = Rulebook.units.stats(u.kind, u.level)
-	var next: Dictionary = Rulebook.units.stats(u.kind, u.level+1) if u.level < Rulebook.LEVELS and now.price > 0 else now
+	var now: Dictionary = Rulebook.unit_stats(c.side, u.kind, u.level)
+	var next: Dictionary = Rulebook.unit_stats(c.side, u.kind, u.level+1) if u.level < Rulebook.LEVELS and now.price > 0 else now
 	var y := r.get_center().y
 	for key in ["damage", "range", "speed"]:
 		if now[key] <= 0:

@@ -215,14 +215,15 @@ static func _unit(c, kind: String) -> void:
 		return
 	var line: Dictionary = c.line()
 	var side = c.side
+	var stats := Rulebook.unit_stats(side, kind)
 	var blocks := [
 		["row", [["COST", Sidebar.grouped(spec.price), h.GOLD if side.credits >= spec.price else h.RED],
 			["ALLOY", str(spec.alloy), Sidebar.ALLOY if side.alloy >= spec.alloy else h.RED],
 			["CREW", str(spec.crew), h.WHITE if side.crew_total - side.crew_used >= spec.crew else h.RED],
 			["TIME", Rulebook.seconds(Rulebook.units.seconds(kind)), h.WHITE]]],
 		["text", spec.text],
-		["row", [["HEALTH", str(spec.health), h.WHITE], ["DAMAGE", str(spec.damage) if spec.damage > 0 else "–", h.WHITE],
-			["RANGE", str(roundi(spec.range)) if spec.range > 0 else "–", h.WHITE], ["SPEED", str(roundi(spec.speed)), h.WHITE]]],
+		["row", [["HEALTH", str(stats.health), h.WHITE], ["DAMAGE", str(spec.damage) if spec.damage > 0 else "–", h.WHITE],
+			["RANGE", str(roundi(stats.range)) if spec.range > 0 else "–", h.WHITE], ["SPEED", str(roundi(spec.speed)), h.WHITE]]],
 	]
 	if spec.get("hack_reach", 0) > 0:
 		blocks.append(["row", [["HACKS WITHIN", str(roundi(spec.hack_reach)), h.CYAN]]])
@@ -369,8 +370,8 @@ static func _refit(c) -> void:
 	if units.size() != 1:
 		return
 	var u: Dictionary = units[0]
-	var now: Dictionary = Rulebook.units.stats(u.kind, u.level)
-	var next: Dictionary = Rulebook.units.stats(u.kind, mini(Rulebook.LEVELS, u.level+1))
+	var now: Dictionary = Rulebook.unit_stats(c.side, u.kind, u.level)
+	var next: Dictionary = Rulebook.unit_stats(c.side, u.kind, mini(Rulebook.LEVELS, u.level+1))
 	var rows := []
 	for key in ["damage", "range"]:
 		if next[key] > now[key]:

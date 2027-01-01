@@ -10,7 +10,7 @@ const MOST := 92.0
 
 static func face(c, b: Dictionary) -> Array:
 	var side = c.side
-	return [b.level, b.queue.hash(), b.progress.hash(), side.credits, side.alloy, side.crew_total - side.crew_used]
+	return [b.level, b.queue.hash(), b.progress.hash(), side.credits, side.alloy, side.crew_total - side.crew_used, hash(side.get("researched"))]
 
 
 static func draw(c, r: Rect2, b: Dictionary) -> void:
@@ -90,7 +90,8 @@ static func _row(c, r: Rect2, b: Dictionary, kind: String, slot: int) -> void:
 	Sidebar.clock(h, Vector2(right - 10 - Sidebar.span(time, 14), line), quiet if lock else h.MUTED)
 	if tall:
 		var note: Color = Sidebar.QUIET if lock else h.MUTED
-		var facts := [["DAMAGE", spec.damage], ["RANGE", roundi(spec.range)], ["HEALTH", spec.health]].filter(func(fact): return fact[1] > 0)
+		var stats := Rulebook.unit_stats(side, kind)
+		var facts := [["DAMAGE", stats.damage], ["RANGE", roundi(stats.range)], ["HEALTH", stats.health]].filter(func(fact): return fact[1] > 0)
 		_traits(h, x, y + gap, right, facts.slice(0, 2), note, quiet)
 	h.area(r, "train/" + kind)
 

@@ -219,6 +219,15 @@ static func better(key: String, by: float) -> bool:
 	return by < 0 if key in ["power", "interval", "delay"] else by > 0
 
 
+## Apply the same projects as a new unit or a refit, without changing the catalog.
+static func unit_stats(side, kind: String, level := 1) -> Dictionary:
+	var stats: Dictionary = units.stats(kind, level)
+	if units == Soldiers and side.get("researched") and not stats.is_empty():
+		stats.merge({"kind": kind, "level": level, "hp": stats.health, "max_hp": stats.health, "cooldown": 0.0}, true)
+		Research.unit(side, stats)
+	return stats
+
+
 ## Named numbers for a card, a tooltip or a panel. `live` is a standing building.
 static func facts(kind: String, level := 1, live := {}) -> Array:
 	var rules := spec(kind)

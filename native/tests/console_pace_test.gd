@@ -92,6 +92,7 @@ func _run() -> void:
 	await _intruder_left()
 	await _lost_reading()
 	await _signals_on_radar()
+	await _researched_units()
 	await _remaining_trace()
 	await _many_connections()
 	await _callsigns()
@@ -1048,3 +1049,35 @@ func _remaining_trace() -> void:
 	orders.click(target.pos, false)
 	g.update(8.0)
 	_check(agent.state == "connected" and g.player.due(agent.id) == 27, "The preview should match an undefended connection")
+
+
+func _researched_units() -> void:
+	var stage := Stage.new("highland-reach")
+	stage.put("player", "hq", -500, 0)
+	stage.put("player", "power", -500, 250, 3)
+	var lab := stage.put("player", "lab", -200, 0, 3)
+	var works := stage.put("player", "factory", 50, 240, 3)
+	stage.put("rival", "hq", 900, 0)
+	stage.open()
+	var g := stage.game
+	await _open(g)
+	hud.size = Vector2(2560, 1440)
+	orders.action("site/%d" % works.id, hud.console)
+	await _frames(3)
+	_check(_says("bench", "450"), "The Siege Vehicle starts at 450 range")
+	for id in ["armor", "barrels"]:
+		_check(g.player.research(lab.id, id) == "", "Start " + id)
+		lab.research = 0.99999
+		g.Research.step(g, lab)
+	var siege := stage.unit("player", "siege", 0, 0)
+	hud.console.hear(g.events)
+	hud.pointer = _region("train/siege").get_center()
+	await _frames(12)
+	var reach := str(roundi(siege.range))
+	_check(_says("bench", reach), "The production card should have the range of a new Siege Vehicle")
+	_check(_says("hint", reach) and _says("hint", str(siege.max_hp)), "Training should quote the upgraded range and armor")
+	orders.action("site/%d" % siege.id, hud.console)
+	await _frames(2)
+	hud.pointer = _region("refit").get_center()
+	await _frames(2)
+	_check(_says("panel", reach) and _says("hint", reach + " →"), "The vehicle and its refit should agree on its range")
