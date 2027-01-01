@@ -205,6 +205,19 @@ func _services() -> void:
 	g.update(3)
 	_check(squad.inside == bunker.id, "Shelter rocket squads in a Bunker")
 	_check(plant.hp > plant.max_hp - 200 and plant.mending, "Repair a damaged plant")
+	var st: Dictionary = s.commander.state
+	st.cut_off = true
+	st.guarded = true
+	st.launched = Siege.MOBILIZE * 60
+	st.wave = [tank.id]
+	st.forming = true
+	st.goal = g.player.hq
+	s.scouted[st.goal] = g.find(st.goal).duplicate()
+	s.commander._support(s)
+	_check(squad.inside == bunker.id, "Keep infantry under cover while the unescorted battery travels")
+	st.last_positions[tank.id] = st.approach
+	s.commander._support(s)
+	_check(not squad.inside, "Release the Bunker as the lead vehicles reach the flank")
 
 	g = Game.new({"style": "shadow"})
 	var factory := g.structure(g.player, "factory", at)
@@ -491,3 +504,15 @@ func _change_flank() -> void:
 	ai._send(st.wave, st.goal, target.pos)
 	ai._dispatch(s)
 	_check(not st.wave and not st.initial, "Release the reserve if its last escort has no route")
+
+	_check(st.get("cut_off", false) and copy.restore(ai.snapshot()) and copy.snapshot() == ai.snapshot(),
+			"Remember that Vanguard could not join the attack")
+	st.style = "shadow"
+	st.wave = s.units.filter(func(u): return u.kind == "siege").slice(0, 2).map(func(u): return u.id)
+	st.initial = 2
+	st.forming = true
+	st.erase("wings")
+	target.hp = target.max_hp / 6
+	g.time = Siege.REINFORCE
+	Siege.assemble(g, s, st, ai._send)
+	_check(st.forming and st.has("wings"), "An unescorted pair keeps to the flank")

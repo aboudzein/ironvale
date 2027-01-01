@@ -178,6 +178,7 @@ static func assemble(g, s, state: Dictionary, send: Callable) -> void:
 	var wings := []
 	var rear_assault: bool = g.time >= MOBILIZE and forward(s, state) and _wide_front(s, state)
 	var target: Dictionary = s.scouted[state.goal]
+	var unescorted: bool = state.get("cut_off", false) and state.wave.size() <= 3
 	if g.time >= MOBILIZE:
 		state.guarded = target.hp * 2 < target.max_hp
 		# Only capture can take us above the planned base size.
@@ -187,13 +188,13 @@ static func assemble(g, s, state: Dictionary, send: Callable) -> void:
 		# Skip the long detour past a recalled guard when only a
 		# few hits are needed. Forward armor already turns straight in.
 		# Large can cover both approaches with its second production line.
-		if g.time >= REINFORCE and target.hp * 4 < target.max_hp \
+		if not unescorted and g.time >= REINFORCE and target.hp * 4 < target.max_hp \
 				and (reserve(s, state) or (state.limit < 22 and state.style != "armor")):
 			state.forming = false
 			state.reason = "Finish the exposed headquarters"
 			_focus(state, target, send)
 			return
-	var wounded: bool = target.hp * 2 < target.max_hp and state.wave.size() > 3
+	var wounded: bool = target.hp * 2 < target.max_hp and (state.wave.size() > 3 or unescorted)
 	var distance := 850
 	var angles := [-2.64, -2.3, -1.95]
 	if wounded:
@@ -304,7 +305,8 @@ static func _pass_guard(g, state: Dictionary, hq: Dictionary, send: Callable) ->
 		return false
 	# On a short approach the wings have already reached the rear.
 	# A second detour gives the defenders time to repair and turn.
-	if hq.hp * 4 < hq.max_hp and Terrain.distance(hq.pos, state.plan.sites[0].pos) <= LONG_APPROACH:
+	if not (state.get("cut_off") and state.initial <= 3) and hq.hp * 4 < hq.max_hp \
+			and Terrain.distance(hq.pos, state.plan.sites[0].pos) <= LONG_APPROACH:
 		return false
 	var rear: Vector2 = ((hq.pos - state.plan.apron) * Terrain.GROUND).normalized()
 	var distance := 670

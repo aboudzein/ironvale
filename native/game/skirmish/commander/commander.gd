@@ -46,6 +46,8 @@ func restore(data: Dictionary) -> bool:
 	if not plan.get("regrouped", false) is bool or not data.get("hook", false) is bool \
 			or not plan.get("switched", false) is bool or not data.get("guarded", false) is bool:
 		return false
+	if not data.get("cut_off", false) is bool:
+		return false
 	if plan.has("battery") and (not plan.battery is Vector2 or not Terrain.inside(plan.battery)):
 		return false
 	if data.has("wings") and not Siege.valid(data.wings):
@@ -184,6 +186,7 @@ func _dispatch(s) -> void:
 	# A trapped escort can outlive every gun in the attack. If both
 	# routes fail, the reserve need not wait for it to regroup.
 	if s.game.time >= Siege.MOBILIZE and order.target and state.wave == ids and ids.size() == 1:
+		state.cut_off = ids[0] == s.vanguard
 		state.wave.clear()
 		state.initial = 0
 
@@ -256,6 +259,11 @@ func _support(s) -> void:
 		# In a prolonged siege take the launchers along as a second
 		# echelon. Keep them in cover until the vehicles move out.
 		if b.kind == "bunker" and state.wave and state.launched >= Siege.MOBILIZE * 60 and s.scouted.has(state.goal):
+			# With Vanguard cut off, infantry would reach the recalled
+			# guard alone. Draw it out as the guns reach the flank.
+			if state.get("cut_off") and state.get("guarded") and state.forming and \
+					state.last_positions.values().all(func(p): return Terrain.distance(p, state.approach) > 430):
+				continue
 			if b.garrison:
 				var squad: Array = b.garrison.duplicate()
 				if s.leave(b.id) == "":
@@ -361,6 +369,8 @@ func _field(g, s) -> void:
 	# Vanguard's cover. Keep it home when losses have cut the army down.
 	var full_column := 10 if state.limit == 22 else 7
 	var commit_guard: bool = state.limit == 8 or g.time >= Siege.MOBILIZE or (state.sortie >= 3 and siege.size() >= full_column)
+	if state.get("cut_off") and siege.size() <= 2:
+		commit_guard = false
 	state.escort = defenders.size() - (1 if not commit_guard and s.vanguard in defenders else 0)
 	var forward := Siege.forward(s, state)
 	if g.phase == "combat" and hq.hp * 2 < hq.max_hp:
