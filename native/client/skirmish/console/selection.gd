@@ -123,6 +123,8 @@ static func draw(c, r: Rect2) -> void:
 		_plan(c, r)
 	elif view.rallying and c.watching:
 		_mode(c, r, "WATCH A PLACE", c.h.CYAN, "Click the place to watch", "A drone circles over it. If it is lost, the next one takes over.")
+	elif view.rallying and c.building().has("dock"):
+		_mode(c, r, "RALLY POINT", c.h.CYAN, "Click open water", "New ships sail there as soon as they leave the slip.")
 	elif view.rallying:
 		_mode(c, r, "RALLY POINT", c.h.CYAN, "Click explored ground", "New units go there as soon as they are ready.")
 	elif view.targeting:
@@ -131,6 +133,10 @@ static func draw(c, r: Rect2) -> void:
 		_break_in(c, r, view.hack)
 	elif aim == "patrol" and view.get("patrol", c.NOWHERE) != c.NOWHERE:
 		_mode(c, r, AIMS.patrol[0], c.h.CYAN, "Click where it ends", "They fly between both points until you order something else.")
+	elif aim == "enter" and Rulebook.coastal():
+		var squads: bool = c.squad().any(func(u): return "garrison" in u.can)
+		var ask := "Click a Bunker or Landing Craft" if squads else "Click a Landing Craft"
+		_mode(c, r, "BOARD", c.h.CYAN, ask, "Only squads can enter a Bunker. A Landing Craft carries vehicles too." if squads else "The selected ground units walk or drive to the shore to board.")
 	elif AIMS.has(aim):
 		_mode(c, r, AIMS[aim][0], c.h.CYAN, AIMS[aim][1], AIMS[aim][2])
 	elif c.picked.size() > 1:

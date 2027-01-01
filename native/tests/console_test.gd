@@ -123,6 +123,7 @@ func _run() -> void:
 	await _sea_hints()
 	await _harbor()
 	await _empty_berth()
+	await _coastal_orders()
 	await _ships()
 	await _unseen()
 	await _sea_alerts()
@@ -2453,3 +2454,23 @@ func _empty_berth() -> void:
 	_check(hud.hit(berth) == "site/%d" % ship, "A ship can be picked at the quay")
 	yard.dock.erase(ship)
 	_check(hud.hit(berth) == "block", "An empty berth must stop taking clicks before the next drawing")
+
+
+func _coastal_orders() -> void:
+	var g := StandIn.new("sea")
+	_open(g, 720)
+	var yard: Dictionary = g.of("shipyard")
+	hud.view.sites = [yard.id]
+	hud.view.rallying = true
+	await _drawn()
+	_check(_says("open water") and not _says("explored ground"), "A Shipyard rally point belongs in open water")
+	hud.view.rallying = false
+	hud.view.sites = []
+	hud.view.army = [g.spawn(g.player, "tank", Terrain.START[0]).id]
+	hud.view.aim = "enter"
+	await _drawn()
+	_check(_says("Landing Craft") and not _says("Click a Bunker"), "A tank can board a craft but cannot enter a Bunker")
+	hud.menu = "help"
+	await _drawn()
+	_check(_says("sonar") and _says("select the craft"), "The manual explains detection and who must be selected to unload")
+	_clean("Coastal manual")
