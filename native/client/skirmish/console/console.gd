@@ -699,6 +699,7 @@ func hint() -> void:
 func chassis(at: Dictionary) -> void:
 	_body(at)
 	_masthead(at)
+	Scope.ground(self, at.map)
 	Scope.controls(self, at.nav)
 
 

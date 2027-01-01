@@ -6,7 +6,12 @@ const Terrain = preload("res://game/terrain.gd")
 const Radar = preload("res://client/ui/radar.gd")
 const Sidebar = preload("res://client/ui/sidebar.gd")
 const PULSE := 1.4
+## An enemy building, red around a dark middle, and the ring of a radar echo. Both
+## fade out over the last unit or so, as smooth lines do.
+const SITE := [[0.0, Color("0d1113")], [0.4, Color("0d1113")], [1.4, Radar.HOSTILE], [3.4, Radar.HOSTILE], [5.4, Color(Radar.HOSTILE, 0.0)]]
+const ECHO := [[2.0, Color("efb84a00")], [3.0, Color("efb84a")], [3.6, Color("efb84a")], [4.8, Color("efb84a00")]]
 static var _dot: ImageTexture
+static var _shapes := {}
 
 
 ## The map keeps its proportions inside the bay.
@@ -16,15 +21,21 @@ static func _map(bay: Rect2) -> Rect2:
 	return Rect2(bay.get_center() - extent * 0.5, extent)
 
 
-## The ground never moves, and the field writes the fog into the same texture.
-static func land(c, bay: Rect2) -> void:
+## What never changes belongs to the frame.
+static func ground(c, bay: Rect2) -> void:
 	var h = c.h
 	var rect := _map(bay)
-	h.map_rect = rect
 	h.plate(bay.grow(5), Color("5a6468"), Color("262c2f"), Color("07090a"), 4)
 	h.draw_rect(bay.grow(2), Color("05090b"))
 	h.draw_texture_rect(Radar._terrain(), rect, false)
 	h.draw_rect(rect, Color("0d36404a"))
+
+
+## The field writes the fog into the same texture, so it can't be kept.
+static func land(c, bay: Rect2) -> void:
+	var h = c.h
+	var rect := _map(bay)
+	h.map_rect = rect
 	if h.fog_texture:
 		h.draw_texture_rect(h.fog_texture, rect, false, Color("061822"))
 	for i in range(1, 12):
@@ -58,7 +69,9 @@ static func rings(c, bay: Rect2) -> void:
 	for sx in [-1, 1]:
 		for sy in [-1, 1]:
 			var p := rect.get_center() + Vector2(sx, sy) * (rect.size * 0.5 - Vector2(3, 3))
-			h.draw_polyline([p - Vector2(9*sx, 0), p, p - Vector2(0, 9*sy)], Color("b6cdd6"), 2)
+			# Two bars that meet at the corner, each two units wide.
+			h.draw_rect(Rect2(p.x - 1 - (9 if sx > 0 else 0), p.y - 1, 11, 2), Color("b6cdd6"))
+			h.draw_rect(Rect2(p.x - 1, p.y + (1 if sy < 0 else -10), 2, 9), Color("b6cdd6"))
 	h.area(rect, "minimap")
 
 
@@ -96,10 +109,11 @@ static func _bases(c, rect: Rect2, scale: Vector2) -> void:
 		h.draw_rect(block.grow(0.5), Color("0a1a26"))
 		h.draw_rect(block, tint, b.ready, -1.0 if b.ready else 1.0)
 	# The enemy HQ is a known objective. Everything else has to be scouted.
+	var found := PackedVector2Array()
 	for id in game.scouted:
-		var b: Dictionary = game.scouted[id]
 		if id != game.rival.hq:
-			Radar.rival(h, rect.position + b.pos * scale, 2.6)
+			found.append(rect.position + game.scouted[id].pos * scale)
+	_scatter(h, found, 4, SITE)
 	var keep: Dictionary = game.find(game.rival.hq)
 	if not keep.is_empty():
 		Radar.rival(h, rect.position + keep.pos * scale, 6.5)
@@ -113,6 +127,7 @@ static func _forces(c, rect: Rect2, scale: Vector2) -> void:
 			_mark(h, rect.position + truck.pos * scale, 2.6, h.GOLD if truck.owner == game.player.id else Radar.HOSTILE)
 	# A packed army would paint the same few pixels hundreds of times.
 	var taken := {}
+	var echoes := PackedVector2Array()
 	for u: Dictionary in game.units:
 		if u.inside or u.owner != game.player.id and not c.sighted.has(u.id):
 			continue
@@ -127,7 +142,8 @@ static func _forces(c, rect: Rect2, scale: Vector2) -> void:
 			_mark(h, p, 3.0, Radar.HOSTILE)
 		else:
 			# A sensor return does not identify the unit or reveal terrain.
-			h.draw_arc(p, 3.4, 0, TAU, 14, h.GOLD, 1.4, true)
+			echoes.append(p)
+	_scatter(h, echoes, 14, ECHO)
 
 
 ## A dot with a dark rim. One small texture costs far less than two smooth
@@ -143,6 +159,43 @@ static func _mark(h, p: Vector2, radius: float, tint: Color) -> void:
 		image.generate_mipmaps()
 		_dot = ImageTexture.create_from_image(image)
 	h.draw_texture_rect(_dot, Rect2(p - Vector2(radius, radius), Vector2(radius, radius) * 2), false, tint)
+
+
+## The same small shape many times, in one call and as sharp as if each were drawn
+## alone. A shape is rings around its middle: how far out, and in which color.
+static func _scatter(h, at: PackedVector2Array, corners: int, rings: Array) -> void:
+	if at.is_empty():
+		return
+	if not _shapes.has(rings):
+		_shapes[rings] = _shape(corners, rings)
+	var shape: Array = _shapes[rings]
+	var points := PackedVector2Array()
+	var colors := PackedColorArray()
+	var indices: PackedInt32Array = shape[3]
+	for i in at.size():
+		points.append_array(Transform2D(0, at[i]) * shape[0])
+		colors.append_array(shape[1])
+		if indices.size() <= i * shape[2].size():
+			for index: int in shape[2]:
+				indices.append(index + i * shape[0].size())
+	shape[3] = indices
+	RenderingServer.canvas_item_add_triangle_array(h.get_canvas_item(), indices.slice(0, at.size() * shape[2].size()), points, colors)
+
+
+static func _shape(corners: int, rings: Array) -> Array:
+	var points := PackedVector2Array()
+	var colors := PackedColorArray()
+	var indices := PackedInt32Array()
+	for ring: Array in rings:
+		for i in corners:
+			points.append(Vector2.UP.rotated(TAU * i / corners) * ring[0])
+			colors.append(ring[1])
+	for k in rings.size() - 1:
+		for i in corners:
+			var next := (i + 1) % corners
+			var from := k * corners
+			indices.append_array([from + i, from + next, from + corners + next, from + i, from + corners + next, from + corners + i])
+	return [points, colors, indices, PackedInt32Array()]
 
 
 ## Fresh alerts ring on the map, so a glance tells where to look.
