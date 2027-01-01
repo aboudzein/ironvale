@@ -207,6 +207,7 @@ func _walls() -> void:
 func _losses() -> void:
 	var stage := Stage.new("highland-reach", OPEN)
 	stage.put("player", "hq", 0, 0)
+	stage.put("rival", "hq", 1600, 0)
 	var hall := stage.put("player", "district", 300, 0)
 	var tank := stage.unit("player", "tank", -300, 0)
 	var squad := stage.unit("player", "rifle", -300, 150)
