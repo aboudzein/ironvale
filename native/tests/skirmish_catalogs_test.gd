@@ -17,8 +17,13 @@ func _check(ok: bool, label: String) -> void:
 
 
 func _initialize() -> void:
-	_check(Buildings.ids().size() == 26 and Units.ids().size() == 12, "Rules missing")
+	_check(Buildings.ids().size() == 29 and Units.ids().size() == 16, "Rules missing")
 	_signals()
+	_check(Buildings.stats("shipyard").units == Units.ids("shipyard"), "Shipyard production menu")
+	_check(Buildings.stats("coastal", 3).barrels == 2 and Buildings.stats("coastal", 2).sonar == 600, "Battery upgrades")
+	_check(Buildings.spec("offshore").hull == "ship" and Buildings.stats("offshore", 3).income == 660, "Rig hull and income")
+	_check(Units.spec("lander").hold == 4 and Units.spec("boat").sonar == 350, "Transport and sonar")
+	_check(Units.stats("submarine").aims == ["hull"] and Damage.amount("torpedo", "ship", 160) == 160, "Torpedoes")
 	var yard := Buildings.spec("yard").duplicate()
 	_check(yard.short != yard.name and Registry.valid(yard), "Compact card name")
 	yard.short = 14

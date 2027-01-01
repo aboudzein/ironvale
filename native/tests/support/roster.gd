@@ -7,18 +7,10 @@ const Soldiers = preload("res://game/catalogs/units.gd")
 const RATE := 30.0
 const HEALTH := {"city": 1600, "military": 4000, "defense": 2000}
 const BUILDINGS := {
-	"rig": {"name": "Offshore Rig", "tab": "city", "order": 70, "price": 1200, "power": 10, "radius": 80.0, "sight": 450.0,
-		"class": "city", "needs": ["shipyard"], "text": "Earns from a deposit under the sea without a truck.",
-		"adds": ["400 credits a minute", "520 credits a minute", "660 credits a minute"], "facts": [["INCOME", "income"]],
-		"jobs": {"income": {"income": [400, 520, 660]}}},
 	"reactor": {"name": "Fusion Reactor", "tab": "city", "order": 80, "price": 2000, "power": -400, "radius": 100.0, "sight": 450.0,
 		"class": "city", "needs": ["lab"], "text": "Powers a huge base. Deals 1,500 damage around it when it is destroyed.",
 		"adds": ["400 power", "550 power", "700 power"], "facts": [["POWER", "power"], ["BLAST", "blast"]],
 		"jobs": {"power": {"power": [-400, -550, -700], "blast": 1500}}},
-	"shipyard": {"name": "Shipyard", "tab": "military", "order": 70, "price": 1400, "power": 30, "radius": 110.0, "sight": 450.0,
-		"class": "military", "needs": ["radar", "factory"], "text": "Launches boats, submarines and landing craft.",
-		"adds": ["Patrol Boats and Landing Craft", "Submarines", "Missile Frigates"], "facts": [["LINES", "lines"]],
-		"jobs": {"produce": {"units": ["patrol", "landing", "submarine", "frigate"], "lines": 1}}},
 	"satellite": {"name": "Satellite Station", "tab": "military", "order": 80, "price": 2000, "power": 60, "radius": 90.0, "sight": 450.0,
 		"class": "military", "needs": ["lab"], "text": "Looks at any place on the map.",
 		"adds": ["Scans every 90 seconds", "Scans every 60 seconds", "Shows the entire map"], "facts": [["WIDTH", "range"], ["WAIT", "delay"]],
@@ -31,20 +23,10 @@ const BUILDINGS := {
 		"class": "military", "needs": ["lab"], "text": "Makes everything in a circle untouchable for a moment.",
 		"adds": ["12 seconds", "15 seconds", "18 seconds"], "facts": [["SECONDS", "lasts"], ["RANGE", "range"]],
 		"jobs": {"bastion": {"lasts": [12, 15, 18], "range": 350}}},
-	"coastal": {"name": "Coastal Battery", "tab": "defense", "order": 140, "price": 900, "power": 20, "radius": 70.0, "sight": 450.0,
-		"class": "defense", "needs": ["radar"], "text": "Hits ships from land and hears submarines.",
-		"adds": ["220 damage at 900 range", "Hears submarines", "A second barrel"], "facts": [["DAMAGE", "damage"], ["RANGE", "range"]],
-		"jobs": {"weapon": {"weapon": "shell", "damage": 220, "range": 900, "interval": 5.0}}},
 	"interceptor": {"name": "Interceptor Battery", "tab": "defense", "order": 150, "price": 1500, "power": 35, "radius": 68.0, "sight": 450.0,
 		"class": "defense", "needs": ["lab"], "text": "Shoots down missiles, rockets and bombs.",
 		"adds": ["Three rounds", "Four rounds", "Five rounds"], "facts": [["ROUNDS", "rounds"], ["RANGE", "range"]],
 		"jobs": {"intercept": {"rounds": [3, 4, 5], "range": 500}}},
-}
-const UNITS := {
-	"patrol": ["Patrol Boat", "shipyard", 1, 10, 450, 5, 1, 300, 200, 260, 22, 0.5, "ship", "shell", [], "Fast, and finds submarines."],
-	"landing": ["Landing Craft", "shipyard", 1, 20, 500, 5, 1, 450, 130, 0, 0, 0.0, "ship", "", [], "Carries four ground units."],
-	"submarine": ["Submarine", "shipyard", 2, 30, 900, 10, 2, 350, 110, 300, 160, 4.0, "ship", "torpedo", [], "Attacks ships and rigs unseen."],
-	"frigate": ["Missile Frigate", "shipyard", 3, 40, 1400, 16, 3, 700, 90, 700, 140, 4.0, "ship", "siege", [], "Shells the coast from far out."],
 }
 
 
@@ -96,7 +78,7 @@ class Units extends Book:
 		return spec(id).price / RATE
 
 
-## `complete` adds every building planned after 0.13, which makes 32.
+## `complete` adds every building planned after 0.14, which makes 32.
 static func structures(complete := false) -> Structures:
 	var book := Structures.new()
 	for id in Buildings.ids():
@@ -106,19 +88,9 @@ static func structures(complete := false) -> Structures:
 	return book
 
 
-static func units(complete := false) -> Units:
+static func units(_complete := false) -> Units:
 	var book := Units.new()
 	book.field = "from"
 	for id in Soldiers.ids():
 		book.specs[id] = Soldiers.spec(id).duplicate(true)
-	for id in UNITS if complete else {}:
-		if book.specs.has(id):
-			continue
-		var u: Array = UNITS[id]
-		book.specs[id] = {
-			"name": u[0], "from": u[1], "level": u[2], "order": u[3], "price": u[4], "alloy": u[5], "crew": u[6],
-			"health": u[7], "speed": float(u[8]), "range": float(u[9]), "damage": u[10], "interval": u[11],
-			"layer": {"air": "air", "ship": "sea"}.get(u[12], "ground"), "armor": u[12], "weapon": u[13], "can": u[14],
-			"text": u[15], "sight": 520.0, "splash": 0.0, "radius": 40.0, "members": 1,
-		}
 	return book

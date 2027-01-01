@@ -15,7 +15,7 @@ const TABLE := {
 
 static func valid_aims(spec: Dictionary) -> bool:
 	var aims: Variant = spec.get("aims", ["ground"])
-	return aims is Array and aims in [["ground"], ["air"], ["ground", "air"], ["air", "ground"]]
+	return aims is Array and aims in [["hull"], ["ground"], ["air"], ["ground", "air"], ["air", "ground"]]
 
 
 static func amount(weapon: String, armor: String, base: float) -> int:

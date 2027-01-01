@@ -52,9 +52,10 @@ var cover := 0
 func _init(owner) -> void:
 	_owner = weakref(owner)
 	for id in Buildings.ids():
-		levels[id] = 1
+		if Terrain.coastal or not Buildings.spec(id).has("site"):
+			levels[id] = 1
 	for id in Units.ids():
-		if Units.spec(id).price > 0:
+		if Units.spec(id).price > 0 and (Terrain.coastal or Units.spec(id).layer != "sea"):
 			targets[id] = 0
 
 
