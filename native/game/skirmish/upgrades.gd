@@ -65,3 +65,15 @@ static func four_to_five(d: Dictionary) -> bool:
 		ruin.burn = 0
 	d.version = 5
 	return true
+
+
+# Version 5 saved the explored cells at the old sight radii. Retain all
+# of them and allow the current observers to reveal newly visible cells.
+static func five_to_six(d: Dictionary) -> bool:
+	for owner in ["player", "rival"]:
+		if not d[owner].get("orders") is Dictionary:
+			return false
+		d[owner].orders.merge({"scan": "off", "dome": "off"})
+	d.strategic = {"launches": [], "sweeps": [], "shields": [], "scars": [], "sticks": {}}
+	d.version = 6
+	return true

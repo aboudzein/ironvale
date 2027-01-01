@@ -15,7 +15,7 @@ const FLAGS := ["enabled", "repair", "rebuild", "replace", "fill"]
 const FIELDS := ["enabled", "reserve", "alloy", "priority", "targets", "levels", "plans",
 	"rally", "rebuild", "repair", "retreat", "replace", "fill", "cuts", "last", "ticks",
 	"hackers", "watch", "guard", "strike", "siphon", "stock", "projects", "assigned",
-	"watch_at", "marks", "cover", "watch_after"]
+	"watch_at", "marks", "cover", "watch_after", "scan", "dome"]
 var _owner: WeakRef
 var side:
 	get: return _owner.get_ref()
@@ -48,6 +48,8 @@ var watch_after := 0
 var marks := []
 var cover := 0
 var rigs := 0
+var scan := "off"
+var dome := "off"
 
 
 func _init(owner) -> void:
@@ -86,7 +88,11 @@ func change(command: String) -> String:
 		key = ""
 	if action == "bunkers":
 		action = "fill"
-	if action == "watch_at" and parts.size() == 3 and key == "clear":
+	if action == "scan" and parts.size() == 3 and key in ["off", "hq", "attack"]:
+		scan = key
+	elif action == "dome" and parts.size() == 3 and key in ["off", "hq", "army", "both"]:
+		dome = key
+	elif action == "watch_at" and parts.size() == 3 and key == "clear":
 		_release_watch()
 		watch_at = Rules.IDLE
 	elif action == "rigs" and Terrain.coastal and parts.size() == 3 and key.is_valid_int():
@@ -474,6 +480,8 @@ func restore(data: Variant) -> bool:
 	for key in ["reserve", "alloy", "retreat", "ticks"]:
 		if data[key] < 0 or data[key] > {"reserve": 10000, "alloy": 500, "retreat": 80, "ticks": 59}[key]:
 			return false
+	if data.scan not in ["off", "hq", "attack"] or data.dome not in ["off", "hq", "army", "both"]:
+		return false
 	if data.watch_after < 0 or data.watch_after > side.game.tick + 1800 or data.cover < 0 or data.cover > 6 or (data.watch_at != Rules.IDLE and not Terrain.inside(data.watch_at)):
 		return false
 	if data.marks.size() > 16384 or not data.marks.all(func(id): return id is int and id > 0):

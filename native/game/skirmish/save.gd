@@ -1,5 +1,5 @@
 extends RefCounted
-## Version 5 keeps decisions, not generated weapons, navigation or field
+## Version 6 keeps decisions, not generated weapons, navigation or field
 ## indexes. A commander supplies snapshot() -> Dictionary and restore(data)
 ## -> bool. Pass restore a factory Callable(game, side) returning a NEW
 ## commander. Never reuse a live commander for a candidate save.
@@ -14,8 +14,9 @@ const Upgrades = preload("upgrades.gd")
 const Research = preload("jobs/research.gd")
 const Crew = preload("jobs/crew.gd")
 const Air = preload("save_air.gd")
-const VERSION := 5
-const VERSIONS := [2, 3, 4, VERSION]
+const Strategic = preload("save_strategic.gd")
+const VERSION := 6
+const VERSIONS := [2, 3, 4, 5, VERSION]
 const BASE := ["id", "kind", "owner", "pos", "angle", "level", "hp", "mending", "cooldown"]
 const BUILDING := BASE + ["ready", "work", "raising", "on", "wait", "charge", "queue",
 	"progress", "garrison", "open", "repair_requested", "auto_repair", "rally", "retry", "truck", "lost",
@@ -43,6 +44,7 @@ static func capture(g: Game) -> Dictionary:
 		"tick": g.tick, "war_ticks": g.war_ticks, "bank": g._bank, "random": g.rng.state,
 		"next_id": g._next_id, "revision": g.layout_revision,
 		"claimed": g.claimed, "ruins": g.ruins, "shots": g.shots, "alerts": g._alerts,
+		"strategic": _pick(g.strategic, ["launches", "sweeps", "shields", "scars", "sticks"]),
 		"dirty": g.fleet.dirty, "known": g.fleet.known,
 		"structures": [], "units": [], "trucks": [], "gate_walls": {},
 	}
@@ -66,7 +68,7 @@ static func capture(g: Game) -> Dictionary:
 				return {}
 		data[s.id] = row
 	for b in g.structures:
-		data.structures.append(_pick(b, BUILDING + Air.site_keys(b) + Game.Sea.site_keys(b)))
+		data.structures.append(_pick(b, BUILDING + Air.site_keys(b) + Strategic.keys(b) + Game.Sea.site_keys(b)))
 	for id in g.gate_walls:
 		data.gate_walls[id] = []
 		for wall in g.gate_walls[id]:
@@ -114,6 +116,8 @@ static func restore(data: Dictionary, make_commander := Callable()) -> Game:
 		return null
 	if d.version == 4 and not Upgrades.four_to_five(d):
 		return null
+	if d.version == 5 and not Upgrades.five_to_six(d):
+		return null
 	var g := Game.new(d.config, Rules.IDLE, true)
 	g.phase = d.phase
 	g.tick = d.tick
@@ -148,7 +152,7 @@ static func restore(data: Dictionary, make_commander := Callable()) -> Game:
 	g.shots = d.shots
 	g.ruins = d.ruins
 	for s in g.sides:
-		if not _side(g, s, d[s.id]):
+		if not _side(g, s, d[s.id], data.version < 6):
 			return null
 	if not Check.hackers(g):
 		return null
@@ -156,6 +160,8 @@ static func restore(data: Dictionary, make_commander := Callable()) -> Game:
 		if s.hackers:
 			Crew.count(s)
 	Game.Hack.sync(g)
+	if not Strategic.restore(g, d.get("strategic")):
+		return null
 	Check.routes(g)
 	if Terrain.coastal:
 		Game.Dock.restore(g)
@@ -201,14 +207,14 @@ static func _site(g: Game, side, row: Dictionary, ignore := 0) -> Dictionary:
 		row.replacements = 0
 	if b.has("second"):
 		row.get_or_add("second", 0)
-	var keys := BUILDING + Air.site_keys(b) + Game.Sea.site_keys(b)
+	var keys := BUILDING + Air.site_keys(b) + Strategic.keys(b) + Game.Sea.site_keys(b)
 	if row.size() != keys.size() or not Check.fields(row, b, keys):
 		return {}
 	if row.ready:
 		for level in range(1, row.level + 1):
 			b.raising = level
 			g.finish_site(b)
-	if not Check.building(row, b) or not Air.site(row, b):
+	if not Check.building(row, b) or not Air.site(row, b) or not Strategic.site(row, b):
 		return {}
 	for p in b.slots:
 		if not Game.Builders.Harbor.fits(Buildings.spec(b.kind), p, b.angle):
@@ -340,7 +346,7 @@ static func _trucks(g: Game, d: Dictionary) -> bool:
 	return true
 
 
-static func _side(g: Game, s, data: Dictionary) -> bool:
+static func _side(g: Game, s, data: Dictionary, older: bool) -> bool:
 	if not data.has("kills"):
 		data.kills = {}
 	if not data.has("lost"):
@@ -422,7 +428,7 @@ static func _side(g: Game, s, data: Dictionary) -> bool:
 	if i != data.samples.size():
 		return false
 	s.intel.reset(s, data.samples)
-	if s.intel.explored() != data.explored:
+	if s.intel.explored() != data.explored and not older:
 		return false
 	s.intel.revision = data.revision
 	if resample:
@@ -477,7 +483,7 @@ static func _remembered(b: Dictionary, template: Dictionary) -> bool:
 	b.breaches = []
 	b.spell = {}
 	b.spent = 0
-	if b.size() != template.size() + Air.site_keys(b).size() + Game.Sea.site_keys(b).size() or not Check.fields(b, template, template.keys()) or not Air.site(b, b):
+	if b.size() != template.size() + Air.site_keys(b).size() + Strategic.keys(b).size() + Game.Sea.site_keys(b).size() or not Check.fields(b, template, template.keys()) or not Air.site(b, b) or not Strategic.site(b, b):
 		return false
 	if b.ready:
 		for level in range(1, b.level + 1):
