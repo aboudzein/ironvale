@@ -12,6 +12,7 @@ extends SceneTree
 ##   zoom    1.0 is the normal game view   yaw     camera turns of 45 degrees
 ##   time    animation clock in seconds    frames  also save later frames, 0.25 s apart
 ##   state   key:value pairs for the pose, for example working:1,progress:0.6,busy:tank
+##           finished:mining+ghost lists the projects of a Lab
 ##   gap     metres between models         labels  0 hides the captions
 ##   losses  soldiers hit after the first frame
 ##   turn    heading of units in radians
@@ -54,6 +55,8 @@ func _state() -> Dictionary:
 		var parts: PackedStringArray = pair.split(":")
 		var value := parts[1]
 		state[parts[0]] = value.to_float() if value.is_valid_float() else value
+		if parts[0] == "finished":
+			state.finished = Array(value.split("+"))
 	state.working = bool(state.working)
 	return state
 

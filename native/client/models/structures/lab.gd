@@ -5,6 +5,10 @@ extends "res://client/models/machinery.gd"
 ## press over a hot plate, a gun with its loader, a figure that is hardly there, a
 ## stack of batteries, or a barrel too long for the room.
 ##
+## What is finished stays in its bay with the machine off. A bay with nothing to
+## show yet has a large microscope and flasks laid out, and one that this level
+## has not opened is shuttered. So a Lab always says what it is and what it knows.
+##
 ## Nothing moves without a project, so an idle Lab costs nothing.
 ## Positive Z faces the bays.
 
@@ -13,9 +17,10 @@ const HEIGHT := [0.80, 0.90, 1.02]
 ## The Union's flag stands behind the far corner of the hall.
 const MAST := [Vector3(0.790, 0.10, -0.725), 1.08, Vector2(0.42, 0.25)]
 ## Gone from a building site and a ruin.
-const LOOSE := ["Crew", "Rig*", "Move*"]
+const LOOSE := ["Crew", "Rig*", "Move*", "Idle*", "Done*"]
 ## The level that opens each project, which is also the bay it runs in.
 const PROJECTS := {"mining": 1, "armor": 1, "loaders": 2, "ghost": 2, "grid": 3, "barrels": 3}
+const NOTHING := []
 
 const GROUND := 0.124
 const FLOOR := 0.168
@@ -30,6 +35,7 @@ const ROCK := Color("8a6844", 0.93)
 const ORE := Color("c9963f", 0.93)
 const ORANGE := Color("c4662c")
 const HOT := Color("ff7a2a")
+const SHUTTER := Color("747d82", 0.92)
 
 const BAYS: Array[float] = [-0.525, 0.0, 0.525]
 const MIDDLE := 0.13
@@ -60,8 +66,13 @@ static func parts(level: int, team: Color) -> Array:
 	gauge.quad(up, X + up, X - up, -up, Color(Lumen.beam(team), Lumen.LIGHT))
 	list.append({"name": "Gauge", "mesh": gauge.finish(Lumen.gleam()), "pos": _board(0, level) + TILT.z * 0.014, "yaw": 0.0})
 	var halo := Lumen.new()
-	halo.ring(Vector3.ZERO, 0.222, 0.011, Color(Lumen.beam(team), Lumen.LIGHT), 24)
+	halo.ring(Vector3.ZERO, 0.222, 0.011, Color(Lumen.beam(team), Lumen.LIGHT), 20)
 	list.append({"name": "Halo", "mesh": halo.finish(Lumen.gleam()), "pos": Vector3.ZERO, "yaw": 0.0})
+	var bench = new(team, level)
+	bench._bench()
+	var ready: ArrayMesh = bench.finish()
+	for i in level:
+		list.append({"name": "Idle%d" % i, "mesh": ready, "pos": _bay(i), "yaw": 0.0})
 	for project: String in PROJECTS:
 		if PROJECTS[project] > level:
 			continue
@@ -80,7 +91,11 @@ static func parts(level: int, team: Color) -> Array:
 			"ghost":
 				var figure := Lumen.new()
 				_spectre(figure, Color(Lumen.beam(team).lightened(0.25), Lumen.SPECTRE))
+				figure.ring(Y * 0.045, 0.102, 0.010, Color(Lumen.beam(team), Lumen.LIGHT), 16)
 				list.append({"name": "Move_ghost", "mesh": figure.finish(Lumen.gleam()), "pos": at, "yaw": 0.0})
+				var suit = new(team, level)
+				suit._suit()
+				add(list, "Done_ghost", suit, at)
 			"grid":
 				var charge := Lumen.new()
 				for i in 3:
@@ -88,7 +103,7 @@ static func parts(level: int, team: Color) -> Array:
 					charge.quad(Vector3(x - 0.021, 1, 0.0), Vector3(x + 0.021, 1, 0.0), Vector3(x + 0.021, 0, 0.0), Vector3(x - 0.021, 0, 0.0),
 						Color(Color("0fd060") if not Lumen.union(team) else Lumen.FLAME, Lumen.LIGHT))
 				list.append({"name": "Move_grid", "mesh": charge.finish(Lumen.gleam()), "pos": at + CELLS, "yaw": 0.0})
-			"barrels": _move(list, team, level, project, "_collar", at)
+			"barrels": _move(list, team, level, project, "_collar", at + BORE_FROM.lerp(BORE_TO, 0.36))
 	var spray = new(team, level)
 	spray.sparks(1)
 	add(list, "Sparks", spray, Vector3.ZERO, 0.0, true)
@@ -130,6 +145,7 @@ const CRADLE := Vector3(0.020, 0.140, 0.0)
 const DRUM := Vector3(0.115, 0.055, -0.055)
 const CUTTER := WHEEL * GROWN
 const RAM := HEAD * GROWN
+const STROKE := 0.118
 const GUN := CRADLE * GROWN
 const CAROUSEL := DRUM * GROWN
 const CELLS := Vector3(0, 0.022, 0.0645) * GROWN
@@ -138,36 +154,65 @@ const BORE_FROM := Vector3(0.0, 0.150, -0.270)
 const BORE_TO := Vector3(0.0, 0.265, 0.560)
 
 
-## The moving parts of one building, found once.
+## What stands in the bays of one building, found once.
 class Rig:
 	var stands := {}
 	var movers := {}
+	# Where each moving part waits while its machine is off.
+	var homes := {}
+	var idle: Array[Node3D] = []
+	var suit: Node3D
 	var loader: Node3D
 	var gauge: Node3D
 	var halo: GeometryInstance3D
 	var sparks: Node3D
 	var arc: Node3D
-	var shown := "?"
+	var running := "?"
+	var finished := []
 
 	func _init(model: Node3D) -> void:
 		for project: String in PROJECTS:
 			if model.has_node("Rig_" + project):
 				stands[project] = model.get_node("Rig_" + project)
 				movers[project] = model.get_node("Move_" + project)
+				homes[project] = movers[project].transform
+				if project == "armor":
+					# The press rests closed, on a plate that has gone cold.
+					homes[project].origin.y -= STROKE
+				var bay := "Idle%d" % (PROJECTS[project] - 1)
+				if idle.size() < PROJECTS[project]:
+					idle.append(model.get_node(bay))
+		suit = model.get_node_or_null("Done_ghost")
 		loader = model.get_node_or_null("Move_loaders_2")
 		gauge = model.get_node("Gauge")
 		halo = model.get_node("Halo")
 		sparks = model.get_node("Sparks")
 		arc = model.get_node_or_null("Arc")
 
-	## Clear the bays and set up one project, or none.
-	func show(project: String) -> void:
-		shown = project
-		for key: String in stands:
-			stands[key].visible = key == project
-			movers[key].visible = key == project
+	## Set up every bay: the running project, or else the last one finished there, or
+	## else the microscope. The rules let a Lab finish only one of a pair, so two
+	## finished rigs never compete for a bay.
+	func show(project: String, done: Array) -> void:
+		running = project
+		finished = done.duplicate()
+		var bays := ["", "", ""]
+		for id: String in done:
+			if stands.has(id):
+				bays[PROJECTS[id] - 1] = id
+		if project != "":
+			bays[PROJECTS[project] - 1] = project
+		for i in idle.size():
+			idle[i].visible = bays[i] == ""
+		for id: String in stands:
+			var here: bool = bays[PROJECTS[id] - 1] == id
+			stands[id].visible = here
+			# The figure and the charge are made of light, and go out with the machine.
+			movers[id].visible = here and (id == project or id not in ["ghost", "grid"])
+			movers[id].transform = homes[id]
 		if loader:
-			loader.visible = project == "loaders"
+			loader.visible = movers.loaders.visible
+			loader.rotation.y = 0.0
+			suit.visible = stands.ghost.visible and project != "ghost"
 		gauge.visible = project != ""
 		halo.visible = project != ""
 		sparks.visible = false
@@ -183,16 +228,18 @@ static func rests(state: Dictionary) -> bool:
 	return str(state.get("project", "")).is_empty()
 
 
+## `finished` lists what this Lab has researched, in order.
 static func animate(model: Node3D, time: float, state: Dictionary) -> void:
 	if not model.has_meta(&"rig"):
 		model.set_meta(&"rig", Rig.new(model))
 	var rig: Rig = model.get_meta(&"rig")
 	var project: String = state.get("project", "")
+	var done: Array = state.get("finished", NOTHING)
 	# A project of a higher level than this Lab has no bay here.
 	if not rig.stands.has(project):
 		project = ""
-	if project != rig.shown:
-		rig.show(project)
+	if project != rig.running or done != rig.finished:
+		rig.show(project, done)
 	if project == "":
 		return
 	var on: bool = state.get("working", false)
@@ -214,7 +261,7 @@ static func animate(model: Node3D, time: float, state: Dictionary) -> void:
 			# Down hard, hold, and up at leisure.
 			var q := fposmod(time / 2.4, 1.0)
 			var down := smoothstep(0.30, 0.38, q) - smoothstep(0.55, 0.90, q)
-			mover.position = at + RAM - Y * down * 0.118
+			mover.position = at + RAM - Y * down * STROKE
 			_spray(rig.sparks, at + Vector3(0.0, 0.115, 0.050), (q - 0.38) * 2.4 / 3.1 + 7.0, on and q > 0.38 and q < 0.50)
 		"loaders":
 			var q := fposmod(time / 1.5, 1.0)
@@ -282,17 +329,19 @@ static func _dome(glass: RefCounted, x: float) -> void:
 		glass.quad(a + high, b + high, b + Y * EAVES, a + Y * EAVES, tint)
 
 
+const HOODED := [Vector2(0.056, 0.04), Vector2(0.060, 0.12), Vector2(0.050, 0.20), Vector2(0.074, 0.268), Vector2(0.064, 0.306), Vector2(0.026, 0.324),
+	Vector2(0.040, 0.352), Vector2(0.036, 0.388), Vector2(0.014, 0.410)]
+
+
 ## A tall hooded outline, turned like a chess piece, with a hint of arms.
 static func _spectre(figure: RefCounted, color: Color) -> void:
-	var curve := [Vector2(0.056, 0.04), Vector2(0.060, 0.12), Vector2(0.050, 0.20), Vector2(0.074, 0.268), Vector2(0.064, 0.306), Vector2(0.026, 0.324),
-		Vector2(0.040, 0.352), Vector2(0.036, 0.388), Vector2(0.014, 0.410)]
 	const SIDES := 10
-	for i in curve.size() - 1:
+	for i in HOODED.size() - 1:
 		for j in SIDES:
 			var a := j * TAU / SIDES
 			var b := (j + 1) * TAU / SIDES
-			var low: Vector2 = curve[i]
-			var high: Vector2 = curve[i + 1]
+			var low: Vector2 = HOODED[i]
+			var high: Vector2 = HOODED[i + 1]
 			figure.quad(Vector3(cos(b) * high.x, high.y, sin(b) * high.x * 0.68), Vector3(cos(a) * high.x, high.y, sin(a) * high.x * 0.68),
 				Vector3(cos(a) * low.x, low.y, sin(a) * low.x * 0.68), Vector3(cos(b) * low.x, low.y, sin(b) * low.x * 0.68), color)
 
@@ -366,6 +415,8 @@ func _hall() -> void:
 func _chamber(index: int) -> void:
 	var x := BAYS[index]
 	var lit := index < rank
+	if not lit:
+		_shutters(x)
 	# Raised floor, round at the front.
 	var deep := MIDDLE - BACK
 	box(Vector3(x, (GROUND + FLOOR) * 0.5, (MIDDLE + BACK) * 0.5), Vector3(R * 2 + 0.05, FLOOR - GROUND, deep), CERAMIC)
@@ -373,8 +424,9 @@ func _chamber(index: int) -> void:
 	var surface := Color("d6d4ca", 0.64) if lit else SLATE
 	box(Vector3(x, FLOOR + 0.001, (MIDDLE + BACK) * 0.5), Vector3(R * 2 - 0.03, 0.008, deep), surface)
 	drum(Vector3(x, FLOOR + 0.001, MIDDLE), R - 0.015, 0.0082, surface, 20)
-	# The pad where rigs are bolted down.
-	drum(Vector3(x, FLOOR + 0.004, MIDDLE), 0.215, 0.008, TILE.darkened(0.45) if lit else SLATE.darkened(0.25), 20)
+	if lit:
+		# The pad where rigs are bolted down.
+		drum(Vector3(x, FLOOR + 0.004, MIDDLE), 0.215, 0.008, TILE.darkened(0.45), 20)
 	# Steel: sills, eaves, crown and the ribs between them.
 	for y: float in [FLOOR + 0.006, EAVES, CROWN]:
 		var r := R if y < 0.5 else R * 0.62
@@ -388,14 +440,42 @@ func _chamber(index: int) -> void:
 		if absf(u - 0.5) > 0.2:
 			# The front of the dome is one clear pane.
 			bar(_rim(x, u, R, EAVES), _rim(x, u, R * 0.62, CROWN), 0.009, RIB)
-	# A strip of lamps under the crown.
-	box(Vector3(x, 0.606, BACK + 0.045), Vector3(R * 1.1, 0.014, 0.030), lens(Color("f2efe2")) if lit else DECK)
-	# Inner wall: an instrument panel when staffed, a blank shutter when not.
-	box(Vector3(x, 0.34, BACK + 0.008), Vector3(R * 2 - 0.02, 0.32, 0.016), TILE if lit else SLATE)
 	if lit:
+		# A strip of lamps under the crown, and instruments on the inner wall.
+		box(Vector3(x, 0.606, BACK + 0.045), Vector3(R * 1.1, 0.014, 0.030), lens(Color("f2efe2")))
+		box(Vector3(x, 0.34, BACK + 0.008), Vector3(R * 2 - 0.02, 0.32, 0.016), TILE)
 		for i in 3:
 			box(Vector3(x + (i - 1) * 0.13, 0.36, BACK + 0.019), Vector3(0.10, 0.075, 0.008), lens([Color("3fa7b8"), Color("d9d2b8"), Color("3fa7b8")][i].darkened(0.1)))
 			box(Vector3(x + (i - 1) * 0.13, 0.27, BACK + 0.026), Vector3(0.11, 0.05, 0.022), DECK)
+
+
+## A bay that waits for a later level: steel slats behind the glass, all the way
+## round and over the top, with a hazard band at the foot.
+func _shutters(x: float) -> void:
+	var r := R - 0.012
+	for i in 5:
+		var a: float = SWEEP[i]
+		var b: float = SWEEP[i + 1]
+		_face([_rim(x, b, r, EAVES), _rim(x, a, r, EAVES), _rim(x, a, r, FLOOR), _rim(x, b, r, FLOOR)], SHUTTER)
+		_face([_rim(x, b, r * 0.62, CROWN - 0.01), _rim(x, a, r * 0.62, CROWN - 0.01), _rim(x, a, r, EAVES), _rim(x, b, r, EAVES)], SHUTTER.lightened(0.06))
+		for y: float in [0.25, 0.33, 0.41]:
+			bar(_rim(x, a, r + 0.003, y), _rim(x, b, r + 0.003, y), 0.008, SLATE)
+		bar(_rim(x, a, r + 0.004, FLOOR + 0.030), _rim(x, b, r + 0.004, FLOOR + 0.030), 0.034, SAFETY if i % 2 == 0 else SOOT, 0.006)
+	var top := PackedVector3Array()
+	for u: float in SWEEP:
+		top.append(_rim(x, u, r * 0.62, CROWN - 0.01))
+	top.append(Vector3(x - r * 0.62, CROWN - 0.01, BACK))
+	top.append(Vector3(x + r * 0.62, CROWN - 0.01, BACK))
+	_face(top, SHUTTER.lightened(0.06))
+	for s: float in [-1.0, 1.0]:
+		# Straight sides, back to the hall.
+		var wall: PackedVector3Array = [Vector3(x + s * r, EAVES, MIDDLE), Vector3(x + s * r, EAVES, BACK), Vector3(x + s * r, FLOOR, BACK), Vector3(x + s * r, FLOOR, MIDDLE)]
+		var slope: PackedVector3Array = [Vector3(x + s * r * 0.62, CROWN - 0.01, MIDDLE), Vector3(x + s * r * 0.62, CROWN - 0.01, BACK), Vector3(x + s * r, EAVES, BACK), Vector3(x + s * r, EAVES, MIDDLE)]
+		if s < 0:
+			wall.reverse()
+			slope.reverse()
+		_face(wall, SHUTTER)
+		_face(slope, SHUTTER.lightened(0.06))
 
 
 func _apron() -> void:
@@ -416,7 +496,7 @@ func _apron() -> void:
 func _scientist(at: Vector3, heading: float, index: int) -> void:
 	var turn := Basis(Y, heading)
 	box(at + Y * 0.028, Vector3(0.034, 0.056, 0.026), SLATE, 0, turn)
-	box(at + Y * 0.082, Vector3(0.052, 0.082, 0.036), COAT, 0.008, turn, 0.005)
+	box(at + Y * 0.082, Vector3(0.052, 0.082, 0.036), COAT, 0, turn, 0.005)
 	var head := at + Y * 0.147
 	box(head, Vector3(0.034, 0.038, 0.036), SKIN, 0, turn)
 	box(head + turn * Vector3(0, 0.011, -0.005), Vector3(0.037, 0.025, 0.034), [Color("2b211b", 0.93), Color("7b4a26", 0.93), Color("b9b3a8", 0.93), Color("1d1b1d", 0.93)][index % 4], 0, turn)
@@ -428,14 +508,46 @@ func _scientist(at: Vector3, heading: float, index: int) -> void:
 # Rigs ----------------------------------------------------------------------------------
 # Each is built around the middle of its bay, standing on the floor.
 
+## A bay ready for work: a microscope taller than whoever uses it, a specimen under
+## its cover on the stage, and a trolley with flasks.
+func _bench() -> void:
+	box(Vector3(0.015, 0.020, -0.02), Vector3(0.235, 0.040, 0.170), SLATE)
+	var arm := [Vector3(0.105, 0.030, -0.02), Vector3(0.130, 0.160, -0.02), Vector3(0.118, 0.285, -0.02), Vector3(0.048, 0.365, -0.02)]
+	for i in 3:
+		bar(arm[i], arm[i + 1] + (arm[i + 1] - arm[i]).normalized() * 0.014, 0.060, accent, 0.064)
+	tube(Vector3(0.124, 0.165, -0.072), Vector3(0.124, 0.165, 0.032), 0.032, ZINC, 8)
+	box(Vector3(0.000, 0.145, -0.02), Vector3(0.215, 0.020, 0.160), SOOT)
+	lathe(Vector3(-0.030, 0.155, -0.02), [Vector2(0.046, 0), Vector2(0.042, 0.022), Vector2(0.020, 0.040)], [lens(Color("59d8c0"))], 9)
+	# Barrel, a turret of lenses below it and an eyepiece on top.
+	var low := Vector3(-0.030, 0.245, -0.02)
+	var high := Vector3(0.022, 0.440, -0.02)
+	tube(low, high, 0.044, WHITE, 10)
+	tube(low.lerp(high, 0.42), low.lerp(high, 0.54), 0.048, ORANGE, 10)
+	tube(Vector3(-0.039, 0.208, -0.02), low, 0.020, SOOT, 8, 0.046)
+	tube(high, high + (high - low) * 0.20, 0.030, SOOT, 8)
+	# The trolley.
+	var cart := Vector3(-0.110, 0, 0.135)
+	box(cart + Y * 0.080, Vector3(0.150, 0.012, 0.085), ZINC)
+	for s: float in [-1.0, 1.0]:
+		box(cart + Vector3(s * 0.066, 0.042, 0), Vector3(0.010, 0.080, 0.070), ZINC)
+		var flask: Color = Color("62d96b") if s < 0 else Color("f0a23a")
+		lathe(cart + Vector3(s * 0.036, 0.086, 0), [Vector2(0.031, 0), Vector2(0.029, 0.014), Vector2(0.010, 0.050), Vector2(0.011, 0.072)], [lens(flask), lens(flask), WHITE], 6)
+
+
+## The cloak as a thing of cloth, on show once it works.
+func _suit() -> void:
+	lathe(Vector3.ZERO, HOODED, [Color("8b97a0", 0.93), Color("8b97a0", 0.93), Color("8b97a0", 0.93), accent, Color("8b97a0", 0.93)], 10)
+	box(Vector3(0, 0.368, 0.034), Vector3(0.036, 0.034, 0.014), BLACK)
+
+
 func _mining() -> void:
 	# A boulder in a steel cradle, its open face toward the wheel.
 	box(Vector3(-0.088, 0.014, 0), Vector3(0.12, 0.028, 0.19), DECK)
 	for i in 7:
 		var lump := Vector3(-0.092 + sin(i * 2.4) * 0.022, 0.055 + (i / 3) * 0.045, cos(i * 2.9) * 0.055 - 0.01)
-		box(lump, Vector3(0.082 - i * 0.004, 0.072, 0.090), ROCK.darkened(0.12 * (i % 3)), 0.022, Basis(Y, i * 1.1) * Basis(X, 0.35 * (i % 2)))
+		box(lump, Vector3(0.082 - i * 0.004, 0.072, 0.090), ROCK.darkened(0.12 * (i % 3)), 0.022 if i > 1 else 0.0, Basis(Y, i * 1.1) * Basis(X, 0.35 * (i % 2)))
 	for i in 4:
-		box(Vector3(-0.056 + 0.008 * sin(i * 3.0), 0.06 + i * 0.030, 0.045 - 0.03 * i), Vector3(0.035, 0.028, 0.035), ORE, 0.008, Basis(Y, i * 0.8))
+		box(Vector3(-0.056 + 0.008 * sin(i * 3.0), 0.06 + i * 0.030, 0.045 - 0.03 * i), Vector3(0.035, 0.028, 0.035), ORE, 0, Basis(Y, i * 0.8))
 	# Carriage and motor behind the wheel.
 	box(Vector3(0.085, 0.020, -0.045), Vector3(0.12, 0.040, 0.15), SAFETY.darkened(0.08), 0.008)
 	bar(Vector3(0.115, 0.04, -0.055), Vector3(0.062, 0.118, -0.050), 0.040, SAFETY)
@@ -508,7 +620,7 @@ func _carousel() -> void:
 
 func _ghost() -> void:
 	drum(Y * 0.012, 0.115, 0.024, SLATE, 20)
-	drum(Y * 0.026, 0.085, 0.006, lens(Color("6fd6e6")), 20)
+	drum(Y * 0.026, 0.085, 0.006, TILE, 20)
 	drum(Y * 0.028, 0.066, 0.006, SLATE, 20)
 	# Black cloth hangs behind, or nobody would see what is nearly invisible.
 	for i in 3:
@@ -528,8 +640,8 @@ func _grid() -> void:
 	for i in 3:
 		var x := (i - 1) * 0.092
 		for j in 4:
-			box(Vector3(x, 0.046 + j * 0.055, 0), Vector3(0.082, 0.048, 0.118), SOOT if j % 2 else accent, 0.008)
-		box(Vector3(x, 0.130, 0.0595), Vector3(0.038, 0.222, 0.006), BLACK)
+			box(Vector3(x, 0.046 + j * 0.055, 0), Vector3(0.082, 0.048, 0.118), SOOT if j % 2 else accent)
+		box(Vector3(x, 0.130, 0.0595), Vector3(0.038, 0.222, 0.006), Color("24352b", 0.97))
 		box(Vector3(x, 0.246, 0), Vector3(0.050, 0.014, 0.080), BRASS)
 	# Two horns on top, where the current jumps.
 	for s: float in [-1.0, 1.0]:

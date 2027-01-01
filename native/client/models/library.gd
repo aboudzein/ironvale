@@ -66,7 +66,8 @@ static func structure(kind: String, level := 1, style := "vale") -> Node3D:
 ##   guns       stay pointed the way they were built, and nothing recoils
 ##   squads     soldiers, cargo and hooks are part of the mesh. So a building site,
 ##              an upgrade and a ruin need structure(), which can leave them out
-##   projects   a Lab shows empty bays, and no ring climbs the mast of a Bureau
+##   projects   a Lab shows its microscopes, not what it has finished, and no ring
+##              climbs the mast of a Bureau
 ##
 ## Walls and gates have no far version. They are drawn in rows already.
 static func still(kind: String, level := 1, style := "vale") -> Node3D:

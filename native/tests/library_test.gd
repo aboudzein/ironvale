@@ -34,6 +34,7 @@ func _initialize() -> void:
 	_line()
 	_hackers()
 	_projects()
+	_finished()
 	_borrowed()
 	print("Ironvale model library: %d passed, %d failed" % [_passed, _failed])
 	quit(1 if _failed else 0)
@@ -196,6 +197,50 @@ func _projects() -> void:
 			var still := _pose(model)
 			Library.animate(model, 9.0, {"working": true, "project": ""})
 			_check(_seen(model, "Rig_*").is_empty() and _pose(model) == still and Library.rests(model, {"project": ""}), "An idle Lab is not at rest")
+			model.free()
+
+
+# Most of a match no project runs. Every open bay still has something to say: what
+# was finished there, or a bench that waits. The rest are shuttered.
+func _finished() -> void:
+	const PAIRS := [["mining", "armor"], ["loaders", "ghost"], ["grid", "barrels"]]
+	for style in ["vale", "cinder"]:
+		for level in [1, 2, 3]:
+			var model := Library.structure("lab", level, style)
+			var halls := [[]]
+			for tier in level:
+				for known: Array in halls.duplicate():
+					for id: String in PAIRS[tier]:
+						halls.append(known + [id])
+			for done: Array in halls:
+				var label := "Level %d with %s" % [level, done]
+				var state := {"working": true, "project": "", "finished": done}
+				Library.animate(model, 2.0, state)
+				var bays := []
+				for tier in 3:
+					var shown := _seen(model, "Idle%d" % tier) + _seen(model, "Rig_" + PAIRS[tier][0]) + _seen(model, "Rig_" + PAIRS[tier][1])
+					bays.append(shown.size())
+				_check(bays == [1, int(level > 1), int(level > 2)], "%s fills its bays %s" % [label, bays])
+				_check(_seen(model, "Rig_*").size() == done.size() and done.all(func(id): return _seen(model, "Rig_" + id).size() == 1), label + " hides what it knows")
+				_check(_seen(model, "Gauge").is_empty() and _seen(model, "Halo").is_empty() and _seen(model, "Sparks").is_empty() and _seen(model, "Arc").is_empty()
+					and _seen(model, "Move_gh*").is_empty() and _seen(model, "Move_gr*").is_empty(), label + " left a machine on")
+				_check(_seen(model, "Done_ghost").size() == int("ghost" in done), label + " lost the cloak")
+				var still := _pose(model)
+				Library.animate(model, 7.7, state)
+				_check(_pose(model) == still and Library.rests(model, state), label + " does not rest")
+				# The next project starts beside them, and what stood in its bay makes room.
+				for tier in level:
+					for id: String in PAIRS[tier]:
+						if PAIRS[tier].any(func(other): return other in done):
+							continue
+						Library.animate(model, 2.0, {"working": true, "project": id, "progress": 0.5, "finished": done})
+						_check(_seen(model, "Rig_*").size() == done.size() + 1 and _seen(model, "Idle%d" % tier).is_empty() and _seen(model, "Gauge").size() == 1,
+							"%s cannot run %s" % [label, id])
+				Library.animate(model, 2.0, state)
+				_check(_moved(still, _pose(model)).is_empty(), label + " kept something of the last project")
+			# The rules never let one Lab finish both of a pair. If it came to that, the newer shows.
+			Library.animate(model, 2.0, {"working": true, "finished": ["mining", "armor"]})
+			_check(_seen(model, "Rig_*") == ["Rig_armor"], "Two rigs share a bay")
 			model.free()
 
 
