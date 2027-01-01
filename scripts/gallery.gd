@@ -7,7 +7,7 @@ extends SceneTree
 ##     --detail=high out=/tmp/yard.png show=yard,barracks
 ##
 ## Options, all name=value:
-##   show    ids, separated by commas      type    structure (default), unit, fort or truck
+##   show    ids, separated by commas      type    structure (default), unit, fort, truck or air
 ##   levels  1,2,3                         styles  vale,cinder
 ##   zoom    1.0 is the normal game view   yaw     camera turns of 45 degrees
 ##   time    animation clock in seconds    frames  also save later frames, 0.25 s apart
@@ -26,6 +26,10 @@ extends SceneTree
 ##
 ## type=truck shows the freight truck of each side under every load, above the ore
 ## truck it must not be taken for.
+##
+## type=air shows one unit eight times in every row, each turned by 45 degrees more.
+## Each pair of rows, one a side, lies over another ground: grass, sand, concrete and
+## water. Its pose comes from state: speed, height, turn, arms, health.
 const Library = preload("res://client/models/library.gd")
 const Camera = preload("res://client/input/camera.gd")
 const Battlefield = preload("res://client/world/battlefield.gd")
@@ -34,6 +38,8 @@ const Freighter = preload("res://client/models/freighter.gd")
 const Harvester = preload("res://client/models/harvester.gd")
 const Details = preload("res://client/world/details.gd")
 const PITCH := 0.52
+## Flat tones that render about as the game's own grounds do.
+const GROUNDS := ["30351e", "75623f", "5b5b55", "16303a"]
 var _options := {
 	"show": "hq,power,refinery", "type": "structure", "levels": "1,2,3", "styles": "vale",
 	"zoom": "1.0", "yaw": "0", "time": "2.0", "frames": "1", "state": "working:1", "gap": "2.9",
@@ -143,6 +149,32 @@ func _trucks(stage: Node3D, at: Vector3, styles: PackedStringArray, gap: float, 
 			Details.ground(model, Freighter.CONTACT if row < styles.size() else 0.43, "vehicle")
 
 
+## Every heading of one unit, for both sides, over every kind of ground.
+func _headings(stage: Node3D, middle: Vector2, id: String, styles: PackedStringArray, gap: float, state: Dictionary) -> void:
+	var clock: float = _options.time.to_float()
+	var rows := GROUNDS.size() * styles.size()
+	for row in rows:
+		var high := (row - (rows - 1) * 0.5) * gap * 0.84
+		if row % styles.size() == 0:
+			var strip := MeshInstance3D.new()
+			var plane := PlaneMesh.new()
+			var paint := StandardMaterial3D.new()
+			paint.albedo_color = Color(GROUNDS[row / styles.size()])
+			paint.roughness = 1.0
+			plane.material = paint
+			var deep := Camera.ground(Vector2(0, gap * 0.84 * styles.size()) * Camera.UNITS).z - Camera.ground(Vector2.ZERO).z
+			plane.size = Vector2(60, deep)
+			strip.mesh = plane
+			strip.position = Camera.ground(middle + Vector2(0, high + gap * 0.84 * (styles.size() - 1) * 0.5) * Camera.UNITS) + Vector3.UP * 0.002
+			stage.add_child(strip)
+		for column in 8:
+			var model := Library.unit(id, _options.levels.to_int(), styles[row % styles.size()])
+			model.position = Camera.ground(middle + Vector2((column - 3.5) * gap, high) * Camera.UNITS, 0.5 * state.get("height", 1.0))
+			model.rotation.y = column * PI * 0.25 + _options.turn.to_float()
+			stage.add_child(model)
+			Library.animate_unit(model, state, clock + column * 0.037, 0.05)
+
+
 func _shoot() -> void:
 	var stage := _stage()
 	var ids: PackedStringArray = _options.show.split(",", false)
@@ -166,6 +198,9 @@ func _shoot() -> void:
 	if _options.type == "truck":
 		ids = []
 		_trucks(stage, Camera.ground(middle), styles, gap, state)
+	if _options.type == "air":
+		_headings(stage, middle, ids[0], styles, gap, state)
+		ids = []
 	for row in ids.size() * styles.size():
 		var id := ids[row / styles.size()]
 		var style := styles[row % styles.size()]

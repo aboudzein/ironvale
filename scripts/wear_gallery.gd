@@ -214,7 +214,7 @@ func _frame(clock: float) -> void:
 			"wreck":
 				if not cell.has("gone") and (clock >= target - cell.value or cell.value > LEAD):
 					cell.gone = true
-					var hulk := Library.unit(s.kind, s.level, s.style)
+					var hulk := Library.wreck(s.kind, s.level, s.style)
 					hulk.position = Camera.ground(s.pos)
 					hulk.rotation.y = -0.6
 					_wear.wreck(s.id, hulk, 42.0, target - cell.value, s.style)

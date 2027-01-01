@@ -24,6 +24,7 @@ extends RefCounted
 ##          their rotors don't all turn as one
 ##
 ## Every pose follows from the arguments alone. On its pad nothing moves but one lamp.
+const Airframe = preload("res://client/models/airframe.gd")
 const UNITS := "res://client/models/units/%s.gd"
 const KINDS := ["drone", "jet", "gunship"]
 const HURT := 0.66
@@ -34,6 +35,36 @@ const START := 7.0
 
 static var _files := {}
 static var _meshes := {}
+static var _looks := {}
+
+
+## How one kind flies, read from its file once. Sixty aircraft ask every frame.
+class Look:
+	var top := 1.0
+	var spin := 1.0
+	var bank := 0.0
+	var turn := 1.0
+	var dip := 0.0
+	var climb := 0.0
+	var grown := 1.0
+
+
+	func _init(script: GDScript) -> void:
+		top = script.TOP
+		spin = script.SPIN
+		bank = script.BANK
+		turn = script.TURN
+		dip = script.DIP
+		climb = script.CLIMB
+		grown = script.GROWN
+
+
+static func _look(kind: String) -> Look:
+	var look: Look = _looks.get(kind)
+	if look == null:
+		look = Look.new(file(kind))
+		_looks[kind] = look
+	return look
 
 
 ## A model file of its own, with the numbers that describe how it flies.
@@ -55,22 +86,32 @@ static func mesh(kind: String, team: Color, style := "vale") -> ArrayMesh:
 ## The four numbers that pose a mesh, in herd.gd's order: travel, recoil and pace.
 ## airframe.gd says how they are packed.
 static func motion(kind: String, speed: float, height: float, share: float, health: float, time: float) -> Color:
-	var look := file(kind)
-	var turns: float = time * look.SPIN if height >= 1.0 else height * height * START
-	return Color(fposmod(turns, 1.0),
-		clampf(share, 0.0, 1.0) + (4.0 if health < FALLING else (2.0 if health < HURT else 0.0)),
-		clampf(height, 0.0, 1.0) + (clampf(absf(speed) / look.TOP, 0.0, 1.0) if height >= 1.0 else 0.0), 0.0)
+	var look := _look(kind)
+	var turn := fposmod(time * look.spin if height >= 1.0 else height * height * START, 1.0)
+	var fast := minf(absf(speed) / look.top, 1.0) if height > 0.0 else 0.0
+	return Color(roundf(fast * Airframe.PACES) + minf(turn, 0.999),
+		clampf(share, 0.0, 1.0) + (4.0 if health < FALLING else (2.0 if health < HURT else 0.0)), clampf(height, 0.0, 1.0), 0.0)
 
 
 ## How it lies in the air, in its own frame: into the turn, and nose down or up. It
 ## also grows on the way up, as something does that comes nearer to the eye. The
 ## camera has no perspective to do that, and a pad has no room for a larger one.
 static func lean(kind: String, speed: float, turn: float, height: float) -> Basis:
-	var look := file(kind)
+	if height <= 0.0:
+		return Basis.IDENTITY
+	var look := _look(kind)
 	var up := smoothstep(0.3, 1.0, height)
-	var roll: float = -look.BANK * clampf(turn / look.TURN, -1.0, 1.0) * up
-	var nose: float = -look.DIP * clampf(speed / look.TOP, 0.0, 1.0) * up + look.CLIMB * sin(PI * clampf(height, 0.0, 1.0))
-	return (Basis(Vector3.BACK, nose) * Basis(Vector3.RIGHT, roll)).scaled_local(Vector3.ONE * lerpf(1.0, look.GROWN, smoothstep(0.0, 1.0, height)))
+	var roll := -look.bank * clampf(turn / look.turn, -1.0, 1.0) * up
+	var nose := -look.dip * clampf(speed / look.top, 0.0, 1.0) * up
+	var size := look.grown
+	if height < 1.0:
+		nose += look.climb * sin(PI * height)
+		size = lerpf(1.0, size, smoothstep(0.0, 1.0, height))
+	# Roll about the nose, then lift the nose.
+	var ahead := Vector3(cos(nose), sin(nose), 0.0) * size
+	var over := Vector3(-ahead.y, ahead.x, 0.0)
+	var side := Vector3(0.0, 0.0, size)
+	return Basis(ahead, over * cos(roll) + side * sin(roll), side * cos(roll) - over * sin(roll))
 
 
 ## Places on a model in its own frame, before it leans. lean() * place puts them right:

@@ -3,6 +3,7 @@ extends RefCounted
 ## or units/ is found by its id. The thirteen original buildings and the vehicles
 ## still come from arsenal.gd, and the Union's own halls from cinder.gd. Nothing
 ## here reads the simulation. Callers describe what to show in a state dictionary.
+const Aircraft = preload("res://client/models/aircraft.gd")
 const Arsenal = preload("res://client/models/arsenal.gd")
 const Cinder = preload("res://client/models/cinder.gd")
 const Coat = preload("res://client/models/coat.gd")
@@ -131,6 +132,14 @@ static func unit(kind: String, level := 1, style := "vale") -> Node3D:
 	model.set_meta("sprite", kind)
 	model.set_meta("file", file)
 	return model
+
+
+## What wear.gd burns when a unit is lost. An aircraft leaves a broken hull and a wing
+## or rotor that lands beside it, a vehicle is its own wreck.
+static func wreck(kind: String, level := 1, style := "vale") -> Node3D:
+	if kind in Aircraft.KINDS:
+		return Aircraft.wreck(kind, Forge.CRIMSON if style == CINDER else Forge.BLUE, style)
+	return unit(kind, level, style)
 
 
 static func height(kind: String, level := 1) -> float:
