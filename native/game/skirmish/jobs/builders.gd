@@ -23,6 +23,8 @@ static func problem(g, side, kind: String, pos: Vector2, angle: float, replace: 
 		return "Match complete"
 	if spec.is_empty() or kind == "hq" or not is_finite(angle):
 		return "Invalid structure"
+	if side == g.rival and spec.has("pack"):
+		return "Only the player can build from extensions"
 	if spec.has("site"):
 		var point := Harbor.snap(side, kind, pos, angle)
 		if point.has("error"):

@@ -12,29 +12,39 @@ static var _scripts := {}
 static var _packs := {}
 
 
-class PackWeapon:
+class PackBuilding:
 	var SPEC: Dictionary
 
 
-## The app supplies the enabled, validated API 1 manifests. Only the sprite's
-## built-in job is inherited. Never install a blueprint from a saved game.
+## Only the app's validated snapshot can supply rules. API 2 carries jobs
+## directly. Only API 1 inherits behavior and upgrade costs from a sprite.
 static func use_packs(extras: Dictionary) -> Dictionary:
 	_load()
 	var previous := _packs
 	for id in previous:
-		if _scripts.get(id) is PackWeapon:
+		if _scripts.get(id) is PackBuilding:
 			_scripts.erase(id)
 	_packs = extras
 	if extras.is_empty():
 		return previous
 	var catalog := Catalog.create(extras, true)
 	for id in extras:
-		if _scripts.has(id) or not catalog.has(id) or catalog[id].sprite not in Weapons.SPRITES:
+		if _scripts.has(id) or not extras[id] is Dictionary:
+			continue
+		var rule := PackBuilding.new()
+		if extras[id].get("model") in Schema.MODELS:
+			rule.SPEC = extras[id].duplicate(true)
+			rule.SPEC.sprite = rule.SPEC.model
+			_scripts[id] = rule
+			continue
+		if not catalog.has(id) or catalog[id].sprite not in Weapons.SPRITES:
 			continue
 		var source: Dictionary = catalog[id]
-		var rule := PackWeapon.new()
 		var entry := spec(source.sprite).duplicate(true)
 		entry.erase("short")
+		if source.has("pack"):
+			entry.pack = source.pack
+			entry.pack_version = source.pack_version
 		entry.merge({"name": source.name, "price": source.cost, "power": source.power,
 			"text": source.description, "sprite": source.sprite, "color": source.color, "order": 100 + _scripts.size()}, true)
 		var gun: Dictionary = entry.jobs.weapon
