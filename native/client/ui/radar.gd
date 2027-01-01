@@ -98,11 +98,6 @@ static func draw(h, bay: Rect2, rect: Rect2) -> void:
 		var p: Vector2 = rect.position + ally.pos * scale
 		h.draw_circle(p, 3.8, h.INK, true, -1, true)
 		h.draw_circle(p, 3.0, h.GREEN if ally.id in h.view.army else h.CYAN, true, -1, true)
-	if game.factions:
-		# The enemy HQ is a known objective. Its other sites have to be scouted.
-		for site: Dictionary in game.factions.rival.sites:
-			if site.hp > 0 and (site.id == "hq" or game.intel.visible(site.pos)):
-				rival(h, rect.position + site.pos * scale, 7.0 if site.id == "hq" else 3.5)
 	for enemy in game.enemies:
 		if game.intel.visible(enemy.pos):
 			h.draw_circle(rect.position + enemy.pos * scale, 3.1, HOSTILE, true, -1, true)

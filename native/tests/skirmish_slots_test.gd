@@ -97,10 +97,14 @@ func _write(store, data: Dictionary, checksum: bool) -> void:
 func _pack(store, maps) -> void:
 	Terrain.use_map(maps.find("twin-lakes"))
 	var extras := {"test.launcher": {"sprite": "missile", "damage": 5, "range": 750, "interval": 1.5}}
-	var old := Mission.new(extras, Mission.IDLE, true, true)
-	check(old.build("test.launcher", Vector2(1010.25, 1240.5)) == "" and store.save(old), "0.10 pack site")
-	check(store.resume_match({}, maps) == null, "Missing pack")
-	var g = store.resume_match(extras, maps)
+	# Add an extension site to a released checkpoint. A load must use the
+	# installed weapon, even when reading the pre-conversion save format.
+	var old: Dictionary = store._read("res://tests/fixtures/skirmish-010/ceasefire.iv")
+	old.layout.append(["test.launcher", Vector2(1010.25, 1240.5), 1])
+	old.battle.cooldowns.append(0.0)
+	_write(store, old, false)
+	check(store.resume_match({}, maps, 3) == null, "Missing pack")
+	var g = store.resume_match(extras, maps, 3)
 	check(g != null and g.player.buildings.back().kind == "test.launcher" and
 			g.player.buildings.back().stats.damage == 5, "Convert extension weapon")
 	if not g:

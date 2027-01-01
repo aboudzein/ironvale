@@ -6,7 +6,7 @@ const Catalog = preload("res://game/catalog.gd")
 const Terrain = preload("res://game/terrain.gd")
 const Routes = preload("res://game/navigation.gd")
 const WaveSave = preload("res://game/wave_save.gd")
-const FactionSave = preload("res://game/factions/faction_save.gd")
+const Checkpoint = preload("res://game/skirmish/legacy/checkpoint.gd")
 const VERSION := 1
 
 
@@ -28,13 +28,7 @@ static func capture(g: Mission) -> Dictionary:
 		"army": g.army.snapshot(), "industry": g.industry.snapshot(),
 		"directives": g.directives.snapshot(),
 	}
-	if g.factions:
-		data.mode = "skirmish"
-		data.factions = g.factions.snapshot()
-		data.samples = g.intel.samples()
-		data.battle = FactionSave.capture(g)
-	else:
-		data.battle = WaveSave.capture(g)
+	data.battle = WaveSave.capture(g)
 	return data
 
 
@@ -110,28 +104,23 @@ static func restore(data: Dictionary, extras: Dictionary) -> Mission:
 		return null
 	if not valid_mode(data):
 		return null
-	var skirmish := data.has("mode")
-	var g := Mission.new(extras, Mission.IDLE, data.get("no_rush", true))
+	var g: Mission
+	if data.has("mode"):
+		g = Checkpoint.new(extras, Mission.IDLE, true)
+	else:
+		g = Mission.new(extras, Mission.IDLE, data.get("no_rush", true))
 	g.enemies.clear()
 	g._next_id = 1
 	if not _layout(g, data.layout) or not g.intel.restore(data.explored):
 		return null
 	if Terrain.blocked(data.vanguard, Routes.TANK_RADIUS):
 		return null
-	# Locate the rival from this save's HQ, before validating any unit routes.
-	if skirmish:
-		if not g.configure_skirmish():
-			return null
-		g.phase = data.phase
-		if not g.factions.restore(data.factions):
-			return null
-		if g.factions.outpost_start and g.buildings[0].pos != Terrain.START[0]:
+	if g is Checkpoint:
+		if not g.restore_base(data):
 			return null
 	elif not g._reroute(g.buildings):
 		return null
 	var obstacles: Array = g.player_obstacles()
-	if skirmish and not Routes.new(obstacles, Routes.TANK_RADIUS).valid_path(data.vanguard, []):
-		return null
 	if not g.army.restore(data.army, obstacles) or not g.industry.restore(data.industry, g.buildings, g.army):
 		return null
 	g.wave = data.wave
@@ -142,7 +131,7 @@ static func restore(data: Dictionary, extras: Dictionary) -> Mission:
 	g.outposts.assign(data.outposts)
 	g.tank.pos = data.vanguard
 	g.tank.angle = data.heading
-	if skirmish:
+	if g is Checkpoint:
 		if not g.intel.rebuild_sampled(data.get("samples"), g.buildings, g.outposts, g.tank.pos, g.army.units):
 			return null
 	else:
@@ -170,8 +159,8 @@ static func restore(data: Dictionary, extras: Dictionary) -> Mission:
 			g.tank.moving = true
 	elif data.destination != Mission.IDLE:
 		g.order(data.destination)
-	if skirmish:
-		if not FactionSave.restore(g, data.battle):
+	if g is Checkpoint:
+		if not Checkpoint.Battle.restore(g, data.battle):
 			return null
 	else:
 		g._stage()

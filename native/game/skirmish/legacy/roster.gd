@@ -1,11 +1,8 @@
 extends RefCounted
-## Match-local identities and standing orders. The mission phase is the sole
-## authority for whether the ceasefire is in force.
-const Sides = preload("res://game/factions/sides.gd")
-const Rival = preload("res://game/factions/rival.gd")
+## Bounds for mutable data in the 0.10 roster.
+const Rival = preload("rival.gd")
 const Hostiles = preload("res://game/hostiles.gd")
-const PLAYER := Sides.PLAYER
-const RIVAL := Sides.RIVAL
+const RIVAL := "rival"
 const MAX_ACTIVE := 24
 const STRIKE_DELAY := 60 * 60
 const SERVICE_PERIOD := 30 * 60
@@ -27,11 +24,6 @@ static func enemy_spec(kind: String) -> Dictionary:
 
 static func enemy_health(kind: String) -> int:
 	return roundi(150.0 * enemy_spec(kind).get("armor", 0.0))
-
-
-func snapshot() -> Dictionary:
-	return {"outpost_start": outpost_start, "rival": rival.snapshot(), "focus": focus, "strike_ticks": strike_ticks,
-		"launch_ticks": launch_ticks, "service_ticks": service_ticks}
 
 
 func restore(data: Variant) -> bool:

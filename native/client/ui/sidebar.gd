@@ -3,7 +3,6 @@ extends RefCounted
 ## The deck between them is the only part that grows with the window.
 const Terrain = preload("res://game/terrain.gd")
 const Industry = preload("res://game/industry.gd")
-const Roster = preload("res://game/factions/roster.gd")
 const Radar = preload("res://client/ui/radar.gd")
 const DISPLAY = preload("res://assets/fonts/BarlowCondensed-Bold.ttf")
 const WIDTH := preload("res://client/input/camera.gd").SIDEBAR
@@ -12,7 +11,6 @@ const ALLOY := Color("aacbff")
 const QUIET := Color("7c8485")
 const GROOVE := Color("07090a")
 const HAIRLINE := Color("2c3437")
-const FRONT := {"prep": "CEASEFIRE", "combat": "AT WAR", "won": "VICTORY", "lost": "DEFEAT"}
 const LEFT := HORIZONTAL_ALIGNMENT_LEFT
 const RIGHT := HORIZONTAL_ALIGNMENT_RIGHT
 const CENTER := HORIZONTAL_ALIGNMENT_CENTER
@@ -481,10 +479,7 @@ static func settling(g) -> bool:
 ## The command and the game speed never move. Only the lines above them depend
 ## on the kind of mission.
 static func dock(h, r: Rect2) -> void:
-	if h.game.factions:
-		_front(h, r)
-	else:
-		_waves(h, r)
+	_waves(h, r)
 	_primary(h, Rect2(r.position + Vector2(0,37), Vector2(222,55)))
 	_pace(h, Rect2(r.position + Vector2(228,37), Vector2(58,55)))
 
@@ -516,46 +511,6 @@ static func _waves(h, r: Rect2) -> void:
 				h.draw_rect(pip, h.GREEN)
 
 
-## A skirmish has no waves to count. Its bar sets the two headquarters against
-## each other, and the rival half stays empty while nobody can see it.
-static func _front(h, r: Rect2) -> void:
-	var g = h.game
-	var x := r.position.x
-	var y := r.position.y
-	var war: bool = g.phase == "combat"
-	var hq: Dictionary = g.factions.rival.sites[0]
-	var seen: bool = g.intel.visible(hq.pos)
-	h.label(FRONT[g.phase], x+1, y+11, 24, h.GREEN if g.phase in ["prep", "won"] else h.RED)
-
-	var text := "RIVAL HQ"
-	if war and seen:
-		text += " %d%%" % clampi(floori(100.0 * hq.hp / hq.max_hp), int(hq.hp > 0), 100)
-	var w := span(text, 14) + 38
-	var locate := Rect2(r.end.x - w, y, w, 22)
-	h.button("rival", locate, "")
-	Radar.rival(h, locate.position + Vector2(14,10.5), 5.5)
-	h.label(text, locate.position.x+26, y+10.5, 14)
-	if g.phase == "prep":
-		_restart(h, locate.position.x - 6, y)
-	elif war:
-		var near: int = g.enemies.filter(func(e: Dictionary) -> bool: return g.detected(e.pos)).size()
-		lamp(h, Vector2(x+80, y+11.5), h.RED, near > 0)
-		h.label("%s CONTACT%s" % [near if near > 0 else "NO", "" if near == 1 else "S"], x+90, y+11, 15, h.WHITE if near > 0 else h.MUTED)
-
-	var ours: float = 6.0 * g.hp / g.MAX_HP
-	var theirs: float = 6.0 * hq.hp / hq.max_hp
-	for i in 6:
-		var left := _pip(h, x + i*24, y+27)
-		h.draw_rect(Rect2(left.position, Vector2(left.size.x * clampf(ours - i, 0, 1), left.size.y)), Radar.UNIT)
-		var right := _pip(h, x + (11-i)*24, y+27)
-		if seen:
-			var fill := right.size.x * clampf(theirs - i, 0, 1)
-			h.draw_rect(Rect2(right.end.x - fill, right.position.y, fill, right.size.y), Radar.HOSTILE)
-		else:
-			h.draw_rect(right, GROOVE)
-			h.draw_rect(right.grow(-0.5), Color(Radar.HOSTILE, 0.5), false, 1.0)
-
-
 ## One empty cell of the twelve across the dock.
 static func _pip(h, x: float, y: float) -> Rect2:
 	var r := Rect2(x, y, 22, 4)
@@ -577,17 +532,16 @@ static func _restart(h, right: float, y: float) -> float:
 ## What the dock's command does next, and a line on when to use it.
 static func _errand(h) -> Array:
 	var g = h.game
-	var skirmish: bool = g.factions != null
 	if g.phase == "prep":
-		var title := "DECLARE WAR" if skirmish else "START WAVE %02d" % g.wave
+		var title := "START WAVE %02d" % g.wave
 		if settling(g):
 			return [title, "No timer. Build at your pace."]
-		return [title, "Build until you’re ready" if skirmish else "Start when you’re ready"]
+		return [title, "Start when you’re ready"]
 	if not g.strike_ready:
-		return ["AIRSTRIKE", "Recharging"] if skirmish else ["STRIKE USED", "Ready again next wave"]
+		return ["STRIKE USED", "Ready again next wave"]
 	if h.view.targeting:
 		return ["CANCEL STRIKE", "Keep it for later"]
-	return ["AIRSTRIKE", "Reaches any ground in sight" if skirmish else "One per wave. Hits a wide area."]
+	return ["AIRSTRIKE", "One per wave. Hits a wide area."]
 
 
 static func _primary(h, r: Rect2) -> void:
@@ -610,12 +564,7 @@ static func _primary(h, r: Rect2) -> void:
 		sheared(h, r, 9, Color("ffdc86") if hover else Color("f8cb69"), Color("e0a43c") if hover else Color("c78722"), Color("3a2708"))
 	h.label(text[0], x, y, 25, ink)
 	h.label(text[1], x, y+20.5, 13, h.MUTED if calm else (ink if spent else Color("4a330c")), r.size.x-24, LEFT, h.BODY)
-	if spent and g.factions:
-		var ticks: int = g.factions.strike_ticks
-		var from := x + 10 + span(text[1], 13, h.BODY)
-		figure(h, "%d s" % ceili(ticks / 60.0), r.end.x-16, y, 25, h.WHITE)
-		h.meter(Rect2(from, y+20, r.end.x-16-from, 3), 1.0 - float(ticks) / Roster.STRIKE_DELAY, h.GOLD)
-	elif not spent:
+	if not spent:
 		for dx in [0, 9]:
 			var c := Vector2(r.end.x-32+dx, y)
 			h.draw_polyline([c+Vector2(-3.5,-8), c+Vector2(3.5,0), c+Vector2(-3.5,8)], h.MUTED if calm else ink, 3.5, true)

@@ -351,13 +351,10 @@ static func _selection(h, r: Rect2) -> void:
 	elif not view.army.is_empty():
 		_army(h, r)
 	elif view.targeting:
-		var skirmish: bool = h.game.factions != null
 		var limit := {"name": "STRIKES LEFT", "value": 1}
-		if skirmish:
-			limit = {"name": "RECHARGE", "value": "%d s" % (Sidebar.Roster.STRIKE_DELAY / 60)}
 		_heading(h, r, "AIRSTRIKE", h.RED)
 		Sidebar.gauges(h, _body(r), [limit, {"name": "BLAST RADIUS", "value": roundi(h.game.Combat.STRIKE_RADIUS)}])
-		_hint(h, r, "Click visible ground to strike" if skirmish else "Click the ground to strike", h.WHITE)
+		_hint(h, r, "Click the ground to strike", h.WHITE)
 	elif view.placing != "":
 		_blueprint(h, r, view.placing)
 	else:
@@ -370,11 +367,6 @@ static func _body(r: Rect2) -> Rect2:
 
 static func _hint(h, r: Rect2, text: String, tint: Color) -> void:
 	Sidebar.sentence(h, text, r.position.x+9, r.position.y+88, r.size.x-17, tint, 14, CENTER)
-
-
-## The rival's buildings can only be targeted once a war is on.
-static func _drive(g) -> String:
-	return "Right-click to move or fire" if g.factions and g.phase == "combat" else "Right-click to move"
 
 
 static func _blueprint(h, r: Rect2, kind: String) -> void:
@@ -593,7 +585,7 @@ static func _army(h, r: Rect2) -> void:
 		h.artwork(h._portraits.get_vehicle(groups[i][2], groups[i][3]), Rect2(left, body.position.y+1, 38, 26))
 		h.label(number, left+40, body.position.y+14.5, px, h.CYAN)
 		Sidebar.caption(h, groups[i][0], x, body.end.y-8, h.MUTED, w, CENTER, 11)
-	_hint(h, r, _drive(h.game), h.CYAN)
+	_hint(h, r, "Right-click to move", h.CYAN)
 
 
 static func _vanguard(h, r: Rect2) -> void:
@@ -616,7 +608,7 @@ static func _vanguard(h, r: Rect2) -> void:
 	h.label("VANGUARD", x+130, y+45, 22)
 	Sidebar.lamp(h, Vector2(x+136, y+66), h.CYAN if g.tank.moving else h.GREEN)
 	h.label("MOVING" if g.tank.moving else "HOLDING", x+147, y+65.5, 14, h.CYAN if g.tank.moving else h.GREEN)
-	Sidebar.sentence(h, _drive(g) if chosen else "Your scout and escort gun", x+130, y+85, r.size.x-138, h.WHITE if chosen else h.MUTED)
+	Sidebar.sentence(h, "Right-click to move" if chosen else "Your scout and escort gun", x+130, y+85, r.size.x-138, h.WHITE if chosen else h.MUTED)
 	if chosen:
 		h.inspect_button(Rect2(x+180, y+5, 74, 23))
 		h.button("cancel", Rect2(x+257, y+5, 24, 23), "×", false, 21)
@@ -640,7 +632,7 @@ static func _dossier(h, r: Rect2, unit: Dictionary) -> void:
 	var busy: bool = unit.refitting or unit.moving
 	Sidebar.lamp(h, Vector2(stage.position.x+13, stage.end.y-13), h.CYAN if busy else h.GREEN)
 	h.label("REFITTING" if unit.refitting else ("MOVING" if unit.moving else "READY"), stage.position.x+25, stage.end.y-13.5, 15, h.CYAN if busy else h.GREEN)
-	h.label("Holds position until done" if unit.refitting else _drive(g), stage.position.x, stage.end.y-13, 13, h.MUTED, stage.size.x-9, RIGHT, h.BODY)
+	h.label("Holds position until done" if unit.refitting else "Right-click to move", stage.position.x, stage.end.y-13, 13, h.MUTED, stage.size.x-9, RIGHT, h.BODY)
 
 	var full: bool = unit.level >= Army.MAX_LEVEL
 	var next: Dictionary = unit if full else Army.stats(unit.kind, unit.level+1)
@@ -724,7 +716,7 @@ static func tooltip(h, key: String, x: float) -> bool:
 				note = "Unlock %s. Production speed rises from %d%% to %d%%. Current orders keep their progress." % ["tanks" if b.level == 1 else "siege vehicles", 100*Industry.speed(b.level), 100*Industry.speed(next.level)]
 			"shield":
 				note = "Charges rise from %d to %d and coverage from %d to %d. " % [b.stats.shield, next.stats.shield, b.stats.range, next.stats.range]
-				note += "Restores one charge every 30 seconds." if g.factions else "Recharges between waves."
+				note += "Recharges between waves."
 			"radar":
 				note = "Detection range rises from %d to %d. Contacts guide mortar fire through fog." % [b.stats.range, next.stats.range]
 			"power":

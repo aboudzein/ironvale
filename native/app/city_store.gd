@@ -183,17 +183,12 @@ func _read(file: String) -> Dictionary:
 	return value
 
 
-# The original client still requests 0.10 missions. The new app calls
-# resume_match with a Callable(game, side) returning a fresh commander.
+# Wave clients can still use the shorter signature.
 func resume(extras: Dictionary, catalog := Maps.new(), slot: int = 0) -> RefCounted:
-	return _resume(extras, catalog, slot, false, Callable())
+	return resume_match(extras, catalog, slot)
 
 
 func resume_match(extras: Dictionary, catalog := Maps.new(), slot := 0, make_commander := Callable()) -> RefCounted:
-	return _resume(extras, catalog, slot, true, make_commander)
-
-
-func _resume(extras: Dictionary, catalog: Maps, slot: int, modern: bool, make_commander: Callable) -> RefCounted:
 	if _file(slot).is_empty():
 		message = "Choose a valid save slot."
 		return null
@@ -217,7 +212,7 @@ func _resume(extras: Dictionary, catalog: Maps, slot: int, modern: bool, make_co
 		restored = Save.restore(data, make_commander)
 		if not restored:
 			Buildings.use_packs(previous)
-	elif modern and data.get("mode") == "skirmish":
+	elif data.get("mode") == "skirmish":
 		restored = Legacy.convert(data, extras, make_commander)
 	else:
 		restored = City.restore(data, extras)

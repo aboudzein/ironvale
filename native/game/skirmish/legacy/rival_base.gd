@@ -1,7 +1,6 @@
 extends RefCounted
 ## Geometry is derived from the map and original HQ. A later player building
 ## can invalidate a saved layout, but must never relocate the rival on load.
-const Sides = preload("res://game/factions/sides.gd")
 const Terrain = preload("res://game/terrain.gd")
 const Routes = preload("res://game/navigation.gd")
 const Catalog = preload("res://game/catalog.gd")
@@ -18,7 +17,7 @@ static func _site(kind: String, pos: Vector2) -> Dictionary:
 	var site := Catalog.structure(spec, kind, pos)
 	site.level = TIER
 	site.stats = Catalog.stats(spec, TIER)
-	site.merge({"owner": Sides.RIVAL, "id": kind, "hp": DURABILITY[kind], "max_hp": DURABILITY[kind]})
+	site.merge({"owner": "rival", "id": kind, "hp": DURABILITY[kind], "max_hp": DURABILITY[kind]})
 	return site
 
 

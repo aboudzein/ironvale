@@ -16,9 +16,6 @@ const Industry = preload("res://game/industry.gd")
 const Army = preload("res://game/army.gd")
 const Deployment = preload("res://game/deployment.gd")
 const Recon = preload("res://game/recon.gd")
-const Roster = preload("res://game/factions/roster.gd")
-const Conflict = preload("res://game/factions/conflict.gd")
-const Assault = preload("res://game/factions/assault.gd")
 const CAPTURE_RANGE := 157.0
 const TICK := 1.0 / 60.0
 const MAX_HP := 20
@@ -26,7 +23,6 @@ const WAVE_COUNT := 12
 const TANK_SPEED := 230.0
 const IDLE := Vector2(-1, -1)
 
-var factions: Roster
 var catalog: Dictionary
 var no_rush := false
 var mode: String:
@@ -63,67 +59,35 @@ var _spawn_delay := 0.0
 var _bank := 0.0
 
 
-func _init(extras: Dictionary = {}, site := IDLE, industrial := false, skirmish := false) -> void:
-	no_rush = industrial or skirmish
+func _init(extras: Dictionary = {}, site := IDLE, industrial := false) -> void:
+	no_rush = industrial
 	catalog = Catalog.create(extras, no_rush)
 	if site == IDLE:
 		for i in Catalog.STARTING.size():
 			var id: String = Catalog.STARTING[i]
 			buildings.append(Catalog.structure(catalog[id], id, Terrain.START[i]))
 	else:
-		deployment_error = Deployment.problem(site, skirmish)
+		deployment_error = Deployment.problem(site)
 		if not deployment_error.is_empty():
 			return
 		buildings.append(Catalog.structure(catalog.hq, "hq", site))
 		tank.pos = Deployment.escort(site)
 		credits = Deployment.funds()
-	if skirmish:
-		if not configure_skirmish():
-			deployment_error = "No reachable rival base. Choose another starting location or mode."
-			return
-		factions.outpost_start = site == IDLE
-		tank.pos = factions.rival.escort
-	elif not _reroute(buildings):
+	if not _reroute(buildings):
 		deployment_error = "Choose a site reachable from every approach."
 		return
 	intel.rebuild(buildings, outposts, tank.pos, army.units)
 	if no_rush:
 		hauling.rebuild(player_obstacles(), intel)
-	if not skirmish:
-		_stage()
-
-
-func configure_skirmish() -> bool:
-	var roster := Roster.new()
-	if not roster.rival.setup(buildings):
-		return false
-	factions = roster
-	catalog.shield.description = "Absorbs hits on nearby defenses or HQ. Recovers one charge every 30 seconds during war."
-	if not _reroute(buildings):
-		factions = null
-		return false
-	army.foreign_sites = factions.rival.sites
-	tank.owner = Roster.PLAYER
-	for b: Dictionary in buildings:
-		b.owner = Roster.PLAYER
-		b.charge = b.stats.shield
-	phase = "prep"
-	total = 0
-	remaining = 0
-	_combat.reset()
-	defenses.index(buildings)
-	return true
+	_stage()
 
 
 func player_obstacles() -> Array:
-	return buildings if factions == null else buildings + factions.rival.sites
+	return buildings
 
 
 func enemy_obstacles(layout: Array) -> Array:
-	var obstacles := layout.slice(1)
-	if factions != null:
-		obstacles.append_array(factions.rival.sites)
-	return obstacles
+	return layout.slice(1)
 
 
 func _finished() -> bool:
@@ -132,9 +96,6 @@ func _finished() -> bool:
 
 func fronts() -> Array[Vector2]:
 	var result: Array[Vector2] = []
-	if factions != null:
-		result.append(factions.rival.launch)
-		return result
 	for index in Waves.DATA[wave - 1].entrances:
 		result.append(Terrain.FRONTS[index])
 	return result
@@ -192,6 +153,13 @@ func refund(site: int) -> int:
 	return floori(buildings[site].spent * 0.75)
 
 
+func _staging_problem(pos: Vector2, radius: float) -> String:
+	for entrance: Vector2 in Terrain.FRONTS:
+		if Terrain.distance(pos, entrance) < radius + 100:
+			return "Enemy staging area"
+	return ""
+
+
 # A commander may mark a site before its funds, power or workforce arrive.
 func site_problem(kind: String, pos: Vector2) -> String:
 	if _finished():
@@ -204,16 +172,9 @@ func site_problem(kind: String, pos: Vector2) -> String:
 	var radius: float = spec.radius
 	if Terrain.blocked(pos, radius):
 		return "Terrain obstructed"
-	if factions == null:
-		for entrance: Vector2 in Terrain.FRONTS:
-			if Terrain.distance(pos, entrance) < radius + 100:
-				return "Enemy staging area"
-	else:
-		if Terrain.distance(pos, factions.rival.launch) < radius + factions.rival.LAUNCH_BUFFER:
-			return "Rival deployment area"
-		for site in factions.rival.sites:
-			if Terrain.distance(pos, site.pos) < radius + site.radius + 8:
-				return "Rival base"
+	var issue := _staging_problem(pos, radius)
+	if issue != "":
+		return issue
 	for i in Terrain.SUPPLIES.size():
 		if i not in claimed and Terrain.distance(pos, Terrain.SUPPLIES[i]) < radius + Routes.TANK_RADIUS:
 			return "Collect supplies first"
@@ -252,9 +213,7 @@ func build(kind: String, pos: Vector2) -> String:
 	if not _reroute(candidate):
 		return "Keep a route to headquarters open"
 	buildings = candidate
-	if factions != null:
-		buildings.back().owner = Roster.PLAYER
-	elif phase == "combat":
+	if phase == "combat":
 		buildings.back().charge = 0
 	defenses.index(buildings)
 	if no_rush:
@@ -292,7 +251,7 @@ func upgrade(site: int) -> String:
 	b.spent += cost
 	b.level += 1
 	b.stats = stats(b.kind, b.level)
-	if phase == "prep" or factions != null:
+	if phase == "prep":
 		b.charge = b.stats.shield
 	intel.rebuild(buildings, outposts, tank.pos, army.units)
 	if no_rush:
@@ -339,8 +298,7 @@ func _reroute(layout: Array) -> bool:
 	var planner := Routes.new(enemy_obstacles(layout), Routes.UNIT_RADIUS)
 	var hq: Vector2 = layout[0].pos
 	var launches := []
-	var entrances: Array = Terrain.FRONTS if factions == null else [factions.rival.launch]
-	for entrance: Vector2 in entrances:
+	for entrance: Vector2 in Terrain.FRONTS:
 		var path := planner.route(entrance, hq)
 		if path.is_empty():
 			return false
@@ -356,11 +314,10 @@ func _reroute(layout: Array) -> bool:
 		var unit: Dictionary = enemies[i]
 		unit.path = paths[i]
 		unit.distance = Routes.length_from(unit.pos, unit.path)
-	var solids: Array = layout if factions == null else layout + factions.rival.sites
 	if not army.units.is_empty():
-		army.reroute(solids)
+		army.reroute(layout)
 	if tank.moving:
-		_tank_path = Routes.new(solids, Routes.TANK_RADIUS).route(tank.pos, destination)
+		_tank_path = Routes.new(layout, Routes.TANK_RADIUS).route(tank.pos, destination)
 		if _tank_path.is_empty():
 			tank.moving = false
 			destination = IDLE
@@ -468,10 +425,6 @@ func follow_tank_path(route: Array[Vector2]) -> void:
 	tank.moving = true
 
 
-func attack(ids: Array, with_vanguard: bool, site_id: String) -> String:
-	return Assault.order(self, ids, with_vanguard, site_id)
-
-
 func _on_lookout(point: Vector2) -> bool:
 	for site in Terrain.CAMPS:
 		if Terrain.distance(site, point) <= 92.0:
@@ -544,17 +497,8 @@ func _deploy(progress: float) -> void:
 	_deployed += 1
 
 
-func declare_war() -> String:
-	if factions == null or phase != "prep":
-		return "Declaration unavailable"
-	phase = "combat"
-	strike_ready = true
-	events.append({"type": "war"})
-	return ""
-
-
 func start_wave() -> String:
-	if factions != null or phase != "prep":
+	if phase != "prep":
 		return "Wave unavailable"
 	if no_rush:
 		_stage_convoy()
@@ -569,15 +513,11 @@ func strike(pos: Vector2) -> String:
 		return "Airstrike unavailable"
 	if not Terrain.inside(pos):
 		return "Invalid target"
-	if factions != null and not intel.visible(pos):
-		return "Scout the strike target first"
 	strike_ready = false
-	if factions != null:
-		Conflict.strike(self, pos)
 	events.append({"type": "strike", "pos": pos})
 	for unit: Dictionary in enemies:
 		if Terrain.distance(unit.pos, pos) <= Combat.STRIKE_RADIUS:
-			unit.hp -= 275 if factions != null else 220 + 55 * wave
+			unit.hp -= 220 + 55 * wave
 	_resolve()
 	return ""
 
@@ -593,29 +533,21 @@ func update(dt: float) -> void:
 		_bank -= TICK
 		if tank.moving:
 			_move_tank()
-		var priority := Conflict.priority(self) if factions != null else {}
 		if no_rush:
 			var first := events.size()
 			credits += industry.step(TICK, buildings, army, tank.pos, events)
 			directives.step(self, first)
 			if not army.units.is_empty():
-				army.step(TICK, phase == "combat", enemies, events, priority)
+				army.step(TICK, phase == "combat", enemies, events)
 				intel.scout(tank.pos, army.units)
 			hauling.step(self, TICK)
-		if factions != null:
-			Conflict.advance(self)
 		if phase == "combat":
 			Behavior.step(self, TICK)
 			Routes.march(enemies, TICK)
-			if factions != null:
-				Conflict.deploy(self)
-			else:
-				_spawn_delay -= TICK
-				if _deployed < total and _spawn_delay <= 0:
-					_reinforce()
-			_combat.step(TICK, tank, buildings, enemies, events, detected, priority)
-			if factions != null:
-				Conflict.siege(self)
+			_spawn_delay -= TICK
+			if _deployed < total and _spawn_delay <= 0:
+				_reinforce()
+			_combat.step(TICK, tank, buildings, enemies, events, detected)
 			_resolve()
 		elif not tank.moving and not no_rush:
 			_bank = 0.0
@@ -673,12 +605,6 @@ func _resolve() -> void:
 		phase = "lost"
 		strike_ready = false
 		events.append({"type": "defeat"})
-	elif factions != null:
-		remaining = enemies.size()
-		if factions.rival.sites[0].hp == 0:
-			phase = "won"
-			strike_ready = false
-			events.append({"type": "victory", "amount": 0})
 	elif remaining == 0:
 		var earnings := 0 if no_rush else income()
 		credits += earnings

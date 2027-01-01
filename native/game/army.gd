@@ -1,7 +1,6 @@
 extends RefCounted
 ## Friendly vehicles use the same ground metric and detours as Vanguard.
 ## They defend the HQ against the enemy column in combat, and move in either phase.
-const Sides = preload("res://game/factions/sides.gd")
 const Terrain = preload("res://game/terrain.gd")
 const Targets = preload("res://game/spatial/targets.gd")
 const Routes = preload("res://game/navigation.gd")
@@ -16,7 +15,6 @@ const TYPES := {
 }
 
 var units: Array[Dictionary] = []
-var foreign_sites: Array = []
 var _claimed: Array
 
 
@@ -78,8 +76,6 @@ static func _clear(pos: Vector2, buildings: Array) -> bool:
 func spawn(kind: String, site: Vector2, buildings: Array, tank: Vector2, events: Array) -> bool:
 	if not TYPES.has(kind) or not Terrain.inside(site):
 		return false
-	if not foreign_sites.is_empty():
-		buildings = buildings + foreign_sites
 	var planner := Routes.new(buildings, Routes.TANK_RADIUS)
 	# Try the apron first, then both sides of the factory. A blocked exit
 	# keeps the completed vehicle in the queue instead of teleporting it.
@@ -103,8 +99,6 @@ func spawn(kind: String, site: Vector2, buildings: Array, tank: Vector2, events:
 		if not _has_exit(planner, pos):
 			continue
 		var vehicle := _make(kind, units.size(), pos, site.angle_to_point(pos))
-		if not foreign_sites.is_empty():
-			vehicle.owner = Sides.PLAYER
 		units.append(vehicle)
 		events.append({"type": "trained", "id": vehicle.id, "kind": kind, "pos": pos, "site": site})
 		return true
@@ -199,7 +193,7 @@ static func _advance_refit(unit: Dictionary, dt: float, events: Array) -> void:
 	events.append({"type": "refitted", "id": unit.id, "kind": unit.kind, "pos": unit.pos, "level": unit.level})
 
 
-func step(dt: float, combat: bool, enemies: Array, events: Array, priority := {}) -> void:
+func step(dt: float, combat: bool, enemies: Array, events: Array) -> void:
 	var targets := Targets.new(enemies) if combat else null
 	for unit in units:
 		unit.cooldown = maxf(0.0, unit.cooldown - dt)
@@ -212,8 +206,6 @@ func step(dt: float, combat: bool, enemies: Array, events: Array, priority := {}
 				unit.moving = false
 				unit.destination = IDLE
 		if not combat or unit.cooldown > 1e-10:
-			continue
-		if not priority.is_empty() and Terrain.distance(unit.pos, priority.pos) <= unit.range:
 			continue
 		var enemy := targets.first(unit.pos, unit.range)
 		if not enemy.is_empty():
@@ -266,8 +258,6 @@ func restore(data: Array, buildings: Array) -> bool:
 		if not level is int or level < 1 or level > MAX_LEVEL:
 			return false
 		var unit := _make(item.kind, restored.size(), item.pos, item.angle, level)
-		if not foreign_sites.is_empty():
-			unit.owner = Sides.PLAYER
 		unit.cooldown = item.cooldown
 		if item.has("path"):
 			if not item.path is Array or item.path.size() > 4096 or item.path.is_empty() != (item.destination == IDLE):

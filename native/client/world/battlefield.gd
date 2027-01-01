@@ -15,7 +15,6 @@ const Intake = preload("res://client/models/intake.gd")
 const Cargo = preload("res://client/world/cargo.gd")
 const Shroud = preload("res://client/world/shroud.gd")
 const Indicators = preload("res://client/world/indicators.gd")
-const RivalYard = preload("res://client/world/rival_yard.gd")
 
 var lens := Camera3D.new()
 var shroud := Shroud.new()
@@ -24,7 +23,6 @@ var _camera: Camera
 var _terrain := Valley.new()
 var _streets := Streets.new()
 var _trails := Trails.new()
-var _rival := RivalYard.new()
 var _overlay := Indicators.new()
 var _models := {}
 var _departures := {}
@@ -42,7 +40,7 @@ var _survey_revision := -1
 
 
 func model_for_pick(key) -> Node3D:
-	return _models[key].node if _models.has(key) else _rival.model_for_pick(key)
+	return _models[key].node if _models.has(key) else null
 
 
 func setup(mission, camera: Camera) -> void:
@@ -57,8 +55,6 @@ func setup(mission, camera: Camera) -> void:
 	add_child(_terrain)
 	add_child(_streets)
 	add_child(_trails)
-	add_child(_rival)
-	_rival.setup(mission)
 	_streets.index_cover(_terrain.ground_cover)
 	_rebuild_streets()
 	for post in mission.outposts:
@@ -94,7 +90,6 @@ func survey(plan) -> void:
 		_terrain.visible = false
 		_streets.visible = false
 		_trails.visible = false
-		_rival.visible = false
 		for entry in _models.values():
 			entry.node.visible = false
 		for crate in _cargo:
@@ -126,15 +121,10 @@ func present(view: Dictionary, events: Array, dt: float) -> void:
 		_terrain.visible = true
 		_streets.visible = true
 		_trails.visible = true
-		_rival.visible = true
 		for entry in _models.values():
 			entry.node.visible = true
 		shroud.visible = true
 		_overlay.visible = true
-	if _game.factions != null and _game.phase == "won":
-		# Results stop the mission clock on the winning shot. Let the fallen
-		# headquarters burn and come down behind them.
-		dt = get_process_delta_time()
 	_time += dt
 	_camera.apply_to(lens)
 	_trails.update(_game, dt)
@@ -172,7 +162,6 @@ func present(view: Dictionary, events: Array, dt: float) -> void:
 		var key := Vector3(home.x, home.y, -1)
 		alive[key] = true
 		_harvester(key, truck, dt)
-	var charted := _rival.present(_time, dt)
 	alive[-1] = true
 	_vehicle(-1, "tank", _game.tank, dt)
 	for unit: Dictionary in _game.army.units:
@@ -182,13 +171,13 @@ func present(view: Dictionary, events: Array, dt: float) -> void:
 	for unit: Dictionary in _game.enemies:
 		if _game.intel.visible(unit.pos):
 			alive[unit.id] = true
-			_vehicle(unit.id, unit.kind, unit, dt, _rival.gate_for(unit))
+			_vehicle(unit.id, unit.kind, unit, dt)
 	for key in _models.keys():
 		if not alive.has(key):
 			_remove(key)
 	for i in _cargo.size():
 		_cargo[i].visible = i not in _game.claimed and _game.intel.known(Terrain.SUPPLIES[i])
-	if charted or _haul_revision != _game.hauling.revision or events.any(func(e): return e.type == "build" or e.type == "sell"):
+	if _haul_revision != _game.hauling.revision or events.any(func(e): return e.type == "build" or e.type == "sell"):
 		_rebuild_streets()
 	for event: Dictionary in events:
 		match event.type:
@@ -221,7 +210,7 @@ func _remove(key) -> void:
 
 func _rebuild_streets() -> void:
 	_haul_revision = _game.hauling.revision
-	_streets.rebuild(_game.buildings + _rival.lots(), _game.no_rush, _game.hauling.trucks)
+	_streets.rebuild(_game.buildings, _game.no_rush, _game.hauling.trucks)
 
 
 func _harvester(key: Vector3, truck: Dictionary, dt: float) -> void:

@@ -3,7 +3,6 @@ extends RefCounted
 const Terrain = preload("res://game/terrain.gd")
 const Routes = preload("res://game/navigation.gd")
 const Army = preload("res://game/army.gd")
-const Assault = preload("res://game/factions/assault.gd")
 const HEIGHT := {"hq": 1.42, "cannon": 0.65, "tesla": 1.28, "missile": 0.83, "power": 1.22, "refinery": 1.13, "radar": 1.55, "shield": 1.05, "barrage": 0.94, "mortar": 0.98, "gatling": 0.76, "district": 0.74, "factory": 0.95}
 const VEHICLE_ZOOM := {"scout": 7.8, "tank": 6.1, "siege": 5.2}
 signal message(text: String, bad: bool)
@@ -191,36 +190,7 @@ func _lookout(pos: Vector2) -> int:
 	return -1
 
 
-func _rival_site(pos: Vector2) -> String:
-	var cursor: Vector2 = camera.to_screen(pos)
-	var rect := Rect2(cursor - Vector2.ONE, Vector2(2,2))
-	var best := INF
-	var id := ""
-	for site: Dictionary in game.factions.rival.sites:
-		if not Assault.targetable(game, site):
-			continue
-		# The public HQ marker is on the ground. Only a scouted base has a
-		# model to click, including the roofs of multistorey production sites.
-		var height := _height(site) if game.intel.visible(site.pos) else 0.0
-		var score := _distance(pos, site.pos, site.radius, height)
-		if score >= best:
-			continue
-		if score < 1.0 or (height > 0 and _overlaps(rect, site.pos, site.pos, site.radius, height)):
-			best = score
-			id = site.id
-	return id
-
-
 func move(pos: Vector2) -> void:
-	if game.factions != null:
-		if aiming():
-			return
-		var site := _rival_site(pos)
-		if not site.is_empty():
-			var issue: String = game.attack(view.army, view.tank_selected, site)
-			if not issue.is_empty():
-				message.emit(issue, true)
-			return
 	if not view.army.is_empty():
 		var result: String = game.command(view.army, pos)
 		if result.is_empty() and view.tank_selected:
@@ -366,15 +336,8 @@ func _harvester(pos: Vector2) -> int:
 
 func primary() -> void:
 	if game.phase == "prep":
-		if game.factions != null:
-			var error: String = game.declare_war()
-			if not error.is_empty():
-				message.emit(error, true)
-				return
-			cancel()
-		else:
-			cancel()
-			game.start_wave()
+		cancel()
+		game.start_wave()
 	elif game.phase == "combat" and game.strike_ready:
 		var armed: bool = not view.targeting
 		cancel()

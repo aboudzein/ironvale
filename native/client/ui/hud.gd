@@ -3,7 +3,6 @@ extends "res://client/ui/skin.gd"
 ## All hit regions use the same logical pixels as the viewport and camera.
 const Sidebar = preload("res://client/ui/sidebar.gd")
 const CityDeck = preload("res://client/ui/city_deck.gd")
-const SkirmishDeck = preload("res://client/ui/skirmish_deck.gd")
 const Terrain = preload("res://game/terrain.gd")
 const Portraits = preload("res://client/ui/portraits.gd")
 const Screens = preload("res://client/ui/screens.gd")
@@ -242,10 +241,6 @@ func _draw() -> void:
 		Sidebar.orders(self, places.orders, _briefing())
 	Sidebar.dock(self, places.dock)
 	pointer = aim
-	if game.factions and menu == "":
-		var target: Vector2 = game.factions.rival.sites[0].pos
-		if not game.intel.visible(target):
-			SkirmishDeck._objective(self, target)
 	Radar.markers(self)
 	if menu != "":
 		regions.clear()
@@ -305,8 +300,6 @@ func inspect_button(r: Rect2) -> void:
 func _tooltip(places: Dictionary) -> void:
 	var key := hit(pointer)
 	var x := size.x - WIDTH - 16
-	if game.factions and SkirmishDeck.tooltip(self, key, x):
-		return
 	if Sidebar.lookouts(places.nav).has_point(pointer):
 		key = "lookouts"
 	elif key == "primary":

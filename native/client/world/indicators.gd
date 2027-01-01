@@ -9,7 +9,6 @@ const SupportStations = preload("res://client/models/support_stations.gd")
 const Camera = preload("res://client/input/camera.gd")
 const Ink = preload("res://client/world/ink.gd")
 const Effects = preload("res://client/world/effects.gd")
-const RivalMarks = preload("res://client/world/rival_marks.gd")
 const FONT = preload("res://assets/fonts/BarlowCondensed-Bold.ttf")
 const CYAN := Color("81eaff")
 const GOLD := Color("ffca54")
@@ -21,21 +20,18 @@ var _camera: Camera
 var _view := {}
 var _time := 0.0
 var _effects := Effects.new()
-var _rival := RivalMarks.new()
 
 
 func setup(mission, camera: Camera) -> void:
 	_game = mission
 	_camera = camera
 	_effects.camera = camera
-	_rival.setup(mission, camera)
 
 
 func present(view: Dictionary, events: Array, t: float) -> void:
 	_view = view
 	_time = t
 	_effects.advance(events, _game, _time)
-	_rival.present(view, events, _time)
 	queue_redraw()
 
 
@@ -43,14 +39,12 @@ func _draw() -> void:
 	if _view.is_empty():
 		return
 	_effects.ground(self, _time)
-	_rival.ground(self)
 	_orders()
 	if _game.no_rush and not _camera.inspecting:
 		_dispatch()
 	_selection()
 	_markers()
 	_effects.draw(self, _time)
-	_rival.draw(self)
 	ThreatReadout.draw(self, _game, _camera, _view)
 	if _view.marquee.has_area():
 		draw_rect(_view.marquee, Color(CYAN, 0.12))

@@ -17,7 +17,6 @@ run() {
 
 run native --import
 run native --script res://tests/maps_test.gd -- "$PWD"/examples/maps/*.json
-run native --script res://tests/rival_test.gd -- "$PWD"/examples/maps/*.json
 run native --script res://tests/union_base_test.gd -- "$PWD"/examples/maps/*.json
 run native --script res://tests/skirmish_match_test.gd -- "$PWD/examples/maps/foundry-plains.json"
 # One suite to a line, so that two branches can each add theirs.
@@ -61,10 +60,6 @@ suites=(
   dispatch
   automation
   planning_input
-  factions
-  assault
-  faction_save
-  rival_presentation
   wear
   field
   client
@@ -80,13 +75,12 @@ echo "Checking the standalone simulation"
 mkdir -p "$scratch/rules/tests"
 printf 'config_version=5\n' > "$scratch/rules/project.godot"
 cp -R native/{contracts,game,maps} "$scratch/rules/"
-cp native/tests/{simulation,factions}_test.gd "$scratch/rules/tests/"
+cp native/tests/simulation_test.gd "$scratch/rules/tests/"
 cp native/game/structures/district.gd "$scratch/rules/game/structures/annex.gd"
 cp native/tests/skirmish_extra_test.gd "$scratch/rules/tests/"
 run "$scratch/rules" --import
 run "$scratch/rules" --script res://tests/skirmish_extra_test.gd
 run "$scratch/rules" --script res://tests/simulation_test.gd
-run "$scratch/rules" --script res://tests/factions_test.gd
 
 # Import from scratch with both optional directories physically absent.
 echo "Checking a fresh copy without source modules or content packs"

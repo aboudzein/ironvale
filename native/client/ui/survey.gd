@@ -1,7 +1,6 @@
 extends RefCounted
 ## Full-map deployment preview. Choosing a site is reversible until Deploy.
 const Terrain = preload("res://game/terrain.gd")
-const Sides = preload("res://game/factions/sides.gd")
 const Skirmish = preload("res://game/skirmish/skirmish.gd")
 const Start = preload("res://game/skirmish/start.gd")
 const Rules = preload("res://game/rules.gd")
@@ -164,7 +163,7 @@ func draw(h) -> void:
 	h.tab("classic", Rect2(x+198, 282, 86, 41), "CLASSIC", not no_rush)
 	var rules := "Build a city, train an army and start each of 12 waves when ready. Earn income every 10 seconds." if no_rush else "Build towers and defend HQ with Vanguard. Collect income after each wave."
 	if skirmish:
-		rules = "Lead %s against the %s. Build in peace, declare war and destroy their HQ." % [Sides.NAMES[Sides.PLAYER], Sides.NAMES[Sides.RIVAL]]
+		rules = "Lead Vale Command against the Cinder Union. Build in peace, declare war and destroy their HQ."
 	h.paragraph(rules, x, 337, 282, 4, h.WHITE, 17)
 	var below := 528.0
 	if skirmish:

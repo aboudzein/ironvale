@@ -1,17 +1,9 @@
 extends RefCounted
 ## A skirmish can have no attackers even after the war begins. Every hostile
 ## vehicle must come from the rival's paid production, including casualties.
-const Roster = preload("res://game/factions/roster.gd")
+const Roster = preload("roster.gd")
 const Routes = preload("res://game/navigation.gd")
 const BattleSave = preload("res://game/battle_save.gd")
-
-
-static func capture(g) -> Dictionary:
-	var data := BattleSave.capture(g)
-	for i in g.enemies.size():
-		data.enemies[i].kind = g.enemies[i].kind
-		data.enemies[i].owner = g.enemies[i].owner
-	return data
 
 
 static func restore(g, data: Variant) -> bool:

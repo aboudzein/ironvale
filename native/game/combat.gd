@@ -17,7 +17,7 @@ func reset() -> void:
 	_tank_reload = 0.0
 
 
-func step(dt: float, tank: Dictionary, buildings: Array, enemies: Array, events: Array, detected := Callable(), priority := {}) -> void:
+func step(dt: float, tank: Dictionary, buildings: Array, enemies: Array, events: Array, detected := Callable()) -> void:
 	# Enemies have moved and reinforcements may have joined since Army.step.
 	var targets := Targets.new(enemies)
 	# Impacts precede targeting. A rocket survives the sale of its launcher.
@@ -36,7 +36,7 @@ func step(dt: float, tank: Dictionary, buildings: Array, enemies: Array, events:
 		_missiles.remove_at(i)
 
 	_tank_reload -= dt
-	if _tank_reload <= 0 and (priority.is_empty() or Terrain.distance(tank.pos, priority.pos) > TANK_RANGE):
+	if _tank_reload <= 0:
 		var target := targets.first(tank.pos, TANK_RANGE, -1.0)
 		if not target.is_empty():
 			target.hp -= 30 + (buildings[0].level - 1) * 15

@@ -16,7 +16,7 @@ static func convert(data: Dictionary, extras: Dictionary, make_commander := Call
 	if data.get("mode") != "skirmish":
 		return null
 	var old := City.restore(data, extras)
-	if not old or not old.factions:
+	if not old is City.Checkpoint:
 		return null
 	var previous := Buildings.use_packs(extras)
 	var match_game := _convert(old, make_commander)
@@ -25,7 +25,7 @@ static func convert(data: Dictionary, extras: Dictionary, make_commander := Call
 	return match_game
 
 
-static func _convert(old: City.Mission, make_commander: Callable) -> Game:
+static func _convert(old: City.Checkpoint, make_commander: Callable) -> Game:
 	var g := Game.new({"outpost": old.factions.outpost_start}, Rules.IDLE, true)
 	g.phase = old.phase
 	g.claimed.assign(old.claimed)

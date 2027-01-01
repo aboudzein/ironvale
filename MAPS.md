@@ -20,7 +20,7 @@ In Skirmish, the red diamond previews the rival HQ for the selected site. Before
 
 Leave open ground around at least two widely separated starts. The rival needs a clear HQ, refinery, factory and an exit for its vehicles. Ironvale first checks numbered starts, then looks for fallback sites across the interior. It checks that the rival can march to your HQ and that Vanguard can reach the rival base. If both routes cannot be found, try a different start or give the bases more room.
 
-Run `godot --headless --path native --script res://tests/rival_test.gd -- /absolute/path/to/map.json` to check the outpost and every suggested site on your own map.
+Run `godot --headless --path native --script res://tests/union_base_test.gd -- /absolute/path/to/map.json` to check the outpost and every suggested site on your own map.
 
 ## Authoring coordinates
 

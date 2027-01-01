@@ -30,9 +30,10 @@ The [architecture suite](native/tests/architecture_test.gd) checks literal resou
 | Change vehicle marks, running gear or factory tooling | [models](native/client/models/) and [workshop](native/client/world/workshop.gd) |
 | Validate HQ sites and track line of sight | [game/deployment.gd](native/game/deployment.gd) and [game/recon.gd](native/game/recon.gd) |
 | Resolve orders, the economy and victory | [game/mission.gd](native/game/mission.gd) |
-| Place the rival base and operate its production line | [rival_base.gd](native/game/factions/rival_base.gd) and [rival.gd](native/game/factions/rival.gd) |
-| Resolve faction ownership, attack commands and continuous war | [roster.gd](native/game/factions/roster.gd), [assault.gd](native/game/factions/assault.gd) and [conflict.gd](native/game/factions/conflict.gd) |
-| Run Skirmish and No Rush income, crew, stockpiles and vehicle production | [game/industry.gd](native/game/industry.gd) |
+| Place the rival base and direct the Union | [start.gd](native/game/skirmish/start.gd) and [commander](native/game/skirmish/commander/) |
+| Resolve Skirmish orders, ownership and combat | [skirmish.gd](native/game/skirmish/skirmish.gd), [side.gd](native/game/skirmish/side.gd) and [jobs](native/game/skirmish/jobs/) |
+| Connect Skirmish input, sidebar and battlefield | [commands.gd](native/client/skirmish/commands.gd), [console](native/client/skirmish/console/) and [field.gd](native/client/skirmish/field.gd) |
+| Run No Rush income, crew, stockpiles and vehicle production | [game/industry.gd](native/game/industry.gd) |
 | Plan harvester routes, load ore and credit deliveries | [game/haul_routes.gd](native/game/haul_routes.gd) and [game/hauling.gd](native/game/hauling.gd) |
 | Animate the cutter, cargo, dump bed and grate | [models/harvester.gd](native/client/models/harvester.gd) and [models/intake.gd](native/client/models/intake.gd) |
 | Configure and execute standing orders | [policy.gd](native/game/automation/policy.gd), [census.gd](native/game/automation/census.gd) and [directives.gd](native/game/directives.gd) |
@@ -62,7 +63,7 @@ The [architecture suite](native/tests/architecture_test.gd) checks literal resou
 
 ## Tick order and local queries
 
-[Mission.update](native/game/mission.gd) advances the command vehicle first. In Skirmish and No Rush, industry, standing orders, friendly movement and fire, sight and hauling follow. During war or a wave the hostile decision system runs next, then enemy movement and reinforcements. Projectile impacts, Vanguard and defensive weapons fire before the mission resolves kills and breaches.
+[Mission.update](native/game/mission.gd) advances the command vehicle first. In No Rush, industry, standing orders, friendly movement and fire, sight and hauling follow. During war or a wave the hostile decision system runs next, then enemy movement and reinforcements. Projectile impacts, Vanguard and defensive weapons fire before the mission resolves kills and breaches.
 
 - [Spacing](native/game/spatial/spacing.gd) inserts each leader at its final position, including stopped shooters. Cell size covers the greatest spacing plus a full stride. Followers check the adjacent cells and still apply the exact projected ground distance. Short columns use a direct scan.
 - [Targeting](native/game/spatial/targets.gd) builds a grid on demand. The friendly army sees the column before it moves. Towers and arriving shells get a new view after movement and reinforcement. Earlier shots can kill targets, so the index holds column positions and reads current health. Exact range, column order, spotters and weapon priorities decide hits. Small columns and broad queries use direct scans.
@@ -80,11 +81,9 @@ Building, selling and loading refresh the radar and shield indexes. Terrain sigh
 
 ## Factions and war
 
-Skirmish owns a match-local [roster](native/game/factions/roster.gd). The player keeps the existing city, industry, dispatch and army services. The rival controls separate structures, stores, paid work and finished vehicles. Only the player's buildings contribute to the city ledger, power grid, crew and deliveries. Both bases obstruct movement. The rival location is derived from the original player HQ and the map, with reachability checks in both directions.
+A [Skirmish](native/game/skirmish/skirmish.gd) owns both [sides](native/game/skirmish/side.gd). Each side controls its structures, resources, crews, production queues, units and standing orders. A permanent ID identifies each unit or building through selection, commands, saves and changes of ownership. The survey and deployment share a seed so the preview shows the actual starting sites.
 
-The ceasefire and open war use the mission phases `prep` and `combat`. Both economies continue during the ceasefire. Only a declaration authorizes deployment and firing. An empty front has no effect on the outcome. The rival spends its oldest finished vehicle only when the exit is open and there is room under the 24-vehicle field limit. Damaged headquarters can divert surplus resources to repairs. The factory protects funds needed for its next order. Destroying a production site leaves its footprint in place.
-
-An assault plans every approach before sending any unit. The last designated building has priority for vehicles with direct sight and range. Their normal weapon cooldown also applies to structure fire. Destroying headquarters decides the match. If both fall on one tick, player defeat takes precedence. The [combat tests](native/tests/factions_test.gd) play both outcomes using the real economies.
+Both economies run and both armies can scout during the ceasefire. Space changes the phase from `prep` to `combat`. The [Union commander](native/game/skirmish/commander/commander.gd) uses the same rules as the player. The chosen rival size limits prewar construction. Destroying headquarters decides the match. The [match tests](native/tests/skirmish_match_test.gd) play on the bundled maps and Foundry Plains.
 
 ## City and wave modes
 
@@ -92,11 +91,11 @@ The title screen runs a disposable outpost on the opening map chosen by [the mai
 
 Each Vehicle Works has a queue keyed by its position. Orders reserve crew, alloy and credits. Selling an occupied factory or housing needed for reserved crews is rejected. A finished vehicle waits when all exits are blocked. A movement order proposes reachable formation slots before assigning any paths. Negative IDs distinguish Vanguard and its allies from the enemy column. Friendly vehicles can cross one another in transit and occupy separate destination slots.
 
-In Skirmish and No Rush the ten-second city payout covers regular production. The proximity bonus is exclusive to Classic. Each player refinery in these modes owns one harvester keyed by its location. A layout change or discovery of ore triggers planning over the known deposits. The planner reuses vehicle navigation and looks for a clear dock and mining face. Multiple trucks prefer different approaches to the same seam. Harvesters yield to construction and keep their loads through detours. They have no combat or crew role. Only the final unloading tick adds credits and alloy, increments the delivery count and emits a `delivery` event. The client drives all moving machinery from that state.
+In No Rush the ten-second city payout covers regular production. The proximity bonus is exclusive to Classic. Each No Rush refinery owns one harvester keyed by its location. A layout change or discovery of ore triggers planning over the known deposits. The planner reuses vehicle navigation and looks for a clear dock and mining face. Multiple trucks prefer different approaches to the same seam. Harvesters yield to construction and keep their loads through detours. They have no combat or crew role. Only the final unloading tick adds credits and alloy, increments the delivery count and emits a `delivery` event. The client drives all moving machinery from that state.
 
 ## Saved games
 
-[Battle checkpoints](native/game/battle_save.gd) share orders, ordnance and clock validation across modes. [Wave saves](native/game/wave_save.gd) still derive unit types from the scripted column. [Skirmish saves](native/game/factions/faction_save.gd) restore the roster, rebuild the base from the map and verify fielded IDs against paid production. The last sampled observer coordinates preserve sight when a vehicle moves within a single cell. Older saves omit the mode field and retain their original wave rules.
+[Wave saves](native/game/wave_save.gd) derive unit types from the scripted column. [Skirmish saves](native/game/skirmish/save.gd) restore both sides and the Union commander. For a 0.10 Skirmish the [converter](native/game/skirmish/legacy.gd) first validates the original city and rival layout, then rebuilds the match from installed rules. The original slot stays untouched until the player saves over it.
 
 Save Game works during preparation and combat. Five local slots use `user://city.iv` and `user://city-2.iv` through `user://city-5.iv`. Slot 1 also reads previous single-city saves. Save metadata includes the map name, mode, wave, phase and time. Listing slots leaves the running terrain binding alone. Continue chooses the newest readable entry.
 
@@ -104,7 +103,7 @@ The store verifies a temporary file before replacing the chosen slot. New files 
 
 ## Command automation
 
-Each Skirmish or No Rush mission owns its policy, planned sites and rally point. The commander chooses the goals and the simulation does the work. Use the same mission methods for a manual order and its automatic counterpart. This keeps the treasury, power grid, housing, unit queues and route validation authoritative.
+Skirmish uses [per-side standing orders](native/game/skirmish/orders.gd). Each No Rush mission owns its policy, planned sites and rally point. The commander chooses the goals and the simulation does the work. Use the same mission methods for a manual order and its automatic counterpart. This keeps the treasury, power grid, housing, unit queues and route validation authoritative.
 
 1. After each industry tick, send only newly trained vehicles to the active rally point. The formation resolver reserves nearby destinations. If no arrival slot is reachable the unit stays at the factory and the player gets a warning.
 2. Every 60 enabled ticks, count vehicles in the field and in paid queues. Index idle factories by tier, then use the commander's priority to choose whether construction or production spends first.
