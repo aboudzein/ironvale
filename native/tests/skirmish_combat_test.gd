@@ -20,6 +20,7 @@ func _initialize() -> void:
 	Terrain.use_map(Terrain.decode(preload("res://maps/highland-reach.json").data))
 	_preferred()
 	_losses()
+	_truck_threat()
 	_fire()
 	_salvo()
 	_support()
@@ -59,6 +60,32 @@ func _losses() -> void:
 	_check(s.dark.is_empty() and s.supply == 100, "Power restored")
 	g.update(50)
 	_check(g.ruins.is_empty(), "Rubble expires")
+
+
+func _truck_threat() -> void:
+	for owner in ["player", "rival"]:
+		var g := Game.new({"commander": false})
+		var s := g.side(owner)
+		var t: Dictionary = s.trucks[0]
+		var b: Dictionary = g.find(t.home)
+		var direction: Vector2 = ((t.mine - t.dock) * Terrain.GROUND).normalized()
+		var enemy := g.spawn(g.enemy(owner), "rifle", t.mine + direction * 100 / Terrain.GROUND)
+		_check(Terrain.distance(enemy.pos, t.dock) > enemy.range, "Only the outbound route is threatened")
+		g.player.declare_war()
+		var bank := s.credits - s.earned
+		Weapon.hit(g, t, 200, enemy.id)
+		Weapon.resolve(g)
+		# Keep the threat in place for longer than the original loss loop.
+		enemy.cooldown = 10
+		enemy.hp = 10000
+		g.index_field(g.enemy(owner))
+		for i in 5:
+			g.update(1)
+			_check(not b.truck and "under fire" in b.why and s.credits - s.earned == bank, "Unsafe replacement held")
+		g.remove(enemy)
+		g.index_field(g.enemy(owner))
+		g.update(1)
+		_check(b.truck > t.id and b.why == "" and s.credits - s.earned == bank - 250, "One safe replacement")
 
 
 func _fire() -> void:

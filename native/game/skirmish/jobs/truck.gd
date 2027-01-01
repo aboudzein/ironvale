@@ -8,6 +8,15 @@ var dirty := true
 var known := {}
 
 
+# Keep Haul's berth selection and cargo rules. Detours share the same
+# prepared obstacle mask and reachability check as unit movement.
+class Shuttle extends Planner:
+	var routes: Paths
+
+	func route(origin: Vector2, goal: Vector2) -> Array[Vector2]:
+		return routes.route(origin, goal)
+
+
 func _sync(t: Dictionary) -> void:
 	for key in ["pos", "angle", "state", "progress", "cargo", "dock", "ore", "mine"]:
 		t[key] = t.rig[key]
@@ -27,6 +36,33 @@ func discover(g) -> void:
 			dirty = true
 
 
+# A replacement should be able to leave its dock and reach the mine.
+# Use firing range, including the blind spot of an indirect weapon. The
+# message discloses no hidden enemy position or identity.
+func _danger(g, owner: String, path: Array) -> bool:
+	if g.phase != "combat":
+		return false
+	for u in g.shooters:
+		if u.owner == owner or u.hp <= 0 or u.get("refitting", false) or not u.get("working", true):
+			continue
+		var stats: Dictionary = u.get("stats", u)
+		var reach: float = stats.range
+		if u.get("inside", 0):
+			var bunker: Dictionary = g.find(u.inside)
+			if not bunker.working:
+				continue
+			reach += bunker.stats.bonus
+		var center: Vector2 = u.pos * Terrain.GROUND
+		var minimum: float = stats.get("minimum", 0)
+		for i in range(1, path.size()):
+			var a: Vector2 = path[i - 1] * Terrain.GROUND
+			var b: Vector2 = path[i] * Terrain.GROUND
+			var closest := Geometry2D.get_closest_point_to_segment(center, a, b)
+			if center.distance_to(closest) <= reach and maxf(center.distance_to(a), center.distance_to(b)) >= minimum:
+				return true
+	return false
+
+
 func plan(g) -> void:
 	dirty = false
 	var planners := {}
@@ -35,35 +71,42 @@ func plan(g) -> void:
 		if not b.ready or not b.jobs.has("truck"):
 			continue
 		var side = g.side(b.owner)
-		if not b.truck:
-			if b.lost:
-				if side.credits < REPLACEMENT or not b.working:
-					b.wait = "Need 250 credits for a truck"
-					if b.working:
-						b.why = b.wait
-					continue
-				side.credits -= REPLACEMENT
-				b.lost = false
-			var truck := {"kind": "truck", "home": b.id, "rig": _new_truck(b.pos), "hp": 150,
-				"max_hp": 150, "radius": Planner.RADIUS, "armor": "light", "slow": 0.0}
-			g.register(side, truck, g.trucks, side.trucks)
-			b.truck = truck.id
-		var t: Dictionary = g.find(b.truck)
-		t.level = b.level
+		if b.lost and (not b.working or side.credits < REPLACEMENT):
+			b.wait = "Need 250 credits for a truck"
+			if b.working:
+				b.why = b.wait
+			continue
 		if not planners.has(b.owner):
 			var obstacles := Paths.obstacles(g, b.owner)
-			planners[b.owner] = [Planner.new(obstacles), obstacles]
+			var shuttle := Shuttle.new(obstacles)
+			shuttle.routes = g.planner(b.owner, Planner.RADIUS)
+			planners[b.owner] = [shuttle, obstacles]
 		var pair: Array = planners[b.owner]
 		_deposits.clear()
 		for p in side.deposits:
 			if loads.get(p, 0) < 2:
 				_deposits.append(p)
-		var rig: Dictionary = t.rig
+		var t: Dictionary = g.find(b.truck)
+		var rig: Dictionary = t.rig if t else _new_truck(b.pos)
 		var free := _clear_site(rig.pos, pair[0], pair[1])
 		if free != rig.pos:
 			rig.pos = free
 			rig.path = []
 		_assign(rig, pair[0], b.radius)
+		if b.lost:
+			if not rig.path or _danger(g, b.owner, rig.path):
+				b.wait = "Truck replacement held: route under fire" if rig.path else "No open route to ore"
+				b.why = b.wait
+				pair[0]._pickups.erase(b.pos)
+				continue
+			side.credits -= REPLACEMENT
+			b.lost = false
+		if not t:
+			t = {"kind": "truck", "home": b.id, "rig": rig, "hp": 150,
+				"max_hp": 150, "radius": Planner.RADIUS, "armor": "light", "slow": 0.0}
+			g.register(side, t, g.trucks, side.trucks)
+			b.truck = t.id
+		t.level = b.level
 		_sync(t)
 		if t.ore != NONE:
 			loads[t.ore] = loads.get(t.ore, 0) + 1
