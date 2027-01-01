@@ -28,6 +28,10 @@ const SPREAD := {"Pine": 0.29, "Shrub": 0.44, "Deadfall": 0.52,
 ## rather have more calls than triangles nobody sees.
 static var _worth := 3000.0 if Detail.light else 18000.0
 
+## A coast brings cliffs, reefs and breakers of its own. Inland it makes do with this
+## share of the trees and stones, so that the whole map costs no more than another one.
+const SHARE := 0.76
+
 static var _revision := -1
 # The land's tiles, as what is seen of each and what throws its shadow.
 static var _ground := []
@@ -177,6 +181,8 @@ func _generate() -> void:
 		meshes["Gull"] = Scenery.new(1).gull(GULL)
 	for i in 2:
 		meshes["Shale%d" % i] = Scenery.new(622 + i).rock(stone, 1)
+		if _placements.has("Block%d" % i):
+			meshes["Block%d" % i] = Scenery.new(731 + i).rock(stone, 1)
 	# Keep the number of batches in check at continental scale.
 	var finest := clampf(relief.region.length() * 0.106, 5.5, 10.5)
 	for type: String in _placements:
@@ -314,7 +320,7 @@ func _woods() -> void:
 		var radius: float = zone.z / 100.0
 		# These woods can be driven through. Leave sight lines between the
 		# taller crowns, with lower saplings and brush at the edge.
-		var count := clampi(roundi(radius * radius * 10.5), 2, 38)
+		var count := clampi(roundi(radius * radius * 10.5 * (SHARE if Land.coastal else 1.0)), 2, 38)
 		var phase := _rng.randf() * TAU
 		for i in count:
 			var r := sqrt((i + 0.3) / count) * radius * 0.90
@@ -392,7 +398,7 @@ func _perimeter(relief: Relief) -> void:
 		var count := (r.x + r.y) * 12.0 if i in Land.LAKES else (r.x + r.y) * 3.4 + r.x * r.y * 4.6
 		samples.append(count)
 		total += count
-	var density := minf(1.0, 5600.0 / maxf(total, 1.0))
+	var density := minf(1.0, 5600.0 * (SHARE if Land.coastal else 1.0) / maxf(total, 1.0))
 	for i in Land.EDGES.size():
 		var count := ceili(samples[i] * density)
 		var e: Vector4 = Land.EDGES[i]
@@ -481,7 +487,7 @@ func _beaches(relief: Relief) -> void:
 			var p: Vector2 = a.lerp(b, _rng.randf()) + inland * _rng.randf_range(1.35, 2.35)
 			if relief.elevation(p) == 0.0:
 				_add("Sward" if i % 3 else "Grass", p, Vector3.ONE * _rng.randf_range(0.8, 1.7), Color(1.55, 1.40, 1.0))
-		for i in ceili(length * 3.0):
+		for i in ceili(length * 1.6):
 			var p: Vector2 = a.lerp(b, _rng.randf()) + inland * _rng.randf_range(0.25, 1.3)
 			var w := _rng.randf_range(0.02, 0.06)
 			_stone("Shale", 2, p, Vector3(w, w * 0.5, w), 0.0, Color(1.5, 1.42, 1.28))
@@ -504,14 +510,14 @@ func _cliffs(relief: Relief) -> void:
 		for i in ceili(a.distance_to(b) * (2.6 if group > 0.2 else 0.9)):
 			var w := _rng.randf_range(0.10, 0.34) * (1.25 if group > 0.9 else 1.0)
 			var p: Vector2 = a.lerp(b, _rng.randf()) + piece[4] * _rng.randf_range(-0.02, 0.10 + w * 0.9)
-			_stone("Boulder", 3, p, Vector3(w, w * _rng.randf_range(0.55, 0.95), w * 0.85), -0.085 - w * 0.22, Color(0.50, 0.49, 0.47))
+			_stone("Block", 2, p, Vector3(w, w * _rng.randf_range(0.55, 0.95), w * 0.85), -0.085 - w * 0.22, Color(0.50, 0.49, 0.47))
 
 
 func _reef(at: Vector2, radius: float) -> void:
 	for i in 6:
 		var width := radius * (1.25 if i == 0 else _rng.randf_range(0.42, 0.85))
 		var point := at + Vector2.from_angle(i * 2.4 + at.x) * radius * sqrt(i / 6.0) * 0.85
-		_stone("Granite", 3, point, Vector3(width, width * (1.15 - i * 0.10), width * _rng.randf_range(0.74, 0.98)), -0.11, Color(0.62, 0.61, 0.59))
+		_stone("Granite" if i == 0 else "Boulder", 3, point, Vector3(width, width * (1.15 - i * 0.10), width * _rng.randf_range(0.74, 0.98)), -0.11, Color(0.62, 0.61, 0.59))
 
 
 ## One wreck on the busiest reef, one lighthouse on the most exposed rock, a buoy over
