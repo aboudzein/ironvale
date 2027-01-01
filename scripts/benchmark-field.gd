@@ -8,6 +8,8 @@ extends SceneTree
 ##   zoom    how close the camera is, 0.97 by default. 0.3 shows both bases
 ##   at      x,y of the view from the middle of the battle, in map units
 ##   frames  how many frames to measure
+##   hackers 12 puts that many connections over the two bases, a few of them into the
+##           player's own, with four freight trucks and a veil. None by default
 ##
 ## On Linux the time this thread spent waiting for a processor is taken out, so
 ## the numbers mean the same on a busy machine. They leave out the graphics card.
@@ -17,7 +19,7 @@ const Marks = preload("res://client/skirmish/marks.gd")
 const Stage = preload("res://tests/support/stage.gd")
 const TICK := 1.0 / 60.0
 const WAITS := "/proc/thread-self/schedstat"
-var _options := {"zoom": "0.97", "at": "-900,0", "frames": "120"}
+var _options := {"zoom": "0.97", "at": "-900,0", "frames": "120", "hackers": "0"}
 var _spent := {}
 var _frames: PackedFloat64Array = []
 
@@ -56,6 +58,8 @@ func _run() -> void:
 		_frames.clear()
 		var stage := Stage.new("highland-reach", Vector2(2140, 1450))
 		stage.battlefield()
+		if _options.hackers != "0":
+			_invite(stage, _options.hackers.to_int())
 		stage.open(not quiet)
 		var camera := Camera.new()
 		camera.size = Vector2(1600, 900)
@@ -75,21 +79,48 @@ func _run() -> void:
 			var clock: float = stage.game.time
 			field.clock = clock
 			_frames.append(0.0)
+			_time("signals", field.signals.read.bind(stage.game))
 			_time("buildings", field.estate.present.bind(events, clock, TICK))
 			_time("units", field.ranks.present.bind(events, clock, clock - TICK, TICK))
 			_time("fire", field.fire.present.bind(events, clock))
 			_time("wear", field.estate.settle.bind(clock))
+			_time("grips", field.grip.present.bind(field.signals, field.estate, clock))
+			_time("veils", field.veil.present.bind(stage.game.player.veils, clock))
 			_time("people", field.crowd.present.bind(field.estate, clock))
 			_time("ground", field._land)
 			_time("fog", field.shroud.present.bind(stage.game.intel, camera))
+			_time("lines", field.wire.present.bind(field.signals, field.estate, field.ranks, camera, clock))
 			_time("marks", field.marks.present.bind(view, events, clock))
 		print("%s at zoom %s" % ["Ceasefire" if quiet else "War", _options.zoom])
+		if _options.hackers != "0":
+			print("  %d lines, %d buildings in other hands" % [field.wire.count(), field.grip.count()])
 		for label: String in _spent:
 			_report(label, _spent[label])
 		_report("frame", Array(_frames))
 		field.free()
 		await process_frame
 	quit()
+
+
+## Connections that last as long as the measurement, some of them into our own base.
+func _invite(stage: Stage, count: int) -> void:
+	var ops := {"power": "blackout", "factory": "lock", "refinery": "siphon", "cannon": "takeover"}
+	var seats := [stage.put("player", "bureau", -900, 900, 3), stage.put("rival", "bureau", 900, 900, 3)]
+	for side in ["player", "rival"]:
+		for i in 8:
+			stage.put(side, "power", (-1 if side == "player" else 1) * (900 + i * 150), 1100, 3)
+	for s in 2:
+		var left := count if s == 0 else 4
+		var theirs: Array = stage.side(["rival", "player"][s]).buildings
+		for b: Dictionary in theirs:
+			if left > 0 and ops.has(b.kind):
+				left -= 1
+				stage.game.Hack.Fog.remember(stage.side(seats[s].owner), b)
+				stage.hacker(seats[s], ops[b.kind], b, "connected", 1.0, 0.05)
+	stage.put("player", "veil", -1100, 900, 2)
+	for i in 2:
+		stage.put("player", "freight", -600 + i * 200, 900, 2, {"trade": "sell"})
+	stage.explore("player")
 
 
 func _report(label: String, spent: Array) -> void:

@@ -346,3 +346,179 @@ func volley() -> void:
 		foe.hp = foe.max_hp
 	_stage.put("rival", "power", 640, 0, 3)
 	_stage.open(true)
+
+
+# Hackers ----------------------------------------------------------------------
+
+## A Signals Bureau at the edge of its base, and a Union outpost in its reach.
+func _front() -> Dictionary:
+	_stage.put("player", "hq", -560, 40, 2)
+	_stage.put("player", "power", -760, -150, 3)
+	_stage.put("player", "power", -760, 150, 3)
+	_stage.put("player", "district", -590, -230, 2)
+	_stage.put("player", "barracks", -560, 300, 2)
+	var found := {"bureau": _stage.put("player", "bureau", -330, -70, 3)}
+	found.power = _stage.put("rival", "power", 130, -270, 3)
+	# One plant less doesn't darken them.
+	for i in 3:
+		_stage.put("rival", "power", 1500 + i * 230, -300, 3)
+	found.factory = _stage.put("rival", "factory", 420, 40, 2, {"queue": ["tank"], "progress": [0.5]})
+	found.refinery = _stage.put("rival", "refinery", 400, -230, 2)
+	found.cannon = _stage.put("rival", "cannon", 60, 60, 2)
+	found.barracks = _stage.put("rival", "barracks", 130, 310, 2)
+	_stage.put("rival", "hq", 900, 100, 2)
+	_stage.unit("player", "scout", -40, -130)
+	_stage.unit("player", "scout", 260, 180)
+	return found
+
+
+## Four hackers on their way in, each a little further than the last.
+func breaking() -> void:
+	var at := _front()
+	_stage.hacker(at.bureau, "blackout", at.power, "breaking", 0.15)
+	_stage.hacker(at.bureau, "siphon", at.refinery, "breaking", 0.45)
+	_stage.hacker(at.bureau, "takeover", at.cannon, "breaking", 0.70)
+	_stage.hacker(at.bureau, "lock", at.barracks, "breaking", 0.88)
+	_stage.open(true)
+	_hush()
+
+
+## The same four connected, with traces from fresh to nearly full.
+func connected() -> void:
+	var at := _front()
+	_stage.hacker(at.bureau, "blackout", at.power, "connected", 1.0, 0.45)
+	_stage.hacker(at.bureau, "siphon", at.refinery, "connected", 1.0, 0.10)
+	_stage.hacker(at.bureau, "takeover", at.cannon, "connected", 1.0, 0.72)
+	_stage.hacker(at.bureau, "lock", at.barracks, "connected", 1.0, 0.25)
+	_stage.hacker(at.bureau, "investigate", at.factory, "connected", 1.0, 0.05)
+	_stage.open(true)
+	_hush()
+
+
+## One line goes live, one is given up and one is cut off, half a second apart.
+func severed() -> void:
+	var at := _front()
+	_stage.hacker(at.bureau, "blackout", at.power, "breaking", 0.95)
+	var bored := _stage.hacker(at.bureau, "siphon", at.refinery, "connected", 1.0, 0.2)
+	_stage.hacker(at.bureau, "takeover", at.cannon, "connected", 1.0, 0.955)
+	_stage.open(true)
+	_hush()
+	_cues = [[0.55, func() -> void: _stage.game.player.unhack(bored.id)]]
+
+
+# Nobody shoots in these pictures.
+func _hush() -> void:
+	for u: Dictionary in _stage.game.units + _stage.game.structures:
+		u.cooldown = 1000.0
+
+
+## Somebody is in the player's own base: on the way into three buildings, and at
+## work in six more. The gate belongs to a wall in front of it.
+func breached() -> void:
+	_city("player")
+	_stage.wall("player", Vector2(-640, -300), Vector2(-640, 330), 2, 6)
+	var far := _stage.put("rival", "bureau", 2100, -900, 3)
+	_stage.put("rival", "power", 2400, -900, 3)
+	var ops := {"district": ["investigate", 0.35], "tesla": ["takeover", 0.65], "depot": ["investigate", 0.9]}
+	var held := {"power": ["blackout", 0.2], "factory": ["lock", 0.4], "refinery": ["siphon", 0.75], "cannon": ["takeover", 0.5],
+		"gate": ["open", 0.3], "radar": ["investigate", 0.1]}
+	for b: Dictionary in _stage.game.player.buildings:
+		if ops.has(b.kind):
+			_stage.hacker(far, ops[b.kind][0], b, "breaking", ops[b.kind][1])
+			ops.erase(b.kind)
+		elif held.has(b.kind):
+			_stage.hacker(far, held[b.kind][0], b, "connected", 1.0, held[b.kind][1])
+			held.erase(b.kind)
+	_stage.open(true)
+
+
+## Choosing what to black out.
+func finder() -> void:
+	var at := _front()
+	_stage.put("rival", "power", 430, 330, 2)
+	_stage.unit("player", "scout", 420, 250)
+	var hand := _stage.unit("player", "operator", -230, 130)
+	var hacker := _stage.hacker(hand)
+	_stage.open(true)
+	_hush()
+	_view.merge({"aim": "hack", "hack": {"hacker": hacker.id, "op": "takeover"}, "hover": at.cannon.id}, true)
+	_view.hack.op = "blackout"
+	_view.hover = at.power.id
+
+
+## Two veils over one base, and a third in hand.
+func veil() -> void:
+	base()
+	_stage.put("player", "veil", 60, 130, 1)
+	_stage.put("player", "power", 560, -110, 3)
+	_stage.open()
+
+
+func veiled() -> void:
+	veil()
+	_view.merge({"placing": "veil", "pointer": _stage.middle + Vector2(-330, 420), "valid": true}, true)
+
+
+## Freight on the road, full and empty, and one truck that leaves the map.
+func freight() -> void:
+	var home := _stage.put("player", "freight", 0, 0, 2, {"trade": "sell"})
+	_stage.put("player", "freight", -40, 260, 1, {"trade": "buy"})
+	_stage.put("player", "hq", 330, 60)
+	_stage.put("player", "power", 260, -160, 2)
+	_stage.open()
+	_stage.explore("player")
+	_stage.freight(home, 0, -240, -60, "outbound", "sell", PI)
+	_stage.freight(home, 1, -260, 60, "returning", "sell")
+
+
+## The foot of the map, where one truck drives off and another comes home.
+func edge() -> void:
+	var rim := _stage.middle
+	_stage.middle = Vector2(3040, 7680)
+	var home := _stage.put("player", "freight", 0, -560, 2)
+	_stage.put("player", "hq", 330, -700)
+	_stage.open()
+	_stage.explore("player")
+	_stage.freight(home, 0, 0, -130, "outbound", "sell", PI * 0.5)
+	_stage.freight(home, 1, 70, -260, "returning", "buy", -PI * 0.5)
+	_stage.middle = rim
+
+
+## Two Field Operators at work in the open, one walking, beside an Engineer Squad.
+func operators() -> void:
+	var at := _front()
+	var near := _stage.unit("player", "operator", -90, -40)
+	var south := _stage.unit("player", "operator", -60, 190)
+	_stage.unit("player", "operator", -150, 90)
+	_stage.unit("player", "engineer", -210, 210)
+	_stage.hacker(near, "blackout", at.power, "connected", 1.0, 0.3)
+	_stage.hacker(south, "lock", at.barracks, "breaking", 0.6)
+	_stage.open(true)
+	_hush()
+
+
+## The scouts have gone. The player's hackers stay in buildings that are only known
+## from the last look at them.
+func blind() -> void:
+	connected()
+	for u: Dictionary in _stage.game.player.units.duplicate():
+		_stage.game.remove(u)
+	_stage.game.remove(_stage.game.find(_stage.game.player.buildings[4].id))
+	_stage.open(true)
+
+
+## The siege again, with hackers of both sides in the middle of it.
+func storming() -> void:
+	siege()
+	var bureau := _stage.put("player", "bureau", 120, 430, 3)
+	var gun := _stage.put("rival", "cannon", -1040, 40, 2)
+	for i in 3:
+		_stage.put("rival", "power", -1120 - i * 230, -180, 3)
+	var far := _stage.put("rival", "bureau", -2000, 0, 3)
+	_stage.hacker(bureau, "takeover", gun, "connected", 1.0, 0.4)
+	for b: Dictionary in _stage.game.player.buildings:
+		if b.kind == "missile":
+			_stage.hacker(far, "takeover", b, "connected", 1.0, 0.3)
+		elif b.kind == "shield":
+			_stage.hacker(far, "investigate", b, "breaking", 0.6)
+	_stage.open(true)
