@@ -12,6 +12,11 @@ const Fog = preload("fog.gd")
 const Builders = preload("jobs/builders.gd")
 const Power = preload("jobs/power.gd")
 const Wall = preload("jobs/wall.gd")
+const Income = preload("jobs/income.gd")
+const Truck = preload("jobs/truck.gd")
+const Produce = preload("jobs/produce.gd")
+const Recover = preload("jobs/recover.gd")
+const Movement = preload("movement.gd")
 const Gate = preload("jobs/gate.gd")
 const TICK := Rules.TICK
 
@@ -35,6 +40,8 @@ var outposts: Array = player.outposts
 var events := []
 var intel := player.intel
 var scouted := player.scouted
+var layout_revision := 0
+var fleet := Truck.new()
 var _bank := 0.0
 var _next_id := 1
 var _records := {}
@@ -50,6 +57,8 @@ func _init(options := {}, site := Rules.IDLE) -> void:
 	if deployment_error == "":
 		for s in sides:
 			refresh(s, true)
+		fleet.discover(self)
+		fleet.plan(self)
 		_observe()
 
 
@@ -159,7 +168,8 @@ func spawn(s: Faction, kind: String, pos: Vector2, angle := 0.0) -> Dictionary:
 		"moving": false, "path": [], "destination": Rules.IDLE, "post": pos, "inside": 0,
 		"order": {"type": "hold", "target": 0, "pos": pos}, "refitting": false, "refit_progress": 0.0,
 		"mending": false, "retreating": false, "slow": 0.0, "cooldown": 0.0, "breach": 0,
-	})
+		"chasing": false, "route_revision": layout_revision,
+	}, true)
 	register(s, u, units, s.units)
 	if kind == "vanguard":
 		s.vanguard = u.id
@@ -197,6 +207,8 @@ func refresh(s: Faction, layout := false) -> void:
 	Power.refresh(self, s)
 	Builders.assign(self, s)
 	if layout:
+		layout_revision += 1
+		fleet.dirty = true
 		Wall.links(s)
 		s.intel.reset(s)
 		index_field(s)
@@ -205,6 +217,7 @@ func refresh(s: Faction, layout := false) -> void:
 func index_field(s: Faction) -> void:
 	var records := s.buildings + s.intel.mobiles + s.trucks
 	records.sort_custom(func(a, b): return a.id < b.id)
+	s.field_records = records
 	s.field = Targets.new(records)
 
 
@@ -235,7 +248,21 @@ func _step() -> void:
 		if s.last_cuts != s.orders.cuts:
 			refresh(s)
 		Builders.step(self, s)
+		if tick % 60 == 0:
+			Income.step(self, s)
+			if s.buildings.any(func(b): return b.lost and not b.truck and b.working and s.credits >= 250):
+				fleet.dirty = true
+		Recover.step(self, s)
+	for b in structures:
+		if not b.queue.is_empty():
+			Produce.step(self, b)
+	for u in units:
+		if not u.inside:
+			Movement.step(self, u)
+	fleet.advance(self)
+	for s in sides:
 		s.intel.advance()
+		s.field = Targets.new(s.field_records)
 		for b in s.forts:
 			if b.jobs.has("gate"):
 				Gate.step(s, b)

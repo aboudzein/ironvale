@@ -2,6 +2,8 @@ extends RefCounted
 ## Match-owned side. Commanders attach to side.commander and implement
 ## tick(game, side). Use side.intel, side.detected and side.scouted for
 ## reconnaissance, and the commands here for every order.
+const Movement = preload("movement.gd")
+const Produce = preload("jobs/produce.gd")
 const Builders = preload("jobs/builders.gd")
 const Radar = preload("jobs/radar.gd")
 const Wall = preload("jobs/wall.gd")
@@ -31,6 +33,9 @@ var rate := 1.0
 var earned := 0
 var per_minute := 0
 var tax := 0
+var tax_remainder := 0
+var history := [0]
+var deposits := []
 var orders := Orders.new()
 var size := 0
 var commander
@@ -42,6 +47,7 @@ var active := []
 var projects := []
 var radars := []
 var shields := []
+var field_records := []
 var field := Targets.new([])
 var intel := Fog.new()
 var outposts := []
@@ -153,32 +159,32 @@ func declare_war() -> String:
 	return ""
 
 
-func train(_site: int, _unit: String) -> String:
-	return NOT_YET
+func train(site: int, unit: String) -> String:
+	return Produce.train(self, _building(site), unit)
 
 
-func untrain(_site: int) -> String:
-	return NOT_YET
+func untrain(site: int) -> String:
+	return Produce.cancel(self, _building(site))
 
 
-func rally(_site: int, _pos: Vector2) -> String:
-	return NOT_YET
+func rally(site: int, pos: Vector2) -> String:
+	return Produce.rally(_building(site), pos)
 
 
-func move(_ids: Array, _pos: Vector2) -> String:
-	return NOT_YET
+func move(ids: Array, pos: Vector2) -> String:
+	return Movement.order(game, self, ids, "move", pos)
 
 
-func guard(_ids: Array, _pos: Vector2) -> String:
-	return NOT_YET
+func guard(ids: Array, pos: Vector2) -> String:
+	return Movement.order(game, self, ids, "guard", pos)
 
 
-func attack(_ids: Array, _target: int) -> String:
-	return NOT_YET
+func attack(ids: Array, target: int) -> String:
+	return Movement.order(game, self, ids, "attack", Vector2.ZERO, target)
 
 
-func hold(_ids: Array) -> String:
-	return NOT_YET
+func hold(ids: Array) -> String:
+	return Movement.order(game, self, ids, "hold", Vector2.ZERO)
 
 
 func strike(_pos: Vector2) -> String:

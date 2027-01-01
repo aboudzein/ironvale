@@ -29,7 +29,7 @@ func _initialize() -> void:
 	g.update(5)
 	_check(is_equal_approx(first.work, 0.375) and p.missing("bunker") != [], "Unfinished")
 	_check(p.place("power", at + Vector2(220, 0)) != "", "One crew")
-	_check(p.cancel(first.id) == "" and p.credits == 700 and not g.find(first.id), "Refund")
+	_check(p.cancel(first.id) == "" and p.credits == 725 and not g.find(first.id), "Refund")
 	_check(p.place("barracks", at) == "" and p.buildings.back().id > first.id, "Never reuse ids")
 	g.update(800 * Game.TICK)
 	var b: Dictionary = p.buildings.back()

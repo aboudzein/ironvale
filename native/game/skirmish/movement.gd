@@ -1,0 +1,166 @@
+extends RefCounted
+const Routes = preload("routes.gd")
+const Terrain = preload("res://game/terrain.gd")
+const Rules = preload("res://game/rules.gd")
+const LEASH := 250.0
+
+
+static func follow(u: Dictionary, path: Array) -> void:
+	u.path = path
+	u.moving = not path.is_empty()
+	u.destination = path.back() if u.moving else Rules.IDLE
+
+
+static func order(g, side, ids: Array, type: String, pos: Vector2, target := 0) -> String:
+	if g.finished():
+		return "Match complete"
+	var selected := {}
+	for id in ids:
+		if not id is int:
+			return "Select your own units"
+		var u: Dictionary = g.find(id)
+		if u.get("owner") != side.id or not u.has("order") or u.inside or u.refitting:
+			return "Choose available units of your own"
+		selected[id] = u
+	if selected.is_empty():
+		return "Select units first"
+	var group := selected.keys()
+	group.sort()
+	var routes := {}
+	if type == "attack":
+		var victim: Dictionary = g.find(target)
+		if g.phase != "combat":
+			return "Declare war first"
+		if not victim or victim.owner == side.id or (not side.sees(victim.pos) and not side.scouted.has(target)):
+			return "Scout an enemy target first"
+		pos = victim.pos
+		var planners := {}
+		for id in group:
+			var u: Dictionary = selected[id]
+			if not u.damage:
+				return "Select armed units"
+			routes[id] = assault(g, u, victim, planners)
+			if not routes[id]:
+				return "Cannot reach that target"
+	elif type != "hold":
+		if not Terrain.inside(pos):
+			return "Outside the map"
+		routes = _formation(g, side, selected, group, pos)
+		if routes.size() != group.size():
+			return "No room for this formation. Try open ground."
+	for id in group:
+		var u: Dictionary = selected[id]
+		var plan: Dictionary = routes.get(id, {})
+		follow(u, plan.get("path", []))
+		u.breach = plan.get("breach", 0)
+		u.post = u.destination if u.moving else u.pos
+		u.order = {"type": type, "target": target, "pos": u.pos if type == "hold" else pos}
+		u.chasing = false
+		u.route_revision = g.layout_revision
+	return ""
+
+
+static func _formation(g, side, selected: Dictionary, group: Array, pos: Vector2) -> Dictionary:
+	var reserved := []
+	for u in side.units:
+		if not selected.has(u.id):
+			reserved.append(u.destination if u.moving else u.pos)
+	var routes := {}
+	var planners := {}
+	var layout := Routes.obstacles(g, side.id)
+	for ring in ceili(sqrt(float(group.size()))) + 3:
+		var count := maxi(1, 6 * ring)
+		for i in count:
+			var u: Dictionary = selected[group[routes.size()]]
+			var p := pos + Vector2.from_angle(TAU * i / count) * (100 * ring) / Terrain.GROUND
+			if reserved.any(func(q): return Terrain.distance(p, q) < 90):
+				continue
+			if not planners.has(u.radius):
+				planners[u.radius] = Routes.new(layout, u.radius)
+			var path: Array = planners[u.radius].route(u.pos, p)
+			if path.is_empty():
+				continue
+			routes[u.id] = {"path": path}
+			reserved.append(p)
+			if routes.size() == group.size():
+				return routes
+	return {}
+
+
+static func assault(g, u: Dictionary, target: Dictionary, planners := {}) -> Dictionary:
+	var reach: float = u.range - 2.0
+	if not planners.has(u.radius):
+		var layout := Routes.obstacles(g, u.owner, target.id)
+		planners[u.radius] = [Routes.new(layout, u.radius), Routes.new(layout, u.radius, u.owner)]
+	var pair: Array = planners[u.radius]
+	var path: Array = pair[0].route(u.pos, target.pos)
+	if not path.is_empty():
+		return {"path": Routes.approach(u.pos, path, target.pos, reach), "breach": 0}
+	return pair[1].breach(u.pos, target.pos, reach)
+
+
+static func step(g, u: Dictionary) -> void:
+	var side = g.side(u.owner)
+	var changed: bool = g.layout_revision != u.route_revision
+	u.route_revision = g.layout_revision
+	if u.order.type == "attack":
+		var target: Dictionary = g.find(u.order.target)
+		if not target or (not target.has("ready") and not side.sees(target.pos)):
+			u.order = {"type": "hold", "target": 0, "pos": u.pos}
+			u.post = u.pos
+			u.breach = 0
+			follow(u, [])
+		elif changed or (not u.breach and u.order.pos != target.pos and (g.tick + u.id) % 15 == 0):
+			var plan := assault(g, u, target)
+			u.order.pos = target.pos
+			u.breach = plan.get("breach", 0)
+			follow(u, plan.get("path", []))
+	elif changed and u.moving:
+		var planner := Routes.new(Routes.obstacles(g, u.owner), u.radius)
+		follow(u, planner.route(u.pos, u.destination))
+	if u.moving:
+		Routes.advance(u, u.path, u.speed * g.TICK * (0.6 if u.slow > 0 else 1.0))
+		if u.path.is_empty():
+			follow(u, [])
+			if u.order.type == "move":
+				u.order.type = "hold"
+		if not u.can.is_empty():
+			_collect(g, side, u)
+	u.slow = maxf(0.0, u.slow - g.TICK)
+
+
+static func chase(g, u: Dictionary, target: Dictionary) -> void:
+	var goal: Vector2 = u.post
+	if target:
+		var delta: Vector2 = (target.pos - u.post) * Terrain.GROUND
+		goal += delta.limit_length(LEASH) / Terrain.GROUND
+	elif not u.chasing:
+		return
+	var planner := Routes.new(Routes.obstacles(g, u.owner), u.radius)
+	var path := planner.route(u.pos, goal)
+	if target:
+		path = Routes.approach(u.pos, path, target.pos, u.range - 2.0)
+	if not path.is_empty() and path.all(func(p): return Terrain.distance(p, u.post) <= LEASH + 0.1):
+		follow(u, path)
+		u.chasing = not target.is_empty()
+
+
+static func _collect(g, side, u: Dictionary) -> void:
+	if "collect" in u.can:
+		for i in Terrain.SUPPLIES.size():
+			var p: Vector2 = Terrain.SUPPLIES[i]
+			if i not in g.claimed and Terrain.distance(u.pos, p) <= 60:
+				g.claimed.append(i)
+				side.credits += Terrain.SUPPLY_VALUE
+				g.event(side, "pickup", {"pos": p, "id": u.id, "amount": Terrain.SUPPLY_VALUE})
+	if "lookout" in u.can:
+		for i in Terrain.CAMPS.size():
+			var p: Vector2 = Terrain.CAMPS[i]
+			if i not in side.outposts and Terrain.distance(u.pos, p) <= 157:
+				var enemy = g.enemy(side.id)
+				if i in enemy.outposts:
+					enemy.outposts.erase(i)
+					enemy.intel.reset(enemy)
+				side.outposts.append(i)
+				side.intel.reset(side)
+				g.event(side, "capture", {"pos": p, "site": i, "id": u.id})
