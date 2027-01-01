@@ -89,3 +89,10 @@ cp -R native/{app,assets,client,contracts,game,kernel,maps,tests,project.godot} 
 run "$scratch/core" --import
 run "$scratch/core" --script res://tests/client_test.gd
 run "$scratch/core" --script res://tests/skirmish_client_test.gd
+
+# One rules file and one model file must be all that a new building takes.
+echo "Checking a copy with one more building"
+cp native/game/structures/yard.gd "$scratch/core/game/structures/annex.gd"
+cp native/client/models/structures/yard.gd "$scratch/core/client/models/structures/annex.gd"
+run "$scratch/core" --import
+run "$scratch/core" --script res://tests/skirmish_addition_test.gd
