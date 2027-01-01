@@ -13,6 +13,7 @@ extends SceneTree
 ##   time    animation clock in seconds    frames  also save later frames, 0.25 s apart
 ##   state   key:value pairs for the pose, for example working:1,progress:0.6,busy:tank
 ##           finished:mining+ghost lists the projects of a Lab
+##           pads:ready+arming+away,armed:1+0.5+0 says what stands on an Airfield
 ##   gap     metres between models         labels  0 hides the captions
 ##   losses  soldiers hit after the first frame
 ##   turn    heading of units in radians
@@ -55,8 +56,10 @@ func _state() -> Dictionary:
 		var parts: PackedStringArray = pair.split(":")
 		var value := parts[1]
 		state[parts[0]] = value.to_float() if value.is_valid_float() else value
-		if parts[0] == "finished":
-			state.finished = Array(value.split("+"))
+		if parts[0] in ["finished", "pads"]:
+			state[parts[0]] = Array(value.split("+"))
+		elif parts[0] == "armed":
+			state.armed = Array(value.split("+")).map(func(part: String) -> float: return part.to_float())
 	state.working = bool(state.working)
 	return state
 
