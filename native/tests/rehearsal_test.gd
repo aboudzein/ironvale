@@ -2,7 +2,6 @@ extends SceneTree
 ## Whatever a battle draws was drawn before it, behind the curtain. Otherwise the
 ## graphics chip compiles a shader in the middle of a fight, which took 150 ms on a Mac.
 ## When this names something new, add an act for it to rehearsal.gd.
-const Armageddon = preload("res://tests/support/armageddon.gd")
 const Camera = preload("res://client/input/camera.gd")
 const Field = preload("res://client/skirmish/field.gd")
 const Looks = preload("res://tests/support/looks.gd")
@@ -191,12 +190,12 @@ func _battle() -> void:
 	while field.warm():
 		pass
 	# A missile that goes up, one that hits, one that is met, a shield and a scan.
-	var war := Armageddon.new(stage.game)
-	field.tidings.source = war
-	var battery: Dictionary = stage.game.player.buildings.filter(func(b: Dictionary) -> bool: return b.kind == "skyguard")[0]
-	war.launch("player", stage.middle + Vector2(-400, 0), stage.middle + Vector2(5000, 0))
-	war.launch("rival", Vector2.ZERO, stage.middle + Vector2(-300, 200), false, 300)
-	var third := war.launch("rival", Vector2.ZERO, stage.middle + Vector2(-500, -200), false, 400)
+	stage.launch("player", stage.middle + Vector2(-400, 0), stage.middle + Vector2(5000, 0))
+	stage.launch("rival", Vector2.ZERO, stage.middle + Vector2(-300, 200), false, 300)
+	for battery: Dictionary in stage.game.player.buildings:
+		if battery.kind == "interceptor":
+			battery.merge({"rounds": 5, "manual": true, "ration": true}, true)
+			stage.launch("rival", Vector2.ZERO, battery.pos + Vector2(150, 0), false, 400)
 	var missing := {}
 	var seen := {}
 	var view := Marks.blank()
@@ -205,11 +204,9 @@ func _battle() -> void:
 		view.valid = (i / 20) % 2 == 0
 		view.pointer = stage.middle + Vector2(0, 300)
 		stage.game.update(TICK)
-		war.tick()
 		match i:
-			60: war.shield("player", stage.middle + Vector2(-600, 0), 6.0)
-			90: war.scan(stage.middle + Vector2(900, 0), 5.0)
-			340: war.meet("missile", stage.middle + Vector2(-500, -200), battery.pos, battery.id, third)
+			60: stage.shield("player", stage.middle + Vector2(-600, 0), 6.0)
+			90: stage.scan(stage.middle + Vector2(900, 0), 5.0)
 		var events: Array = stage.game.events.duplicate()
 		stage.game.events.clear()
 		field.present(view, events, TICK)

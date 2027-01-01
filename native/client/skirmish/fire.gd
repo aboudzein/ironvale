@@ -263,17 +263,17 @@ func _arrive(clock: float) -> void:
 
 ## Slim missiles leave their battery and meet something in the air. The rules have taken
 ## it out of the game already, so it flies on just until they are there.
-func _meet(event: Dictionary, clock: float) -> void:
+func _meet(event: Dictionary, clock: float, darts: int) -> void:
 	var from := Camera.ground(event.from, 0.55)
 	var battery = estate.find(event.get("by", 0))
 	if event.what == "missile":
-		var missile = launches.nearest(event.pos)
+		var missile = launches.stopped(event.pos)
 		if missile == null:
 			return
 		# As late as they can, or nobody would see it: high above the picture there is nobody.
 		var when: float = maxf(clock + QUICK, missile.lands - LATEST)
 		var at: Vector3 = launches.ahead(missile, missile.lands - when)
-		for i in 3:
+		for i in darts:
 			_shoot_dart(from, at + _spread(0.10), clock + i * 0.05, when, battery, i)
 		launches.doom(missile.id, when)
 		return
@@ -452,7 +452,10 @@ func present(events: Array, clock: float) -> void:
 		match event.type:
 			"shot": _shoot(event, clock)
 			"shield": _shield(event, clock)
-			"intercepted": _meet(event, clock)
+			"intercepted" when event.side == "player":
+				# Three darts for the big one, from one battery or from as many as share it.
+				var share := events.filter(func(other: Dictionary) -> bool: return other.type == "intercepted" and other.pos == event.pos and other.side == event.side).size()
+				_meet(event, clock, ceili(3.0 / share))
 			"held":
 				var dome = domes.find(event.get("dome", 0))
 				if dome:

@@ -198,3 +198,30 @@ func flotilla(count: int) -> Callable:
 		for i in ships.size():
 			var way := Vector2(900 if i % 16 < 8 else -900, 120)
 			side(ships[i].owner).patrol([ships[i].id], ships[i].pos + way, ships[i].pos - way)
+
+
+# Strategic weapons ------------------------------------------------------------
+
+## A missile in the air with so many ticks left, without the Silo it came from. `seen` is
+## whether the other side saw it leave. Only a war moves it.
+func launch(owner: String, from: Vector2, to: Vector2, seen := true, left := 720) -> int:
+	var id: int = game._next_id
+	game._next_id += 1
+	game.strategic.launches.append({"side": owner, "id": id, "to": to, "from": from, "left": left, "seen": seen, "kind": "silo", "level": 1})
+	return id
+
+
+## A shield that stands for so many seconds, over a place or over these units.
+func shield(owner: String, pos: Vector2, lasts: float, ids := [], id := 9001) -> int:
+	game.strategic.shields.append({"side": owner, "id": id, "pos": pos, "radius": 350.0, "left": roundi(lasts * 60.0), "ids": ids})
+	game.event(side(owner), "dome", {"id": id, "pos": pos, "lasts": lasts})
+	return id
+
+
+## What a station of the player's looks at. Without a radius it is the whole map.
+func scan(pos: Vector2, lasts: float, radius := 450.0, id := 9002) -> int:
+	game.strategic.sweeps.append({"side": "player", "id": id, "pos": pos, "radius": radius, "left": roundi(lasts * 60.0)})
+	game.player.intel.satellite(game.player)
+	game._observe()
+	game.event(game.player, "scan", {"id": id, "pos": pos, "lasts": lasts})
+	return id

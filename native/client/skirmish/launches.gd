@@ -34,6 +34,7 @@ const PUFFS := 0.42
 class Missile:
 	var id := 0
 	var side := ""
+	var goal := Vector2.ZERO
 	var to := Vector3.ZERO
 	var from := Vector3.INF
 	# When it hits, and the way it comes from, on the ground.
@@ -86,14 +87,13 @@ func count() -> int:
 	return _missiles.size()
 
 
-## The one that comes down closest to this place of the map, or null.
-func nearest(pos: Vector2) -> Missile:
-	var best: Missile = null
-	var goal := Camera.ground(pos)
+## The one that was just met on its way to this place, or null. Batteries that share one
+## each ask for it.
+func stopped(goal: Vector2) -> Missile:
 	for missile: Missile in _missiles.values():
-		if not is_finite(missile.doomed) and (best == null or missile.to.distance_to(goal) < best.to.distance_to(goal)):
-			best = missile
-	return best
+		if missile.goal == goal and missile.missing:
+			return missile
+	return null
 
 
 ## Where the middle of its body will be when it has so many seconds left.
@@ -109,7 +109,7 @@ func present(list: Array, events: Array, clock: float) -> void:
 	var hits := {}
 	for event: Dictionary in events:
 		if event.type == "impact":
-			hits[event.id] = true
+			hits[event.pos] = true
 	for record: Dictionary in list:
 		here[record.id] = true
 		var missile: Missile = _missiles.get(record.id)
@@ -122,11 +122,15 @@ func present(list: Array, events: Array, clock: float) -> void:
 			missile.lands = lands
 	for id: int in _missiles.keys():
 		var missile: Missile = _missiles[id]
-		if not here.has(id) and not is_finite(missile.doomed) and not hits.has(id) and not missile.missing:
+		if not here.has(id) and not is_finite(missile.doomed) and not hits.has(missile.goal) and not missile.missing:
 			# Somebody has met it, and fire.gd is about to say when.
 			missile.missing = true
 		elif not here.has(id) and not is_finite(missile.doomed):
-			_finish(missile, clock)
+			if missile.missing:
+				# By somebody the player doesn't see. It goes off all the same.
+				_break(missile, clock)
+			else:
+				_finish(missile, clock)
 			_missiles.erase(id)
 			continue
 		if clock >= missile.doomed:
@@ -141,6 +145,7 @@ func _raise(record: Dictionary, clock: float) -> Missile:
 	var missile := Missile.new()
 	missile.id = record.id
 	missile.side = record.side
+	missile.goal = record.to
 	missile.to = Camera.ground(record.to)
 	missile.lands = clock + record.left * TICK
 	var home: Vector2 = record.get("from", Vector2.INF)

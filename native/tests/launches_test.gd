@@ -1,7 +1,5 @@
 extends SceneTree
-## Strategic missiles, shields, scans and interceptions as the field draws them, on
-## matches where tests/support/armageddon.gd plays their rules.
-const Armageddon = preload("res://tests/support/armageddon.gd")
+## Strategic missiles, shields, scans and interceptions as the field draws them.
 const Camera = preload("res://client/input/camera.gd")
 const Field = preload("res://client/skirmish/field.gd")
 const Launches = preload("res://client/skirmish/launches.gd")
@@ -14,7 +12,6 @@ const TICK := 1.0 / 60.0
 var _passed := 0
 var _failed := 0
 var _stage: Stage
-var _war: Armageddon
 var _field: Field
 
 
@@ -31,7 +28,7 @@ func _initialize() -> void:
 
 
 func _run() -> void:
-	for test: Callable in [_climb, _dive, _unseen, _met, _shells, _salvo, _bombs, _plates, _held, _march, _lid, _whole]:
+	for test: Callable in [_climb, _dive, _unseen, _met, _far, _shells, _salvo, _bombs, _plates, _held, _march, _lid, _whole]:
 		test.call()
 		if _field:
 			_field.free()
@@ -42,12 +39,11 @@ func _run() -> void:
 
 
 ## Two headquarters far apart, so that nobody wins, and a field to look at.
-func _ground(war := false) -> void:
+func _ground(war := true) -> void:
 	_stage = Stage.new("highland-reach", OPEN)
 	_stage.put("player", "hq", 0, 0)
 	_stage.put("rival", "hq", 6000, 3000)
 	_stage.unit("player", "scout", 300, 300, {"sight": 1500.0})
-	_war = Armageddon.new(_stage.game)
 	_stage.open(war)
 
 
@@ -59,13 +55,11 @@ func _raise() -> void:
 	_field = Field.new()
 	root.add_child(_field)
 	_field.setup(_stage.game, camera)
-	_field.tidings.source = _war
 
 
 func _play(seconds: float, each := Callable()) -> void:
 	for i in roundi(seconds / TICK):
 		_stage.game.update(TICK)
-		_war.tick()
 		var events: Array = _stage.game.events.duplicate()
 		_stage.game.events.clear()
 		_field.present(Marks.blank(), events, TICK)
@@ -80,7 +74,7 @@ func _climb() -> void:
 	_ground()
 	_raise()
 	var from := _stage.middle + Vector2(200, 100)
-	var id := _war.launch("player", from, _stage.middle + Vector2(5000, 0))
+	var id := _stage.launch("player", from, _stage.middle + Vector2(5000, 0))
 	_play(TICK * 2)
 	var missile = _field.launches.find(id)
 	_check(missile != null and missile.body.visible and missile.tail.distance_to(Camera.ground(from, Launches.DECK)) < 0.05, "It doesn't start where it stood")
@@ -104,7 +98,7 @@ func _dive() -> void:
 	_ground()
 	_raise()
 	var to := _stage.middle + Vector2(300, 200)
-	var id := _war.launch("rival", _stage.middle + Vector2(6000, 0), to, false)
+	var id := _stage.launch("rival", _stage.middle + Vector2(6000, 0), to, false)
 	_play(9.0)
 	var missile = _field.launches.find(id)
 	_check(missile != null and not missile.body.visible, "It can be seen long before it comes down")
@@ -130,7 +124,7 @@ func _unseen() -> void:
 	_ground()
 	_raise()
 	var from := _stage.middle + Vector2(250, 250)
-	var id := _war.launch("rival", from, _stage.middle + Vector2(-300, 0), false)
+	var id := _stage.launch("rival", from, _stage.middle + Vector2(-300, 0), false)
 	var seen := [false]
 	_play(8.0, func() -> void: seen[0] = seen[0] or _field.launches.find(id).body.visible or _field.fire.count() > 0 or _field.launches.find(id).from.is_finite())
 	_check(not seen[0], "The start of a missile from an unknown Silo can be seen")
@@ -138,94 +132,111 @@ func _unseen() -> void:
 
 # Interception -----------------------------------------------------------------
 
+## An Interceptor Battery of the player's with this many rounds, and power for it.
+func _battery(x: float, y: float, rounds := 5) -> Dictionary:
+	_stage.put("player", "power", x + 900, y - 500, 3)
+	return _stage.put("player", "interceptor", x, y, 3, {"rounds": rounds, "cooldown": 20.0, "manual": true, "ration": false})
+
+
 func _met() -> void:
+	# One battery with three rounds, two that share it, and one that has too few.
+	for rounds: Array in [[3], [2, 1], [2]]:
+		_ground()
+		for i in rounds.size():
+			_battery(100 + i * 250, 300, rounds[i])
+		_stage.open(true)
+		_raise()
+		var to := _stage.middle + Vector2(250, 150)
+		var id := _stage.launch("rival", Vector2.ZERO, to, false, 120)
+		var stops: bool = rounds != [2]
+		_play(1.05)
+		var missile = _field.launches.find(id)
+		_check(missile != null and missile.body.visible, "It is gone before the darts are there")
+		_check(_field.fire._darts.busy() == (0 if not stops else 3 if rounds.size() == 1 else 4), "%d darts of %s rounds fly" % [_field.fire._darts.busy(), rounds])
+		var at := Vector3.ZERO
+		var frames := 0
+		while _field.launches.find(id) and frames < 120:
+			at = missile.tail
+			frames += 1
+			_play(TICK)
+		if stops:
+			_check(frames > 10 and frames < 50 and at.y > 1.5, "It is met %.1f m above the ground after %d frames" % [at.y, frames])
+			_check(_field.launches._pieces.size() == 3, "It breaks into %d pieces" % _field.launches._pieces.size())
+			_play(4.0)
+			_check(_field.launches._pieces.is_empty(), "A piece never comes down")
+		else:
+			_check(at.y < 1.3 and _field.launches._pieces.is_empty() and not _stage.game.player.craters().is_empty(), "Two rounds stop it")
+		_field.free()
+		_field = null
+
+
+## Ours that is shot down by somebody nobody has found goes off in the air as well.
+func _far() -> void:
 	_ground()
-	var battery := _stage.put("player", "skyguard", 100, 300, 3)
 	_raise()
-	var to := _stage.middle + Vector2(250, 150)
-	var id := _war.launch("rival", Vector2.ZERO, to, false, 120)
-	_play(1.1)
-	_war.meet("missile", to, battery.pos, battery.id, id)
+	var id := _stage.launch("player", _stage.middle, _stage.middle + Vector2(4000, 2000), true, 120)
+	_play(1.2)
+	_stage.game.strategic.launches.clear()
 	_play(TICK * 2)
-	var missile = _field.launches.find(id)
-	_check(missile != null and missile.body.visible, "It is gone before the darts are there")
-	_check(_field.fire._darts.busy() == 3, "%d darts fly" % _field.fire._darts.busy())
-	var at := Vector3.ZERO
-	var frames := 0
-	while _field.launches.find(id) and frames < 120:
-		at = missile.tail
-		frames += 1
-		_play(TICK)
-	_check(frames > 10 and frames < 50 and at.y > 1.5, "It is met %.1f m above the ground after %d frames" % [at.y, frames])
-	_check(_field.launches._pieces.size() == 3, "It breaks into %d pieces" % _field.launches._pieces.size())
-	_play(4.0)
-	_check(_field.launches._pieces.is_empty(), "A piece never comes down")
+	_check(_field.launches.find(id) == null and _field.launches._pieces.size() == 3, "It vanishes without a trace")
 
 
-## Shells in the air, as the rules have them.
-func _shot(kind: String, flight: float, to: Vector2, id := 77, i := 0) -> Dictionary:
+## A shell in the air, as the rules have it.
+func _shot(kind: String, flight: float, to: Vector2, id := 77) -> void:
 	var game = _stage.game
 	var data := {"id": id, "kind": kind, "from": _stage.middle + Vector2(900, 100), "to": to, "flight": flight, "target": 0, "structure_kind": kind, "site": id}
 	game.event(game.rival, "shot", data)
-	return data
+	if flight > 0.0:
+		var shot := data.duplicate()
+		shot.merge({"damage": 0, "weapon": {"mortar": "siege", "barrage": "rocket", "bomb": "bomb"}[kind], "splash": 0.0})
+		game.shots.append(shot)
 
 
-func _blasts() -> int:
-	return _field.estate.wear.air.count()
-
-
+## One that lands leaves a crater. One that is met doesn't.
 func _shells() -> void:
-	_ground(true)
-	var battery := _stage.put("player", "skyguard", 100, 300, 3)
-	_raise()
-	_play(0.2)
-	var to := _stage.middle + Vector2(-300, 250)
-	# One that lands leaves a crater. One that is met doesn't.
 	for meets: bool in [false, true]:
+		_ground()
+		_battery(-200, 100, 5 if meets else 0)
+		_stage.open(true)
+		_raise()
+		_play(0.2)
 		var scars: int = _field.fire._next_scar
-		_shot("mortar", 0.8, to)
+		_shot("mortar", 0.8, _stage.middle + Vector2(-300, 250))
 		_play(0.4)
 		_check(_field.fire._next_scar == scars, "The shell hits before it is there")
-		if meets:
-			_war.meet("shell", to, battery.pos, battery.id)
 		_play(0.9)
 		_check((_field.fire._next_scar > scars) != meets, "A shell that was %s" % ["met leaves a crater" if meets else "not met leaves no crater"])
 		_check(_field.fire._bodies.busy() == 0 and _field.fire._rounds.is_empty(), "A shell hangs in the air")
-		_play(1.5)
+		_field.free()
+		_field = null
 
 
 ## One dart takes a whole salvo, and leaves the salvo of the next rack alone.
 func _salvo() -> void:
-	_ground(true)
-	var battery := _stage.put("player", "skyguard", 100, 300, 3)
+	_ground()
+	_battery(-300, 100, 1)
+	_stage.open(true)
 	_raise()
 	_play(0.2)
-	var to := _stage.middle + Vector2(-300, 250)
-	var far := _stage.middle + Vector2(350, -400)
 	for i in 6:
-		_shot("barrage", 0.5 + i * 0.05, to, 77)
-		_shot("barrage", 0.5 + i * 0.05, far, 78)
-	_play(0.2)
-	_check(_field.fire._rounds.size() == 12, "%d rockets fly" % _field.fire._rounds.size())
-	_war.meet("rocket", to, battery.pos, battery.id)
-	_play(TICK)
+		_shot("barrage", 0.5 + i * 0.05, _stage.middle + Vector2(-300, 250), 77)
+		_shot("barrage", 0.5 + i * 0.05, _stage.middle + Vector2(-100, 250), 78)
+	_play(TICK * 2)
 	var left: Array = _field.fire._rounds.filter(func(round_) -> bool: return round_.what == "barrage")
 	_check(left.size() == 6 and left.all(func(round_) -> bool: return round_.id == 78), "%d rockets go on" % left.size())
 	_check(_field.fire._darts.busy() == 1, "%d darts for one salvo" % _field.fire._darts.busy())
 
 
-## All bombs of a jet are met together, and it drops no more of them.
+## All bombs of a jet are met together.
 func _bombs() -> void:
-	_ground(true)
-	var battery := _stage.put("player", "skyguard", 100, 300, 3)
+	_ground()
+	_battery(-300, 100)
+	_stage.open(true)
 	_raise()
 	_play(0.1)
-	var to := _stage.middle + Vector2(-200, 250)
-	for i in 6:
-		_shot("bomb", 0.2, to + Vector2(i * 32, 0), 91)
-	_play(0.05)
 	var scars: int = _field.fire._next_scar
-	_war.meet("bomb", to, battery.pos, battery.id)
+	for i in 6:
+		_shot("bomb", 0.2, _stage.middle + Vector2(-200 + i * 32, 250), 91)
 	_play(1.0)
 	_check(_field.fire._next_scar == scars and _field.fire._rounds.is_empty(), "Bombs that were met still hit")
 
@@ -236,7 +247,7 @@ func _bombs() -> void:
 func _plates() -> void:
 	_ground()
 	_raise()
-	var id := _war.shield("player", _stage.middle, 3.0)
+	var id := _stage.shield("player", _stage.middle, 3.0)
 	_play(TICK * 2)
 	var dome = _field.domes.find(id)
 	_check(dome != null and dome.node.visible and absf(dome.size - 3.5) < 0.001, "The shield doesn't cover its circle")
@@ -248,16 +259,17 @@ func _plates() -> void:
 	_play(1.0)
 	_check(_field.domes.count() == 0, "It never goes")
 	# One that comes into sight, or from a save, stands there.
-	_war._domes.append({"id": 5, "side": "rival", "pos": _stage.middle, "radius": 350.0, "left": 300, "ids": []})
+	_stage.shield("rival", _stage.middle, 5.0, [], 5)
+	_stage.game.events.clear()
 	_play(TICK * 2)
 	_check(_field.domes.find(5).paint.get_shader_parameter("age") > 10.0, "A shield that was there before builds itself up again")
 
 
 ## Rounds end at the plates, whatever they were meant for, and leave no mark under them.
 func _held() -> void:
-	_ground(true)
+	_ground()
 	_raise()
-	var id := _war.shield("player", _stage.middle, 20.0)
+	var id := _stage.shield("player", _stage.middle, 20.0)
 	_play(1.5)
 	var dome = _field.domes.find(id)
 	var from := Camera.ground(_stage.middle + Vector2(900, 100), 0.3)
@@ -289,7 +301,7 @@ func _march() -> void:
 	_raise()
 	var ids: Array = units.map(func(unit: Dictionary) -> int: return unit.id)
 	_stage.game.player.move(ids, _stage.middle + Vector2(900, 500))
-	var id := _war.shield("player", units[0].pos, 10.0, ids)
+	var id := _stage.shield("player", units[0].pos, 10.0, ids)
 	_play(1.0)
 	var dome = _field.domes.find(id)
 	var was := [dome.node.position]
@@ -309,7 +321,7 @@ func _lid() -> void:
 	_raise()
 	_play(0.2)
 	_check(not _field.shroud._lifting, "A lid without a scan")
-	var id := _war.scan(_stage.middle + Vector2(3000, 0), 3.0)
+	var id := _stage.scan(_stage.middle + Vector2(3000, 0), 3.0)
 	_play(TICK * 2)
 	_check(_field.scans.count() == 1 and _field.shroud.lids.size() == 1 and _field.shroud._lifting, "The fog doesn't lift")
 	_check(_field.shroud.lids[0][1] == 450.0 and _field.shroud.lids[0][2] == 0.0, "The lid begins open")
@@ -327,7 +339,7 @@ func _whole() -> void:
 	_ground()
 	_raise()
 	_play(0.1)
-	_war.scan(_stage.middle, 4.0, 0.0)
+	_stage.scan(_stage.middle, 4.0, 0.0)
 	_play(0.5)
 	_check(_field.shroud.lids.size() == 1 and _field.shroud.lids[0][1] < 0.0 and _field.shroud.lids[0][2] > 500.0, "The ring doesn't run")
 	_play(3.0)

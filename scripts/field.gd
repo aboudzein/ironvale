@@ -15,10 +15,9 @@ extends SceneTree
 ##   air     how many aircraft fly in `swarm`, and army=0 leaves out the ground forces
 ##   water   1 shows nothing but water, until the sea of a map is drawn
 ##   ships   how many of them sail in `regatta`
-##   kind    missile or reactor in `strike` and `burnt`, which explains its other options
 ##   left    how many seconds a missile has left in `flight` when the scene begins
+##   kind    missile or reactor in `strike` and `burnt`, which explains its other options
 ##   map     a bundled map id                         stats   1 prints the cost of a frame
-const Armageddon = preload("res://tests/support/armageddon.gd")
 const Camera = preload("res://client/input/camera.gd")
 const Field = preload("res://client/skirmish/field.gd")
 const Fog = preload("res://game/skirmish/fog.gd")
@@ -35,10 +34,6 @@ var _view := {}
 # Things that happen during the run, as [seconds, what].
 var _cues := []
 var _played := 0.0
-# What side.craters() will say.
-var _craters := []
-# Strategic weapons, as long as a scene arranges them by hand.
-var _war: Armageddon
 
 
 func _initialize() -> void:
@@ -63,8 +58,6 @@ func _shoot() -> void:
 	var field := Field.new()
 	root.add_child(field)
 	field.setup(_stage.game, camera)
-	if _war:
-		field.tidings.source = _war
 	if _options.water == "1":
 		for layer: Node3D in field._terrain.get_children():
 			layer.visible = layer.name == "Water"
@@ -95,20 +88,10 @@ func _step(field: Node3D) -> void:
 	_played += STEP
 	while not _cues.is_empty() and _played >= _cues[0][0]:
 		_cues.pop_front()[1].call()
-	var tick: int = _stage.game.tick
 	_stage.game.update(STEP)
-	if _war:
-		for i in _stage.game.tick - tick:
-			_war.tick()
 	var events := _stage.game.events.duplicate()
 	_stage.game.events.clear()
-	_scar(field)
 	field.present(_view, events, STEP)
-
-
-func _scar(field: Node3D) -> void:
-	field.estate.wear.blasts(_craters, field.clock)
-	field._terrain.burn(_craters, field.clock)
 
 
 func _cost(field: Node3D, zoom: String) -> void:
@@ -180,11 +163,10 @@ func _city(owner: String) -> void:
 ## leaves, or with owner=rival one that comes in. `left` is where in its flight it begins.
 func flight() -> void:
 	base()
-	_war = Armageddon.new(_stage.game)
 	var own: bool = _options.owner == "player"
 	var here := _stage.middle + Vector2(60, 90)
 	var there := _stage.middle + Vector2(3200, -900)
-	_war.launch(_options.owner, here if own else there, there if own else here, own, roundi(_options.left.to_float() * 60.0))
+	_stage.launch(_options.owner, here if own else there, there if own else here, own, roundi(_options.left.to_float() * 60.0))
 
 
 ## A missile, rockets and mortar shells that are met on their way into the base.
@@ -201,15 +183,14 @@ func intercept() -> void:
 	for b: Dictionary in g.rival.buildings:
 		b.stats = b.stats.duplicate()
 		b.stats.range = 1200.0
-	_war = Armageddon.new(g)
-	var big := _war.launch("rival", _stage.middle + Vector2(3200, -900), _stage.middle + Vector2(60, 90), false, 150)
-	_cues = [[1.6, func() -> void: _war.meet("missile", _stage.middle + Vector2(60, 90), battery.pos, battery.id, big)]]
+	var big := _stage.launch("rival", _stage.middle + Vector2(3200, -900), _stage.middle + Vector2(60, 90), false, 150)
+	_cues = [[1.6, func() -> void: _stage.meet("missile", _stage.middle + Vector2(60, 90), battery.pos, battery.id, big)]]
 	for i in 40:
 		_cues.append([1.65 + i * STEP, func() -> void:
 			for shot: Dictionary in g.shots.duplicate():
 				if shot.kind in ["barrage", "mortar"] and shot.flight < 0.4:
 					g.shots.erase(shot)
-					_war.meet("shell" if shot.kind == "mortar" else "rocket", shot.to, battery.pos, battery.id)])
+					_stage.meet("shell" if shot.kind == "mortar" else "rocket", shot.to, battery.pos, battery.id)])
 	_cues.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
 
 
@@ -220,12 +201,11 @@ func scan() -> void:
 	_stage.put("player", "hq", 2600, 1500)
 	_stage.unit("player", "scout", 900, 300)
 	_stage.open()
-	_war = Armageddon.new(_stage.game)
 	var g := _stage.game
 	var all: bool = _options.army == "0"
 	var pos := _stage.middle
 	_cues = [[0.3, func() -> void:
-		_war.scan(pos, 20.0, 0.0 if all else 450.0)
+		_stage.scan(pos, 20.0, 0.0 if all else 450.0)
 		# Somebody who stands there sees as much as a satellite.
 		_stage.unit("player", "scout", 0, 0, {"sight": 12000.0 if all else 450.0, "pos": pos})
 		g.player.intel.reset(g.player)
@@ -236,11 +216,10 @@ func scan() -> void:
 ## one goes along with the attackers.
 func bastion() -> void:
 	siege()
-	_war = Armageddon.new(_stage.game)
-	_cues = [[0.3, func() -> void: _war.shield("player", _stage.middle + Vector2(-420, 20), 4.0)]]
+	_cues = [[0.3, func() -> void: _stage.shield("player", _stage.middle + Vector2(-420, 20), 4.0)]]
 	if _options.army == "1":
 		var ids: Array = _stage.game.rival.units.map(func(u: Dictionary) -> int: return u.id)
-		_cues.append([0.5, func() -> void: _war.shield("rival", _stage.middle, 3.0, ids)])
+		_cues.append([0.5, func() -> void: _stage.shield("rival", _stage.middle, 3.0, ids)])
 
 
 ## Union armour and soldiers breaking into the west side of that base.
@@ -1064,23 +1043,16 @@ func _place(text: String) -> Vector2:
 
 
 func _blasts(list: Array) -> void:
-	_craters = list
 	for spot in _options.scars.split(";", false):
-		_craters.append({"id": 900 + _craters.size(), "kind": "missile", "pos": _place(spot), "reach": 350.0, "at": _stage.game.time - 300.0, "domes": []})
+		list.append({"id": 900 + list.size(), "kind": "missile", "pos": _place(spot), "reach": 350.0, "at": _stage.game.time - 300.0, "domes": [], "seen": ["player", "rival"]})
+	_stage.game.strategic.scars.append_array(list)
 	_cues = [[_options.launch.to_float(), _hit]]
 
 
-## The rules for this are on their way. Until then the scene keeps its own craters and lets
-## everything within reach die in one tick, as they will.
 func _hit() -> void:
 	var g := _stage.game
 	var reactor: bool = _options.kind == "reactor"
-	var crater := {"id": 1000, "kind": _options.kind, "pos": _place(_options.strike), "reach": 300.0 if reactor else 350.0, "at": g.time, "domes": []}
 	if _options.shield != "":
-		crater.domes.append({"pos": _place(_options.shield), "radius": 350.0})
-	_craters.append(crater)
-	for b: Dictionary in g.structures.duplicate():
-		if b.pos.distance_to(crater.pos) <= crater.reach and not crater.domes.any(func(d: Dictionary) -> bool: return b.pos.distance_to(d.pos) <= d.radius):
-			b.hp = 0
-			g.dead.append(b)
+		_stage.shield("player", _place(_options.shield), 12.0)
+	g.strategic._blast(g, 1000, "rival", _options.kind, _place(_options.strike), 300.0 if reactor else 350.0, 1500.0 if reactor else 3000.0, 750.0 if reactor else 600.0)
 	g.Weapon.resolve(g)

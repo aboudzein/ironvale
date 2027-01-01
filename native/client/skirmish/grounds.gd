@@ -12,6 +12,7 @@ extends Node3D
 ## is poured, cleared and connected over a few frames, so that a collapse in the
 ## middle of a battle never holds up the picture.
 const Terrain = preload("res://game/terrain.gd")
+const Burns = preload("res://client/terrain/burns.gd")
 const Camera = preload("res://client/input/camera.gd")
 const Arsenal = preload("res://client/models/arsenal.gd")
 const Cinder = preload("res://client/models/cinder.gd")
@@ -280,6 +281,7 @@ func _slab(style: String) -> MeshInstance3D:
 	paint.set_shader_parameter("grain", Cinder.grain())
 	paint.set_shader_parameter("mask", _texture)
 	paint.set_shader_parameter("extent", Vector2(_cells) / DETAIL)
+	Burns.dress(paint)
 	paint.set_shader_parameter("turn", Arsenal.YAW)
 	paint.set_shader_parameter("cinder", style == "cinder")
 	var slab := MeshInstance3D.new()

@@ -156,7 +156,6 @@ func setup(game, camera: Camera) -> void:
 	launches.fire = fire
 	launches.wear = estate.wear
 	launches.estate = estate
-	tidings.source = game.player
 	_ghost.setup(game, grounds)
 	_cargo.assign(_crates(self))
 	add_child(shroud)
@@ -350,6 +349,10 @@ func present(view: Dictionary, events: Array, dt: float) -> void:
 	dt = maxf(0.0, now - clock)
 	clock = now
 	_camera.apply_to(lens)
+	var craters: Array = _game.player.craters()
+	estate.wear.blasts(craters, clock)
+	_terrain.burn(craters, clock)
+	lens.position += estate.wear.tremor(clock, _camera.center, _camera.size.length() * 0.5 / _camera.zoom)
 	if _frame % SURVEYS == 0:
 		_drill()
 	signals.read(_game)

@@ -10,6 +10,7 @@ uniform sampler2D grain : filter_linear_mipmap, repeat_enable;
 uniform vec2 extent = vec2(1.0);
 uniform float turn = -0.47;
 uniform bool cinder = false;
+#include "res://client/terrain/burns.gdshaderinc"
 const float SLAB = 0.58;
 varying vec2 at;
 
@@ -83,7 +84,8 @@ void fragment() {
 	float soil = smoothstep(0.10, 0.44, field + (rough - 0.5) * 0.34 + (fine - 0.5) * 0.18);
 	vec3 earth = cinder ? vec3(0.066, 0.056, 0.052) : vec3(0.205, 0.165, 0.105);
 	earth *= 0.72 + 0.56 * fine;
-	ALBEDO = mix(earth, pour, slab);
+	float glaze;
+	ALBEDO = scorched(mix(earth, pour, slab), at, rough - 0.5, fine, grain, glaze);
 	ALPHA = max(slab * 0.985, soil * (0.34 + 0.36 * fine));
-	ROUGHNESS = 0.96;
+	ROUGHNESS = mix(0.96, 0.45, glaze);
 }

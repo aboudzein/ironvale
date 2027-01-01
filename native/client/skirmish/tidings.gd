@@ -8,9 +8,7 @@ extends RefCounted
 ##   scans       the player's own: {"id", "pos", "radius", "left"}, radius 0 for the whole map
 ##   clocks      every Silo: {"id", "side", "left", "runs", "pos"}
 ##
-## `left` is in ticks. `source` answers the four questions. It is the player's side, or
-## whatever a test puts in its place.
-var source
+## `left` is in ticks.
 var missiles: Array = []
 var domes: Array = []
 var scans: Array = []
@@ -19,13 +17,13 @@ var _stamp := -1.0
 
 
 func read(game) -> void:
-	if game.time == _stamp or not source.has_method(&"missiles"):
+	if game.time == _stamp:
 		return
 	_stamp = game.time
-	missiles = source.missiles()
-	domes = source.domes()
-	scans = source.scans()
-	clocks = source.countdowns()
+	missiles = game.player.missiles()
+	domes = game.player.domes()
+	scans = game.player.scans()
+	clocks = game.player.countdowns()
 
 
 ## What belongs to this id, or nothing.
