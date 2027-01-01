@@ -12,7 +12,7 @@ To start, choose **New Game → Skirmish → Start with Outpost**. You get a hea
 
 You lead **Vale Command**. Across the map, the **Cinder Union** has a base of its own: headquarters, power, refinery, barracks, vehicle factory and guns. It pays the same prices as you, needs the same construction crews and can only see what its units see.
 
-1. **Choose how far the rival may grow.** New Game offers Small (8 buildings), Medium (14) and Large (22). The Union stops at that size until war starts, so you can take your time.
+1. **Choose how far the rival may grow.** New Game offers Small (8 buildings), Medium (14) and Large (22). The Union never has more than that, so you can take your time before the war.
 2. **Build during the ceasefire.** A Barracks trains soldiers. A Vehicle Works builds scouts, tanks and siege vehicles. Housing brings crew and taxes. An Engineering Yard lets you build two things at once.
 3. **Put guns where the roads come in.** The Union scouts, raids trucks and then sends an army. Two tanks will not beat it. Walls hold attackers in range of your guns. Once it has an Airfield, you need cover from above too.
 4. **Find out what they plan.** A Signals Bureau sends hackers into buildings you have scouted. One who investigates tells you what the next attack aims at and how big it is.
