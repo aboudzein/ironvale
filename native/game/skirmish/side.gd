@@ -75,6 +75,20 @@ func detected(pos: Vector2) -> bool:
 	return sees(pos) or Radar.contact(self, pos)
 
 
+# Never hand out a live record or a destination under fog. Radar alone
+# marks a position, while visual contact allows an explicit attack order.
+func contacts() -> Array:
+	var result := []
+	for u in game.units + game.trucks:
+		if u.owner == id or u.get("inside", 0):
+			continue
+		if sees(u.pos):
+			result.append({"pos": u.pos, "id": u.id, "kind": u.kind})
+		elif Radar.contact(self, u.pos):
+			result.append({"pos": u.pos, "id": 0, "kind": ""})
+	return result
+
+
 func missing(kind: String) -> Array:
 	return Builders.missing(self, kind)
 
