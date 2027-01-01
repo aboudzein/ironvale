@@ -212,6 +212,7 @@ func _flotilla() -> void:
 	_check(orders.view.aim == "enter", "With troops and ships selected J still boards")
 	_click(camera.to_screen(craft[0].pos))
 	game.update(8)
+	_check(crew[0].inside and orders.unload_shortcut(), "J sees only the fleet as soon as the last selected squad boards")
 	orders.track(WEST)
 	_click(camera.to_screen(crew[1].pos), MOUSE_BUTTON_LEFT, true)
 	_check(crew[0].inside and crew[1].id in orders.view.army, "Mixed selection with a loaded craft")

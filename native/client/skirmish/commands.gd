@@ -331,6 +331,7 @@ func _landing_craft() -> Dictionary:
 
 # J boards when ground units are selected. A fleet uses it to unload.
 func unload_shortcut() -> bool:
+	_prune()
 	return not _eligible("unload").is_empty() and view.army.all(func(id): return game.find(id).get("layer") == "sea")
 
 
