@@ -251,6 +251,16 @@ static func _replan(g, u: Dictionary, target: Dictionary, changed: bool) -> bool
 	return not g.planner(u.owner, u.radius, ignore, u.layer == "sea").valid_path(u.pos, u.path)
 
 
+# A frigate fires from beyond its own sight. When its shells have left no echo on
+# the radar, nobody has to go there and look before the order can end.
+static func _spent(g, side, u: Dictionary, target: Dictionary) -> bool:
+	if Terrain.distance(u.pos, target.pos) > u.range or not side.detected(target.pos):
+		return false
+	var live: Dictionary = g.find(target.id)
+	return not live or live.get("hidden", false) or live.get("inside", 0) \
+			or Terrain.distance(u.pos, live.pos) > u.range or not side.detected(live.pos)
+
+
 static func _adjust_coast(g, side, u: Dictionary, target: Dictionary, changed: bool) -> bool:
 	if u.layer != "sea" and target.get("armor") != "ship":
 		return false
@@ -271,6 +281,10 @@ static func step(g, u: Dictionary, breaches: Dictionary) -> void:
 		if not target and not side.sees(u.order.pos):
 			# A mobile contact can disappear between observations.
 			target = {"id": u.order.target, "pos": u.order.pos}
+		if target and u.kind == "frigate" and _spent(g, side, u, target):
+			if side.scouted.has(target.id):
+				side.intel.forget(side, target.id)
+			target = {}
 		if not target or (target.has("armor") and not Damage.aims_at(u.aims, target)):
 			var post: Vector2 = u.order.pos
 			stop(u)

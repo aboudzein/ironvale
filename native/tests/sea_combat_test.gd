@@ -11,6 +11,7 @@ func _initialize() -> void:
 		_battery(owner)
 		_lookout(owner)
 		_spotting(owner)
+		_echo(owner)
 		_air(owner)
 		_hackers(owner)
 	_priority()
@@ -281,6 +282,52 @@ func _spotting(owner: String) -> void:
 	check(not s.sees(target.pos) and s.in_reach(ship.id) == target.id, "Radar spots for the gun and its range display")
 	g.update(Game.TICK)
 	check(target.hp == target.max_hp - 84, "Fire on the radar contact")
+
+
+# Only radar shows the target, so nobody sees it fall.
+func _echo(owner: String) -> void:
+	for covered in [true, false]:
+		var g := Game.new({"commander": false})
+		var s := g.side(owner)
+		var foe := g.enemy(owner)
+		# The far shore, which nobody at home can see.
+		var shore := EAST if owner == "player" else WEST
+		var inland := Vector2.RIGHT if owner == "player" else Vector2.LEFT
+		var ships := []
+		for y in [-70, 70]:
+			ships.append(g.spawn(s, "frigate", shore - inland * 565 + Vector2(0, y)))
+		var target := g.structure(foe, "power", shore + inland * 120)
+		g.structure(s, "power", shore + inland * 400 + Vector2(0, 900))
+		var radar := g.structure(s, "radar", shore + inland * 400 + Vector2(0, 1000))
+		for team in g.sides:
+			g.refresh(team, true)
+		s.intel.remember(s, target)
+		s.declare_war()
+		var ids := ships.map(func(u): return u.id)
+		check(s.detected(target.pos) and not s.sees(target.pos) and not s.attack(ids, target.id), "Shell a building on radar")
+		g.update(5)
+		check(target.hp < target.max_hp and s.scouted.has(target.id) and ships.all(func(u): return u.order.type == "attack"),
+				"Keep firing while it stands")
+		if not covered:
+			s.switch(radar.id)
+			g.update(Game.TICK)
+		Weapon.hit(g, target, target.hp, ships[0].id)
+		Weapon.resolve(g)
+		var copy := Save.restore(Save.capture(g))
+		check(g.find(target.id).is_empty() and copy != null, "Save orders against a fallen building")
+		g.update(1)
+		if covered:
+			check(not s.scouted.has(target.id) and ships.all(func(u): return u.order.type == "hold" and not u.moving),
+					"No echo is left, so the order ends and the map forgets the building")
+			check(s.attack(ids, target.id) == "Scout an enemy target first", "Nothing to attack there any more")
+		else:
+			check(s.scouted.has(target.id) and ships.all(func(u): return u.order.type == "attack" and (u.moving or u.why)),
+					"Without radar nobody learns that it fell")
+		if copy:
+			copy.update(1)
+			if covered:
+				copy.side(owner).attack(ids, target.id)
+			check(Save.capture(copy) == Save.capture(g), "The same after loading")
 
 
 func _priority() -> void:

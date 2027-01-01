@@ -87,13 +87,17 @@ func observe(side, enemy, layout: int) -> void:
 				_visible_sites.append(b)
 		for id in side.scouted.keys():
 			if visible(side.scouted[id].pos) and side.game.find(id).is_empty():
-				side.game.Hack.forgotten(side, id)
-				side.scouted.erase(id)
-				side.orders.marks.erase(id)
+				forget(side, id)
 	for b in _visible_sites:
 		var last: Dictionary = side.scouted.get(b.id, {})
 		if not last or not _unchanged(last, b):
 			remember(side, b)
+
+
+func forget(side, id: int) -> void:
+	side.game.Hack.forgotten(side, id)
+	side.scouted.erase(id)
+	side.orders.marks.erase(id)
 
 
 # Front lines can expose dozens of sites for many minutes. Keep each

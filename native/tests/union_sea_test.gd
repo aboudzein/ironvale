@@ -322,6 +322,14 @@ func _radar_fire() -> void:
 	Navy.step(s, state)
 	check(not s.detected(target.pos) and not state.sea.has("mission") and ship.order.type != "attack",
 			"Break off a bombardment when radar goes dark")
+	s.switch(radar.id)
+	state.sea = {"shipyard": EAST, "launched": g.tick, "retry": 999999,
+			"mission": {"target": target.id, "pos": target.pos, "in": 0, "ids": [ship.id]}}
+	check(not s.attack([ship.id], target.id), "Resume with radar")
+	g.remove(target)
+	g.update(1)
+	Navy.step(s, state)
+	check(not state.sea.has("mission") and not s.scouted.has(target.id), "End the raid when its target has fallen in the fog")
 
 
 func _union_crossing(escorted: bool) -> void:
