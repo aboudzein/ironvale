@@ -121,6 +121,16 @@ func _projects() -> void:
 		s.alloy = 30
 		Industry._services(s, s.commander.state)
 		_check(terminal.trade == "hold", "Keep the next three vehicles' alloy")
+	# Shadow's opening already paid for a Bureau and the first seat.
+	var g := Game.new({"style": "shadow"})
+	var s := g.rival
+	var b := _bureau(g, s)
+	var lab := g.structure(s, "lab", b.pos)
+	g.refresh(s, true)
+	s.credits = 1300
+	s.recruit(b.id)
+	Industry._services(s, s.commander.state)
+	_check(lab.project == "mining" and s.credits == 0, "Release the Shadow hiring reserve once the seat is filled")
 
 
 func _bureau(g, s) -> Dictionary:

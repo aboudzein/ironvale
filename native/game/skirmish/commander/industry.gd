@@ -177,8 +177,13 @@ static func _services(s, state: Dictionary) -> void:
 		if b.kind == "lab" and not b.project:
 			var projects := ["armor" if state.style == "armor" else "mining",
 				"ghost" if state.style == "shadow" else "loaders", "barrels"]
+			# A staffed Shadow Bureau has its operators and can replenish
+			# the treasury. Spend the hiring reserve on the first project.
+			var reserve := 450
+			if state.style == "shadow" and s.hackers and not s.researched and not state.danger:
+				reserve = 0
 			for id in projects:
-				if id not in s.researched and s.credits >= Projects.spec(id).price + 450 and s.research(b.id, id) == "":
+				if id not in s.researched and s.credits >= Projects.spec(id).price + reserve and s.research(b.id, id) == "":
 					break
 
 
