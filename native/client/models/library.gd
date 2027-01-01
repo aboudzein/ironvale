@@ -91,6 +91,18 @@ static func animate(model: Node3D, time: float, state: Dictionary) -> void:
 			Arsenal.animate(model, time, state.get("shot_age", 100.0))
 
 
+## True when this model would look the same a moment later, as long as its state
+## does. Callers can then leave it alone. A file of its own answers for itself.
+static func rests(model: Node3D, state: Dictionary) -> bool:
+	if model.has_meta("file"):
+		var file: GDScript = model.get_meta("file")
+		return file.has_method("rests") and file.rests(state)
+	match model.get_meta("sprite"):
+		"district", "cannon", "tesla": return true
+		"gatling", "barrage", "mortar": return state.get("shot_age", 100.0) > 2.0
+	return false
+
+
 ## The assembly hall builds the actual vehicle on its line.
 static func _line(model: Node3D, time: float, state: Dictionary) -> void:
 	var kind: String = state.get("busy", "")

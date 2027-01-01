@@ -21,6 +21,7 @@ const MASTS := {
 }
 
 static var _cache := {}
+static var _breath := -INF
 static var _flag: ShaderMaterial
 static var _banner: ShaderMaterial
 static var _slag: ShaderMaterial
@@ -158,6 +159,9 @@ static func grain() -> Texture2D:
 ## All cloth shares one wind and all slag one current. Set them once per frame
 ## from the mission clock, so both hold still while the game is paused.
 static func breathe(clock: float) -> void:
+	if clock == _breath:
+		return
+	_breath = clock
 	for hanging: bool in [false, true]:
 		_weave(hanging).set_shader_parameter("gust", fmod(clock * 1.3, TAU))
 	_molten().set_shader_parameter("drift", Vector2(fmod(clock * 0.011, 1.0), fmod(clock * 0.017, 1.0)))

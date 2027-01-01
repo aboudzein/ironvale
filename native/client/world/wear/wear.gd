@@ -19,7 +19,12 @@ extends Node3D
 ##       wear.puff(model.position, clock)
 ##   wear.present(clock)                  # last. It clears what was not named
 ##
-## Anything you stop naming leaves at once, so fog needs no extra call. Something
+## A building that looks the same as last frame need not be named again. Say so with
+## hold(id) after naming it, and ask settled(id) whether smoke, a flicker or a crew
+## still needs the clock. release(id) lets it go. While it is held, time(id, clock)
+## is what building() would have returned.
+##
+## Anything else you stop naming leaves at once, so fog needs no extra call. Something
 ## seen for the first time shows its current state without the change that led to
 ## it. A healthy building costs one lookup and owns nothing here.
 ##
@@ -50,6 +55,7 @@ var _wrecks: Array[Wreck] = []
 # lags behind the clock after the power cuts it has been through.
 var _met := {}
 var _lag := {}
+var _held := {}
 var _sweep := 0.0
 var _frame := 0
 
@@ -79,7 +85,7 @@ func _init() -> void:
 ## the state you give Library.animate. It shapes the next level of a wall.
 func building(s: Dictionary, model: Node3D, clock: float, pose := {}) -> float:
 	var id: int = s.id
-	var fresh: bool = _met.get(id, -9) < _frame - 1
+	var fresh: bool = _met.get(id, -9) < _frame - 1 and not _held.has(id)
 	_met[id] = _frame
 	var light: bool = s.radius <= LIGHT
 	var health: float = float(s.hp) / s.max_hp
@@ -139,6 +145,26 @@ func building(s: Dictionary, model: Node3D, clock: float, pose := {}) -> float:
 	if not record.site and not record.damage and not record.power:
 		record.coat.off()
 		_records.erase(id)
+	return clock - _lag.get(id, 0.0)
+
+
+## Keep a building as it is until it is named again or released.
+func hold(id: int) -> void:
+	_held[id] = true
+
+
+func release(id: int) -> void:
+	# Whoever names it on this same frame carries on from here.
+	if _held.erase(id):
+		_met[id] = _frame - 1
+
+
+func settled(id: int, clock: float) -> bool:
+	var record: Record = _records.get(id)
+	return record == null or ((record.site == null or clock - record.moved > 0.4) and (record.power == null or record.power.settled(clock)))
+
+
+func time(id: int, clock: float) -> float:
 	return clock - _lag.get(id, 0.0)
 
 
@@ -283,11 +309,11 @@ func present(clock: float) -> void:
 	if clock >= _sweep:
 		_sweep = clock + 5.0
 		for id in _met.keys():
-			if _met[id] != _frame:
+			if _met[id] != _frame and not _held.has(id):
 				_met.erase(id)
 				_lag.erase(id)
 	for id: int in _records.keys():
-		if _records[id].named != _frame:
+		if _records[id].named != _frame and not _held.has(id):
 			_drop(_records[id])
 			_records.erase(id)
 	for id: int in _ruins.keys():

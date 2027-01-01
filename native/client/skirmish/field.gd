@@ -83,6 +83,7 @@ func setup(game, camera: Camera) -> void:
 	ranks.wear = estate.wear
 	ranks.doorway = estate.doorway
 	ranks.setup(game, camera)
+	estate.patients = ranks.mending
 	fire.wear = estate.wear
 	fire.estate = estate
 	fire.ranks = ranks

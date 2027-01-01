@@ -6,9 +6,14 @@ extends Node3D
 ##
 ## A scouted building that leaves sight stays as its last known shape, unlit and
 ## still. It shows no health, fire or work, because the player can't know them.
+##
+## A building where nothing is happening falls asleep. Each frame only asks whether
+## its health, work or owner is different. Its fans and cranes follow the clock, on
+## every other frame unless the camera is close, and not at all out of view.
 const Arsenal = preload("res://client/models/arsenal.gd")
 const Bores = preload("bores.gd")
 const Camera = preload("res://client/input/camera.gd")
+const Cinder = preload("res://client/models/cinder.gd")
 const CinderForge = preload("res://client/models/cinder_forge.gd")
 const Details = preload("res://client/world/details.gd")
 const Herd = preload("herd.gd")
@@ -28,6 +33,15 @@ const STACKS := {
 const SLOT := 0.52
 const STILL := 100.0
 const BATCH := 8
+## From this zoom on, machinery moves on every frame.
+const CLOSE := 1.5
+## Seconds after a shot until a gun has settled on its target and come back into
+## battery. What it does from there on is slow.
+const CALM := 2.2
+## Out of view, a building that is busy is looked after on one frame in so many.
+const SELDOM := 8
+## One building can turn into a ruin on each frame, or this many sections of wall.
+const RUBBLE := 4
 
 
 class Actor:
@@ -50,13 +64,42 @@ class Actor:
 	var plumes: Array = []
 	var bay: Node3D
 	var links: Array = []
-	var paved := 1.0
+	# How much of its yard has been poured, in eighths.
+	var paved := 8
+	# What Library.animate is told, filled in again on each visit.
+	var pose := {}
+	var visited := 0.0
+	var watched := true
+	var asleep := false
+	# Its machinery runs by the clock, or its gun sweeps.
+	var moves := false
+	var sweeps := false
+	var serves := false
+	# The dimmed copy of its record while it is only remembered.
+	var memory := {}
+	# An event touched it. Look again on this frame, in view or not.
+	var stale := false
+	# Nothing but its health, work, power and repairs can change.
+	var plain := true
+	# The record as it was on the last visit.
+	var hp := 0
+	var raising := 0
+	var work := 1.0
+	var working := false
+	var mending := false
+	var owner := ""
+	var idle := true
+	var garrison := 0
+	var docked := []
 	# Walls: the neighbours this pose was made for, and its parts in the world.
 	var joined: Variant = null
 	var open := -1.0
 	var stall: Herd.Stall
 	var first := 0
 	var named := 0
+	var shown := 0
+	# It has fallen, and waits for its turn to come down.
+	var doomed := false
 	var hurt := -INF
 
 
@@ -78,6 +121,26 @@ var _ruined := {}
 var _frame := 0
 var _clock := 0.0
 var _raised := 0
+## Buildings that needed more than a glance this frame, and those whose machinery
+## was moved on, for tests and timings.
+var visited := 0
+var moved := 0
+## Units under repair, as ranks.gd found them.
+var patients: Array[Dictionary] = []
+var _sight := []
+var _revision := -1
+var _layout := -1
+var _standing := 0
+var _known := 0
+var _depots: Array[Dictionary] = []
+# Buildings that stand in plain sight, in the game's order.
+var _roster: Array[Actor] = []
+# What the player has just lost sight of, until its lights are out.
+var _fading: Array[Actor] = []
+var _restless := false
+var _rubble := 0
+var _union := false
+var _repave := false
 
 
 func setup(game, camera: Camera) -> void:
@@ -161,38 +224,145 @@ func present(events: Array, clock: float, dt: float) -> void:
 	_raised = 0
 	changed = false
 	surveyed = false
+	visited = 0
+	moved = 0
 	for event: Dictionary in events:
-		if event.type == "shot" and shooter(event.id) != null:
+		if event.type == "shot":
 			var gun := shooter(event.id)
-			gun.shot = clock
-			gun.volley += 1
-			gun.bearing = Bores.bearing(event.from, event.to)
+			if gun:
+				gun.shot = clock
+				gun.volley += 1
+				gun.bearing = Bores.bearing(event.from, event.to)
+				gun.stale = true
 		elif event.type == "sell" and _actors.has(event.id):
 			# Sold buildings are struck and carted off in a cloud of their own dust.
 			var size: float = _actors[event.id].record.radius / Camera.UNITS
 			wear.air.burst("dust", Camera.ground(event.pos, 0.08), clock, clampf(size * 0.8, 0.35, 0.9), event.id)
+		elif event.type == "built" and _actors.has(event.id):
+			_actors[event.id].stale = true
 		elif event.type in ["hit", "shield"] and _actors.has(event.id):
 			_actors[event.id].hurt = clock
+			_actors[event.id].stale = true
 	_serve()
 	_bury(clock)
-	for record: Dictionary in _game.structures:
-		if record.owner == "player" or _game.sees(record.pos):
-			_show(record, true, clock, dt)
-	for id: int in _game.scouted:
-		var known: Actor = _actors.get(id)
-		if known == null or known.named != _frame:
-			if not _game.sees(_game.scouted[id].pos):
-				_show(_game.scouted[id], false, clock, dt)
-	for id: int in _actors.keys():
-		if _actors[id].named != _frame:
-			changed = changed or not _actors[id].fort
-			_raze(_actors[id])
-			_actors.erase(id)
+	var panned := _look()
+	# The Union's buildings can only come and go when the player's sight changes.
+	var uncovered: bool = _game.intel.revision != _revision
+	_revision = _game.intel.revision
+	var full: bool = _camera.zoom >= CLOSE or _camera.inspecting
+	if _rubble > 0 and _game.scouted.size() <= _known:
+		# Something is coming down. Counting who is left can wait a frame.
+		_restless = true
+	elif _restless or _game.layout_revision != _layout or _game.structures.size() != _standing or (uncovered and _uncovered()):
+		_recount(clock, dt)
+	for i in _roster.size():
+		var actor := _roster[i]
+		if actor.shown != _frame and actor.node:
+			_glance(actor, panned, full, clock, dt)
+			if actor.node == null:
+				# It has grown a level, and stands there as another model.
+				_roster[i] = _actors[actor.id]
+	for i in range(_fading.size() - 1, -1, -1):
+		var actor := _fading[i]
+		if actor.node == null or actor.live:
+			_fading.remove_at(i)
+		elif actor.shown != _frame:
+			_show(actor.record, false, clock, dt)
+			if actor.asleep:
+				_fading.remove_at(i)
 	for truck: Dictionary in _game.trucks:
 		_dock(truck)
+	for id: int in _ruined:
+		var left := _slab_left(_ruined[id])
+		if left != _ruined[id].eighths:
+			_ruined[id].eighths = left
+			_repave = true
+	if _union:
+		Cinder.breathe(clock)
 	herd.finish(clock)
-	if changed or lots.any(func(lot: Dictionary) -> bool: return lot.paved < 1.0):
+	if changed or _repave:
 		_survey()
+
+
+## Did the player's sight reach or leave any building of the Union?
+func _uncovered() -> bool:
+	if _game.scouted.size() != _known:
+		return true
+	for record: Dictionary in _game.rival.buildings:
+		var actor: Actor = _actors.get(record.id)
+		if _game.sees(record.pos) != (actor != null and actor.live):
+			return true
+	return false
+
+
+## One building that stood here on the last frame. Nearly always there is nothing to
+## do, or only its machinery to move on.
+func _glance(actor: Actor, panned: bool, full: bool, clock: float, dt: float) -> void:
+	var record := actor.record
+	# Out of view, even news can wait for its turn. The camera arriving there is
+	# what matters, and then everything is brought up to date at once.
+	if not actor.watched and not panned and (_frame + actor.id) % SELDOM:
+		return
+	if not actor.stale and record.working == actor.working and record.raising == actor.raising \
+			and record.mending == actor.mending and (actor.plain or _same(actor, record)):
+		var arrives := false
+		if panned:
+			var was := actor.watched
+			actor.watched = _in_view(actor)
+			arrives = actor.watched and not was
+		if not arrives:
+			if actor.asleep:
+				if actor.watched and (actor.moves or actor.sweeps) and dt > 0.0 and (full or (_frame + actor.id) % 2 == 0):
+					_run(actor, clock)
+				return
+			if not actor.watched and (_frame + actor.id) % SELDOM:
+				return
+	elif panned and not _in_view(actor) and (_frame + actor.id) % SELDOM:
+		actor.watched = false
+		return
+	_show(record, true, clock, dt)
+
+
+## Something was built, lost or taken, or the player sees more or less than before.
+## Go through everything that stands, and then through what is only remembered.
+func _recount(clock: float, dt: float) -> void:
+	_layout = _game.layout_revision
+	_standing = _game.structures.size()
+	_known = _game.scouted.size()
+	_restless = false
+	_depots.clear()
+	_union = false
+	_roster.clear()
+	for record: Dictionary in _game.structures:
+		if record.owner == "player" or _game.sees(record.pos):
+			var actor: Actor = _actors.get(record.id)
+			if actor == null or not actor.live or actor.owner != record.owner:
+				if not _show(record, true, clock, dt):
+					# Its model has to wait for the next frame.
+					_restless = true
+					continue
+				actor = _actors[record.id]
+			actor.named = _frame
+			_roster.append(actor)
+			if record.jobs.has("mend"):
+				_depots.append(record)
+	for id: int in _game.scouted:
+		var known: Actor = _actors.get(id)
+		if (known == null or known.named != _frame) and not _game.sees(_game.scouted[id].pos):
+			if known and not known.live and is_same(known.record, _game.scouted[id]):
+				known.named = _frame
+			elif _show(_game.scouted[id], false, clock, dt) and not _actors[id].asleep:
+				_fading.append(_actors[id])
+	for id: int in _actors.keys():
+		var actor: Actor = _actors[id]
+		if actor.doomed:
+			continue
+		if actor.named != _frame:
+			changed = changed or not actor.fort
+			_raze(actor)
+			_actors.erase(id)
+		elif actor.style == "cinder":
+			_union = true
 
 
 ## Last in the frame, once units and rounds have added their smoke.
@@ -202,7 +372,56 @@ func settle(clock: float) -> void:
 
 # Buildings --------------------------------------------------------------------
 
-func _show(record: Dictionary, live: bool, clock: float, dt: float) -> void:
+func _look() -> bool:
+	var sight := [_camera.center, _camera.zoom, _camera.yaw, _camera.size]
+	if sight == _sight:
+		return false
+	_sight = sight
+	return true
+
+
+## Nothing about this building has changed since it was last visited.
+func _same(actor: Actor, record: Dictionary) -> bool:
+	if record.hp != actor.hp or record.raising != actor.raising or record.work != actor.work or record.working != actor.working \
+			or record.mending != actor.mending or record.owner != actor.owner:
+		return false
+	if actor.fort:
+		return record.open == actor.open and record.links == actor.joined and record.ready == (actor.raising != 1)
+	return record.queue.is_empty() == actor.idle and record.garrison.size() == actor.garrison
+
+
+func _note(actor: Actor, record: Dictionary, clock: float) -> void:
+	actor.hp = record.hp
+	actor.raising = record.raising
+	actor.work = record.work
+	actor.working = record.working
+	actor.mending = record.mending
+	actor.owner = record.owner
+	actor.idle = record.queue.is_empty()
+	actor.garrison = record.garrison.size()
+	actor.visited = clock
+	actor.stale = false
+	actor.plain = not actor.fort and not record.jobs.has("produce") and not record.jobs.has("garrison") and record.raising == 0
+
+
+## Move on the machinery of a building where nothing else is happening.
+func _run(actor: Actor, clock: float) -> void:
+	moved += 1
+	var pose := actor.pose
+	if actor.sweeps:
+		var age := clock - actor.shot
+		_point(actor, age, clock, clock - actor.visited)
+		pose.aim = actor.aim
+		pose.shot_age = minf(age, STILL)
+	if actor.serves:
+		pose.progress = fposmod(clock / 9.0, 1.0)
+	actor.visited = clock
+	if actor.moves:
+		Library.animate(actor.node, wear.time(actor.id, clock), pose)
+
+
+## Bring one building up to date. False when its model has to wait a frame.
+func _show(record: Dictionary, live: bool, clock: float, dt: float) -> bool:
 	var level: int = record.level if record.ready else 1
 	var actor: Actor = _actors.get(record.id)
 	if actor and (actor.level != level or actor.style != record.style):
@@ -211,33 +430,58 @@ func _show(record: Dictionary, live: bool, clock: float, dt: float) -> void:
 	if actor == null:
 		# A long wall is ordered at once. Spread its models over a few frames.
 		if record.kind in FORTS and not record.ready and _raised >= BATCH and _frame > 1:
-			return
+			_actors.erase(record.id)
+			return false
 		_raised += 1
 		actor = _raise(record, level)
 		_actors[record.id] = actor
 		changed = true
+		_union = _union or actor.style == "cinder"
+	visited += 1
 	actor.named = _frame
+	actor.shown = _frame
 	actor.record = record
 	actor.own = record.owner == "player"
 	if live != actor.live:
 		actor.live = live
+		actor.memory = {}
+	actor.watched = _in_view(actor)
+	if record.raising == 1 or actor.raising == 1:
+		var poured := roundi(clampf(record.work * 10.0, 0.0, 1.0) * 8.0) if record.raising == 1 else 8
+		if poured != actor.paved:
+			actor.paved = poured
+			_repave = true
 	if actor.fort:
 		_fortify(actor, live, clock)
-		return
+		_note(actor, record, clock)
+		return true
 	var age := clock - actor.shot
-	_point(actor, age, clock, dt)
-	var pose := {"working": record.working and live, "work": record.work, "shot_age": minf(age, STILL),
-		"garrison": record.garrison.size(), "open": record.open, "aim": actor.aim, "links": [], "level": level,
-		"alarm": clock - actor.hurt < 4.0, "busy": "", "progress": 0.0}
+	# A gun that nobody watched has long finished turning.
+	_point(actor, age, clock, maxf(dt, clock - actor.visited) if actor.first != _frame else dt)
+	var pose := actor.pose
+	pose.working = record.working and live
+	pose.work = record.work
+	pose.shot_age = minf(age, STILL)
+	pose.garrison = record.garrison.size()
+	pose.open = record.open
+	pose.aim = actor.aim
+	pose.level = level
+	pose.alarm = clock - actor.hurt < 4.0
+	pose.busy = ""
+	pose.progress = 0.0
 	if live and not record.queue.is_empty() and not record.progress.is_empty():
 		pose.busy = record.queue[0]
 		pose.progress = record.progress.max()
-	elif live and _serving.has(record.id):
+	actor.serves = live and pose.busy == "" and _serving.has(record.id)
+	if actor.serves:
 		pose.busy = _serving[record.id]
 		pose.progress = fposmod(clock / 9.0, 1.0)
-	var time := wear.building(record if live else _remembered(record), actor.node, clock, pose)
+	if not live and actor.memory.is_empty():
+		actor.memory = _remembered(record)
+	var time := wear.building(record if live else actor.memory, actor.node, clock, pose)
+	wear.hold(actor.id)
 	# Seen from far away, machinery can move on every other frame.
-	if (_camera.zoom >= 0.55 or (_frame + actor.id) % 2 == 0 or actor.first == _frame) and _in_view(actor):
+	if actor.watched and (_camera.zoom >= 0.55 or (_frame + actor.id) % 2 == 0 or actor.first == _frame):
 		Library.animate(actor.node, time, pose)
 		if not pose.working and pose.busy != "":
 			# The line keeps its half-built vehicle, but nobody is welding.
@@ -245,6 +489,12 @@ func _show(record: Dictionary, live: bool, clock: float, dt: float) -> void:
 				if part.name.begins_with("Arc") or part.name.begins_with("Sparks"):
 					part.visible = false
 	_exhaust(actor, live and record.working and (actor.kind != "factory" or pose.busy != ""), clock)
+	_note(actor, record, clock)
+	actor.asleep = wear.settled(actor.id, clock) and (not live or ((pose.busy == "" or actor.serves) and not record.mending and age > CALM))
+	# The current drives every machine, so one without it stands still.
+	actor.sweeps = pose.working and (actor.turret != null or actor.kind == "bunker")
+	actor.moves = pose.working and not Library.rests(actor.node, pose)
+	return true
 
 
 ## What is left of a building once it is out of sight: its shape and how far it
@@ -273,6 +523,8 @@ func _raise(record: Dictionary, level: int) -> Actor:
 	actor.fort = record.kind in FORTS
 	actor.record = record
 	actor.first = _frame
+	actor.pose = {"links": []}
+	actor.visited = _clock
 	actor.node = Library.structure(record.kind, level, record.style)
 	actor.node.position = Camera.ground(record.pos)
 	if actor.fort:
@@ -298,6 +550,7 @@ func _raise(record: Dictionary, level: int) -> Actor:
 
 func _raze(actor: Actor) -> void:
 	_damp(actor, -INF)
+	wear.release(actor.id)
 	if actor.stall:
 		herd.leave(actor.stall)
 	if actor.node:
@@ -393,6 +646,9 @@ func _fortify(actor: Actor, live: bool, clock: float) -> void:
 	var sound: bool = record.raising == 0 and not record.mending and record.hp >= record.max_hp * 0.94
 	if live and not sound:
 		wear.building(record, actor.node, clock, {"links": actor.links, "open": record.open})
+		wear.hold(actor.id)
+	else:
+		wear.release(actor.id)
 	actor.node.visible = (live and not sound) or moving
 	if moving:
 		Library.animate(actor.node, clock, {"links": actor.links, "open": record.open, "working": true})
@@ -400,6 +656,7 @@ func _fortify(actor: Actor, live: bool, clock: float) -> void:
 		herd.leave(actor.stall)
 	else:
 		herd.enter(actor.stall)
+	actor.asleep = not moving and not record.mending and wear.settled(actor.id, clock)
 
 
 ## Neighbours in the section's own frame, in metres. A gate three slots wide is
@@ -421,12 +678,16 @@ func _offsets(record: Dictionary) -> Array:
 
 
 func _serve() -> void:
-	_serving.clear()
-	for unit: Dictionary in _game.units:
-		if unit.mending:
-			for b: Dictionary in _game.structures:
-				if b.owner == unit.owner and b.working and b.jobs.has("mend") and Terrain.distance(b.pos, unit.pos) < b.radius + 170.0:
-					_serving[b.id] = unit.kind
+	var before := _serving
+	_serving = {}
+	for b in _depots:
+		for unit in patients:
+			if b.owner == unit.owner and b.working and Terrain.distance(b.pos, unit.pos) < b.radius + 170.0:
+				_serving[b.id] = unit.kind
+	for list: Dictionary in [before, _serving]:
+		for id: int in list:
+			if before.get(id) != _serving.get(id) and _actors.has(id):
+				_actors[id].stale = true
 
 
 # The grate a truck backs up to, on the side of its refinery that faces the ore.
@@ -434,6 +695,11 @@ func _dock(truck: Dictionary) -> void:
 	var plant: Actor = _actors.get(truck.home)
 	if plant == null or not plant.live:
 		return
+	# It only moves when the truck is sent to another field.
+	var berth := [truck.dock, route(truck)[1]]
+	if plant.docked == berth:
+		return
+	plant.docked = berth
 	var inside := Terrain.inside(truck.dock)
 	if plant.bay and not inside:
 		plant.bay.free()
@@ -457,13 +723,24 @@ static func route(truck: Dictionary) -> Array:
 # Ruins and ground -------------------------------------------------------------
 
 func _bury(clock: float) -> void:
+	_rubble = 0
 	for ruin: Dictionary in _game.ruins:
+		if _ruined.has(ruin.id):
+			_ruined[ruin.id].named = _frame
 		var actor: Actor = _actors.get(ruin.id)
 		if ruin.owner != "player" and not _game.sees(ruin.pos):
+			if actor and actor.doomed:
+				actor.doomed = false
+				_restless = true
 			continue
 		if wear.buried(ruin.id):
 			wear.ruin(ruin, clock)
 			continue
+		# Two that fall together come down a frame apart.
+		if _rubble >= RUBBLE and actor:
+			actor.doomed = true
+			continue
+		_rubble += 1 if ruin.kind in FORTS else RUBBLE
 		var model: Node3D
 		if actor == null:
 			# It fell before this field existed. The remains still need a shape.
@@ -475,8 +752,10 @@ func _bury(clock: float) -> void:
 			_damp(actor, clock)
 			if actor.stall:
 				herd.leave(actor.stall)
+			wear.release(actor.id)
 			model = actor.node
 			model.visible = true
+			actor.node = null
 			_actors.erase(ruin.id)
 			# A breach is no reason to lay the roads again.
 			changed = changed or not actor.fort
@@ -484,29 +763,41 @@ func _bury(clock: float) -> void:
 		if not _ruined.has(ruin.id) and ruin.kind not in FORTS:
 			var entry := ruin.duplicate()
 			entry.merge({"style": "vale" if ruin.owner == "player" else "cinder"})
+			entry.named = _frame
+			entry.eighths = _slab_left(entry)
 			_ruined[ruin.id] = entry
 			changed = true
 	for id: int in _ruined.keys():
-		if clock - _ruined[id].at > 60.0 or not _game.ruins.any(func(ruin: Dictionary) -> bool: return ruin.id == id):
+		if clock - _ruined[id].at > 60.0 or _ruined[id].named != _frame:
 			_ruined.erase(id)
 			changed = true
+
+
+## The slab breaks up with the last of its ruin.
+func _slab_left(ruin: Dictionary) -> int:
+	return roundi(clampf((60.0 - _clock + ruin.at) / 6.0, 0.0, 0.99) * 8.0)
 
 
 ## What grounds.gd paves. Walls stand on open ground that is only cleared.
 func _survey() -> void:
 	surveyed = true
+	_repave = false
 	lots.clear()
-	for actor: Actor in _actors.values():
-		var record := actor.record
-		var lot := {"id": actor.id, "pos": record.pos, "radius": record.radius, "kind": actor.kind, "style": actor.style,
-			"paved": clampf(record.work * 10.0, 0.0, 1.0) if record.raising == 1 else 1.0,
-			"guns": actor.kind in GUNS, "doors": actor.kind in DOORS}
+	var ids := _actors.keys()
+	for id: int in _ruined:
+		if not _actors.has(id):
+			ids.append(id)
+	ids.sort()
+	for id: int in ids:
+		var actor: Actor = _actors.get(id)
+		if actor == null:
+			# The slab outlives the building. Just short of whole, it carries no equipment.
+			var ruin: Dictionary = _ruined[id]
+			lots.append({"id": id, "pos": ruin.pos, "radius": ruin.radius, "kind": ruin.kind, "style": ruin.style,
+				"paved": minf(0.99, ruin.eighths / 8.0), "guns": ruin.kind in GUNS})
+			continue
+		var lot := {"id": id, "pos": actor.record.pos, "radius": actor.record.radius, "kind": actor.kind, "style": actor.style,
+			"paved": actor.paved / 8.0, "guns": actor.kind in GUNS, "doors": actor.kind in DOORS}
 		if actor.fort:
 			lot.bare = true
 		lots.append(lot)
-	# The slab outlives the building and breaks up with the last of its ruin.
-	for ruin: Dictionary in _ruined.values():
-		if not _actors.has(ruin.id):
-			lots.append({"id": ruin.id, "pos": ruin.pos, "radius": ruin.radius, "kind": ruin.kind, "style": ruin.style,
-				"paved": clampf((60.0 - _clock + ruin.at) / 6.0, 0.0, 0.99), "guns": ruin.kind in GUNS})
-	lots.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.id < b.id)

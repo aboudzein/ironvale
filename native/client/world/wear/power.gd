@@ -40,6 +40,11 @@ func present(on: bool, clock: float) -> void:
 	idle = _on and age >= maxf(CATCHES, COASTS)
 
 
+## Out for good, or not at all. Nothing changes until the switch is thrown.
+func settled(clock: float) -> bool:
+	return not _on and clock - _since >= maxf(DIES, COASTS)
+
+
 static func _dying(age: float) -> float:
 	if age >= DIES:
 		return 1.0

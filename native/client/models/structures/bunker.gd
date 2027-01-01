@@ -73,6 +73,11 @@ static func animate(model: Node3D, time: float, state: Dictionary) -> void:
 	model.get_node("Scope").rotation.y = lerp_angle(aim, sweep, smoothstep(1.5, 3.5, age)) if garrison > 0 else 0.5
 
 
+## Nobody looks through the periscope of an empty one.
+static func rests(state: Dictionary) -> bool:
+	return state.get("garrison", 0) == 0
+
+
 static func vents(_level: int) -> Array:
 	return []
 
