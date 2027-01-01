@@ -10,6 +10,8 @@ extends SceneTree
 ##   zoom    a list of views, for example 0.97,0.6,2.6
 ##   run     seconds to play before the picture       frames  pictures to take, `gap` thirtieths of a second apart
 ##   yaw     camera turns of 45 degrees               at      x,y offset of the view in map units
+##   level   of every building in `held`, `hurt` and `taken`        owner   whose they are
+##   hackers how many of them have somebody inside, in `held`
 ##   map     a bundled map id                         stats   1 prints the cost of a frame
 const Camera = preload("res://client/input/camera.gd")
 const Field = preload("res://client/skirmish/field.gd")
@@ -20,7 +22,7 @@ const STEP := 1.0 / 30.0
 ## Level ground with room for a whole base and ore beside it.
 const OPEN := {"highland-reach": Vector2(2140, 1450)}
 var _options := {"scene": "base", "zoom": "0.97", "run": "1.0", "frames": "1", "gap": "6", "yaw": "0", "at": "0,0",
-	"map": "highland-reach", "stats": "0", "out": "user://field.png"}
+	"map": "highland-reach", "stats": "0", "level": "2", "owner": "player", "hackers": "99", "out": "user://field.png"}
 var _stage: Stage
 var _view := {}
 # Things that happen during the run, as [seconds, what].
@@ -430,6 +432,74 @@ func breached() -> void:
 			_stage.hacker(far, held[b.kind][0], b, "connected", 1.0, held[b.kind][1])
 			held.erase(b.kind)
 	_stage.open(true)
+
+
+## One of every building, as [record], with power for all of them out of view.
+func _every(owner: String) -> Array:
+	var all := []
+	var kinds: Array = _stage.Structures.ids().filter(func(id: String) -> bool: return id not in ["hq", "wall"])
+	for i in kinds.size():
+		all.append(_stage.put(owner, kinds[i], -520 + (i % 6) * 208, -340 + (i / 6) * 226, _options.level.to_int()))
+	for side: String in ["player", "rival"]:
+		_stage.put(side, "hq", -1400 if side == "player" else 1500, 1500)
+		for i in 8:
+			_stage.put(side, "power", (-1400 if side == "player" else 1500) + (i % 4) * 230, 1800 + (i / 4) * 230, 3)
+	return all
+
+
+## Somebody is at work in every kind of building at once. With owner=rival it is the
+## player.
+func held() -> void:
+	var all := _every(_options.owner)
+	var foe := "rival" if _options.owner == "player" else "player"
+	var sights := [Vector2(-420, -230), Vector2(0, -230), Vector2(420, -230), Vector2(-420, 230), Vector2(0, 230), Vector2(420, 230)]
+	if foe == "player":
+		for at: Vector2 in sights:
+			_stage.unit("player", "scout", at.x, at.y)
+	var desk := _stage.put(foe, "bureau", 900, 1200, 3)
+	for b: Dictionary in all.slice(0, _options.hackers.to_int()):
+		var ops: Array = _stage.game.Hack.Operations.ids().filter(func(op: String) -> bool:
+			return op not in ["investigate", "defend"] and _stage.game.Hack.accepts(b, op))
+		_stage.hacker(desk, "investigate" if ops.is_empty() else ops[0], b, "connected", 1.0, 0.3)
+	_stage.open(true)
+	_hush()
+
+
+## All of them burning, without power or on the way to the next level.
+func hurt() -> void:
+	var all := _every(_options.owner)
+	if _options.owner == "rival":
+		for i in 6:
+			_stage.unit("player", "scout", -420 + (i % 3) * 420, -230 + (i / 3) * 460)
+	for i in all.size():
+		_stage.hurt(all[i], [0.9, 0.55, 0.25][i % 3])
+		if i % 4 == 1:
+			all[i].on = false
+		elif i % 4 == 2 and all[i].level < 3:
+			all[i].raising = all[i].level + 1
+			all[i].work = 0.55
+			_stage.side(all[i].owner).projects.append([all[i].id])
+	_stage.open()
+
+
+## The Union's buildings after the player's engineers were in them.
+func taken() -> void:
+	var all := _every("rival")
+	for i in 6:
+		_stage.unit("player", "scout", -420 + (i % 3) * 420, -230 + (i / 3) * 460)
+	_stage.open(true)
+	_hush()
+	_cues = [[0.3, _hand_over.bind(all)]]
+
+
+func _hand_over(all: Array) -> void:
+	for b: Dictionary in all:
+		var crew := _stage.unit("player", "engineer", 0, 0)
+		crew.pos = b.pos
+		crew.order = {"type": "capture", "target": b.id, "pos": b.pos}
+		b.hp = b.max_hp / 5
+		_stage.game.Capture.arrive(_stage.game, crew)
+		b.hp = b.max_hp
 
 
 ## Choosing what to black out.
