@@ -101,6 +101,7 @@ func _curtain() -> void:
 	var g = app.game
 	var tick: int = g.tick
 	app._warming = true
+	app.hud.pointer = _control("primary").get_center()
 	g.event(g.player, "blocked")
 	var waiting: Array = g.events.duplicate(true)
 	app._process(0.1)
@@ -112,6 +113,7 @@ func _curtain() -> void:
 	click.pressed = true
 	app._input(click)
 	app._process(0.1)
+	_check(app.hud.pointer == Vector2(-1, -1), "Do not show a shortcut hint left over from deployment")
 	_check(app._warming and g.tick == tick and g.events == waiting, "Hold the clock and pending events behind the curtain")
 	_check(g.phase == "prep" and not app.orders.busy() and not app.controls._button, "Ignore orders and pointer capture during preparation")
 	app._process(0.1)

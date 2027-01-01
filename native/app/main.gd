@@ -156,6 +156,8 @@ func _process(dt: float) -> void:
 		if _warming:
 			# Draw the first position behind the curtain. Leave the clock
 			# and pending events untouched until the field is visible.
+			# The survey button can land over a disabled sidebar shortcut.
+			hud.pointer = Mission.IDLE
 			camera.size = size
 			world.present(orders.view, [], 0.0)
 			hud.queue_redraw()
