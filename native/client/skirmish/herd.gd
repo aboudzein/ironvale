@@ -49,6 +49,13 @@ class Stall:
 		slots.resize(list.size())
 
 
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE:
+		# Each visible stall points back to the pens that hold its rows.
+		for pen: Pen in _pens.values():
+			pen.stalls.clear()
+
+
 func pen_for(mesh: Mesh, shadow := true) -> Pen:
 	var pen: Pen = _pens.get(mesh)
 	if pen == null:

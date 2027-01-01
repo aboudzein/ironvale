@@ -30,7 +30,7 @@ func _initialize() -> void:
 
 
 func _run() -> void:
-	for test: Callable in [_smooth, _rollout, _asleep, _fog, _vanish, _hidden_pad, _turret, _pass, _hidden_pass, _lost_target, _missiles, _hidden_missile, _shot_down, _dry, _sides, _still, _many, _marks]:
+	for test: Callable in [_smooth, _rollout, _asleep, _fog, _vanish, _hidden_pad, _turret, _pass, _hidden_pass, _lost_target, _missiles, _hidden_missile, _shot_down, _dry, _sides, _still, _many, _marks, _leave_match]:
 		await test.call()
 		await process_frame
 	print("Wing: %d passed, %d failed" % [_passed, _failed])
@@ -532,3 +532,19 @@ func _hidden_missile() -> void:
 	field.present(Marks.blank(), [], 0.0)
 	_check(field.fire._hunters == flying, "Losing sight of an earlier missile restarted another")
 	field.free()
+
+
+func _leave_match() -> void:
+	var set := _base()
+	var stage: Stage = set.stage
+	var jet := stage.based(set.home, "jet", 0)
+	var tank := stage.unit("player", "tank", 300, 0)
+	stage.open()
+	var field := _raise(stage)
+	_play(stage, field, TICK * 3)
+	var air: WeakRef = weakref(field.wing.find(jet.id).stall)
+	var ground: WeakRef = weakref(field.ranks.find(tank.id).stall)
+	_check(air.get_ref().inside and ground.get_ref().inside, "Both units are on the field at the end of the match")
+	field.free()
+	_check(not air.get_ref(), "The aircraft's drawing rows keep each other alive after the match")
+	_check(not ground.get_ref(), "The tank's drawing rows keep each other alive after the match")
