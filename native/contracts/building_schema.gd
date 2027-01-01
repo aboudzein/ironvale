@@ -51,7 +51,7 @@ const LIMITS := {
 	"intercept": {"rounds": [1, 5], "reload": [1, 120], "reach": [1, 1500]},
 }
 const COORDINATE := [-135, 135]
-const CAPACITY := ["lines", "slots", "seats", "shield", "trucks", "pads", "rounds", "barrels", "health", "reload"]
+const CAPACITY := ["lines", "slots", "seats", "shield", "trucks", "pads", "rounds", "barrels", "health"]
 
 
 static func label(value: Variant, limit: int) -> bool:

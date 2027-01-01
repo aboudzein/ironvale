@@ -293,6 +293,8 @@ func finish_site(b: Dictionary) -> void:
 	if stats.has("rounds") and (b.level == 1 or b.rounds > 0 or b.has("ration")):
 		b.rounds += stats.rounds - (b.stats.rounds if b.level > 1 else 0)
 	b.stats = stats
+	# An upgrade can finish while a slower barrel is still reloading.
+	b.cooldown = minf(b.cooldown, stats.get("reload", stats.interval))
 	if side(b.owner).researched:
 		Research.building(b, side(b.owner).researched)
 	while b.progress.size() < stats.get("lines", 0):

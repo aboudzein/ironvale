@@ -109,7 +109,7 @@ func in_reach(unit_id: int) -> int:
 	if mobile:
 		if not u.damage or u.inside or u.refitting:
 			return 0
-	elif u.kind != "coastal" or not u.working or game.weapon_owner(u) != id:
+	elif not u.get("jobs", {}).has("weapon") or u.stats.aims != ["hull"] or not u.working or game.weapon_owner(u) != id:
 		return 0
 	var stats: Dictionary = u if mobile else u.stats
 	var t: Dictionary = game.Weapon._choose(game, u, stats, mobile)
@@ -414,7 +414,7 @@ func weapon_owner(b: Dictionary) -> String:
 func hostile_guns() -> Array:
 	var result := []
 	for b in scouted.values():
-		if b.working and (b.jobs.has("weapon") or b.kind == "bunker") and weapon_owner(b) != id:
+		if b.working and (b.jobs.has("weapon") or b.jobs.has("garrison")) and weapon_owner(b) != id:
 			result.append(b)
 	for b in buildings:
 		if b.working and b.jobs.has("weapon") and weapon_owner(b) != id:

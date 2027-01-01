@@ -110,6 +110,7 @@ func _play() -> void:
 				check(gun.damage == wave.damage and gun.range == wave.range and gun.interval == wave.interval, "API 1 gun changed " + kind)
 	# Run the catalog's full lifetime checks on each model as a pack as well.
 	_catalog("player")
+	_special_jobs()
 	_saves(extras)
 	_transients()
 	Buildings.use_packs(previous)
@@ -342,3 +343,22 @@ func _guide() -> void:
 			var key: String = "reach" if job == "recover" else parameter
 			var pair := "%s–%s" % bounds
 			check(row.contains("`%s` %s" % [key, pair.replace("-", "−")]), "Guide limit for %s.%s %s" % [job, key, pair])
+
+
+func _special_jobs() -> void:
+	var g := Game.new({"commander": false})
+	var s := g.player
+	var gun := g.structure(s, "test.coastal", Vector2(1630, 2200))
+	var boat := g.spawn(g.rival, "boat", Vector2(2020, 2200))
+	var bunker := g.structure(s, "test.bunker", Vector2(1370, 2200))
+	for side in g.sides:
+		g.refresh(side, true)
+	g.rival.intel.remember(g.rival, bunker)
+	check(s.in_reach(gun.id) == boat.id, "Pack coastal guns see hulls in range")
+	check(g.rival.hostile_guns().any(func(b): return b.id == bunker.id), "Known garrison missing from threats")
+	var flak := g.structure(s, "test.flak", Vector2(1130, 2200))
+	flak.cooldown = flak.stats.interval
+	flak.raising = 2
+	g.finish_site(flak)
+	g.refresh(s, true)
+	check(flak.cooldown == 0.375 and Save.restore(Save.capture(g)) != null, "Upgrade during a longer reload")
