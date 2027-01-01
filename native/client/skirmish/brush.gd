@@ -52,7 +52,20 @@ class Shape:
 		return self
 
 	func line(from: Vector2, to: Vector2, wide: float, smooth: bool) -> void:
-		stroke(PackedVector2Array([from, to]), wide, smooth)
+		# A fleet can show thousands of dashes. A straight segment needs
+		# no temporary polyline or joins, just the same strip and end caps.
+		var along := (to - from).normalized()
+		var half := core(wide) if smooth else wide * 0.5
+		var side := along.orthogonal()
+		var inner := side * half
+		quad(from + inner, to + inner, to - inner, from - inner)
+		if smooth:
+			var soft := rim_of(wide)
+			var outer := side * (half + soft)
+			edge(from + inner, to + inner, to + outer, from + outer)
+			edge(from - inner, to - inner, to - outer, from - outer)
+			_end(from, -along, half, soft)
+			_end(to, along, half, soft)
 
 	## A line with any number of bends. One that ends where it began has no ends.
 	func stroke(way: PackedVector2Array, wide: float, smooth: bool) -> void:
@@ -95,9 +108,11 @@ class Shape:
 	func _end(at: Vector2, away: Vector2, half: float, soft: float) -> void:
 		var out := away.orthogonal()
 		var far := at + away * soft
-		edge(at + out * half, at - out * half, far - out * half, far + out * half)
-		for s: float in [-1.0, 1.0]:
-			corner(at + out * s * half, at + out * s * (half + soft), far + out * s * (half + soft), far + out * s * half)
+		var inner := out * half
+		var outer := out * (half + soft)
+		edge(at + inner, at - inner, far - inner, far + inner)
+		corner(at - inner, at - outer, far - outer, far - inner)
+		corner(at + inner, at + outer, far + outer, far + inner)
 
 	func arc(radius: float, from: float, to: float, count: int, wide: float, smooth: bool) -> void:
 		var way := PackedVector2Array()

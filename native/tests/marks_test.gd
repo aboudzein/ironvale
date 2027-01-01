@@ -43,6 +43,7 @@ func _run() -> void:
 	_harbor()
 	_remembered_beach()
 	_fleet_indices()
+	_dashes()
 	_fleet()
 	await process_frame
 	print("Marks: %d passed, %d failed" % [_passed, _failed])
@@ -485,3 +486,17 @@ func _fleet_indices() -> void:
 	var separate := Brush._indices(65624)
 	_check(separate.size() == 65624 * 6 and Brush._corners.size() / 6 < 65624 + 4096,
 		"Drawing 65,624 quads needlessly prepares another fleet of the same size")
+
+
+## Dashes take a short path through the brush. They must still have the
+## exact vertices, soft edges and corners of a two-point polyline.
+func _dashes() -> void:
+	var start := Vector2(300, 500)
+	for smooth in [true, false]:
+		for i in 24:
+			var end := start + Vector2.from_angle(i * PI / 12.0) * i
+			var dash := Brush.Shape.new()
+			var path := Brush.Shape.new()
+			dash.line(start, end, 1.9, smooth)
+			path.stroke(PackedVector2Array([start, end]), 1.9, smooth)
+			_check(dash.close().points == path.close().points, "A fleet dash differs from its path at turn %d" % i)
