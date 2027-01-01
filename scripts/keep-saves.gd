@@ -2,7 +2,7 @@ extends SceneTree
 ## Writes Skirmish saves with the game it runs on, for later versions to open.
 ## Run it once on each released commit and keep the files:
 ##
-##   godot --headless --path native --script "$PWD/scripts/keep-saves.gd" -- "$PWD/native/tests/fixtures/skirmish-013"
+##   godot --headless --path native --script "$PWD/scripts/keep-saves.gd" -- "$PWD/native/tests/fixtures/skirmish-014"
 ##
 ## The releases suite opens every save in every such folder.
 const Commander = preload("res://game/skirmish/commander/commander.gd")
@@ -24,6 +24,8 @@ func _initialize() -> void:
 	_keep("wings", _wings())
 	_map("twin-lakes")
 	_keep("late", _late())
+	_map("kestrel-sound")
+	_keep("fleet", _fleet())
 	quit()
 
 
@@ -207,6 +209,103 @@ func _wings() -> Game:
 			var key := "%s %s%s" % [u.owner, u.flight, " in its pass" if u.run else ""]
 			states[key] = states.get(key, 0) + 1
 	print("  ", states, ", shots ", g.shots.map(func(shot): return shot.weapon))
+	return g
+
+
+## Both navies in every state: a Landing Craft half way across with four units on board
+## and another one waiting for its soldiers, submarines under water and just seen, a
+## torpedo and shells on their way, ships at the quay and one on the slip, a rig that
+## burns and a Coastal Battery between its two shots.
+func _fleet() -> Game:
+	var g := Game.new({"seed": 31, "rival_size": "medium", "style": "shadow"})
+	var s := g.player
+	var v := g.rival
+	var mind = v.commander
+	v.commander = null
+	var yards := {}
+	var guns := {}
+	for side in g.sides:
+		_supply(g, side)
+		for kind in ["power", "power", "power", "district", "district", "district", "radar", "barracks", "factory"]:
+			_raise(side, kind, {"power": 3, "district": 3, "factory": 2}.get(kind, 1))
+		yards[side.id] = _raise(side, "shipyard", 3)
+		guns[side.id] = _raise(side, "coastal", 3)
+	var say := func(what: String, error: String) -> void:
+		if error:
+			print("  no %s: %s" % [what, error])
+	# Each side pumps from the two deposits closest to its yard.
+	var wells := {}
+	for side in g.sides:
+		var near: Vector2 = yards[side.id].pos
+		var all := Terrain.DEPOSITS.duplicate()
+		all.sort_custom(func(a, b): return Terrain.distance(a, near) < Terrain.distance(b, near))
+		wells[side.id] = all.slice(0, 2)
+		for at: Vector2 in wells[side.id]:
+			g.spawn(side, "boat", at + Vector2(0, 150))
+		g.refresh(side, true)
+		for at: Vector2 in wells[side.id]:
+			say.call("rig", side.place("offshore", at))
+			g.update(60)
+	for side in g.sides:
+		for kind in ["lander", "lander", "submarine", "submarine", "frigate"]:
+			say.call(kind, side.train(yards[side.id].id, kind))
+		g.update(170)
+	var of := func(side, kind: String) -> Array: return side.units.filter(func(u): return u.kind == kind).map(func(u): return u.id)
+	for kind in ["rifle", "rifle", "rifle", "rifle"]:
+		s.train(s.buildings.filter(func(b): return b.kind == "barracks")[0].id, kind)
+	for kind in ["tank", "tank"]:
+		s.train(s.buildings.filter(func(b): return b.kind == "factory")[0].id, kind)
+	g.update(60)
+	for pair in [[s, v], [v, s]]:
+		for b in pair[1].buildings:
+			if b.id not in pair[0].scouted:
+				Fog.remember(pair[0], b)
+	s.declare_war()
+	var ours: Array = of.call(s, "lander")
+	var squads: Array = of.call(s, "rifle")
+	var tanks: Array = of.call(s, "tank")
+	say.call("first boarding", s.load(ours[0], [squads[0], squads[1], tanks[0], tanks[1]]))
+	for i in 240:
+		g.update(0.5)
+		if g.find(ours[0]).aboard.size() == 4:
+			break
+	var beach: Dictionary = Terrain.shore(yards[v.id].pos + Vector2(700, 0))
+	say.call("landing", s.unload(ours[0], beach.pos))
+	# Each navy goes for the other one's rig, and a Frigate for the shore.
+	var rig := func(side) -> int: return side.buildings.filter(func(b): return b.kind == "offshore" and b.ready)[0].id
+	say.call("submarines", s.attack(of.call(s, "submarine"), rig.call(v)))
+	say.call("their submarines", v.attack(of.call(v, "submarine"), rig.call(s)))
+	say.call("frigate", s.attack(of.call(s, "frigate"), yards[v.id].id))
+	var boats: Array = of.call(s, "boat")
+	say.call("patrol", s.patrol([boats[0]], wells[s.id][0] + Vector2(0, 200), wells[s.id][1] + Vector2(0, 200)))
+	for i in 7200:
+		g.update(Game.TICK)
+		if g.shots.any(func(shot): return shot.weapon == "torpedo"):
+			break
+	var hurt: Dictionary = g.find(boats[1])
+	hurt.hp = int(hurt.max_hp * 0.3)
+	say.call("repairs", s.repair(hurt.id))
+	say.call("second boarding", s.load(ours[1], [squads[2], squads[3]]))
+	say.call("hull", s.train(yards[s.id].id, "frigate"))
+	s.orders.change("auto/rigs/3")
+	# Their second rig has just been lost, and ours are still being shot at.
+	var lost: Array = v.buildings.filter(func(b): return b.kind == "offshore")
+	Weapon.hit(g, lost[-1], 999999, s.hq)
+	Weapon.resolve(g)
+	g.spawn(v, "boat", guns[s.id].pos + Terrain.shore(guns[s.id].pos).normal * 420 / Terrain.GROUND)
+	g.refresh(v, true)
+	for i in 600:
+		g.update(Game.TICK)
+		if guns[s.id].get("second", 0) and g.shots.any(func(shot): return shot.weapon == "torpedo"):
+			break
+	v.commander = mind
+	var states := []
+	for u in g.units:
+		if u.layer == "sea":
+			states.append("%s %s %s%s%s" % [u.owner, u.kind, u.order.type, " hidden" if u.get("hidden", false) else "", " with %d" % u.aboard.size() if u.get("aboard") else ""])
+	print("  ", ", ".join(states))
+	print("  boarding %d, dock %s, slip %s, burning %s, second shot in %d, shots %s" % [g.units.filter(func(u): return u.order.type == "board").size(),
+		yards[s.id].dock, yards[s.id].queue, g.ruins.map(func(r): return r.get("burn", 0)), guns[s.id].get("second", 0), g.shots.map(func(shot): return shot.weapon)])
 	return g
 
 
