@@ -42,7 +42,7 @@ static func _metrics(c, r: Rect2) -> void:
 	var spare: int = side.supply - side.demand
 	var free: int = side.crew_total - side.crew_used
 	var items := [
-		["CREDITS", Sidebar.grouped(side.credits), "%s a minute" % Sidebar.signed(side.per_minute), h.GOLD, h.GREEN],
+		["CREDITS", Sidebar.grouped(side.credits), "%s last minute" % Sidebar.signed(side.per_minute), h.GOLD, h.GREEN],
 		["ALLOY", Sidebar.grouped(side.alloy), "From refinery trucks", Sidebar.ALLOY, h.MUTED],
 		["POWER", "%d / %d" % [side.demand, side.supply], "%d spare" % spare if spare >= 0 else "%d short, %d dark" % [-spare, side.dark.size()], h.CYAN if spare >= 0 else h.RED, h.MUTED if spare >= 0 else h.RED],
 		["CREW", "%d / %d" % [side.crew_used, side.crew_total], "%d free" % free if free >= 0 else "%d short" % -free, Color("cfd6d3") if free > 0 else h.RED, h.MUTED],
@@ -78,9 +78,8 @@ static func _row(h, r: Rect2, i: int, name: String, note: String, value: String,
 
 static func _income(c, r: Rect2) -> void:
 	var h = c.h
-	var body := Standing._box(h, r, "INCOME", "CREDITS A MINUTE")
+	var body := Standing._box(h, r, "INCOME", "CURRENT RATES / MIN")
 	var rows := []
-	var taxes := 0
 	for kind in Rulebook.structures.ids():
 		var sum := 0
 		var count := 0
@@ -89,18 +88,14 @@ static func _income(c, r: Rect2) -> void:
 				sum += b.stats.income
 				count += 1
 		if count > 0:
-			taxes += sum
 			rows.append([sum, Rulebook.name(kind).to_upper(), "%d site%s" % [count, "" if count == 1 else "s"]])
-	var hauled: int = maxi(0, c.side.per_minute - taxes)
-	var carts: int = c.game.trucks.filter(func(t): return t.owner == c.side.id).size()
-	rows.append([hauled, "ORE TRUCKS", "%d on the road, measured" % carts])
 	rows.sort_custom(func(a, b): return a[0] > b[0])
 	var step := minf(body.size.y / (rows.size() + 1.0), 32)
 	for i in rows.size():
 		_row(h, Rect2(body.position + Vector2(0, i * step), Vector2(body.size.x, step)), i, rows[i][1], rows[i][2], Sidebar.grouped(rows[i][0]), h.GOLD if rows[i][0] > 0 else Sidebar.QUIET)
 	var last := Rect2(body.position.x, body.end.y - step, body.size.x, step)
 	h.draw_rect(Rect2(last.position, Vector2(last.size.x, last.size.y)).grow(-1), Color("1b2326"))
-	_row(h, last, 0, "TOTAL", "", Sidebar.signed(c.side.per_minute), h.GREEN)
+	_row(h, last, 0, "LAST MINUTE", "Taxes and deliveries", Sidebar.signed(c.side.per_minute), h.GREEN)
 
 
 static func _trucks(c, r: Rect2) -> void:

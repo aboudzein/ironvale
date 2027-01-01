@@ -92,6 +92,7 @@ func _run() -> void:
 	await _card_states()
 	await _wall_job()
 	await _stopped_truck()
+	await _income()
 	await _blueprint()
 	await _alerts()
 	await _old_alerts()
@@ -440,6 +441,23 @@ func _stopped_truck() -> void:
 	g.update(0.1)
 	await _drawn()
 	_check(_says("1 WORKING") and truck.pos != pos, "The truck should get back to work when power returns")
+
+
+func _income() -> void:
+	var home := Terrain.START[0]
+	var g := Skirmish.new({"commander": false}, home)
+	g.structure(g.player, "power", home + Vector2(0, 250))
+	var housing := g.structure(g.player, "district", home - Vector2(0, 250))
+	g.refresh(g.player, true)
+	for i in 120:
+		g.update(0.5)
+	g.player.switch(housing.id)
+	_check(g.player.trucks.is_empty() and g.player.per_minute > g.player.tax, "Housing earned money before it shut down")
+	_open(g)
+	hud.menu = "economy"
+	await _drawn()
+	_check(not _says("ORE TRUCKS") and _says("LAST MINUTE") and _says("+%d" % g.player.per_minute),
+		"The ledger should not credit trucks with last minute's taxes")
 
 
 func _blueprint() -> void:
