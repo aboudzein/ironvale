@@ -3,6 +3,7 @@ const Save = preload("res://game/skirmish/save.gd")
 const Game = preload("res://game/skirmish/skirmish.gd")
 const Terrain = preload("res://game/terrain.gd")
 const Weapon = preload("res://game/skirmish/jobs/weapon.gd")
+const Save = preload("res://game/skirmish/save.gd")
 const AT := Vector2(8000, 3700)
 var passed := 0
 var failed := 0
@@ -25,6 +26,7 @@ func _initialize() -> void:
 		_capture(owner)
 		_gate(owner)
 		_return(owner)
+		_interrupted(owner)
 		_refit(owner)
 	print("Skirmish service: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
@@ -214,3 +216,36 @@ func _gate(owner: String) -> void:
 	g.update(2)
 	check(gate.owner == enemy.id and s.move([tank.id], AT + Vector2(0, 240)) == "", "Drive out after capture")
 	check(Save.restore(Save.capture(g)) != null, "Save as tank leaves captured gate")
+
+
+func _interrupted(owner: String) -> void:
+	var g := Game.new({"commander": false})
+	var s := g.side(owner)
+	var depot := g.structure(s, "depot", AT)
+	var post := AT - Vector2(790, 0)
+	var tank := g.spawn(s, "tank", post)
+	g.refresh(s, true)
+	tank.hp = 60
+	s.orders.change("auto/enabled/on")
+	s.orders.change("auto/reserve/0")
+	g.update(3)
+	check(tank.retreating and tank.post == post, "En route to a working depot")
+	s.switch(depot.id)
+	g.update(0.5)
+	check(not tank.retreating and tank.moving and tank.post == post, "A blackout sends the vehicle back to its post")
+	s.switch(depot.id)
+	var copy := Save.restore(bytes_to_var(var_to_bytes(Save.capture(g))))
+	check(copy != null, "Save an interrupted retreat")
+	if copy:
+		g.events.clear()
+		g.update(10)
+		copy.update(10)
+		check(g.events == copy.events and Save.capture(g) == Save.capture(copy), "Replay 600 ticks after a blackout")
+	g.update(30)
+	check(tank.hp == tank.max_hp and tank.pos == post, "Retry repairs and return to the original post")
+	tank.hp = 60
+	g.update(3)
+	Weapon.hit(g, depot, depot.hp, g.enemy(owner).hq)
+	Weapon.resolve(g)
+	g.update(10)
+	check(not tank.retreating and tank.pos == post and tank.post == post, "Return after the only station is destroyed")

@@ -147,14 +147,23 @@ static func _retreat(g, side) -> void:
 			continue
 		if u.retreating:
 			var site: Dictionary = g.find(u.order.target)
-			if u.hp >= u.max_hp:
-				var post: Vector2 = u.post
-				Movement.stop(u)
-				if Terrain.distance(post, u.pos) > 1:
-					side.guard([u.id], post)
-			elif not site or site.owner != side.id or not site.working or (not u.moving and Terrain.distance(site.pos, u.pos) > BAY_REACH):
-				if dispatch(g, side, u):
-					Movement.stop(u)
+			var done: bool = u.hp >= u.max_hp
+			if not done and site and site.owner == side.id and site.working \
+					and (u.moving or Terrain.distance(site.pos, u.pos) <= BAY_REACH):
+				continue
+			if not done and dispatch(g, side, u) == "":
+				continue
+			var post: Vector2 = u.post
+			Movement.stop(u)
+			if Terrain.distance(post, u.pos) > 1:
+				side.guard([u.id], post)
+				# Finish the return leg before another automatic retreat.
+				# The order survives a save and a manual order replaces it.
+				if not done:
+					u.post = post
+					u.order.returning = true
+		elif u.moving and u.order.get("returning", false):
+			continue
 		elif side.orders.enabled and side.orders.retreat and u.hp * 100 < u.max_hp * side.orders.retreat:
 			# Space out expensive route searches when several squads take
 			# damage at once or a station has been sealed off.
