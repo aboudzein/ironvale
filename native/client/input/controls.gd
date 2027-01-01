@@ -1,5 +1,11 @@
 extends RefCounted
 ## Pointer capture keeps drags separate from building placement and HUD clicks.
+const Commands = preload("res://client/skirmish/commands.gd")
+const SKIRMISH_KEYS := {
+	KEY_A: "guard", KEY_V: "guard", KEY_X: "hold", KEY_J: "enter", KEY_K: "mend",
+	KEY_Y: "capture", KEY_BACKSPACE: "alert", KEY_C: "economy", KEY_O: "directives",
+	KEY_L: "auto/plan",
+}
 const DRAG_DISTANCE := 5.0
 const MENU_KEYS := {KEY_P: "pause", KEY_E: "extensions", KEY_C: "economy", KEY_O: "directives"}
 var _button := 0
@@ -8,11 +14,17 @@ var _origin := Vector2.ZERO
 var _dragging := false
 var _selecting := false
 var _append := false
+var _double := false
+var _wall: Commands
 var _velocity := Vector2.ZERO
 var _last_motion := 0
 
 
 func reset() -> void:
+	if _wall:
+		_wall.end_wall()
+		_wall = null
+	_double = false
 	_button = 0
 	_dragging = false
 	_selecting = false
@@ -41,12 +53,12 @@ func edge_motion(pointer: Vector2, field: Rect2, screen: Vector2) -> Vector2:
 	return edge.limit_length()
 
 
-func direction(pointer: Vector2, camera) -> Vector2:
+func direction(pointer: Vector2, camera, skirmish := false) -> Vector2:
 	if _selecting:
 		return Vector2.ZERO
 	var keys := Vector2(
 		int(Input.is_physical_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT)) -
-		int(Input.is_physical_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT)),
+		int((not skirmish and Input.is_physical_key_pressed(KEY_A)) or Input.is_key_pressed(KEY_LEFT)),
 		int(Input.is_physical_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN)) -
 		int(Input.is_physical_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP))
 	)
@@ -73,7 +85,9 @@ func handle(event: InputEvent, app) -> void:
 func _motion(event: InputEventMouseMotion, app) -> void:
 	if not _button or app.hud.menu != "":
 		return
-	if _pressed == "minimap":
+	if _wall:
+		_wall.track(app.camera.to_world(event.position) if app.hud.hit(event.position) == "" else Vector2(-1, -1))
+	elif _pressed == "minimap":
 		app.camera.focus(app.map_point(event.position))
 	elif _pressed == "":
 		if not _dragging and _origin.distance_to(event.position) < DRAG_DISTANCE:
@@ -115,7 +129,10 @@ func _click(event: InputEventMouseButton, app) -> void:
 						reset()
 						return
 					if app.orders.aiming():
-						app.orders.cancel()
+						if app.orders is Commands:
+							app.orders.disarm()
+						else:
+							app.orders.cancel()
 						reset()
 					elif key == "minimap":
 						app.orders.move(app.map_point(at))
@@ -129,13 +146,24 @@ func _click(event: InputEventMouseButton, app) -> void:
 				_pressed = key
 				_origin = at
 				_append = event.shift_pressed
+				_double = event.double_click
 				_selecting = (active and key == "" and button == MOUSE_BUTTON_LEFT
 					and app.camera.field_rect().has_point(at) and not event.alt_pressed
 					and not app.orders.aiming())
+				if active and key == "" and button == MOUSE_BUTTON_LEFT and not event.alt_pressed \
+						and app.orders is Commands and app.orders.view.placing == "wall" \
+						and not app.orders.view.planning and app.camera.field_rect().has_point(at):
+					_wall = app.orders
+					_selecting = true
+					app.camera.drag(Vector2.ZERO)
+					_wall.begin_wall(app.camera.to_world(at))
 				if active and key == "minimap":
 					app.camera.focus(app.map_point(at))
 	elif button == _button:
-		if _selecting and active and (_dragging or _origin.distance_to(at) >= DRAG_DISTANCE):
+		if _wall:
+			if active and key == "" and app.camera.field_rect().has_point(at):
+				_wall.click(app.camera.to_world(at), _append or event.shift_pressed)
+		elif _selecting and active and (_dragging or _origin.distance_to(at) >= DRAG_DISTANCE):
 			# Some window systems deliver a coalesced motion or only the release.
 			_marquee(at, app)
 			app.orders.select_area(_append or event.shift_pressed)
@@ -147,7 +175,10 @@ func _click(event: InputEventMouseButton, app) -> void:
 				app.camera.release(_velocity)
 		elif button == MOUSE_BUTTON_LEFT and key == _pressed:
 			if key == "" and active:
-				app.orders.click(app.camera.to_world(at), _append or event.shift_pressed)
+				if app.orders is Commands:
+					app.orders.click(app.camera.to_world(at), _append or event.shift_pressed, _double)
+				else:
+					app.orders.click(app.camera.to_world(at), _append or event.shift_pressed)
 			elif key != "minimap":
 				app.action(key)
 		reset()
@@ -155,7 +186,7 @@ func _click(event: InputEventMouseButton, app) -> void:
 
 func _key(event: InputEventKey, app) -> void:
 	var key := event.keycode
-	if _selecting and _dragging:
+	if _wall or (_selecting and _dragging):
 		if key == KEY_ESCAPE:
 			app.orders.view.marquee = Rect2()
 			reset()
@@ -168,6 +199,19 @@ func _key(event: InputEventKey, app) -> void:
 		if key == KEY_ESCAPE or MENU_KEYS.get(key, "") == app.hud.menu:
 			app.action("back")
 		return
+	if app.orders is Commands:
+		if SKIRMISH_KEYS.has(key):
+			app.action(SKIRMISH_KEYS[key])
+			return
+		if key == KEY_U:
+			app.action("refit" if not app.orders.view.army.is_empty() else "upgrade")
+			return
+		if key >= KEY_1 and key <= KEY_9:
+			if event.ctrl_pressed or event.alt_pressed:
+				app.orders.group(key - KEY_1 + 1, event.ctrl_pressed)
+			else:
+				app.action(app.hud.shortcut(key - KEY_1))
+			return
 	match key:
 		KEY_ESCAPE:
 			reset()

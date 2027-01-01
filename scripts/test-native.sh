@@ -48,6 +48,7 @@ suites=(
   terrain
   selection
   skirmish_commands
+  skirmish_input
   dispatch
   automation
   planning_input

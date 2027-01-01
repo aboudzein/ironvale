@@ -1,0 +1,173 @@
+extends SceneTree
+## Feed the same events as the app, including presses whose intermediate
+## motion was coalesced before Godot received the release.
+const Game = preload("res://game/skirmish/skirmish.gd")
+const Terrain = preload("res://game/terrain.gd")
+const Camera = preload("res://client/input/camera.gd")
+const Commands = preload("res://client/skirmish/commands.gd")
+const Controls = preload("res://client/input/controls.gd")
+var game: Game
+var orders: Commands
+var camera := Camera.new()
+var controls := Controls.new()
+var hud := Console.new()
+var last := ""
+var passed := 0
+var failed := 0
+
+
+class Console:
+	var menu := ""
+	var pointer := Vector2.ZERO
+	var edge := 0.0
+
+	func hit(point: Vector2) -> String:
+		return "" if point.x < edge else ("minimap" if point.y < 180 else "block")
+
+	func shortcut(index: int) -> String:
+		return "build/" + ["power", "barracks", "yard", "district", "cannon", "radar", "mortar", "gate", "wall"][index]
+
+	func act(_key: String) -> bool:
+		return false
+
+	func place_of(_key: String) -> Vector2:
+		return Terrain.START[0] + Vector2(800, 0)
+
+
+func _check(ok: bool, label: String) -> void:
+	if ok:
+		passed += 1
+	else:
+		failed += 1
+		push_error(label)
+
+
+func action(key: String) -> void:
+	last = key
+	if key == "back":
+		hud.menu = ""
+	elif key in ["pause", "help", "economy", "directives"]:
+		hud.menu = key
+	else:
+		orders.action(key, hud)
+
+
+func map_point(_point: Vector2) -> Vector2:
+	return Terrain.START[0] + Vector2(345, 100)
+
+
+func _press(key: Key, ctrl := false, alt := false) -> void:
+	var event := InputEventKey.new()
+	event.keycode = key
+	event.ctrl_pressed = ctrl
+	event.alt_pressed = alt
+	event.pressed = true
+	controls.handle(event, self)
+
+
+func _button(at: Vector2, down: bool, button := MOUSE_BUTTON_LEFT, shift := false, double := false) -> void:
+	var event := InputEventMouseButton.new()
+	event.position = at
+	event.button_index = button
+	event.pressed = down
+	event.shift_pressed = shift
+	event.double_click = double
+	controls.handle(event, self)
+
+
+func _click(at: Vector2, button := MOUSE_BUTTON_LEFT, shift := false, double := false) -> void:
+	_button(at, true, button, shift, double)
+	_button(at, false, button)
+
+
+func _initialize() -> void:
+	Terrain.use_map(Terrain.decode(preload("res://maps/highland-reach.json").data))
+	for size in [Vector2(1280, 900), Vector2(1600, 900), Vector2(1920, 1080)]:
+		for turns in [0, 1, -2]:
+			_play(size, turns)
+	print("Skirmish input: %d passed, %d failed" % [passed, failed])
+	quit(1 if failed else 0)
+
+
+func _play(size: Vector2, turns: int) -> void:
+	var h := Terrain.START[0]
+	game = Game.new({}, h)
+	camera = Camera.new()
+	camera.center = h
+	camera.orbit(turns)
+	camera.advance(1.0, size, Vector2.ZERO)
+	hud.edge = camera.field_rect().end.x
+	orders = Commands.new(game, camera)
+	var s := game.player
+	var v := orders.view
+	var a := game.spawn(s, "rifle", h + Vector2(-220, 0))
+	var b := game.spawn(s, "rifle", h + Vector2(-340, 0))
+	var e := game.spawn(s, "engineer", h + Vector2(-330, 100))
+	game.refresh(s, true)
+	_click(camera.to_screen(a.pos))
+	_click(camera.to_screen(a.pos), MOUSE_BUTTON_LEFT, false, true)
+	_check(v.army == [a.id, b.id], "Double-click selects the visible squads")
+	_click(camera.to_screen(e.pos), MOUSE_BUTTON_LEFT, true)
+	_check(v.army == [a.id, b.id, e.id], "Shift at press is retained")
+	_press(KEY_9, true)
+	_press(KEY_T)
+	_press(KEY_9, false, true)
+	_check(v.army == [a.id, b.id, e.id] and not orders.aiming(), "Group shortcuts don't choose cards")
+	_press(KEY_A)
+	_click(camera.to_screen(h + Vector2(-280, -200)))
+	_check([a, b, e].all(func(u): return u.order.type == "guard"), "A then click orders a mixed formation")
+	_press(KEY_X)
+	_check(not e.moving and a.order.type == "hold", "X holds the selected force")
+	for key in [KEY_J, KEY_K, KEY_Y, KEY_V]:
+		_press(key)
+		_check(v.aim == Controls.SKIRMISH_KEYS[key], "Special order key")
+		_click(camera.anchor(), MOUSE_BUTTON_RIGHT)
+		_check(not orders.aiming() and v.army.size() == 3, "Cancel targeting without losing units")
+	_press(KEY_H)
+	_press(KEY_X)
+	_check(hud.menu == "help" and last == "help", "H opens help and blocks gameplay keys")
+	_press(KEY_ESCAPE)
+	_press(KEY_C)
+	_press(KEY_C)
+	_press(KEY_O)
+	_press(KEY_O)
+	_check(hud.menu == "", "Ledger and standing orders toggle")
+	_press(KEY_T)
+	var minimap := Vector2(hud.edge + 80, 80)
+	_click(minimap, MOUSE_BUTTON_RIGHT)
+	_check(game.find(s.vanguard).order.pos.is_equal_approx(map_point(minimap)), "Minimap order")
+	_press(KEY_BACKSPACE)
+	camera.advance(1.0, size, Vector2.ZERO)
+	_check(camera.center.distance_to(hud.place_of("alert")) < 1, "Backspace jumps to an alert")
+	camera.center = h
+	_press(KEY_G)
+	_check(v.army.size() == 4, "G selects all units")
+	_press(KEY_ESCAPE)
+	_button(camera.anchor() - Vector2(420, 300), true)
+	_button(camera.anchor() + Vector2(420, 300), false)
+	_check(a.id in v.army and v.sites.is_empty(), "Coalesced drag selects units over the HQ")
+	s.place("power", h + Vector2(0, 420))
+	game.update(10)
+	s.place("barracks", h - Vector2(0, 410))
+	game.update(14)
+	_press(KEY_9)
+	var start := camera.to_screen(h + Vector2(260, -260) / Terrain.GROUND)
+	var end := camera.to_screen(h + Vector2(260, 260) / Terrain.GROUND)
+	_button(start, true)
+	var motion := InputEventMouseMotion.new()
+	motion.position = end
+	controls.handle(motion, self)
+	_check(v.wall.size() == 11 and not v.marquee.has_area(), "Wall drag previews without panning")
+	_press(KEY_ESCAPE)
+	_button(end, false)
+	_check(s.forts.is_empty() and v.wall.is_empty(), "Escape cancels a wall drag")
+	_button(start, true)
+	_button(Vector2(hud.edge + 50, 400), false)
+	_check(s.forts.is_empty(), "Releasing over the sidebar cannot spend credits")
+	_button(start, true)
+	_button(end, false)
+	_check(s.forts.size() == 11 and camera.center == h, "Release alone gives a complete wall")
+	game.update(9)
+	_press(KEY_8)
+	_click(camera.to_screen(h + Vector2(255, 0)))
+	_check(s.forts.size() == 9 and s.forts.back().kind == "gate", "Gate follows wall after a camera turn")
