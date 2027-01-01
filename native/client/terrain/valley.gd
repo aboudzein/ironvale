@@ -19,7 +19,7 @@ const MACRO = preload("res://client/terrain/textures/macro.webp")
 const RIPPLE = preload("res://client/terrain/textures/ripple.webp")
 const SPRAYS = preload("res://client/terrain/textures/foliage.webp")
 # Too low to throw a shadow anyone would miss.
-const LITTLE := ["Gull", "Grass", "Sward", "Sedge", "Shale", "Deadfall"]
+const LITTLE := ["Gull", "Block", "Grass", "Sward", "Sedge", "Shale", "Deadfall"]
 # Horizontal reach from a root to the outer leaves, measured before scaling.
 const SPREAD := {"Pine": 0.29, "Shrub": 0.44, "Deadfall": 0.52,
 	"Grass": 0.06, "Sward": 0.06, "Sedge": 0.09, "Shale": 0.52}
