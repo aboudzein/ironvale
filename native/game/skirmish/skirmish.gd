@@ -317,6 +317,8 @@ func spawn(s: Faction, kind: String, pos: Vector2, angle := 0.0, restoring := fa
 	}, true)
 	if s.researched:
 		Research.unit(s, u)
+	if u.layer == "ground":
+		u.why = ""
 	if u.layer == "air":
 		Pads.initialize(u)
 		s.aircraft.append(u)

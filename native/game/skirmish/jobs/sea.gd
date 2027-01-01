@@ -69,7 +69,7 @@ static func site_keys(b: Dictionary) -> Array:
 
 static func keys(u: Dictionary) -> Array:
 	if u.layer != "sea":
-		return []
+		return ["why"] if u.layer == "ground" else []
 	var fields := ["why", "heard_at"]
 	if u.has("hold"):
 		fields.append("aboard")

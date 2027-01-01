@@ -97,8 +97,8 @@ static func order(g, side, ids: Array, type: String, pos: Vector2, target := 0, 
 		u.breach = plan.get("breach", 0)
 		u.post = u.destination if u.moving else u.pos
 		u.order = {"type": type, "target": target, "pos": u.pos if type == "hold" else pos}
+		u.why = plan.get("why", "")
 		if u.layer == "sea":
-			u.why = plan.get("why", "")
 			if type == "patrol":
 				u.order.pos = u.post
 				u.order.to = plan.to
@@ -124,7 +124,7 @@ static func _formation(g, side, selected: Dictionary, group: Array, pos: Vector2
 		for i in count:
 			var u: Dictionary = selected[group[routes.size()]]
 			var p := pos + Vector2.from_angle(TAU * i / count) * (spacing * ring) / Terrain.GROUND
-			if reserved.any(func(q): return Terrain.distance(p, q) < spacing - 10):
+			if reserved.any(func(q): return Terrain.distance(p, q) < spacing - (4 if sea else 10)):
 				continue
 			if not planners.has(u.radius):
 				planners[u.radius] = g.planner(side.id, u.radius, 0, sea)
@@ -178,6 +178,8 @@ static func _taken(side, u: Dictionary, p: Vector2, plans := {}) -> bool:
 			if not destinations.has(other.id):
 				continue
 			q = destinations[other.id]
+		if u.layer == "sea" and other.chasing and Terrain.distance(p, other.post) < u.radius + other.radius + 4:
+			return true
 		if Terrain.distance(p, q) < u.radius + other.radius + 4:
 			return true
 	return false
@@ -232,7 +234,7 @@ static func _coast(g, u: Dictionary, target: Dictionary, plans: Dictionary, reac
 			if path:
 				break
 	if settled and (not path or Terrain.distance(path.back(), target.pos) >= distance - 0.1):
-		return {"path": [], "breach": 0, "why": WAITING if distance > u.range else SPOTTER}
+		return {"path": [], "breach": 0, "why": WAITING if distance > u.range else (SPOTTER if blind else "")}
 	if not path:
 		return {}
 	if path.back().is_equal_approx(u.pos):
@@ -285,6 +287,10 @@ static func step(g, u: Dictionary, breaches: Dictionary) -> void:
 				side.intel.forget(side, target.id)
 			stop(u)
 			u.why = ""
+			# The column may still be crossing on its way to the firing
+			# line. Reserve a clear berth before the next ship stops.
+			if _taken(side, u, u.pos):
+				order(g, side, [u.id], "move", u.pos)
 		elif not target or (target.has("armor") and not Damage.aims_at(u.aims, target)):
 			var post: Vector2 = u.order.pos
 			stop(u)
@@ -300,8 +306,8 @@ static func step(g, u: Dictionary, breaches: Dictionary) -> void:
 			u.why = "" if Terrain.distance(u.pos, g.find(target.id).pos) <= u.range else SPOTTER
 		elif invalid or _replan(g, u, target, changed) or _adjust_coast(g, side, u, target, changed):
 			var plan := assault(g, u, target, breaches)
-			if u.layer == "sea":
-				u.why = plan.get("why", "") if plan else "Out of reach from the water"
+			if u.layer == "sea" or target.get("armor") == "ship":
+				u.why = plan.get("why", "") if plan else ("Out of reach from the water" if u.layer == "sea" else WAITING)
 			u.order.pos = target.pos
 			u.breach = plan.get("breach", 0)
 			follow(u, plan.get("path", []))
@@ -333,7 +339,7 @@ static func step(g, u: Dictionary, breaches: Dictionary) -> void:
 		side.field.moved(before, u.pos)
 		if u.path.is_empty():
 			follow(u, [])
-			if u.layer == "sea" and u.order.type == "attack" and Terrain.distance(u.pos, u.order.pos) > u.range:
+			if u.order.type == "attack" and (u.layer == "sea" or g.find(u.order.target).get("armor") == "ship") and Terrain.distance(u.pos, u.order.pos) > u.range:
 				u.why = WAITING
 			if u.order.type == "patrol":
 				u.chasing = not u.chasing
@@ -362,6 +368,8 @@ static func chase(g, u: Dictionary, target: Dictionary, planners: Dictionary) ->
 	var path: Array = planners[key].route(u.pos, goal)
 	if target:
 		path = Routes.approach(u.pos, path, target.pos, u.range - 2.0)
+	if u.layer == "sea" and path and _taken(g.side(u.owner), u, path.back()):
+		return
 	if not path.is_empty() and path.all(func(p): return Terrain.distance(p, u.post) <= LEASH + 0.1):
 		follow(u, path)
 		u.chasing = not target.is_empty()
@@ -411,6 +419,7 @@ static func approach(g, side, ids: Array, target: Dictionary, type: String, capa
 	for id in selected:
 		var u: Dictionary = g.find(id)
 		u.order = {"type": type, "target": target.id, "pos": target.pos}
+		u.why = ""
 		u.route_revision = g.layout_revision
 		u.breach = 0
 		u.chasing = false
@@ -436,6 +445,8 @@ static func contact_path(g, u: Dictionary, target: Dictionary) -> Array:
 
 
 static func stop(u: Dictionary) -> void:
+	if u.layer == "ground":
+		u.why = ""
 	follow(u, [])
 	u.order = {"type": "hold", "target": 0, "pos": u.pos}
 	u.post = u.pos

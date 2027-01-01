@@ -109,10 +109,10 @@ static func _exits(g, craft: Dictionary, shore: Dictionary) -> Dictionary:
 	for id in craft.aboard:
 		var u: Dictionary = g.find(id)
 		var land = g.planner(u.owner, u.radius)
-		for i in [0, 1, -1, 2, -2, 3, -3]:
+		for i in [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5]:
 			var offset: Vector2 = shore.normal.orthogonal() * 90 * i - shore.normal * (u.radius + 12)
 			var p: Vector2 = shore.pos + offset / Terrain.GROUND
-			if not land._open(p):
+			if not land._open(p) or Movement._taken(g.side(u.owner), u, p):
 				continue
 			# Mixed passenger radii give different coordinates even in
 			# the same lane. Reserve a whole footprint for each one.

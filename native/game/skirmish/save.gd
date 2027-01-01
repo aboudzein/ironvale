@@ -277,6 +277,8 @@ static func _units(g: Game, d: Dictionary) -> bool:
 			row.get_or_add("heard_at", -1)
 			if not Check.integer(row.heard_at, -1, g.tick):
 				return false
+		if u.layer == "ground":
+			row.get_or_add("why", "")
 		var keys := UNIT + Air.unit_keys(u) + Game.Sea.keys(u)
 		if row.size() != keys.size() or not Check.fields(row, u, keys):
 			return false
