@@ -1,0 +1,205 @@
+extends RefCounted
+## Hits use live health. Deaths leave the index after all shots on this
+## tick, including ordnance whose launcher has already been destroyed.
+const Terrain = preload("res://game/terrain.gd")
+const Damage = preload("../damage.gd")
+const Movement = preload("../movement.gd")
+const Shield = preload("shield.gd")
+const Combat = preload("res://game/combat.gd")
+
+
+static func hit(g, target: Dictionary, damage: int, source: int) -> void:
+	if target.hp <= 0 or damage <= 0:
+		return
+	g.alert("attack", target)
+	if target.armor == "building" and Shield.absorb(g, target):
+		return
+	var dealt := mini(damage, target.hp)
+	target.hp -= dealt
+	g.event(g.side(target.owner), "hit", {"id": target.id, "amount": dealt, "from": source, "pos": target.pos})
+	if target.hp == 0:
+		g.dead.append(target)
+
+
+static func _impact(g, shot: Dictionary) -> void:
+	var foe = g.enemy(shot.side)
+	for t in foe.field.candidates(shot.to, shot.splash):
+		if t.hp <= 0 or Terrain.distance(shot.to, t.pos) > shot.splash:
+			continue
+		var scale := 1.0 if t.id == shot.target else 0.7
+		hit(g, t, Damage.amount(shot.weapon, t.armor, shot.damage * scale), shot.id)
+
+
+static func _choose(g, u: Dictionary, stats: Dictionary, mobile: bool) -> Dictionary:
+	var side = g.side(u.owner)
+	var foe = g.enemy(u.owner)
+	if mobile and u.order.type == "attack":
+		var focus: Dictionary = g.find(u.breach if u.breach else u.order.target)
+		if focus and focus.hp > 0 and Terrain.distance(u.pos, focus.pos) <= stats.range:
+			return focus
+	var best := {}
+	var rank := -1
+	var priority: String = stats.get("priority", "")
+	var minimum: float = stats.get("minimum", 0)
+	var indirect: bool = stats.get("spot", false)
+	for t in foe.field.candidates(u.pos, stats.range):
+		if t.hp <= 0:
+			continue
+		var d := Terrain.distance(u.pos, t.pos)
+		if d > stats.range or d < minimum or (indirect and not side.detected(t.pos)):
+			continue
+		if mobile and u.breach and t.id == u.order.target:
+			continue
+		var score := 1 if t.armor != "building" else 0
+		if priority == "heavy":
+			score = 3 if t.kind == "siege" else (2 if t.kind == "tank" else score)
+		elif priority == "scout" and t.kind == "scout":
+			score = 3
+		if score > rank:
+			best = t
+			rank = score
+			if score == 3 or (score == 1 and priority == ""):
+				break
+	return best
+
+
+static func _pursue(g, u: Dictionary) -> void:
+	var range_limit: float = u.range + Movement.LEASH
+	var side = g.side(u.owner)
+	for t in g.enemy(u.owner).field.candidates(u.post, range_limit):
+		if t.hp > 0 and t.armor != "building" and Terrain.distance(u.post, t.pos) <= range_limit and side.sees(t.pos):
+			Movement.chase(g, u, t)
+			return
+	Movement.chase(g, u, {})
+
+
+static func _shot(g, u: Dictionary, kind: String, origin: Vector2, target: Dictionary, flight := 0.0) -> Dictionary:
+	var data := {"from": origin, "to": target.pos, "kind": kind, "id": u.id,
+		"site": u.id, "flight": flight, "target": target.id, "structure_kind": u.kind}
+	g.event(g.side(u.owner), "shot", data)
+	return data
+
+
+static func _fire(g, u: Dictionary, t: Dictionary, stats: Dictionary, mobile: bool) -> void:
+	u.cooldown = stats.interval
+	var look: String = stats.get("look", "tank")
+	if mobile:
+		u.aim = u.pos.angle_to_point(t.pos)
+		if u.kind == "rifle":
+			look = "rifle"
+		elif u.kind == "rocket":
+			look = "launcher"
+	if stats.has("flight"):
+		for i in stats.get("salvo", 1):
+			var flight: float = stats.flight + i * Combat.SALVO_DELAY
+			var shot := _shot(g, u, look, u.pos, t, flight).duplicate()
+			shot.merge({"damage": stats.damage, "weapon": stats.weapon, "splash": stats.splash})
+			g.shots.append(shot)
+		return
+	_shot(g, u, look, u.pos, t)
+	hit(g, t, Damage.amount(stats.weapon, t.armor, stats.damage, u.kind == "rocket"), u.id)
+	var foe = g.enemy(u.owner)
+	if stats.splash > 0:
+		for other in foe.field.candidates(t.pos, stats.splash):
+			if other.id != t.id and Terrain.distance(other.pos, t.pos) <= stats.splash:
+				hit(g, other, Damage.amount(stats.weapon, other.armor, stats.damage * 0.5), u.id)
+	if stats.weapon == "tesla":
+		var struck := [t.id]
+		if t.armor != "building":
+			t.slow = 0.85
+		for factor in [0.7, 0.5]:
+			var previous: int = t.id
+			for other in foe.field.candidates(t.pos, 150):
+				if other.hp <= 0 or other.id in struck or Terrain.distance(t.pos, other.pos) > 150:
+					continue
+				struck.append(other.id)
+				_shot(g, u, look, t.pos, other)
+				hit(g, other, Damage.amount("tesla", other.armor, stats.damage * factor), u.id)
+				if other.armor != "building":
+					other.slow = 0.85
+				t = other
+				break
+			if t.id == previous:
+				break
+
+
+static func step(g) -> void:
+	var remaining := []
+	for shot in g.shots:
+		shot.flight -= g.TICK
+		if shot.flight <= 1e-10:
+			_impact(g, shot)
+		else:
+			remaining.append(shot)
+	g.shots = remaining
+	for u in g.shooters:
+		if u.hp <= 0:
+			continue
+		var mobile: bool = u.armor != "building"
+		if (not mobile and not u.working) or (mobile and u.inside):
+			continue
+		u.cooldown = maxf(0, u.cooldown - g.TICK)
+		if u.cooldown > 1e-10:
+			continue
+		var stats: Dictionary = u if mobile else u.stats
+		var t := _choose(g, u, stats, mobile)
+		if t:
+			_fire(g, u, t, stats, mobile)
+		elif mobile and not u.moving and u.order.type in ["hold", "guard"] and (g.tick + u.id) % 15 == 0:
+			_pursue(g, u)
+	resolve(g)
+
+
+static func strike(g, side, pos: Vector2) -> String:
+	if g.phase != "combat" or side.strike_ticks:
+		return "Airstrike unavailable"
+	if not side.sees(pos):
+		return "Scout the strike target first"
+	side.strike_ticks = 3600
+	g.event(side, "strike", {"pos": pos})
+	for target in g.enemy(side.id).field.candidates(pos, Combat.STRIKE_RADIUS):
+		if Terrain.distance(pos, target.pos) <= Combat.STRIKE_RADIUS:
+			hit(g, target, 275, side.hq)
+	resolve(g)
+	return ""
+
+
+static func resolve(g) -> void:
+	if g.dead.is_empty():
+		return
+	g.dead.sort_custom(func(a, b): return a.id < b.id)
+	var changed := {}
+	for record in g.dead:
+		if not g.find(record.id):
+			continue
+		var side = g.side(record.owner)
+		var data: Dictionary = g.describe(record)
+		g.alert("lost", record)
+		if record.has("ready"):
+			var ruin := data.duplicate()
+			ruin.merge({"owner": side.id, "radius": record.radius, "angle": record.angle, "at": g.time})
+			g.ruins.append(ruin)
+			g.event(side, "collapse", data)
+			changed[side.id] = true
+		elif record.has("home"):
+			var home: Dictionary = g.find(record.home)
+			home.lost = true
+			home.truck = 0
+			g.fleet.dirty = true
+			data.home = home.id
+			g.event(side, "truck_lost", data)
+		else:
+			g.event(side, "destroy", data)
+		if not changed.has(side.id):
+			changed[side.id] = false
+		g.remove(record)
+	g.dead.clear()
+	for s in g.sides:
+		if changed.has(s.id):
+			g.refresh(s, changed[s.id])
+			if not changed[s.id]:
+				s.intel.reset(s)
+				g.index_field(s)
+	if not g.find(g.player.hq) or not g.find(g.rival.hq):
+		g.phase = "won" if g.find(g.player.hq) else "lost"
+		g.event(g.player, "victory" if g.phase == "won" else "defeat")

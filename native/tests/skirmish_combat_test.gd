@@ -1,0 +1,203 @@
+extends SceneTree
+## Controlled deployments isolate fire, losses, visibility and recovery.
+const Game = preload("res://game/skirmish/skirmish.gd")
+const Terrain = preload("res://game/terrain.gd")
+const Weapon = preload("res://game/skirmish/jobs/weapon.gd")
+const Routes = preload("res://game/skirmish/routes.gd")
+var passed := 0
+var failed := 0
+
+
+func _check(ok: bool, label: String) -> void:
+	if ok:
+		passed += 1
+	else:
+		failed += 1
+		push_error(label)
+
+
+func _initialize() -> void:
+	Terrain.use_map(Terrain.decode(preload("res://maps/highland-reach.json").data))
+	_losses()
+	_fire()
+	_salvo()
+	_support()
+	_wall()
+	_finish()
+	print("Skirmish combat: %d passed, %d failed" % [passed, failed])
+	quit(1 if failed else 0)
+
+
+func _losses() -> void:
+	var g := Game.new()
+	var s := g.player
+	var truck: Dictionary = s.trucks[0]
+	while truck.state != "returning" and g.tick < 1200:
+		g.update(Game.TICK)
+	_check(truck.cargo == 1.0, "Loaded truck")
+	var bank := s.credits
+	var id := s.vanguard
+	Weapon.hit(g, truck, 200, g.rival.hq)
+	Weapon.hit(g, g.find(id), 900, g.rival.hq)
+	Weapon.resolve(g)
+	_check(not g.find(id) and not g.find(truck.id) and s.trucks.is_empty(), "Permanent losses")
+	g.update(Game.TICK)
+	_check(s.trucks.size() == 1 and s.trucks[0].id > truck.id and s.credits == bank - 250 \
+			and s.trucks[0].cargo == 0 and s.alloy == 12, "Replace lost truck, forfeit cargo")
+	g.update(3598 * Game.TICK)
+	_check(not s.vanguard, "Replacement clock")
+	g.update(Game.TICK)
+	_check(s.vanguard > id and g.find(s.vanguard).hp == 900, "Free Vanguard")
+	_check(g.events.any(func(e): return e.type == "truck_lost" and e.id == truck.id), "Loss event")
+	var plant: Dictionary = s.buildings[3]
+	Weapon.hit(g, plant, 1600, g.rival.hq)
+	Weapon.resolve(g)
+	_check(not s.dark.is_empty() and g.ruins[0].id == plant.id, "Plant collapse and cut")
+	_check(s.place("power", plant.pos) == "", "Replace a plant")
+	g.update(10)
+	_check(s.dark.is_empty() and s.supply == 100, "Power restored")
+	g.update(50)
+	_check(g.ruins.is_empty(), "Rubble expires")
+
+
+func _fire() -> void:
+	var g := Game.new()
+	var center := Vector2(8000, 3700)
+	var a := g.spawn(g.player, "tank", center)
+	var b := g.spawn(g.rival, "tank", center + Vector2(250, 0))
+	for s in g.sides:
+		g.refresh(s, true)
+	g.update(1)
+	_check(a.hp == 285 and b.hp == 285 and g.player.attack([a.id], b.id) != "", "Ceasefire")
+	_check(g.rival.declare_war() == "", "Union declares war")
+	g.update(Game.TICK)
+	_check(a.hp == 247 and b.hp == 247, "Both fire")
+	g.update(7 * 0.8)
+	_check(not g.find(b.id) and a.hp == 19, "Eight tank rounds and id priority")
+	var shots := g.events.filter(func(e): return e.type == "shot")
+	_check(shots.size() == 15 and shots.all(func(e): return e.has_all(["from", "to", "kind", "id", "flight", "side"])), "Shot payload")
+	var attacked := g.events.filter(func(e): return e.type == "alert" and e.kind == "attack")
+	_check(attacked.size() == 2, "Local alert cooldown")
+	_check(g.player.strike(center) == "" and g.player.strike(center) != "", "Strike cooldown")
+	_check(g.rival.strike(Terrain.START[0]) != "", "No blind strike")
+	var target := g.spawn(g.rival, "engineer", center + Vector2(415, 0))
+	g.refresh(g.rival, true)
+	g.update(2)
+	_check(Terrain.distance(a.pos, a.post) <= 250 and target.hp < 80, "Pursuit inside leash")
+	g.update(10)
+	_check(a.pos == a.post and not a.moving, "Return to post")
+
+
+func _salvo() -> void:
+	var g := Game.new()
+	var at := Vector2(8000, 3700)
+	var s := g.rival
+	g.structure(s, "power", at - Vector2(510, 0))
+	var rack := g.structure(s, "barrage", at - Vector2(310, 0))
+	var missile := g.structure(s, "missile", at - Vector2(220, 120))
+	var rotary := g.structure(s, "gatling", at - Vector2(145, 0))
+	var scout := g.spawn(g.player, "scout", at)
+	var tank := g.spawn(g.player, "tank", at + Vector2(105, 0))
+	for side in g.sides:
+		g.refresh(side, true)
+	s.declare_war()
+	g.update(Game.TICK)
+	_check(g.shots.size() == 4 and g.shots[0].target == tank.id and g.shots.back().target == scout.id,
+			"Rack prefers heavy armor and fires three rockets")
+	_check(scout.hp == 146 and rotary.cooldown > 0, "Rotary targets a scout")
+	_check(s.sell(rack.id) == "" and s.sell(missile.id) == "", "Sell launchers in flight")
+	g.update(0.6)
+	_check(g.shots.is_empty() and tank.hp == 47, "Splash and salvo survive launcher sale")
+
+
+func _support() -> void:
+	var g := Game.new()
+	var p := g.player
+	var at := Vector2(8000, 3700)
+	var mortar := g.structure(p, "mortar", at)
+	var shield := g.structure(p, "shield", at - Vector2(200, 0))
+	g.structure(p, "power", at - Vector2(400, 0))
+	var radar := g.structure(p, "radar", at - Vector2(600, 0))
+	var target := g.spawn(g.rival, "tank", at + Vector2(680, 0))
+	for s in g.sides:
+		g.refresh(s, true)
+	p.declare_war()
+	p.switch(radar.id)
+	g.update(1)
+	_check(g.shots.is_empty() and not p.detected(target.pos), "Mortar needs a spotter")
+	p.switch(radar.id)
+	g.update(Game.TICK)
+	_check(not p.sees(target.pos) and p.detected(target.pos) and g.shots.size() == 1, "Radar spots without vision")
+	p.switch(radar.id)
+	g.update(1)
+	_check(target.hp == 195, "Shell resolves after radar cut")
+	Weapon.hit(g, mortar, 999, target.id)
+	Weapon.hit(g, mortar, 1, target.id)
+	Weapon.hit(g, mortar, 50, target.id)
+	_check(shield.charge == 0 and mortar.hp == 1950, "One entire hit per charge")
+	g.update(28)
+	_check(shield.charge == 1, "Thirty second recharge")
+	var coil := g.structure(p, "tesla", at + Vector2(500, 0))
+	var other := g.spawn(g.rival, "rifle", target.pos + Vector2(75, 0))
+	for s in g.sides:
+		g.refresh(s, true)
+	g.update(Game.TICK)
+	_check(coil.cooldown > 0 and target.slow > 0 and other.slow > 0, "Chain and slow")
+	_check(g.rival.scouted.has(coil.id) and not is_same(g.rival.scouted[coil.id], coil), "Last seen copy")
+	g.remove(target)
+	g.remove(other)
+	g.refresh(g.rival, true)
+	coil.hp -= 1
+	g.update(Game.TICK)
+	_check(g.rival.scouted[coil.id].hp != coil.hp, "No hidden updates")
+
+
+func _wall() -> void:
+	var h := Terrain.START[0]
+	var g := Game.new({}, h)
+	var s := g.player
+	_check(s.place("power", h + Vector2(0, 420)) == "", "Plant site")
+	g.update(10)
+	_check(s.place("barracks", h - Vector2(0, 410)) == "", "Barracks site")
+	g.update(14)
+	var corners := [Vector2(-260,-260), Vector2(260,-260), Vector2(260,260), Vector2(-260,260)]
+	for i in 4:
+		var start: Vector2 = h + corners[i] / Terrain.GROUND
+		var end: Vector2 = h + corners[(i+1)%4] / Terrain.GROUND
+		_check(s.place_wall(start, end) == "" and s.builders_used == 1, "Line uses one crew")
+		g.update(9)
+	_check(s.forts.size() == 40 and s.forts.all(func(b): return b.links.size() == 2), "Closed corners")
+	var gate := h + Vector2(260, 0)
+	_check(s.place("gate", gate, PI / 2) == "", "Replace three slots")
+	g.update(5)
+	var inside := h + Vector2(175, 0)
+	var outside := h + Vector2(550, 0)
+	var own := Routes.new(Routes.obstacles(g, s.id), 40)
+	var foreign := Routes.new(Routes.obstacles(g, g.rival.id), 40)
+	_check(not own.route(inside, outside).is_empty() and foreign.route(inside, outside).is_empty(), "Friendly gate only")
+	var scout := g.spawn(s, "scout", inside)
+	g.refresh(s, true)
+	g.update(0.3)
+	_check(s.forts.back().open == 1, "Gate opens")
+	g.remove(scout)
+	g.refresh(s, true)
+	var u := g.spawn(g.rival, "siege", outside)
+	g.refresh(g.rival, true)
+	g.update(Game.TICK)
+	s.declare_war()
+	_check(g.rival.attack([u.id], s.hq) == "" and u.breach != 0, "Assault finds a breach")
+	var blocker := g.find(u.breach)
+	g.update(5)
+	_check(g.find(s.hq).hp == 10000 and blocker.hp < blocker.max_hp, "Wall stops the order")
+	g.update(35)
+	_check(not g.find(blocker.id) and g.find(s.hq).hp < 10000, "Resume after breaking through")
+
+
+func _finish() -> void:
+	for win in [true, false]:
+		var g := Game.new()
+		var s := g.rival if win else g.player
+		Weapon.hit(g, g.find(s.hq), 10000, g.enemy(s.id).hq)
+		Weapon.resolve(g)
+		g.update(30)
+		_check(g.phase == ("won" if win else "lost") and g.tick == 0, "Terminal phase")

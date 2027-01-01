@@ -1,6 +1,9 @@
 extends "res://game/recon.gd"
 ## There is no permanent Vanguard slot. All observers can disappear.
 var mobiles := []
+var _seen_revision := -1
+var _seen_layout := -1
+var _visible_sites := []
 
 
 func reset(side) -> void:
@@ -38,10 +41,21 @@ func advance() -> void:
 		revision += 1
 
 
-static func observe(side, enemy) -> void:
-	for b in enemy.buildings:
-		if side.sees(b.pos):
-			side.scouted[b.id] = b.duplicate(true)
-	for id in side.scouted.keys():
-		if side.sees(side.scouted[id].pos) and side.game.find(id).is_empty():
-			side.scouted.erase(id)
+func observe(side, enemy, layout: int) -> void:
+	if revision != _seen_revision or layout != _seen_layout:
+		_seen_revision = revision
+		_seen_layout = layout
+		_visible_sites.clear()
+		for b in enemy.buildings:
+			if visible(b.pos):
+				_visible_sites.append(b)
+		for id in side.scouted.keys():
+			if visible(side.scouted[id].pos) and side.game.find(id).is_empty():
+				side.scouted.erase(id)
+	for b in _visible_sites:
+		# Rules and stats are immutable per level. Only live collections
+		# need a new copy while a structure stays in sight.
+		var copy: Dictionary = b.duplicate()
+		for key in ["queue", "progress", "garrison", "links"]:
+			copy[key] = b[key].duplicate()
+		side.scouted[b.id] = copy

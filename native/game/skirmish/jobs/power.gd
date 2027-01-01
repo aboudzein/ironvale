@@ -2,7 +2,6 @@ extends RefCounted
 ## Demand includes curtailed loads. Within each group the oldest site
 ## disconnects first, and a restored plant re-evaluates the complete grid.
 const Crew = preload("crew.gd")
-const Rules = preload("res://game/rules.gd")
 
 
 static func group(b: Dictionary) -> String:

@@ -8,10 +8,11 @@ const Targets = preload("res://game/spatial/targets.gd")
 const Terrain = preload("res://game/terrain.gd")
 const Faction = preload("side.gd")
 const Start = preload("start.gd")
-const Fog = preload("fog.gd")
 const Builders = preload("jobs/builders.gd")
 const Power = preload("jobs/power.gd")
 const Wall = preload("jobs/wall.gd")
+const Weapon = preload("jobs/weapon.gd")
+const Shield = preload("jobs/shield.gd")
 const Income = preload("jobs/income.gd")
 const Truck = preload("jobs/truck.gd")
 const Produce = preload("jobs/produce.gd")
@@ -35,6 +36,9 @@ var units := []
 var trucks := []
 var ruins := []
 var shots := []
+var shooters := []
+var dead := []
+var war_ticks := 0
 var claimed := []
 var outposts: Array = player.outposts
 var events := []
@@ -52,6 +56,8 @@ func _init(options := {}, site := Rules.IDLE) -> void:
 	config.merge(options, true)
 	rng.seed = config.seed
 	site = options.get("site", site)
+	if site == Rules.IDLE and not config.outpost:
+		site = Terrain.current.starts[0] if Terrain.current.starts else Terrain.START[0]
 	config.outpost = site == Rules.IDLE
 	deployment_error = Start.setup(self, site)
 	if deployment_error == "":
@@ -128,6 +134,8 @@ func structure(s: Faction, kind: String, pos: Vector2, angle := 0.0, ready := tr
 		"retry": 0, "truck": 0, "lost": false,
 	}
 	register(s, b, structures, s.buildings)
+	if b.jobs.has("weapon"):
+		shooters.append(b)
 	if kind == "hq":
 		s.hq = b.id
 	if b.fort:
@@ -171,6 +179,8 @@ func spawn(s: Faction, kind: String, pos: Vector2, angle := 0.0) -> Dictionary:
 		"chasing": false, "route_revision": layout_revision,
 	}, true)
 	register(s, u, units, s.units)
+	if u.damage:
+		shooters.append(u)
 	if kind == "vanguard":
 		s.vanguard = u.id
 	return u
@@ -179,6 +189,7 @@ func spawn(s: Faction, kind: String, pos: Vector2, angle := 0.0) -> Dictionary:
 func remove(record: Dictionary) -> void:
 	var s := side(record.owner)
 	_records.erase(record.id)
+	shooters.erase(record)
 	if record.has("ready"):
 		structures.erase(record)
 		s.buildings.erase(record)
@@ -200,7 +211,7 @@ func remove(record: Dictionary) -> void:
 		s.units.erase(record)
 		if record.id == s.vanguard:
 			s.vanguard = 0
-			s.recovery = 3600
+			s.recovery = find(s.hq).stats.delay * 60 if find(s.hq) else 0
 
 
 func refresh(s: Faction, layout := false) -> void:
@@ -222,8 +233,8 @@ func index_field(s: Faction) -> void:
 
 
 func _observe() -> void:
-	Fog.observe(player, rival)
-	Fog.observe(rival, player)
+	player.intel.observe(player, rival, layout_revision)
+	rival.intel.observe(rival, player, layout_revision)
 
 
 func update(dt: float) -> void:
@@ -266,4 +277,11 @@ func _step() -> void:
 		for b in s.forts:
 			if b.jobs.has("gate"):
 				Gate.step(s, b)
+	if phase == "combat":
+		war_ticks += 1
+		for s in sides:
+			s.strike_ticks = maxi(0, s.strike_ticks - 1)
+			if war_ticks % 1800 == 0:
+				Shield.step(s)
+		Weapon.step(self)
 	_observe()

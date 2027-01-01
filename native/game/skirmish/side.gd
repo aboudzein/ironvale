@@ -2,6 +2,7 @@ extends RefCounted
 ## Match-owned side. Commanders attach to side.commander and implement
 ## tick(game, side). Use side.intel, side.detected and side.scouted for
 ## reconnaissance, and the commands here for every order.
+const Weapon = preload("jobs/weapon.gd")
 const Movement = preload("movement.gd")
 const Produce = preload("jobs/produce.gd")
 const Builders = preload("jobs/builders.gd")
@@ -9,7 +10,6 @@ const Radar = preload("jobs/radar.gd")
 const Wall = preload("jobs/wall.gd")
 const Orders = preload("orders.gd")
 const Fog = preload("fog.gd")
-const Rules = preload("res://game/rules.gd")
 const Terrain = preload("res://game/terrain.gd")
 const Targets = preload("res://game/spatial/targets.gd")
 const NOT_YET := "Not available yet"
@@ -187,8 +187,8 @@ func hold(ids: Array) -> String:
 	return Movement.order(game, self, ids, "hold", Vector2.ZERO)
 
 
-func strike(_pos: Vector2) -> String:
-	return NOT_YET
+func strike(pos: Vector2) -> String:
+	return Weapon.strike(game, self, pos)
 
 
 func repair(_site: int) -> String:

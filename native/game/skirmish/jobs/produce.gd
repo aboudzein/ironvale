@@ -3,7 +3,6 @@ const Units = preload("res://game/catalogs/units.gd")
 const Terrain = preload("res://game/terrain.gd")
 const Rules = preload("res://game/rules.gd")
 const Routes = preload("../routes.gd")
-const Crew = preload("crew.gd")
 const Power = preload("power.gd")
 const QUEUE := 5
 
