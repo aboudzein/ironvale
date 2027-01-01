@@ -7,16 +7,21 @@ extends SceneTree
 ##     --detail=high out=/tmp/yard.png show=yard,barracks
 ##
 ## Options, all name=value:
-##   show    ids, separated by commas      type    structure (default) or unit
+##   show    ids, separated by commas      type    structure (default), unit or fort
 ##   levels  1,2,3                         styles  vale,cinder
 ##   zoom    1.0 is the normal game view   yaw     camera turns of 45 degrees
 ##   time    animation clock in seconds    frames  also save later frames, 0.25 s apart
 ##   state   key:value pairs for the pose, for example working:1,progress:0.6,busy:tank
 ##   gap     metres between models         labels  0 hides the captions
+##
+## A fort is a walled yard with a gate, corners, a joint and a slanted spur. It
+## ignores show. A squad that walks also moves, so its feet can be checked
+## against the ground: type=unit state=doing:walk,speed:0.95 frames=6
 const Library = preload("res://client/models/library.gd")
 const Camera = preload("res://client/input/camera.gd")
 const Battlefield = preload("res://client/world/battlefield.gd")
 const Details = preload("res://client/world/details.gd")
+const PITCH := 0.52
 var _options := {
 	"show": "hq,power,refinery", "type": "structure", "levels": "1,2,3", "styles": "vale",
 	"zoom": "1.0", "yaw": "0", "time": "2.0", "frames": "1", "state": "working:1", "gap": "2.9",
@@ -59,12 +64,54 @@ func _stage() -> Node3D:
 	return stage
 
 
+## Lay a ring of sections around a gate, then a partition and a slanted spur.
+## Links follow the game's rule: neighbours within 0.62 m, and a gate is joined
+## at the slot it ends in.
+func _fort(stage: Node3D, at: Vector3, level: int, style: String) -> Array:
+	var spots: Array[Vector2] = []
+	for x in range(-3, 4):
+		spots.append(Vector2(x, -2))
+		if absi(x) > 1:
+			spots.append(Vector2(x, 2))
+	for y in range(-1, 2):
+		spots.append_array([Vector2(-3, y), Vector2(3, y)])
+	spots.append_array([Vector2(1, -1), Vector2(1, 0)])
+	for i in 3:
+		spots.append(Vector2(3, 2) + Vector2.from_angle(0.6) * (i + 1))
+	var gate := Vector2(0, 2)
+	var joints := spots.duplicate()
+	joints.append_array([gate - Vector2(1, 0), gate + Vector2(1, 0)])
+	var models := []
+	for spot in spots + [gate]:
+		var kind := "gate" if spot == gate else "wall"
+		var model := Library.structure(kind, level, style)
+		# Turn some sections, as a dragged line does, to prove the frame holds.
+		var turn: float = 0.0 if kind == "gate" or spot.y > 2.0 else 0.35 * spot.x
+		var links := []
+		for other in joints:
+			var offset: Vector2 = (other - spot) * PITCH
+			if kind == "gate":
+				if absf(other.x) == 2.0 and other.y == gate.y:
+					links.append(offset)
+			elif offset.length() > 0.01 and offset.length() < 0.62:
+				links.append(offset.rotated(turn))
+		model.position = at + Vector3(spot.x, 0, spot.y) * PITCH
+		model.rotation.y = turn
+		model.set_meta("links", links)
+		stage.add_child(model)
+		models.append(model)
+	return models
+
+
 func _shoot() -> void:
 	var stage := _stage()
 	var ids: PackedStringArray = _options.show.split(",", false)
 	var levels: PackedStringArray = _options.levels.split(",", false)
 	var styles: PackedStringArray = _options.styles.split(",", false)
 	var squads: bool = _options.type == "unit"
+	var fort: bool = _options.type == "fort"
+	if fort:
+		ids = ["fort"]
 	var gap: float = _options.gap.to_float()
 	var state := _state()
 	var models := []
@@ -81,12 +128,19 @@ func _shoot() -> void:
 		var style := styles[row % styles.size()]
 		for column in levels.size():
 			var level := levels[column].to_int()
+			if fort:
+				var corner := Vector2(column - (levels.size() - 1) * 0.5, row - (styles.size() - 1) * 0.5) * gap
+				models.append_array(_fort(stage, Camera.ground(middle + corner * Vector2(1.0, 0.72) * Camera.UNITS), level, style))
+				continue
 			var model := Library.unit(id, level, style) if squads else Library.structure(id, level, style)
 			var offset := Vector2(column - (levels.size() - 1) * 0.5, row - (ids.size() * styles.size() - 1) * 0.5) * gap
 			var at := middle + offset * Vector2(1.0, 0.72) * Camera.UNITS
 			model.position = Camera.ground(at)
 			stage.add_child(model)
-			Details.ground(model, 0.40 if squads else 0.85, "vehicle" if squads else id)
+			var file: GDScript = model.get_meta("file") if model.has_meta("file") else null
+			var soil: float = file.get_script_constant_map().get("CONTACT", 0.85) if file else (0.40 if squads else 0.85)
+			if soil > 0.0:
+				Details.ground(model, soil, "vehicle" if squads else id)
 			models.append(model)
 			if _options.labels == "1":
 				var caption := Label.new()
@@ -106,9 +160,13 @@ func _shoot() -> void:
 				var pose := state.duplicate()
 				pose.phase = i * 0.37
 				pose.walked = pose.get("speed", 0.0) * clock
+				models[i].position.x += pose.get("speed", 0.0) * 0.25 if frame else 0.0
 				Library.animate_unit(models[i], pose, clock, 0.05)
 			else:
-				Library.animate(models[i], clock, state)
+				var pose := state.duplicate()
+				if models[i].has_meta("links"):
+					pose.links = models[i].get_meta("links")
+				Library.animate(models[i], clock, pose)
 		for settle in 4:
 			await process_frame
 		await RenderingServer.frame_post_draw
