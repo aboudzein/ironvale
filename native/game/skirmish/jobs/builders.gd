@@ -128,7 +128,7 @@ static func assign(g, side) -> void:
 		var b: Dictionary = g.find(line[0])
 		if i < side.builders_used:
 			side.active.append(b)
-			b.why = Power.reason(b)
+			b.why = Power.reason(b, side)
 		else:
 			b.why = "Waiting for a construction crew"
 	side.active.sort_custom(func(a, b): return a.id < b.id)

@@ -49,7 +49,7 @@ static func refresh(game, side) -> void:
 	side.tax = 0
 	for b in side.buildings:
 		b.working = b.ready and b.on and b.powered
-		b.why = reason(b)
+		b.why = reason(b, side)
 		if b.working:
 			side.builders_total = mini(3, side.builders_total + b.stats.get("builders", 0))
 			side.rate = maxf(side.rate, b.stats.get("rate", 1.0))
@@ -66,7 +66,9 @@ static func refresh(game, side) -> void:
 	side.last_cuts = side.orders.cuts.duplicate()
 
 
-static func reason(b: Dictionary) -> String:
+static func reason(b: Dictionary, side) -> String:
+	if b.ready and b.raising and b not in side.active:
+		return "Waiting for a construction crew"
 	if not b.ready:
 		return "Under construction"
 	if not b.on:

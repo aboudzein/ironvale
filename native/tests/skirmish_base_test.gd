@@ -69,6 +69,7 @@ func _initialize() -> void:
 	g.update(11)
 	_check(p.buildings.back().working, "Faster rebuild with Yard")
 	_replay()
+	_waiting_refinery()
 	print("Skirmish construction: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
 
@@ -88,3 +89,21 @@ func _replay() -> void:
 			"Frame batching preserves event and random order")
 	_check(a.structures == b.structures and a.units == b.units and a.trucks == b.trucks,
 			"Frame batching preserves positions and work")
+
+
+func _waiting_refinery() -> void:
+	const Save = preload("res://game/skirmish/save.gd")
+	var g := Game.new({"commander": false})
+	var s := g.player
+	s.credits = 5000
+	var yard := g.structure(s, "yard", Terrain.START[0] - Vector2(0, 245))
+	var refinery := g.find(s.trucks[0].home)
+	g.refresh(s, true)
+	_check(s.upgrade(yard.id) == "" and s.upgrade(refinery.id) == "", "Assign both crews")
+	s.switch(yard.id)
+	g.update(Game.TICK)
+	var copy := Save.restore(Save.capture(g))
+	_check(copy != null and copy.find(refinery.id).why == refinery.why and refinery.why == "Waiting for a construction crew",
+			"Truck planning preserves the queued upgrade reason across saves")
+	s.switch(yard.id)
+	_check(refinery.why == refinery.wait, "Resume refinery status when crew returns")

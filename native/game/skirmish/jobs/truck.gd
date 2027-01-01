@@ -3,6 +3,7 @@ extends "res://game/hauling.gd"
 ## on the rig and expose a permanent refinery id on the combat record.
 const Paths = preload("../routes.gd")
 const Income = preload("income.gd")
+const Power = preload("power.gd")
 const REPLACEMENT := 250
 var dirty := true
 var known := {}
@@ -93,8 +94,7 @@ func plan(g) -> void:
 		var side = g.side(b.owner)
 		if b.lost and (not b.working or side.credits < REPLACEMENT):
 			b.wait = "Need 250 credits for a truck"
-			if b.working:
-				b.why = b.wait
+			b.why = Power.reason(b, side)
 			continue
 		if not planners.has(b.owner):
 			var obstacles := Paths.obstacles(g, b.owner)
@@ -117,7 +117,7 @@ func plan(g) -> void:
 		if b.lost:
 			if not rig.path or _danger(g, b.owner, rig.path):
 				b.wait = "Truck replacement held: route under fire" if rig.path else "No open route to ore"
-				b.why = b.wait
+				b.why = Power.reason(b, side)
 				pair[0]._pickups.erase(b.pos)
 				continue
 			side.credits -= REPLACEMENT
@@ -136,8 +136,7 @@ func plan(g) -> void:
 			b.wait = "Scout another ore field"
 		elif t.state == "blocked":
 			b.wait = "Truck route blocked"
-		if b.working:
-			b.why = b.wait
+		b.why = Power.reason(b, side)
 	for side in g.sides:
 		g.index_field(side)
 

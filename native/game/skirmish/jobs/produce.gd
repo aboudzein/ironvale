@@ -41,7 +41,7 @@ static func cancel(side, b: Dictionary) -> String:
 		b.progress[b.queue.size()] = 0.0
 		b.retry = 0
 		b.wait = ""
-		b.why = Power.reason(b)
+		b.why = Power.reason(b, side)
 	return ""
 
 
@@ -145,4 +145,4 @@ static func step(g, b: Dictionary) -> void:
 		g.event(side, "blocked", g.describe(b))
 		g.alert("blocked", b)
 	b.wait = "Exit blocked" if blocked else ""
-	b.why = Power.reason(b)
+	b.why = Power.reason(b, side)
