@@ -83,6 +83,28 @@ static func priced() -> Array:
 	return list
 
 
+## The layers a building or a unit shoots at, the one it prefers first. Empty for
+## whatever has no weapon.
+static func aims(kind: String) -> Array:
+	var rules := spec(kind)
+	if not rules.is_empty():
+		return rules.jobs.weapon.get("aims", ["ground"]) if rules.jobs.has("weapon") else []
+	rules = units.spec(kind)
+	return rules.get("aims", ["ground"]) if rules.get("damage", 0) > 0 else []
+
+
+static func reaches_up(kind: String) -> bool:
+	return "air" in aims(kind)
+
+
+## The same in words, or "" without a weapon.
+static func sights(kind: String) -> String:
+	var layers := aims(kind)
+	if layers.is_empty():
+		return ""
+	return " + ".join(layers).to_upper() if layers.size() > 1 else layers[0].to_upper() + " ONLY"
+
+
 ## The group a building belongs to when power runs short.
 static func group(kind: String) -> String:
 	var rules := spec(kind)
@@ -113,7 +135,7 @@ static func trained(kind: String) -> Array:
 ## What fills the deck while a building is in hand, or "" for the build cards.
 static func desk(kind: String) -> String:
 	var jobs: Dictionary = spec(kind).get("jobs", {})
-	for job in ["hack", "research", "trade"]:
+	for job in ["hack", "research", "trade", "pads"]:
 		if jobs.has(job):
 			return job
 	return "produce" if not trained(kind).is_empty() else ""

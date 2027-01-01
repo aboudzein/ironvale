@@ -3,14 +3,16 @@ extends RefCounted
 ## when the phase changes, so a hurried click always lands on the same thing.
 const Sidebar = preload("res://client/ui/sidebar.gd")
 const Radar = preload("res://client/ui/radar.gd")
+const Rulebook = preload("res://client/skirmish/console/rulebook.gd")
+const Wing = preload("res://client/skirmish/console/wing.gd")
 const FRONT := {"prep": "CEASEFIRE", "combat": "AT WAR", "won": "VICTORY", "lost": "DEFEAT"}
-const RECHARGE := 60 * 60
 
 
 static func face(c) -> Array:
 	var keep := _keep(c)
 	var home: Dictionary = c.game.find(c.side.hq)
-	return [c.game.phase, c.h.view.targeting, c.h.speed, c.army.size() < 2, c.sighted.size(), wait(c),
+	var jets := Wing.strike(c)
+	return [c.game.phase, c.h.view.targeting, c.h.speed, c.army.size() < 2, c.sighted.size(), c.side.strike_ready() == "", jets.ready, jets.jets, jets.wait > 0,
 		keep.get("hp", -1), keep.get("max_hp", 0), home.get("hp", 0), home.get("max_hp", 0)]
 
 
@@ -65,31 +67,41 @@ static func _front(c, r: Rect2) -> void:
 			h.draw_rect(right.grow(-0.5), Color(Radar.HOSTILE, 0.5), false, 1.0)
 
 
-## Seconds until the next strike. Zero means it is armed.
-static func wait(c) -> float:
-	var ticks: Variant = c.side.get("strike_ticks")
-	return ticks / 60.0 if ticks != null else 0.0
+## What an airstrike still needs, in a few words. The rest is in the hint.
+static func missing(c, jets: Dictionary) -> String:
+	if jets.ready >= 2:
+		return c.side.strike_ready()
+	if jets.jets >= 2:
+		return "%d of 2 jets armed" % jets.ready if jets.wait >= 0 else "Two jets have to be on their pads"
+	if not c.mine.any(func(b): return b.ready and b.jobs.has("pads")):
+		return "Needs an Airfield and two jets"
+	return "Needs two jets, you have %s" % ("one" if jets.jets == 1 else "none")
 
 
 static func _primary(c, r: Rect2) -> void:
 	var h = c.h
 	var g = c.game
-	var left := wait(c)
 	var title := "AIRSTRIKE"
-	var note := "Reaches any ground in sight"
+	var note := ""
 	var calm := false
 	var spent := false
+	var jets := Wing.strike(c)
 	if g.phase == "prep":
 		title = "DECLARE WAR"
 		# Until there is an army, war is the quieter of the two choices.
 		calm = c.army.size() < 2
 		note = "No timer. Build at your pace." if calm else "Build until you’re ready"
-	elif g.phase != "combat" or left > 0:
+	elif g.phase != "combat":
 		spent = true
-		note = "Recharging" if g.phase == "combat" else "The war is over"
+		note = "The war is over"
 	elif h.view.targeting:
 		title = "CANCEL STRIKE"
-		note = "Keep it for later"
+		note = "Keep the jets on their pads"
+	elif c.side.strike_ready() != "":
+		spent = true
+		note = missing(c, jets)
+	else:
+		note = "%d jets ready. Pick a place in sight." % jets.ready
 	var hover: bool = r.has_point(h.pointer) and not spent
 	var x := r.position.x + 16
 	var y := r.position.y + 19.5
@@ -105,10 +117,14 @@ static func _primary(c, r: Rect2) -> void:
 		Sidebar.sheared(h, r, 9, Color("ffdc86") if hover else Color("f8cb69"), Color("e0a43c") if hover else Color("c78722"), Color("3a2708"))
 	h.label(title, x, y, 25, ink)
 	h.label(note, x, y+20.5, 13, h.MUTED if calm or spent else Color("4a330c"), r.size.x-24, Sidebar.LEFT, h.BODY)
-	if spent and left > 0:
-		var from := x + 10 + Sidebar.span(note, 13, h.BODY)
-		Sidebar.figure(h, "%d s" % ceili(left), r.end.x-16, y, 25, h.WHITE)
-		h.meter(Rect2(from, y+20, r.end.x-16-from, 3), 1.0 - left * 60.0 / RECHARGE, h.GOLD)
+	if spent and g.phase == "combat":
+		# One lamp for each of the two jets a strike takes, and the wait for the second.
+		for i in 2:
+			Wing.jet(h, Vector2(r.end.x - 43 + i * 20, y + 20), h.GREEN if i < jets.ready else Color("4a5559"), 0.78)
+		h.above.append(func():
+			var now := Wing.strike(c)
+			if now.ready < 2 and now.wait > 0:
+				Sidebar.figure(c.h, Rulebook.seconds(now.wait), r.end.x-16, y-1, 24, c.h.WHITE))
 	elif not spent:
 		for dx in [0, 9]:
 			var at := Vector2(r.end.x-32+dx, y)
