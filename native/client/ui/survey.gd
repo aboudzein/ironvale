@@ -7,9 +7,13 @@ const Deployment = preload("res://game/deployment.gd")
 const Camera = preload("res://client/input/camera.gd")
 const Ink = preload("res://client/world/ink.gd")
 const NONE := Vector2(-1, -1)
+## How far the rival may grow before war is declared, in buildings.
+const SIZES := {"small": 8, "medium": 14, "large": 22}
 var camera := Camera.new()
 var no_rush := true
 var skirmish := false
+## Goes into the config of a new Skirmish under the same name.
+var rival_size := "medium"
 var rival_hq := NONE
 var site := NONE
 var preview := NONE
@@ -66,6 +70,11 @@ func change_mode(mode: String) -> void:
 	no_rush = mode != "classic"
 	message = "" if site == NONE else Deployment.problem(site, skirmish)
 	preview_rival()
+
+
+func change_size(size: String) -> void:
+	if SIZES.has(size):
+		rival_size = size
 
 
 # Resolve the base only on a committed choice. Hovering over the map should
@@ -151,12 +160,22 @@ func draw(h) -> void:
 	if skirmish:
 		rules = "Lead %s against the %s. Build in peace, declare war and destroy their HQ." % [Sides.NAMES[Sides.PLAYER], Sides.NAMES[Sides.RIVAL]]
 	h.paragraph(rules, x, 337, 282, 4, h.WHITE, 17)
-	for i in 3:
-		var row := 437 + i * 31
-		h.draw_circle(Vector2(x+9,row), 5, [h.RED,h.GOLD,h.CYAN][i], true, -1, true)
-		h.label(["Rival HQ for this start" if skirmish else "Enemy approach", "Ore deposit", "Lookout post"][i], x+28, row, 17, h.WHITE, -1, HORIZONTAL_ALIGNMENT_LEFT, h.BODY)
-	h.rule(x, 528, 284)
-	h.paragraph("Click any open site or a numbered start for HQ, Vanguard and %d credits. The outpost includes a base and 850 credits." % Deployment.funds(), x, 542, 281, 4, h.WHITE, 16)
+	var below := 528.0
+	if skirmish:
+		_rival_size(h, x, 419)
+		# The legend folds into one line to make room for the choice above it.
+		for i in 3:
+			var at: float = x + [0, 88, 154][i]
+			h.draw_circle(Vector2(at+6, 497), 5, [h.RED,h.GOLD,h.CYAN][i], true, -1, true)
+			h.label(["Rival HQ", "Ore", "Lookout"][i], at+17, 497, 16, h.WHITE, -1, HORIZONTAL_ALIGNMENT_LEFT, h.BODY)
+		below = 516.0
+	else:
+		for i in 3:
+			var row := 437 + i * 31
+			h.draw_circle(Vector2(x+9,row), 5, [h.RED,h.GOLD,h.CYAN][i], true, -1, true)
+			h.label(["Enemy approach", "Ore deposit", "Lookout post"][i], x+28, row, 17, h.WHITE, -1, HORIZONTAL_ALIGNMENT_LEFT, h.BODY)
+	h.rule(x, below, 284)
+	h.paragraph("Click any open site or a numbered start for HQ, Vanguard and %d credits. The outpost includes a base and 850 credits." % Deployment.funds(), x, below+14, 281, 4, h.WHITE, 16)
 	var y: float = h.size.y - 268
 	var status := message
 	if status.is_empty():
@@ -166,3 +185,16 @@ func draw(h) -> void:
 	h.button("deploy", Rect2(x,y+95,284,52), "DEPLOY HQ", true, 23, not ready())
 	h.button("outpost", Rect2(x,y+157,284,44), "START WITH OUTPOST", not ready(), 19)
 	h.button("back", Rect2(x,y+211,284,40), "CANCEL", false, 19)
+
+
+## The rival builds during the ceasefire too. This is where it stops and waits.
+func _rival_size(h, x: float, y: float) -> void:
+	h.label("RIVAL BASE", x+1, y, 16, h.GOLD)
+	h.label("before you declare war", x, y+0.5, 14, h.MUTED, 283, HORIZONTAL_ALIGNMENT_RIGHT, h.BODY)
+	for i in SIZES.size():
+		var size: String = SIZES.keys()[i]
+		var r := Rect2(x + i * 96, y+13, 92, 46)
+		var chosen := rival_size == size
+		h.tab("rival_size/" + size, r, "", chosen)
+		h.label(size.to_upper(), r.position.x, r.position.y+15, 16, h.WHITE, r.size.x, HORIZONTAL_ALIGNMENT_CENTER)
+		h.label("%d buildings" % SIZES[size], r.position.x, r.position.y+32, 13, h.GOLD if chosen else h.MUTED, r.size.x, HORIZONTAL_ALIGNMENT_CENTER, h.BODY)
