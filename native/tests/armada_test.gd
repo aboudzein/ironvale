@@ -160,10 +160,14 @@ func _secret() -> void:
 		var stage := _sea()
 		var eyes := stage.unit("player", "frigate", -200, 0)
 		stage.unit("rival", "boat", 420, 200)
+		# A station whose radar reaches far beyond what anybody sees.
+		stage.put("player", "power", -700, 300, 3)
+		stage.put("player", "radar", -700, 100, 3)
 		var unit := {}
 		if there:
 			unit = stage.unit("rival", "submarine", 60, 40)
 			stage.hurt(unit, 0.3)
+			stage.unit("rival", "submarine", 820, -60)
 		stage.open()
 		var field := _raise(stage)
 		var ledger := Ledger.new()
@@ -177,7 +181,8 @@ func _secret() -> void:
 		if there:
 			_check(unit.hidden and stage.game.sees(unit.pos) and unit.moving, "The test needs a hidden submarine in plain sight")
 			_check(field.armada.find(unit.id) == null, "A hidden submarine has an actor")
-			_check(field.marks._spot(unit) == unit.pos, "")
+			var far: Dictionary = stage.game.rival.ships[-1]
+			_check(stage.game.detected(far.pos) and not stage.game.sees(far.pos), "The test needs another one in reach of the radar only")
 		seen.append(pictures)
 		for view: Dictionary in [{}, {"hover": unit.get("id", 0)}, {"selected": [unit.get("id", 0)]}]:
 			var all := Marks.blank()

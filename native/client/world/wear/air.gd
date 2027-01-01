@@ -40,6 +40,7 @@ const RECIPES := {
 	"dust": {"kind": Kind.DUST, "count": 34, "life": 3.4, "size": 0.44, "speed": 1.50, "spread": 0.55, "growth": 1.5, "tint": "8f8069b0", "spill": 0.8},
 	"puff": {"kind": Kind.DUST, "count": 8, "life": 1.3, "size": 0.15, "speed": 0.55, "spread": 0.10, "growth": 1.4, "tint": "a39372a0", "spill": 0.1},
 	"flak": {"kind": Kind.SMOKE, "count": 5, "life": 1.8, "size": 0.27, "speed": 0.05, "spread": 0.07, "growth": 1.35, "tint": "29272ae0", "spill": 0.03},
+	"splash": {"kind": Kind.SMOKE, "count": 10, "life": 0.75, "size": 0.20, "speed": 1.35, "spread": 0.13, "growth": 1.15, "tint": "e4eef2c8", "spill": 0.06},
 	"ball": {"kind": Kind.BALL, "count": 16, "life": 1.5, "size": 0.34, "speed": 1.9, "spread": 0.10, "growth": 1.5, "tint": "231f1ed0", "spill": 0.10, "fire": true},
 	"sparks": {"kind": Kind.SPARK, "count": 18, "life": 0.95, "size": 0.014, "speed": 2.3, "spread": 0.0, "growth": 1.0, "tint": "ffb24dff", "spill": 0.06, "fire": true},
 	"flash": {"kind": Kind.FLASH, "count": 1, "life": 0.28, "size": 1.3, "speed": 0.0, "spread": 0.0, "growth": 1.0, "tint": "ffd28cff", "spill": 0.0, "fire": true},

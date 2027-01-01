@@ -13,6 +13,7 @@ extends SceneTree
 ##   level   of every building in `held`, `hurt` and `taken`        owner   whose they are
 ##   hackers how many of them have somebody inside, in `held`
 ##   air     how many aircraft fly in `swarm`, and army=0 leaves out the ground forces
+##   water   1 shows nothing but water, until the sea of a map is drawn
 ##   map     a bundled map id                         stats   1 prints the cost of a frame
 const Camera = preload("res://client/input/camera.gd")
 const Field = preload("res://client/skirmish/field.gd")
@@ -22,9 +23,9 @@ const Stage = preload("res://tests/support/stage.gd")
 const Terrain = preload("res://game/terrain.gd")
 const STEP := 1.0 / 30.0
 ## Level ground with room for a whole base and ore beside it.
-const OPEN := {"highland-reach": Vector2(2140, 1450)}
+const OPEN := {"highland-reach": Vector2(2140, 1450), "kestrel-sound": Vector2(9300, 3800)}
 var _options := {"scene": "base", "zoom": "0.97", "run": "1.0", "frames": "1", "gap": "6", "yaw": "0", "at": "0,0",
-	"map": "highland-reach", "stats": "0", "level": "2", "owner": "player", "hackers": "99", "air": "60", "army": "1", "out": "user://field.png"}
+	"map": "highland-reach", "stats": "0", "level": "2", "owner": "player", "hackers": "99", "air": "60", "army": "1", "water": "0", "out": "user://field.png"}
 var _stage: Stage
 var _view := {}
 # Things that happen during the run, as [seconds, what].
@@ -54,6 +55,9 @@ func _shoot() -> void:
 	var field := Field.new()
 	root.add_child(field)
 	field.setup(_stage.game, camera)
+	if _options.water == "1":
+		for layer: Node3D in field._terrain.get_children():
+			layer.visible = layer.name == "Water"
 	for i in roundi(_options.run.to_float() / STEP):
 		_step(field)
 		if i % 15 == 0:
@@ -758,3 +762,28 @@ func sortie() -> void:
 func umbrella() -> void:
 	airfield()
 	_view.merge({"placing": "skyguard", "pointer": _stage.middle + Vector2(-90, 330), "valid": true}, true)
+
+
+## Ships of both sides on open water: under way, turning, firing, going down, and a
+## submarine of the player's under water. Use map=kestrel-sound.
+func navy() -> void:
+	_stage.put("player", "hq", -5600, -2400)
+	_stage.put("rival", "hq", -5600, 2400)
+	var fleet := []
+	for s in 2:
+		var owner: String = ["player", "rival"][s]
+		var way := -1.0 if s == 0 else 1.0
+		for i in 4:
+			var ship := _stage.unit(owner, ["boat", "lander", "submarine", "frigate"][i], way * (330 - (i % 2) * 120), -270 + i * 170)
+			if owner == "rival" and ship.has("hidden"):
+				ship.merge({"hidden": false, "shown": 3000}, true)
+			fleet.append(ship)
+	for kind: String in ["rifle", "tank", "rifle"]:
+		fleet[1].aboard.append(_stage.unit("player", kind, 0, 0, {"inside": fleet[1].id}).id)
+	_stage.hurt(fleet[7], 0.5)
+	_stage.explore("player")
+	_stage.open(true)
+	for i in 8:
+		var owner: String = fleet[i].owner
+		_stage.side(owner).move([fleet[i].id], _stage.middle + Vector2((-120 if owner == "player" else 160) + (i % 2) * 90, -200 + (i % 4) * 130))
+	_cues = [[1.6, func() -> void: _stage.game.Weapon.hit(_stage.game, fleet[5], 9999, 0)]]

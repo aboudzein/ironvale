@@ -557,6 +557,9 @@ func _crash(craft: Craft, clock: float) -> void:
 	_dismiss(craft)
 	craft.at.y = roof
 	var inside := Terrain.inside(craft.spot)
+	if fire.wet(craft.at):
+		fire.splash(craft.at, clock, 1.2)
+		return
 	if roof > 0.0 or not inside:
 		fire.burst_air(craft.at + Vector3(0, 0.1, 0), clock, 1.05)
 		wear.air.throw(craft.at + Vector3(0, 0.1, 0), clock, 9, 0.7, Color("3f3b39"), craft.id % 97, 0.07)

@@ -12,6 +12,7 @@ extends Node3D
 ## The player sees what happens in sight: a muzzle only if the gun is visible, an
 ## impact only if its target is.
 const Aloft = preload("sky.gd")
+const Armada = preload("armada.gd")
 const Camera = preload("res://client/input/camera.gd")
 const Cinder = preload("res://client/models/cinder.gd")
 const Detail = preload("res://client/terrain/detail.gd")
@@ -322,7 +323,7 @@ func _strike_point(target: Dictionary, from: Vector3, goal: Vector3) -> Vector3:
 
 
 static func _hard(target: Dictionary) -> bool:
-	return target.has("ready") or target.has("rig") or target.get("armor", "") in ["light", "heavy", "air"] \
+	return target.has("ready") or target.has("rig") or target.get("armor", "") in ["light", "heavy", "air", "ship"] \
 		or target.get("kind", "") in ["tank", "scout", "siege", "vanguard"]
 
 
@@ -368,7 +369,7 @@ func _nick(at: Vector3, when: float, target: Dictionary, size: float) -> void:
 	_line(FLARE, at, at + out, when, 0.05, 0.10 if hard else 0.16, size * (0.45 if hard else 0.6),
 		Color("ffd58a") if hard else Color("b79a6a"), 0.0, 0.0, 1.0 if hard else 0.5)
 	if not hard and _dice.randf() < 0.5 and wear.air.count() < _crowded:
-		wear.air.burst("puff", at, when, size * 3.4, _dice.randf() * 50.0, Color("a8926a8c"), 0.3)
+		wear.air.burst("puff", at, when, size * 3.4, _dice.randf() * 50.0, Color("dfe9eea0") if wet(at) else Color("a8926a8c"), 0.3)
 
 
 # Guns -------------------------------------------------------------------------
@@ -393,6 +394,9 @@ func _shell(from: Vector3, to: Vector3, clock: float, near: bool, far: bool, tar
 
 ## An explosion in proportion to the round. `size` is roughly its radius in metres.
 func _blast(at: Vector3, when: float, size: float, target: Dictionary, dirt := true) -> void:
+	if target.is_empty() and wet(at):
+		splash(at, when, size)
+		return
 	if target.get("height", 0.0) > 0.0:
 		burst_air(at, when, size * 0.8)
 		return
@@ -407,9 +411,23 @@ func _blast(at: Vector3, when: float, size: float, target: Dictionary, dirt := t
 			air.burst("ball", at, when, size * 0.85, seed + 2.0, Color.TRANSPARENT, clampf(size, 0.45, 1.0))
 	if _hard(target) and target.has("ready"):
 		air.burst("puff", at, when + 0.02, size * 2.0, seed + 3.0, Color("9a938688"), 0.7)
+	elif wet(at):
+		splash(at, when + 0.02, size * 0.6)
 	elif dirt and target.is_empty() or at.y < 0.13 or size > 0.6:
 		air.burst("puff", Vector3(at.x, 0.05, at.z), when + 0.02, size * 2.6, seed + 4.0, Color("8d7a58a0"))
 		_burn(at, when, size * 1.25, 1.0 if size > 0.5 else 0.5)
+
+
+## Is there open sea at this place?
+static func wet(at: Vector3) -> bool:
+	return Terrain.coastal and Terrain.water(Vector2(at.x, at.z * Terrain.ASPECT) * Camera.UNITS)
+
+
+## What falls into the sea throws up a column of water and leaves nothing behind.
+func splash(at: Vector3, when: float, size: float) -> void:
+	var foot := Vector3(at.x, Armada.WATER + 0.02, at.z)
+	wear.air.burst("splash", foot, when, clampf(size * 1.5, 0.5, 1.8), _dice.randf() * 60.0)
+	wear.air.burst("puff", foot, when + 0.05, size * 2.2, _dice.randf() * 60.0, Color("d5e2e8a0"), 0.7)
 
 
 ## An explosion with no ground under it.
@@ -482,7 +500,7 @@ func _bomb(event: Dictionary, craft, from: Vector3, clock: float, far: bool) -> 
 				to.y = Library.height(building.kind, maxi(building.level, 1)) * 0.55
 	var when: float = clock + event.flight
 	_blast(to + Vector3(0, 0.05, 0), when, 0.88, roof)
-	if roof.is_empty():
+	if roof.is_empty() and not wet(to):
 		wear.air.throw(to, when, 6, 0.75, Color("57493a"), _dice.randf() * 90.0, 0.055, 4.0)
 
 
@@ -610,7 +628,8 @@ func _lob(from: Vector3, to: Vector3, flight: float, clock: float, near: bool, f
 	_line(TRAIL, from, goal, clock, flight, flight + 0.45, 0.018, Color("c9c2b65c"), lift)
 	if far:
 		_blast(goal, clock + flight, 0.95, {})
-		wear.air.throw(goal, clock + flight, 7, 0.55, Color("5d4f3a"), _dice.randf() * 90.0, 0.055, 2.5)
+		if not wet(goal):
+			wear.air.throw(goal, clock + flight, 7, 0.55, Color("5d4f3a"), _dice.randf() * 90.0, 0.055, 2.5)
 
 
 # Electricity ------------------------------------------------------------------

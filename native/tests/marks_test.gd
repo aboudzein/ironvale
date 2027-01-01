@@ -169,11 +169,13 @@ func _units(owner: String, level: int) -> void:
 	var stage := Stage.new("highland-reach", OPEN)
 	stage.put("player", "hq", -1700, 900)
 	var all := []
-	var ids: Array = Units.ids().filter(func(id: String) -> bool: return (owner == "player" or id != "vanguard") and Units.spec(id).layer != "sea")
+	var ids: Array = Units.ids().filter(func(id: String) -> bool: return (owner == "player" or id != "vanguard"))
 	for i in ids.size():
 		var u := stage.unit(owner, ids[i], -560 + (i % 5) * 260, -330 + (i / 5) * 240)
 		u.level = level
 		all.append(u)
+		if u.has("hidden"):
+			u.merge({"hidden": false, "shown": 360}, true)
 	_light(stage)
 	stage.open()
 	var field := _raise(stage)
@@ -183,11 +185,12 @@ func _units(owner: String, level: int) -> void:
 	for u: Dictionary in all:
 		var label := "%s %d of the %s" % [u.kind, level, owner]
 		var air: bool = u.layer == "air"
-		var actor = field.wing.find(u.id) if air else field.ranks.find(u.id)
-		_check(actor != null and ((actor.stall != null and actor.stall.inside) or (not air and actor.node != null and actor.node.visible)), label + " isn't drawn")
+		var sea: bool = u.layer == "sea"
+		var actor = field.wing.find(u.id) if air else (field.armada.find(u.id) if sea else field.ranks.find(u.id))
+		_check(actor != null and ((actor.stall != null and actor.stall.inside) or (not air and not sea and actor.node != null and actor.node.visible)), label + " isn't drawn")
 		if actor == null:
 			continue
-		_check((field.ranks.find(u.id) != null) != (field.wing.find(u.id) != null), label + " is drawn twice")
+		_check([field.ranks, field.wing, field.armada].filter(func(layer) -> bool: return layer.find(u.id) != null).size() == 1, label + " is drawn twice")
 		var foot := field._camera.to_screen(actor.spot)
 		var top: Vector2 = field.marks._above(u)
 		_picture(field, [u.id])
@@ -201,7 +204,7 @@ func _units(owner: String, level: int) -> void:
 		for health: float in [0.9, 0.5, 0.2]:
 			_with(field, u, {"hp": maxi(1, roundi(u.max_hp * health))}, func() -> void:
 				_check(_bar(top, u, own), "%s has no bar at %d%% health" % [label, health * 100]))
-		if air or not own:
+		if air or sea or not own:
 			continue
 		_with(field, u, {"refitting": true, "refit_progress": 0.5}, func() -> void:
 			_check(_ledger.has(top, 70.0, Marks.GOLD, "rect"), label + " doesn't show how far its refit is"))
