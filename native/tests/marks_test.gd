@@ -45,6 +45,7 @@ func _run() -> void:
 	_fleet_indices()
 	_dashes()
 	_fleet()
+	_omens()
 	await process_frame
 	print("Marks: %d passed, %d failed" % [_passed, _failed])
 	quit(1 if _failed else 0)
@@ -500,3 +501,63 @@ func _dashes() -> void:
 			dash.line(start, end, 1.9, smooth)
 			path.stroke(PackedVector2Array([start, end]), 1.9, smooth)
 			_check(dash.close().points == path.close().points, "A fleet dash differs from its path at turn %d" % i)
+
+
+## Strategic weapons: every circle while it is aimed, what it would hold or hit, and where
+## a missile comes down.
+func _omens() -> void:
+	var stage := Stage.new("highland-reach", OPEN)
+	var hq := stage.put("player", "hq", 0, 0)
+	stage.put("rival", "hq", 6000, 3000)
+	for i in 6:
+		stage.put("player", "power", -900 + i * 200, -700, 3)
+	var made := {}
+	for row: Array in [["satellite", -400, 300], ["bastion", -150, 300], ["silo", 100, 300], ["interceptor", 400, 300], ["reactor", 700, 300]]:
+		made[row[0]] = stage.put("player", row[0], row[1], row[2], 1, {"clock": 0} if row[0] == "silo" else {})
+	var tank := stage.unit("player", "tank", 700, -100)
+	_light(stage)
+	stage.open(true)
+	var field := _raise(stage)
+	field._camera.zoom = 0.4
+	_play(stage, field, TICK * 3)
+	# A ring of this many map units around this place, in this colour or a fainter one.
+	var ring := func(pos: Vector2, radius: float, tint: Color) -> float:
+		var at: Vector2 = field._camera.to_screen(pos)
+		var wide: float = radius * 2.0 * field._camera.zoom
+		var found := _ledger.rows.filter(func(row: Dictionary) -> bool:
+			return row.what in ["circle", "arc"] and row.at.distance_to(at) < 2.0 and absf(row.box.size.x - wide) < 2.0 and Color(row.tint, 1.0).is_equal_approx(tint))
+		return found.map(func(row: Dictionary) -> float: return row.tint.a).max() if found else 0.0
+	var aim := func(what: String, kind: String, pos: Vector2, more := {}) -> void:
+		_picture(field, [made[kind].id], 0, {"aim": what, "pointer": pos, "valid": true}.merged(more, true))
+	var near: Vector2 = stage.middle + Vector2(650, -100)
+	aim.call("scan", "satellite", near)
+	_check(ring.call(near, 450.0, Marks.CYAN) > 0.9, "Aiming a scan doesn't show what it will see")
+	aim.call("protect", "bastion", near)
+	_check(ring.call(near, 350.0, Marks.CYAN) > 0.9, "Aiming a shield doesn't show its circle")
+	_check(_ledger.says("Protects 1 unit"), "A shield doesn't say what it would hold for")
+	_check(_ledger.rows.any(func(row: Dictionary) -> bool: return row.at.distance_to(field._camera.to_screen(tank.pos)) < 30.0 and Color(row.tint, 1.0).is_equal_approx(Marks.GREEN)), "What a shield would hold for isn't marked")
+	aim.call("protect", "bastion", near, {"valid": false, "issue": "Out of projector range"})
+	_check(ring.call(near, 350.0, Marks.RED) > 0.9 and _ledger.says("Out of projector range"), "A shield that can't stand there doesn't say so")
+	# The pinned place is the one that counts.
+	aim.call("fire_silo", "silo", hq.pos)
+	_check(ring.call(hq.pos, 350.0, Marks.RED) > 0.9 and _ledger.says("Your headquarters is in reach"), "A missile on the own headquarters doesn't warn")
+	aim.call("fire_silo", "silo", near, {"zero": hq.pos})
+	_check(ring.call(near, 350.0, Marks.RED) < 0.5 and ring.call(near, 350.0, Marks.RED) > 0.0, "The pointer is as strong as the pinned place")
+	_check(ring.call(hq.pos, 175.0, Marks.RED) > 0.5 and _ledger.says("Your headquarters is in reach"), "The pinned place isn't marked")
+	# Selected, each shows what it does where it stands. A Silo does nothing there.
+	_picture(field, [made.silo.id])
+	_check(ring.call(made.silo.pos, 350.0, Marks.GREEN) == 0.0 and ring.call(made.silo.pos, 350.0, Marks.RED) == 0.0, "A Silo draws the circle of its missile around itself")
+	_picture(field, [made.interceptor.id])
+	_check(ring.call(made.interceptor.pos, 500.0, Marks.CYAN) > 0.9, "A battery doesn't show how far it reaches")
+	_picture(field, [made.reactor.id])
+	_check(ring.call(made.reactor.pos, 300.0, Marks.RED) > 0.9, "A reactor doesn't show what it would take along")
+	for row: Array in [[stage.middle + Vector2(250, 0), true], [stage.middle + Vector2(0, 900), false]]:
+		_picture(field, [], 0, {"placing": "reactor", "pointer": row[0], "valid": true})
+		_check(ring.call(row[0], 300.0, Marks.RED) > 0.9, "A reactor in hand shows no blast")
+		_check(_ledger.says("Its blast would reach your headquarters") == row[1], "The warning about the headquarters is %s" % ["missing" if row[1] else "false"])
+	# On its way, with its seconds.
+	stage.launch("rival", Vector2.ZERO, near, false, 400)
+	_play(stage, field, TICK * 2)
+	_picture(field)
+	_check(_ledger.says("7") and _ledger.rows.any(func(row: Dictionary) -> bool: return row.what in ["circle", "arc"] and absf(row.box.size.x - 700.0 * 0.4) < 2.0 and row.at.distance_to(field._camera.to_screen(near)) < 2.0), "Nobody sees where a missile comes down, and when")
+	field.free()

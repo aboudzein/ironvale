@@ -964,6 +964,32 @@ func regatta() -> void:
 	sail.call()
 
 
+## Strategic weapons being aimed, and a missile on its way to the base. `mark` is scan,
+## protect, fire_silo, or pinned for a missile that waits to be confirmed, or the kind of
+## a building in hand: reactor, interceptor, bastion.
+func omens() -> void:
+	base()
+	_stage.put("rival", "hq", -1900, 900)
+	for i in 4:
+		_stage.put("player", "power", 560 + (i / 2) * 160, -20 + (i % 2) * 150, 3)
+	var made := {"scan": _stage.put("player", "satellite", 250, 470), "protect": _stage.put("player", "bastion", 60, 480), "fire_silo": _stage.put("player", "silo", 620, 480, 1, {"clock": 0, "started": true})}
+	_stage.put("player", "interceptor", -130, 560)
+	_stage.explore("player")
+	_stage.open(true)
+	var wanted: String = _options.mark
+	var aim := "fire_silo" if wanted == "pinned" else wanted
+	var at := _stage.middle + Vector2(-380, 0)
+	if made.has(aim):
+		_view.merge({"aim": aim, "selected": [made[aim].id], "pointer": at, "valid": true}, true)
+		if wanted == "pinned":
+			_view.merge({"zero": at, "pointer": _stage.middle + Vector2(-700, 250)}, true)
+	elif wanted == "fall":
+		_stage.launch("rival", Vector2.ZERO, _stage.middle + Vector2(60, 90), false, 420)
+		_stage.shield("player", at, 12.0)
+	else:
+		_view.merge({"placing": wanted, "pointer": _stage.middle + Vector2(80, 460) if wanted != "reactor" else _stage.middle + Vector2(-60, 430), "valid": true}, true)
+
+
 ## Marks at the water. `mark` is the building in hand, or "unload" for a craft that is
 ## told where to put its units ashore, or "fleet" for ships with orders and one that was
 ## found. Use map=kestrel-sound.

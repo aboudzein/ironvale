@@ -21,6 +21,8 @@ extends Node2D
 ##   aim        "hack" while a target is being chosen for    hack    {"hacker": its id, "op": what it will do}
 ##              "patrol" while its points are being chosen   patrol  the first of them, or (-1, -1)
 ##              "mark" while buildings are marked for jets
+##              "scan", "protect" or "fire_silo" while the selected building is aimed
+##   zero       the place a missile would hit once it is confirmed, or (-1, -1)
 const Aloft = preload("sky.gd")
 const Armada = preload("armada.gd")
 const Arsenal = preload("res://client/models/arsenal.gd")
@@ -34,6 +36,7 @@ const Glyphs = preload("glyphs.gd")
 const Ink = preload("res://client/world/ink.gd")
 const Library = preload("res://client/models/library.gd")
 const Ships = preload("res://client/models/ships.gd")
+const Omens = preload("omens.gd")
 const Structures = preload("res://game/catalogs/structures.gd")
 const Terrain = preload("res://game/terrain.gd")
 const Units = preload("res://game/catalogs/units.gd")
@@ -84,6 +87,7 @@ var _pings: Array[Dictionary] = []
 var _notes: Array[Dictionary] = []
 var _brush := Brush.new()
 var _chart := Chart.new(self)
+var _omens := Omens.new(self)
 # What is selected, by id. An army is asked for as often as it has units.
 var _chosen := {}
 # Kind -> the height of its roof at each level.
@@ -103,7 +107,7 @@ var _turn := 0
 static func blank() -> Dictionary:
 	return {"selected": [], "hover": 0, "pointer": NOWHERE, "marquee": Rect2(), "placing": "", "angle": 0.0,
 		"from": NOWHERE, "valid": false, "issue": "", "targeting": false, "planning": false, "rallying": false,
-		"intent": "", "hint": "", "aim": "", "patrol": NOWHERE}
+		"intent": "", "hint": "", "aim": "", "patrol": NOWHERE, "zero": NOWHERE}
 
 
 func setup(game, camera: Camera, field) -> void:
@@ -173,6 +177,7 @@ func _picture() -> void:
 	var open: bool = not _camera.inspecting
 	_supplies()
 	if open:
+		_omens.falling()
 		_contacts()
 		_blueprints()
 		_choices()
@@ -183,7 +188,9 @@ func _picture() -> void:
 	for note in _notes:
 		Effects._label(_brush, _camera.to_screen(note.pos, 0.4), (_clock - note.start) / 1.5, note.text, note.tint)
 	if open:
+		_omens.holding()
 		_finder()
+		_omens.aiming(_view)
 		_briefing()
 		_placement()
 	_alerts()
@@ -376,7 +383,8 @@ func _reach(record: Dictionary) -> void:
 		return
 	var stats: Dictionary = record.stats
 	var live: bool = record.working
-	if stats.get("reach", 0) > 0 and not record.jobs.has("hack"):
+	_omens.reach(record)
+	if stats.get("reach", 0) > 0 and not ["hack", "silo", "bastion", "intercept"].any(func(job: String) -> bool: return record.jobs.has(job)):
 		_ring(at, stats.reach, GREEN, 0.05, true)
 	if stats.get("cover", 0) > 0:
 		_ring(at, stats.cover, VIOLET if live else RED, 0.05, true)
@@ -1022,6 +1030,7 @@ func _placement() -> void:
 		for tower: Dictionary in _game.player.veils:
 			_ring(tower.pos, tower.stats.cover, Color(VIOLET, 0.45), 0.04, true)
 		_ring(pos, stats.cover, VIOLET if _view.valid else RED, 0.08)
+	_omens.site(spec, stats, pos, _view.valid)
 	if spec.jobs.has("hack"):
 		_ring(pos, stats.reach, CYAN if _view.valid else RED, 0.0, true)
 	var foot := _camera.to_screen(pos) + Vector2(0, (spec.radius * Terrain.ASPECT) * _camera.zoom + 22)
