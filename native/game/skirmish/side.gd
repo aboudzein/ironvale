@@ -179,17 +179,25 @@ func place_line(kind: String, points: Array, angle := 0.0) -> String:
 ## comes out at all. `front` is false if they have to use another door, and `away` if even
 ## that one opens to ground that is cut off.
 func exits(kind: String, points: Array, angle: float) -> Array:
-	var jobs: Dictionary = Buildings.spec(kind).jobs
+	return exits_of(points.map(func(p: Vector2) -> Dictionary: return {"kind": kind, "pos": p, "angle": angle}))
+
+
+## The same for sites of any kind that will all stand one day, such as those marked for
+## later. Those that send nobody out are only in the way of the others.
+func exits_of(sites: Array) -> Array:
 	var planned := []
-	for p: Vector2 in points:
-		if not buildings.any(func(b): return b.pos == p):
-			planned.append({"id": -1, "owner": id, "jobs": {}, "fort": false, "radius": Buildings.spec(kind).radius, "slots": [p]})
-	var radius := 0.0
-	for unit in jobs.produce.units:
-		radius = maxf(radius, Units.spec(unit).radius)
-	var land: Routes = game.charted_land(radius, planned)
-	return points.map(func(p: Vector2) -> Dictionary:
-		var doors := Door.new(land, {"pos": p, "angle": angle, "radius": Buildings.spec(kind).radius}, radius)
+	for site: Dictionary in sites:
+		if site.kind != "gate" and not buildings.any(func(b): return b.pos == site.pos):
+			planned.append({"id": -1, "owner": id, "jobs": {}, "fort": false, "radius": Buildings.spec(site.kind).radius,
+				"slots": Wall.slots(site.kind, site.pos, site.angle)})
+	return sites.map(func(site: Dictionary) -> Dictionary:
+		var spec := Buildings.spec(site.kind)
+		if not Door.sends(spec.jobs):
+			return {}
+		var radius := 0.0
+		for unit in spec.jobs.produce.units:
+			radius = maxf(radius, Units.spec(unit).radius)
+		var doors := Door.new(game.charted_land(radius, planned), {"pos": site.pos, "angle": site.angle, "radius": spec.radius}, radius)
 		var i := doors.first()
 		return {} if i == Door.NONE else {"bearing": doors.bearing(i), "pos": doors.place(i), "front": i == 0, "away": doors.away()})
 

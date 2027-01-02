@@ -386,6 +386,18 @@ func _ways_out() -> void:
 	stage.game.player.orders.plans.append({"kind": "barracks", "pos": stage.middle + Vector2(-400, 0), "angle": PI / 2.0})
 	_picture(field)
 	_check(_arrows().size() == 1, "A marked Barracks has no arrow")
+	# The sites that are marked will all stand one day, and one can be in front of another.
+	# The land is drawn for all of them together, as thirty times over stops the picture.
+	var plans: Array = stage.game.player.orders.plans
+	var open := _arrow_tint()
+	var front: float = Marks.Door.front(plans[0])
+	plans.append({"kind": "power", "pos": plans[0].pos + Vector2.from_angle(front) * 190 / Terrain.GROUND, "angle": 0.0})
+	_picture(field)
+	_check(_arrows().size() == 1 and open.is_equal_approx(Marks.CYAN) and _arrow_tint().is_equal_approx(Marks.AMBER), "A marked Barracks doesn't see that the next site blocks its front")
+	for i in 28:
+		plans.append({"kind": "barracks", "pos": stage.middle + Vector2(-1500 + (i % 7) * 300, 600 + (i / 7) * 260), "angle": 0.0})
+	_picture(field)
+	_check(_arrows().size() > 10 and stage.game._lands[26.0].key[2].size() == plans.size(), "%d marks are looked at one by one" % plans.size())
 	field.free()
 
 

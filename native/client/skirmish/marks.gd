@@ -292,14 +292,18 @@ func _ring(pos: Vector2, radius: float, tint: Color, fill := 0.0, dashes := fals
 ## Where units will come out of these buildings, as the rules answer for what the player
 ## knows. They are asked again when a building moves, turns or changes its surroundings.
 func _exits(kind: String, spots: Array, angle: float) -> Array:
+	return _exits_of(spots.map(func(at: Vector2) -> Dictionary: return {"kind": kind, "pos": at, "angle": angle}))
+
+
+func _exits_of(sites: Array) -> Array:
 	var now := [_game.layout_revision, _game.scouted.keys()]
 	if now != _surroundings or _ways.size() > 64:
 		_surroundings = now
 		_ways.clear()
-	var key := [kind, spots, angle]
-	if not _ways.has(key):
-		_ways[key] = _game.player.exits(kind, spots.duplicate(), angle)
-	return _ways[key]
+	if not _ways.has(sites):
+		var key := sites.duplicate(true)
+		_ways[key] = _game.player.exits_of(key)
+	return _ways[sites]
 
 
 ## What there is to say about a way out that isn't the front.
@@ -623,17 +627,24 @@ func _blueprints() -> void:
 	var orders: Object = _game.player.orders
 	var plans: Variant = orders.get("plans")
 	if plans is Array:
+		# They will all stand one day, so they are looked at together.
+		var ways := _exits_of(plans.filter(func(plan: Dictionary) -> bool: return not Structures.spec(plan.kind).is_empty()))
+		var seen := 0
 		for i in plans.size():
 			var plan: Dictionary = plans[i]
 			var at := _camera.to_screen(plan.pos)
 			var spec := Structures.spec(plan.kind)
-			if spec.is_empty() or not _on_field(at, 120.0) or not _game.intel.known(plan.pos):
+			if spec.is_empty():
+				continue
+			var way: Dictionary = ways[seen]
+			seen += 1
+			if not _on_field(at, 120.0) or not _game.intel.known(plan.pos):
 				continue
 			var gone: bool = _view.planning and _view.placing == "" and Terrain.distance(_view.pointer, plan.pos) <= spec.radius
 			var tint := RED if gone else CYAN
 			_ring(plan.pos, spec.radius, tint, 0.10, true)
 			if Door.sends(spec.jobs):
-				_way_out(plan.pos, spec.radius, _exits(plan.kind, [plan.pos], plan.angle)[0], tint, 0.35)
+				_way_out(plan.pos, spec.radius, way, tint, 0.35)
 			var title: String = "REMOVE" if gone else spec.name.to_upper()
 			var room: bool = FONT.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 40 < spec.radius * 2.0 * _camera.zoom
 			_plate(at, "%d   %s" % [i + 1, title] if room or gone else str(i + 1), tint)

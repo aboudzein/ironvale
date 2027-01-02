@@ -23,7 +23,13 @@ const COUNT := 30
 ## Between the footprint of the building and that of the unit.
 const STEP := 27.0
 const NONE := -1
-var open: Array
+var open: Array:
+	get:
+		if not _looked:
+			_looked = true
+			open = range(COUNT).filter(_fits)
+		return open
+var _looked := false
 var _routes
 var _b: Dictionary
 var _radius: float
@@ -35,7 +41,6 @@ func _init(routes, b: Dictionary, radius: float) -> void:
 	_routes = routes
 	_b = b
 	_radius = radius
-	open = range(COUNT).filter(func(i: int) -> bool: return routes._open(place(i)))
 
 
 ## Only some buildings send anybody out on the ground. Aircraft have a way of their own, and
@@ -57,16 +62,23 @@ func place(i: int) -> Vector2:
 	return _b.pos + Vector2.from_angle(bearing(i)) * (_b.radius + _radius + STEP) / Terrain.GROUND
 
 
+func _fits(i: int) -> bool:
+	return _routes._open(place(i))
+
+
 ## Does a unit get away from here, or at least as far as from any other door?
 func leads(i: int) -> bool:
 	var far: int = _routes.far(place(i))
-	return far >= Regions.GAP or far == _farthest()
+	if far < Regions.GAP:
+		return far == _farthest()
+	_most = far
+	return true
 
 
 ## The first door that will do, or none.
 func first() -> int:
-	for i: int in open:
-		if leads(i):
+	for i in COUNT:
+		if _fits(i) and leads(i):
 			return i
 	return NONE
 

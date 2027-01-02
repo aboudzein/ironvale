@@ -261,7 +261,15 @@ func _openings() -> void:
 					if not same or labels.get_or_add(a, b) != b or reverse.get_or_add(b, a) != a:
 						_check(false, "Joined regions after opening %s, %s" % [batch, p])
 						return
-			_check(true, "All components match rebuilt map")
+			var runs := 0
+			for row: PackedInt32Array in regions._runs:
+				runs += row.size() / 2
+			for land: int in labels:
+				var spread := regions._spread(land)
+				runs -= spread.size()
+				if not spread.all(func(run: Array) -> bool: return regions._root(run[0]) == land):
+					runs += 1000
+			_check(runs == 0, "A walk from one cell finds the whole component and nothing else")
 
 
 # Use the original Haul planner for berths and the same Skirmish detour

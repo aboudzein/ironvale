@@ -181,27 +181,49 @@ func tight(grid: AStarGrid2D, land: int, visible: Callable) -> Array:
 	return _tight[land]
 
 
+# The runs of a ground, each as its first cell and the one after its last, from north to south.
+func _spread(land: int) -> Array:
+	var found := {}
+	var queue := [land]
+	while queue:
+		var cell: int = queue.pop_back()
+		var row: PackedInt32Array = _runs[cell / _width]
+		var i := row.bsearch(cell, false) - 1
+		if found.has(row[i]):
+			continue
+		found[row[i]] = row[i + 1]
+		for offset: int in [-_width, _width]:
+			if cell + offset < 0 or cell + offset >= _roots.size():
+				continue
+			var other: PackedInt32Array = _runs[(cell + offset) / _width]
+			var k := other.bsearch(row[i] + offset, false)
+			k -= k % 2
+			while k < other.size() and other[k] < row[i + 1] + offset:
+				queue.append(other[k])
+				k += 2
+	var starts := found.keys()
+	starts.sort()
+	return starts.map(func(start: int) -> Array: return [start, found[start]])
+
+
 # The cells of a gap that have other ground in reach, each with those cells and how far they are.
 func _rim(land: int) -> Dictionary:
 	var rim := {}
-	for y in _runs.size():
-		var row: PackedInt32Array = _runs[y]
-		for i in range(0, row.size(), 2):
-			if _root(row[i]) != land:
-				continue
-			var from := row[i] - y * _width
-			var to := row[i + 1] - y * _width
-			for v in range(maxi(0, y - REACH), mini(_runs.size(), y + REACH + 1)):
-				var other: PackedInt32Array = _runs[v]
-				var start := v * _width
-				var k := other.bsearch(start + maxi(0, from - REACH), false)
-				k -= k % 2
-				while k < other.size() and other[k] - start < to + REACH:
-					if _root(other[k]) != land:
-						for x in range(maxi(other[k] - start, from - REACH), mini(other[k + 1] - start, to + REACH)):
-							for here in range(maxi(from, x - REACH), mini(to, x + REACH + 1)):
-								rim.get_or_add(Vector2i(here, y), []).append([maxi(absi(x - here), absi(v - y)), Vector2i(x, v)])
-					k += 2
+	for run: Array in _spread(land):
+		var y: int = run[0] / _width
+		var from: int = run[0] - y * _width
+		var to: int = run[1] - y * _width
+		for v in range(maxi(0, y - REACH), mini(_runs.size(), y + REACH + 1)):
+			var row: PackedInt32Array = _runs[v]
+			var start := v * _width
+			var k := row.bsearch(start + maxi(0, from - REACH), false)
+			k -= k % 2
+			while k < row.size() and row[k] - start < to + REACH:
+				if _root(row[k]) != land:
+					for x in range(maxi(row[k] - start, from - REACH), mini(row[k + 1] - start, to + REACH)):
+						for here in range(maxi(from, x - REACH), mini(to, x + REACH + 1)):
+							rim.get_or_add(Vector2i(here, y), []).append([maxi(absi(x - here), absi(v - y)), Vector2i(x, v)])
+				k += 2
 	return rim
 
 
