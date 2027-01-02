@@ -178,7 +178,10 @@ static func fit(state: Dictionary, kinds: Array) -> void:
 			break
 		if old == "power" and kinds.count(old) < 2:
 			continue
-		if old == "bureau" and state.style == "shadow" and not kinds.has("airfield") and not kinds.has("shipyard"):
+		# A full Medium base with a runway needs the Bastion lot for its dock.
+		if old == "shipyard" and "shipyard" in kinds and state.get("sea", {}).get("joint") and "bastion" in kinds:
+			kinds.erase("bastion")
+		elif old == "bureau" and state.style == "shadow" and not kinds.has("airfield") and not kinds.has("shipyard"):
 			kinds.erase("barracks")
 		else:
 			kinds.erase(old)

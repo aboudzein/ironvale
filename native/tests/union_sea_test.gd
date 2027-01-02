@@ -18,6 +18,7 @@ func _initialize() -> void:
 	_report()
 	_perimeter()
 	_ports()
+	_armored_port()
 	_air_budget()
 	_refits()
 	_warnings()
@@ -157,6 +158,31 @@ func _ports() -> void:
 		check(ai.state.plan.sites.size() + ai.state.plan.pending.size() <= ai.state.limit, "Keep the size limit")
 		check(not sea.has("offshore"), "No unprotected rig")
 		check(ai.restore(ai.snapshot()), "Restore the shore plan")
+
+
+func _armored_port() -> void:
+	Terrain.use_map(Terrain.decode(Bay.data))
+	var g := _bay()
+	var s = g.rival
+	var ai := Commander.new("armor", "medium")
+	ai.prepare(g, s)
+	ai._observe(g, s)
+	var st := ai.state
+	check(not st.sea.has("shipyard"), "Armor starts on land")
+	g.tick = 1080 * 60
+	g.time = 1080
+	ai._observe(g, s)
+	check(st.sea.has("shipyard") and st.plan.sites.any(func(b): return b.kind == "shipyard"),
+			"Armor reserves a coastal lot at minute 18")
+	if not st.sea.has("shipyard"):
+		return
+	check(not s.place("shipyard", st.sea.shipyard), "Armor can build on its chosen shore")
+	var dock: Dictionary = s.buildings.back()
+	g.update(47)
+	s.lost.lander = 3
+	st.sea.landings = 2
+	Ports.train(s, {"shipyard": [dock]}, {"boat": 1}, st)
+	check(dock.queue == ["lander"], "Replace a lost craft after repeated crossings")
 
 
 func _air_budget() -> void:

@@ -16,7 +16,7 @@ static func valid(sea: Variant) -> bool:
 	for kind in SITES:
 		if sea.has(kind) and (not sea[kind] is Vector2 or not Terrain.inside(sea[kind])):
 			return false
-	return sea.get("sighted", false) is bool and sea.get("survey", 0) is int
+	return sea.get("sighted", false) is bool and sea.get("survey", 0) is int and sea.get("joint", false) is bool
 
 
 static func _site(s, state: Dictionary, kind: String) -> Vector2:
@@ -56,10 +56,14 @@ static func observe(s, state: Dictionary, contacts: Array, fleet: bool) -> bool:
 	if shore.distance > 1450:
 		return false
 	var small: bool = state.limit == 8
-	# Shadow wants a dock early. Air first funds a wing and a ground
-	# column unless a sighting or a failed attack calls for a fleet.
-	if fleet and state.air.get("tank") and not sea.has("shipyard") and (state.style == "shadow" or
-			(not small and (sea.get("sighted") or state.failed or (state.air.has("ready") and s.game.time >= 1200)))):
+	# Shadow opens early. Air can answer a sighting or a failed attack.
+	# At minute 18 even Armor wants a second front on a viable shore.
+	if fleet and not small and s.game.time >= 1080 and not sea.get("joint"):
+		sea.joint = true
+		changed = sea.has("shipyard")
+	var early: bool = state.style != "armor" and state.air.get("tank") and (state.style == "shadow" or
+			(not small and (sea.get("sighted") or state.failed or (state.air.has("ready") and s.game.time >= 1200))))
+	if fleet and not sea.has("shipyard") and (sea.get("joint") or early):
 		var p := _site(s, state, "shipyard")
 		if p != Vector2.INF:
 			sea.shipyard = p
@@ -123,7 +127,7 @@ static func train(s, by_kind: Dictionary, counts: Dictionary, state: Dictionary)
 	if not dock.working or dock.queue:
 		return 0
 	var goals := {"boat": 1}
-	if state.limit > 8 and state.goal and (state.style == "shadow" or state.failed or state.counter) and sea.get("landings", 0) < 2:
+	if sea.get("joint") or (state.limit > 8 and state.goal and (state.style == "shadow" or state.failed or state.counter)):
 		goals.lander = 1
 	if sea.get("sighted") or s.scouted.values().any(func(b): return b.jobs.has("rig")):
 		# After losing a submarine, save for shore bombardment while
@@ -135,7 +139,7 @@ static func train(s, by_kind: Dictionary, counts: Dictionary, state: Dictionary)
 	if state.limit > 8 and (state.style != "air" or not s.lost.get("frigate", 0)):
 		goals.frigate = 1
 	for kind in goals:
-		if counts.get(kind, 0) >= goals[kind] or s.lost.get(kind, 0) >= 3:
+		if counts.get(kind, 0) >= goals[kind] or (kind != "lander" and s.lost.get(kind, 0) >= 3):
 			continue
 		var spec := Units.spec(kind)
 		if spec.level > dock.level:

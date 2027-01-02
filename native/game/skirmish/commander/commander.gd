@@ -295,7 +295,7 @@ func _dispatch(s) -> void:
 
 
 func _fleet() -> bool:
-	return state.style != "armor"
+	return state.style != "armor" or state.limit > 8
 
 
 func _air_plan(s, contacts: Array) -> void:
