@@ -35,6 +35,8 @@ static func _site(s, state: Dictionary, kind: String) -> Vector2:
 		if Terrain.distance(p, state.plan.apron) < spec.radius + 100 or state.plan.sites.any(
 				func(b): return Terrain.distance(p, b.pos) < spec.radius + b.radius + 60):
 			continue
+		if state.plan.get("barrier", []).any(func(q): return Terrain.distance(p, q) < (400 if kind == "shipyard" else spec.radius + 85)):
+			continue
 		if kind == "shipyard" and not Harbor.exit_clear(s.game, s, p, bank.normal.angle()):
 			continue
 		return p

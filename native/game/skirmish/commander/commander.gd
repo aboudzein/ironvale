@@ -5,6 +5,7 @@ const Reserves = preload("reserves.gd")
 const Navy = preload("navy.gd")
 const Ports = preload("ports.gd")
 const GunLine = preload("gun_line.gd")
+const Rampart = preload("rampart.gd")
 const Strategy = preload("strategy.gd")
 const Sorties = preload("sorties.gd")
 const Air = preload("air.gd")
@@ -57,6 +58,8 @@ func restore(data: Dictionary) -> bool:
 		return false
 	if not plan.get("regrouped", false) is bool or not data.get("hook", false) is bool \
 			or not plan.get("switched", false) is bool or not plan.get("reversed", false) is bool or not data.get("guarded", false) is bool:
+		return false
+	if not Rampart.valid(plan):
 		return false
 	if not GunLine.valid(data.get("line", {})) or not Strategy.valid(data.get("strategy", {})) or not plan.get("strategic", false) is bool:
 		return false
@@ -171,6 +174,8 @@ func prepare(g, s) -> void:
 		apron = Base.assembly(home, s.buildings, s.units)
 	state.started = s.buildings.map(func(b): return b.pos)
 	state.plan = Base.begin(s.buildings, [], apron, s.deposits)
+	if state.limit > 8 and s.vanguard:
+		state.plan.road = Rampart.route(s, state.plan, state.plan.front, 0)
 	Base.modernize(state, _offensive(g))
 	# Old saves can have an irregular cluster wedged between two lakes.
 	# Try more positions at the same per-tick budget around existing sites.

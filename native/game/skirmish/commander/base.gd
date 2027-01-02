@@ -50,6 +50,19 @@ static func _in_lane(lane: Array, pos: Vector2, radius: float) -> bool:
 	return false
 
 
+static func crossing(line: Array) -> Array:
+	var gate: Vector2 = line[line.size() / 2]
+	var normal: Vector2 = ((line.back() - line.front()) * Terrain.GROUND).normalized().orthogonal()
+	var offset := normal * 90 / Terrain.GROUND
+	return [gate - offset, gate + offset]
+
+
+static func obstructs(plan: Dictionary, p: Vector2, radius: float) -> bool:
+	if _in_lane(plan.get("road", []), p, radius):
+		return true
+	return plan.has("barrier") and (_in_lane(plan.barrier, p, radius) or _in_lane(crossing(plan.barrier), p, radius))
+
+
 static func local_ore(origin: Vector2) -> Array:
 	var reach := 700 + 295 * (Terrain.regional_scale() - 1)
 	return Terrain.ORE.filter(func(p): return Terrain.distance(origin, p) <= reach)
@@ -161,6 +174,8 @@ static func advance(plan: Dictionary, budget := 16, rejected := []) -> void:
 			continue
 		if (kind in Strategy.SITES or plan.get("strategic")) and not Strategy.safe(plan, kind, p):
 			continue
+		if obstructs(plan, p, radius):
+			continue
 		if plan.has("lane") and _in_lane(plan.lane, p, radius):
 			continue
 		# Reserve the public outpost and its approaches even if the
@@ -202,13 +217,18 @@ static func advance(plan: Dictionary, budget := 16, rejected := []) -> void:
 # the far side of a factory is no help if its near side is a dead end.
 static func rollout_clear(sites: Array, b: Dictionary, apron: Vector2, radius: float) -> bool:
 	var routes := Routes.new(sites, radius)
+	var exit := rollout(routes, b, radius)
+	return exit.is_finite() and not routes.route(exit, apron).is_empty()
+
+
+static func rollout(routes: Routes, b: Dictionary, radius: float) -> Vector2:
 	for i in 30:
 		var turn := ceili(i / 2.0) * (-1 if i % 2 else 1)
 		var angle := PI * 0.5 + 0.47 + turn * TAU / 30
 		var p: Vector2 = b.pos + Vector2.from_angle(angle) * (b.radius + radius + 27) / Terrain.GROUND
 		if routes._open(p):
-			return not routes.route(p, apron).is_empty()
-	return false
+			return p
+	return Vector2.INF
 
 
 static func opening(origin: Vector2, obstacles: Array) -> Dictionary:

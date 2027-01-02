@@ -1,5 +1,6 @@
 extends "res://tests/union_test.gd"
 const Base = preload("res://game/skirmish/commander/base.gd")
+const Rampart = preload("res://game/skirmish/commander/rampart.gd")
 const Line = preload("res://game/skirmish/commander/gun_line.gd")
 
 
@@ -112,13 +113,53 @@ func _outpost(size: String, style: String) -> void:
 			_check(false, "Over budget " + size)
 			return
 	var note := "%s %s %s" % [size, style, seen]
+	_check(s.forts.any(func(b): return b.kind == "gate" and b.working) and s.forts.size() >= 3, "A short wall and working gate " + note)
+	_check(s.forts.all(func(b): return b.pos not in ai.state.started), "Fortifications stay outside the lot budget")
 	if size == "large":
 		_check(Line.SPECIALTY[style].all(func(kind): return s.buildings.any(func(b): return b.kind == kind and b.ready)),
 				"Preserve the specialist buildings " + note)
 	_check(seen.size() >= 2 and Line.OPEN[style].all(func(k): return k in seen), "Style before contact " + note)
 	_check(ai.state.line.get("ready") and ai.restore(ai.snapshot()), "Save the completed line " + note)
+	if size == "large" and style == "armor" and s.forts.size() >= 3:
+		_passage(g, s, ai)
 	_check(Commander.Strategy.SITES.all(func(k): return s.buildings.any(func(b): return b.kind == k and b.ready)),
 			"Make room for strategic sites " + note)
+
+
+func _passage(g: Game, s, ai: Commander) -> void:
+	var plan: Dictionary = ai.state.plan
+	var gate: Dictionary = s.forts.filter(func(b): return b.kind == "gate").front()
+	var bad := ai.snapshot()
+	bad.plan.barrier[0] = gate.pos
+	_check(not ai.restore(bad), "Reject a folded line")
+	var roads := Game.Routes.obstacles(g, s.id)
+	var normal := Vector2.from_angle(gate.angle + PI / 2) / Terrain.GROUND
+	var start: Vector2 = gate.pos - 80 * normal
+	var end: Vector2 = gate.pos + 80 * normal
+	_check(Routes.new(roads, 40).valid_path(start, [end]), "A tank fits through the finished gate")
+	_check(not Routes.new(Game.Routes.obstacles(g, g.player.id), 28)._open(gate.pos), "The other side has to breach the gate")
+	for t in s.trucks:
+		_check(not plan.barrier.any(func(p): return Base._in_lane(t.rig.path, p, 30)), "Keep the ore run clear")
+	var post: Dictionary = s.forts.filter(func(b): return b.kind == "wall").front()
+	var count: int = s.forts.size()
+	g.remove(post)
+	g.refresh(s, true)
+	g.tick += 900
+	ai.state.danger = {"pos": gate.pos}
+	_check(not Rampart.step(s, ai.state) and s.forts.size() == count - 1, "Do not send crews under fire")
+	ai.state.danger = {}
+	var money: int = s.credits
+	s.credits = 100
+	_check(not Rampart.step(s, ai.state), "Keep a cash reserve")
+	s.credits = money
+	_check(Rampart.step(s, ai.state) and s.forts.size() == count and s.credits == money - Game.Buildings.price("wall"),
+			"Replace the single missing post once the road is quiet")
+	s.commander = null
+	var tank := g.spawn(s, "tank", start)
+	g.refresh(s, true)
+	_check(s.move([tank.id], end) == "", "Order a real crossing")
+	g.update(4)
+	_check(Terrain.distance(tank.pos, end) < 45, "The column passes through")
 
 
 # Optional long check (-- saves). Simulate simultaneous captures beyond

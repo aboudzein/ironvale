@@ -2,6 +2,7 @@ extends RefCounted
 ## Spend from the live ledger. An unstarted site is just a reservation.
 const Ports = preload("ports.gd")
 const GunLine = preload("gun_line.gd")
+const Rampart = preload("rampart.gd")
 const Strategy = preload("strategy.gd")
 const Base = preload("base.gd")
 const Air = preload("air.gd")
@@ -116,6 +117,8 @@ static func _build(s, state: Dictionary, by_kind: Dictionary, occupied: Dictiona
 	if state.get("line", {}).get("wanted") and not state.line.get("ready"):
 		if _expand(s, state, by_kind, occupied, spare, reserve, GunLine.GUNS):
 			return
+	if Rampart.step(s, state):
+		return
 	if state.limit == 22 and state.get("line", {}).get("ready"):
 		if _expand(s, state, by_kind, occupied, spare, reserve, GunLine.SPECIALTY[state.style]):
 			return
@@ -230,6 +233,13 @@ static func _expand(s, state: Dictionary, by_kind: Dictionary, occupied: Diction
 				continue
 			_power(s, plants)
 			return true
+		# The Barracks is still needed to build the gate. A conversion
+		# can take its lot after the wall or an unsuccessful survey.
+		var keep: bool = state.limit > 8 and not state.plan.has("barrier") and not state.plan.has("wall_turn") and not state.danger
+		if keep and by_kind.get("barracks", []).any(
+				func(b): return Terrain.distance(b.pos, site.pos) < b.radius + site.radius + 8):
+			if not _resite(s, state, site):
+				continue
 		# A retired gun can overlap the edge of the runway even when
 		# their centres differ. Sell the obstruction before placement.
 		var overlap: bool = s.buildings.any(func(b): return b.pos in state.plan.retire and \
@@ -238,7 +248,7 @@ static func _expand(s, state: Dictionary, by_kind: Dictionary, occupied: Diction
 		if s.credits < cost and not (site.kind in ["flak", "skyguard"] and state.plan.retire):
 			return true
 		if s.size >= state.limit or overlap or s.credits < cost:
-			if not _convert(s, state.plan, site, overlap):
+			if not _convert(s, state.plan, site, overlap, keep):
 				continue
 		if s.credits < cost:
 			return true
@@ -261,13 +271,15 @@ static func _resite(s, state: Dictionary, site: Dictionary) -> bool:
 	if state.has("strategy"):
 		others = others.filter(func(b): return b.pos in state.started or b.kind == "reactor")
 	var rings := [300, 450, 600]
-	if site.kind in Strategy.SITES or site.kind in GunLine.GUNS:
-		rings.append_array([750, 900])
+	if site.kind in Strategy.SITES or site.kind in GunLine.GUNS or site.kind in ["lab", "radar"]:
+		rings.append_array([750, 900, 375, 525, 675, 825])
 	for distance in rings:
 		for i in 12:
 			var turn := ceili(i * 0.5) * (-1 if i % 2 else 1)
 			var pos: Vector2 = home + toward.rotated(turn * TAU / 12) * distance / Terrain.GROUND
 			if Terrain.distance(pos, state.plan.apron) < site.radius + 95 or not Base.clear(pos, site.radius, others, 60):
+				continue
+			if Base.obstructs(state.plan, pos, site.radius):
 				continue
 			if state.has("strategy") and not Strategy.safe({"sites": others}, site.kind, pos):
 				continue
@@ -293,11 +305,13 @@ static func _needed_at_home(s, b: Dictionary) -> bool:
 		and not u.retreating and not u.refitting and Terrain.distance(u.pos, home) < 750)
 
 
-static func _convert(s, plan: Dictionary, site: Dictionary, overlap := false) -> bool:
+static func _convert(s, plan: Dictionary, site: Dictionary, overlap: bool, keep_barracks: bool) -> bool:
 	# A retired site may still be training or under construction.
 	var old := {}
 	for b in s.buildings:
 		if b.pos not in plan.retire or _needed_at_home(s, b):
+			continue
+		if keep_barracks and b.kind == "barracks":
 			continue
 		if overlap and Terrain.distance(site.pos, b.pos) >= site.radius + b.radius + 8:
 			continue
