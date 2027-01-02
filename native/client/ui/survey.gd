@@ -64,8 +64,9 @@ func update(size: Vector2, pointer: Vector2) -> void:
 	if _held != NONE:
 		preview = _location(_held)
 		_turn = _before
-		if camera.field_rect().has_point(pointer) and _held.distance_to(pointer) >= MIDDLE:
-			_turn = _eighth(((camera.to_world(pointer) - camera.to_world(_held)) * Terrain.GROUND).angle() - Produce.FRONT)
+		# A numbered start draws the headquarters to itself, and the front looks from there.
+		if camera.field_rect().has_point(pointer) and minf(_held.distance_to(pointer), camera.to_screen(preview).distance_to(pointer)) >= MIDDLE:
+			_turn = _eighth(((camera.to_world(pointer) - preview) * Terrain.GROUND).angle() - Produce.FRONT)
 	elif camera.field_rect().has_point(pointer):
 		preview = _location(pointer)
 	problem = Deployment.problem(preview, skirmish)

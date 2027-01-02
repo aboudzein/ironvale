@@ -66,7 +66,7 @@ func action(key: String) -> void:
 func _initialize() -> void:
 	Terrain.use_map(Terrain.decode(preload("res://maps/highland-reach.json").data))
 	home = Terrain.START[0]
-	for test: Callable in [_keys, _stays, _drags, _steady, _cancels, _views, _lines, _gaps, _poor, _marks, _walls, _fixed, _site_map, _older_modes]:
+	for test: Callable in [_keys, _stays, _drags, _steady, _cancels, _views, _lines, _gaps, _poor, _marks, _walls, _fixed, _site_map, _older_modes, _drawn_in]:
 		test.call()
 	print("Turning input: %d passed, %d failed" % [_passed, _failed])
 	quit(1 if _failed else 0)
@@ -483,3 +483,58 @@ func _older_modes() -> void:
 		_check(survey.preview.distance_to(survey.camera.to_world(to)) < 1.0, mode + ": the preview stays behind the pointer")
 		_button(to, false)
 		_check(survey.site.distance_to(survey.camera.to_world(to)) < 1.0 and survey.angle == 0.0, mode + ": the HQ goes where the button went down")
+
+
+## What a deposit or a numbered start draws to itself turns around the place where it
+## stands, and not around the one where the button went down.
+func _drawn_in() -> void:
+	_begin()
+	var survey := Survey.new()
+	hud.survey = survey
+	hud.menu = "survey"
+	survey.skirmish = true
+	survey.reset(Vector2(1600, 900))
+	var start: Vector2 = Terrain.current.starts[0]
+	var at := survey.camera.to_screen(start)
+	for beside: Vector2 in [Vector2.ZERO, Vector2(-14, 0), Vector2(0, 14), Vector2(10, -10)]:
+		for i in 8:
+			survey.angle = 0.0
+			var angle := (i - 3) * EIGHTH
+			var to := survey.camera.to_screen(start + _front(angle) * 400 / Terrain.GROUND)
+			_button(at + beside, true)
+			survey.update(Vector2(1600, 900), to)
+			hud.pointer = to
+			_button(to, false)
+			_check(survey.site == start and survey.angle == angle, "An HQ beside start 1 by %s looks %d and not %d" % [beside, rad_to_deg(survey.angle), rad_to_deg(angle)])
+		survey.angle = 0.0
+		_button(at + beside, true)
+		_button(at + beside + Vector2(3, 2), false)
+		_check(survey.site == start and survey.angle == 0.0, "A click beside a start turns the HQ")
+	Terrain.use_map(Terrain.decode(load("res://maps/kestrel-sound.json").data))
+	home = Terrain.START[0]
+	_begin()
+	for need in ["radar", "shipyard"]:
+		game.structure(side, need, home + Vector2(-1100, 300 * side.buildings.size() - 2000))
+	for i in side.intel.coverage.size():
+		side.intel._remembered[i] = side.intel.MEMORY
+		side.intel.coverage[i] = side.intel.MEMORY
+	game.refresh(side, true)
+	var rig: Vector2 = Terrain.DEPOSITS[side.offshore_deposits()[0]]
+	camera.center = rig
+	camera.advance(1.0, Vector2(1600, 900), Vector2.ZERO)
+	orders.choose("offshore")
+	for beside: Vector2 in [Vector2.ZERO, Vector2(-110, 0), Vector2(0, -75), Vector2(70, 60)]:
+		for i in 8:
+			orders.view.turn = 0.0
+			var angle := (i - 3) * EIGHTH
+			_button(camera.to_screen(rig + beside), true)
+			orders.track(rig + _front(angle) * 260 / Terrain.GROUND)
+			_check(orders.view.pointer == rig and orders.view.angle == angle, "A rig pressed %s beside its deposit looks %d and not %d" % [beside, rad_to_deg(orders.view.angle), rad_to_deg(angle)])
+			controls.reset()
+		orders.view.turn = EIGHTH
+		_button(camera.to_screen(rig + beside), true)
+		orders.track(rig + beside + Vector2(4, 3))
+		_check(orders.view.pointer == rig and orders.view.angle == EIGHTH and orders.view.toward == Vector2(-1, -1), "A click beside a deposit turns the rig")
+		controls.reset()
+	Terrain.use_map(Terrain.decode(preload("res://maps/highland-reach.json").data))
+	home = Terrain.START[0]

@@ -652,13 +652,15 @@ func let_go() -> void:
 	view.blocked = []
 
 
-## The front looks at the pointer. Close to the middle it stays as it was.
+## The front looks at the pointer, from where the building stands and not from where the
+## button went down. Close to either of them it stays as it was.
 func _pointed(pos: Vector2) -> float:
 	var middle := maxf(UNSTEADY, Buildings.spec(view.placing).radius * MIDDLE * camera.zoom)
-	if camera.to_screen(pos).distance_to(camera.to_screen(view.from)) < middle:
-		return view.turn
+	for p: Vector2 in [view.from, view.pointer]:
+		if camera.to_screen(pos).distance_to(camera.to_screen(p)) < middle:
+			return view.turn
 	view.toward = pos
-	return _eighth(((pos - view.from) * Terrain.GROUND).angle() - Produce.FRONT)
+	return _eighth(((pos - view.pointer) * Terrain.GROUND).angle() - Produce.FRONT)
 
 
 ## Where the last building of the line stands. A short drag is a click.
@@ -1060,9 +1062,10 @@ func track(pos: Vector2, map_size := Vector2.ZERO) -> void:
 	if pos == Rules.IDLE or view.marquee.has_area():
 		return
 	if view.laying == "turn":
+		# A rig stands on its deposit, wherever beside it the button went down.
+		view.pointer = Harbor.snap(side, view.placing, view.from, view.turn).get("pos", view.from)
 		view.angle = _pointed(pos)
-		view.pointer = view.from
-		pos = view.from
+		pos = view.pointer
 	elif view.laying == "line":
 		pos = _lay_out(pos)
 	if view.placing == "gate":
