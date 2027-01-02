@@ -167,16 +167,166 @@ All limits include both ends. Numbers are whole except `rate`, `interval` and `f
 
 ### Choosing compatible jobs
 
-- **Power and support.** Pair `blast` with `blast_reach` for a generator that explodes when destroyed. The maximum is three construction crews across the side. `rate` multiplies build speed. `recover` heals infantry, `mend` repairs vehicles and nearby buildings, and `veil` hides from radar and scans. A `garrison` gives sheltered squads extra range.
-- **Production.** Give `produce.units` one to four different unit IDs. On land choose from `rifle rocket engineer operator scout tank flaktrack siege`. Aircraft need `pads` and a menu from `drone jet gunship`. Ships need `dock` and a menu from `boat lander submarine frigate`. Each unit keeps its usual level requirement. Never mix the three menus.
-- **Airfields.** Start with the airfield model and radius 135. Give `spots` six distinct coordinate pairs within the building radius. The original layout is `[[-22,48],[-22,-48],[30,48],[30,-48],[82,48],[82,-48]]`. Pads, interception and weapons need separate buildings.
-- **Coasts.** A dock needs `"site": "shore"`. A rig needs `"site": "deposit"` and `"hull": "ship"`. Give it an income job to earn credits. Use `"site": "coast"` for a building on land near water. These cards only appear on coastal maps. Keep production off rigs and twin barrels off docks.
-- **Transport and research.** Ore trucks and freight trucks need separate buildings on land. Give trade three `buy` and three `sell` prices, with a single `lot` size. Use the game's research pairs in level order, `"projects": [["mining","armor"],["loaders","ghost"],["grid","barrels"]]`.
-- **Guns.** Pair `look` with `weapon` as follows. Use `cannon` with `shell`, `gatling` with `bullet`, `tesla` with `tesla`, `missile` or `barrage` with `rocket`, `mortar` with `siege`, and `flak` or `skyguard` with `flak`. A gun's `look` describes the shot. The building's `model` describes the building.
-- **Targeting.** Choose `["ground"]` (default), `["air"]`, both in priority order, or `["hull"]` alone for ships. Only a cannon aimed at hulls takes `barrels`. Optional `priority` is `heavy` or `scout`. Set `spot` to true to require detection. Keep `minimum` below `range`.
-- **Long Barrels.** Any weapon with `minimum` above zero counts as a mortar and gains 15% range from this research.
-- **Shots.** Missile, barrage and mortar need `flight` and `splash`. Only these take `salvo`. Flak and Skyguard must aim only at air. Flak needs `splash`. Only Skyguard takes `rounds` and `reload` and needs both. Its reload must be at least its firing interval.
-- **Strategic weapons.** `scan.width` is the radius. Set `all` to true for the whole map. Keep `wait` at least as long as `lasts`. A silo's `edge` cannot exceed its center `damage`. Its job's price and alloy buy each replacement missile. `bastion.away` limits how far from the projector you can put a shield. An interceptor spends three rounds on a strategic missile.
+Find a job below and copy the object beside a building name as that job’s value. These examples come from the game’s own rules. For example, paste this object as the value of `jobs` to give a building the Cannon’s gun.
+
+```json
+{"weapon": {"weapon": "shell", "look": "cannon", "damage": [18, 31, 48], "range": [300, 320, 340], "interval": 0.39, "splash": 0}}
+```
+
+When you change jobs, update the card’s `facts` and `adds` too. Use `"facts": []` while testing.
+
+#### `power` generates electricity
+
+- Negative `power` supplies that much electricity. Match the building’s own `power` to the first level.
+- Add both `blast` (damage at the center on destruction) and `blast_reach` (radius) to make a generator explode. Selling it is safe.
+- **Power Plant** `{"power": [-60, -105, -150]}`
+- **Fusion Reactor** `{"power": [-400, -550, -700], "blast": 1500, "blast_reach": 300}`
+
+#### `income` earns credits
+
+- `income` pays credits per minute while working, without a truck.
+- **Housing** `{"income": [60, 120, 200]}`
+
+#### `crew` houses troops
+
+- `crew` increases the number of crew available for training units. Construction crews use `builders`.
+- **Housing** `{"crew": [6, 10, 15]}`
+
+#### `truck` delivers ore
+
+- Each delivery brings `load` credits and `alloy` units of alloy. Build on land, separate from `trade`.
+- **Refinery** `{"load": [90, 122, 158], "alloy": [3, 4, 5]}`
+
+#### `builders` speeds up construction
+
+- `builders` adds construction crews, up to three across your side including headquarters.
+- `rate` multiplies construction speed. Only the highest working rate applies.
+- **Engineering Yard** `{"builders": 1, "rate": [1.0, 1.25, 1.5]}`
+
+#### `produce` trains units
+
+- `units` lists one to four different unit IDs. Each keeps its normal level requirement. `lines` is the number of units trained at once.
+- On land choose from `rifle rocket engineer operator scout tank flaktrack siege`.
+- Aircraft require `pads`. Choose from `drone jet gunship`. Ships require `dock`. Choose from `boat lander submarine frigate`. Keep the three menus separate.
+- **Barracks** `{"units": ["rifle", "rocket", "engineer"], "lines": [1, 1, 2]}`
+- **Vehicle Works** `{"units": ["scout", "tank", "flaktrack", "siege"], "lines": 1}`
+
+#### `mend` repairs vehicles and buildings
+
+- `bays` counts vehicles that can be repaired at once. `reach` sets the radius for repairing nearby buildings. Zero leaves vehicle service available.
+- Keep `recover` on a separate building. Both jobs set `reach`.
+- **Repair Depot** `{"bays": [2, 4, 6], "reach": [0, 0, 500]}`
+
+#### `recover` heals infantry
+
+- Stationary infantry within `reach` recover health for free. The Vanguard replacement job is reserved for headquarters.
+- **Barracks** `{"reach": 200}`
+
+#### `garrison` shelters infantry
+
+- `slots` is the number of squads that can enter. `bonus` adds to their firing range while inside.
+- **Bunker** `{"slots": [2, 3, 4], "bonus": 50}`
+
+#### `weapon` fires at enemies
+
+- `damage` is the base hit before armor. At level one a Cannon deals 18 and a Coastal Battery deals 220. Compare `interval` too. It measures seconds between shots or volleys.
+- `range` is maximum reach. Keep `minimum` below it to leave a blind spot close to the gun. A positive minimum makes the gun a mortar for Long Barrels research, which adds 15% range.
+- `aims` lists targets in priority order. Use `["ground"]` (default), `["air"]`, both in either order, or `["hull"]` alone for ships.
+- `priority` favors `heavy` targets (siege vehicles, then tanks) or `scout`. Set `spot` to true to require detection.
+- `splash` is the damage radius around a hit. `flight` delays impact in seconds and `salvo` counts shots in a volley. Missile, barrage and mortar require flight and splash. Only these three take salvo.
+- `sonar` is submarine detection range. Only a cannon aimed at hulls takes `barrels`. Two barrels give a follow-up shot. Keep them off docks.
+- Flak and Skyguard must aim only at air. Flak needs `splash`. Only Skyguard uses `rounds` (magazine capacity) and `reload` (seconds to refill an empty magazine). Supply both and make reload at least as long as interval.
+
+Choose `weapon` for damage type and `look` for how the shot travels and appears. The building’s `model` is independent.
+
+| `weapon` | Allowed `look` |
+| --- | --- |
+| `shell` | `cannon` |
+| `bullet` | `gatling` |
+| `tesla` | `tesla` |
+| `rocket` | `missile` or `barrage` |
+| `siege` | `mortar` |
+| `flak` | `flak` or `skyguard` |
+
+- **Cannon** `{"weapon": "shell", "look": "cannon", "damage": [18, 31, 48], "range": [300, 320, 340], "interval": 0.39, "splash": 0}`
+- **Coastal Battery** `{"weapon": "shell", "look": "cannon", "aims": ["hull"], "sonar": [0, 600, 600], "barrels": [1, 1, 2], "damage": 220, "range": 900, "interval": 5.0}`
+- **Rocket Rack** `{"weapon": "rocket", "look": "barrage", "damage": [48, 82, 127], "range": [510, 530, 550], "interval": 2.65, "splash": 82, "flight": 0.32, "salvo": 3, "priority": "heavy"}`
+- **Heavy Mortar** `{"weapon": "siege", "look": "mortar", "damage": [128, 218, 339], "range": [760, 780, 800], "interval": 3.3, "splash": 168, "minimum": 220, "spot": true, "flight": 0.83}`
+- **Skyguard Battery** `{"weapon": "flak", "look": "skyguard", "aims": ["air"], "damage": 180, "range": 800, "interval": 0.8, "rounds": [4, 6, 8], "reload": 10}`
+
+#### `shield` protects buildings
+
+- `shield` counts charges. Each absorbs one hit on a building within `range`. A silo missile gets through.
+- **Shield Array** `{"shield": [2, 3, 4], "range": [380, 420, 460]}`
+
+#### `radar` detects enemies
+
+- `range` is the radius of radar coverage. Radar and a shield cannot share a building because both set `range`.
+- **Radar Station** `{"range": [2100, 2450, 2800]}`
+
+#### `hack` hosts hackers
+
+- `seats` sets how many hackers can work here. `reach` is the maximum distance to their target. It cannot decrease on upgrade.
+- **Signals Bureau** `{"seats": [2, 3, 4], "reach": 2400}`
+
+#### `research` unlocks projects
+
+- `projects` must use these three pairs in level order. Each lab can finish one project from each pair. A second lab can finish the other.
+- **Research Lab** `{"projects": [["mining", "armor"], ["loaders", "ghost"], ["grid", "barrels"]]}`
+
+#### `veil` conceals friendly forces
+
+- `cover` is the radius hidden from radar and satellite scans. Enemies close enough to see inside can still spot you.
+- **Veil Tower** `{"cover": [450, 550, 650]}`
+
+#### `trade` moves alloy by road
+
+- `trucks` sets fleet size. Each trip trades one `lot` of alloy. `buy` is the price paid in credits for a lot, `sell` the credits received.
+- Supply three buy and sell prices, one for each level, and one fixed lot size. Use a land site separate from ore trucks.
+- **Freight Terminal** `{"trucks": [1, 2, 2], "sell": [120, 120, 140], "buy": [160, 160, 140], "lot": 10}`
+
+#### `pads` houses aircraft
+
+- `pads` counts parking places. Pair with aircraft production. Keep pads, weapons and interception on separate buildings.
+- `spots` lists six different parking positions as coordinate pairs relative to the center, all within the building radius. Start with the Airfield model and radius 135.
+- `mend` is repair health per second. `arm` gives the rearming time shown on the card. Actual timing comes from the aircraft, 12 seconds for a jet and 15 for a Gunship.
+- **Airfield** `{"pads": [2, 4, 6], "arm": 12, "mend": 8, "spots": [[-22, 48], [-22, -48], [30, 48], [30, -48], [82, 48], [82, -48]]}`
+
+#### `dock` services ships
+
+- Use `"site": "shore"` with ship production. `repair` is the health restored per second at the quay.
+- For a land building near water use `"site": "coast"` without a dock. Cards with a site requirement appear only on coastal maps.
+- **Shipyard** `{"repair": 50}`
+
+#### `rig` occupies an offshore deposit
+
+- Give the building `"site": "deposit"` and `"hull": "ship"`. Add `income` to earn credits. Rigs cannot produce units.
+- `burn` counts seconds the site stays on fire after destruction, blocking a replacement.
+- **Offshore Rig** `{"burn": 40}`
+
+#### `scan` reveals an area
+
+- `width` is the scan radius. Set `all` to true for the entire map.
+- `lasts` is the duration in seconds. `wait` runs from the start of the scan until the next one is available, so it must be at least as long.
+- **Satellite Station** `{"width": 450, "lasts": [20, 20, 10], "wait": [90, 60, 60], "all": [false, false, true]}`
+
+#### `silo` launches strategic missiles
+
+- `build` is the time to make a missile in combat. The first comes with the silo. Its job’s `price` and `alloy` pay for each replacement.
+- `reach` is the blast radius. Damage falls from `damage` at the center to `edge` at the rim. Edge damage cannot exceed center damage.
+- **Missile Silo** `{"build": [300, 240, 180], "damage": 3000, "edge": 600, "reach": 350, "price": 1500, "alloy": 12}`
+
+#### `bastion` projects a protective dome
+
+- `reach` is the dome radius. `away` limits how far from the projector its center can start.
+- `lasts` is the duration. The recharge time `wait` starts when protection ends.
+- **Bastion Projector** `{"reach": 350, "away": 2400, "lasts": [12, 15, 18], "wait": 240}`
+
+#### `intercept` stops incoming fire
+
+- `reach` is the distance to the predicted impact. `rounds` is ammunition capacity. Each spent round takes `reload` seconds to replace.
+- A strategic missile takes three rounds, which nearby batteries can share. A rocket volley, mortar shell or bomb run costs one.
+- **Interceptor Battery** `{"rounds": [3, 4, 5], "reload": 20, "reach": 500}`
 
 ## Add a weapon without recompiling
 

@@ -362,10 +362,14 @@ func _guide() -> void:
 	check(guide.contains("building `radius` %d–%d" % Schema.PAD_RADIUS), "Airfield radius limits")
 	for model in Schema.MODELS:
 		check(guide.contains("| `%s` | %s |" % [model, Buildings.spec(model).name]), "Guide name for " + model)
+	var cannon: Variant = JSON.parse_string(guide.get_slice("```json\n", 2).get_slice("```", 0))
+	check(cannon == JSON.parse_string(JSON.stringify(Buildings.spec("cannon").jobs)), "Guide gun matches the Cannon")
 	var table := guide.get_slice("### Jobs and numeric limits", 1)
 	for job in Schema.LIMITS:
 		if job in ["wall", "gate"]:
 			continue
+		if job != "building":
+			_job_examples(guide, job)
 		var row := table.get_slice("| `%s` | " % job, 1).get_slice("\n", 0)
 		for parameter in Schema.LIMITS[job]:
 			var bounds: Variant = Schema.LIMITS[job][parameter]
@@ -374,6 +378,28 @@ func _guide() -> void:
 			var key: String = "reach" if job == "recover" else parameter
 			var pair := "%s–%s" % bounds
 			check(row.contains("`%s` %s" % [key, pair.replace("-", "−")]), "Guide limit for %s.%s %s" % [job, key, pair])
+
+
+func _job_examples(guide: String, job: String) -> void:
+	var section := guide.get_slice("#### `%s` " % job, 1).get_slice("\n#", 0)
+	var examples := 0
+	for line in section.split("\n"):
+		if not line.begins_with("- **"):
+			continue
+		var title := line.get_slice("**", 1)
+		var params: Variant = JSON.parse_string(line.get_slice("`", 1))
+		var rule := {}
+		for model in Schema.MODELS:
+			var spec := Buildings.spec(model)
+			if spec.name == title:
+				rule = spec.jobs.get(job, {})
+				break
+		check(not rule.is_empty() and params == JSON.parse_string(JSON.stringify(rule)), "Guide values for " + title + " " + job)
+		examples += 1
+	check(examples > 0, "Missing example for " + job)
+	for field: String in Schema.LIMITS[job]:
+		if field not in ["replace?", "delay?"]:
+			check(section.contains("`%s`" % field.trim_suffix("?")), "Explain " + job + "." + field)
 
 
 func _special_jobs() -> void:
