@@ -18,19 +18,33 @@ const RESTORE := ["power", "refinery", "factory", "barracks", "district", "yard"
 
 
 static func _place(s, state: Dictionary, site: Dictionary) -> bool:
-	if s.place(site.kind, site.pos) == "":
+	var reason: String = s.place(site.kind, site.pos)
+	if not reason:
 		if site.pos not in state.started:
 			state.started.append(site.pos)
 		return true
-	# A returning squad may be standing on its own building's ruins.
+	if reason != "Unit in the way":
+		return false
+	# Clear the whole squad together. Its usual rally point may be
+	# the very reason this site is occupied.
+	var blockers := []
 	for u in s.units:
 		if u.layer == "ground" and not u.moving and not u.inside and Terrain.distance(u.pos, site.pos) < site.radius + u.radius:
-			s.move([u.id], state.plan.apron)
-			break
+			blockers.append(u.id)
+	if blockers:
+		var rally: Vector2 = state.plan.apron
+		if Terrain.distance(rally, site.pos) < site.radius + 250:
+			for i in 8:
+				var p: Vector2 = site.pos + state.plan.front.rotated(i * TAU / 8) * 390 / Terrain.GROUND
+				if s.intel.known(p) and Base.clear(p, 40, state.plan.sites, 30):
+					rally = p
+					break
+		s.move(blockers, rally)
 	return false
 
 
-static func _power(s, plants: Array) -> void:
+static func _power(s, state: Dictionary, by_kind: Dictionary, occupied: Dictionary) -> void:
+	var plants: Array = by_kind.get("power", [])
 	for b in plants:
 		if b.raising:
 			return
@@ -38,6 +52,77 @@ static func _power(s, plants: Array) -> void:
 		if b.level < 3:
 			s.upgrade(b.id)
 			return
+	# A dock or a district can consume the last few watts before
+	# the Factory reaches level three. Use the next reserved lot now.
+	_expand(s, state, by_kind, occupied, 0, 0, ["power"])
+
+
+# The oldest production building is usually the Refinery. Cut other
+# groups first, then pause individual production loads if even the HQ
+# cannot keep the whole group running. Remember only our own switches.
+static func _recover(s, state: Dictionary, by_kind: Dictionary, occupied: Dictionary) -> bool:
+	var shed: Array = state.get("shed", [])
+	for id in shed.duplicate():
+		var b: Dictionary = s.game.find(id)
+		if b.get("owner") != s.id or not b.has("ready") or b.on or (
+				b.stats.power <= s.supply - s.demand and not s.switch(id)):
+			shed.erase(id)
+	if not shed:
+		state.erase("shed")
+		if s.supply >= s.demand and by_kind.has("power"):
+			# With both the ore road and the grid lost, reserve the
+			# first tax receipts after restoring power for a new mill.
+			return not by_kind.has("refinery") and s.credits < Buildings.price("refinery") and state.plan.sites.any(
+					func(site): return site.kind == "refinery" and site.pos in state.started and not _exposed(s, site))
+	var mills: Array = by_kind.get("refinery", [])
+	var stalled := mills.is_empty() or mills.all(func(b): return b.id in s.dark)
+	if stalled and mills:
+		for i in s.orders.cuts.size():
+			if s.orders.cuts.back() == "production":
+				break
+			s.orders.change("auto/cut/production/down")
+		for b in s.buildings:
+			if mills.any(func(m): return m.working):
+				break
+			if b.working and b.stats.power > 0 and b.kind != "refinery" and not b.jobs.has("builders") and not s.switch(b.id):
+				shed.append(b.id)
+				state.shed = shed
+	if s.builders_used >= s.builders_total or s.buildings.any(func(b): return b.raising and b.stats.power < 0):
+		return true
+	# Do not liquidate the base during a temporary hacker blackout.
+	if s.buildings.any(func(b): return b.stats.power < 0 and b.spell.has("blackout")):
+		return true
+	if stalled and s.credits < Buildings.price("power"):
+		for kind in ["depot", "shield", "veil", "freight", "yard", "bunker", "barracks", "gatling", "cannon", "radar"]:
+			for b in by_kind.get(kind, []):
+				if b.spent > 0 and not _needed_at_home(s, b) and not s.sell(b.id):
+					occupied.erase(b.pos)
+					break
+			if s.credits >= Buildings.price("power"):
+				break
+	for kind in ["power", "reactor"]:
+		for site in state.plan.sites:
+			if site.kind != kind or site.pos not in state.started or occupied.has(site.pos) or s.missing(kind):
+				continue
+			if s.credits < Buildings.price(kind):
+				return true
+			if _exposed(s, site) or s.problem(kind, site.pos) in ["Site occupied", "Unit in the way"]:
+				var old: Vector2 = site.pos
+				if _resite(s, state, site):
+					state.started.erase(old)
+				elif _exposed(s, site):
+					continue
+			if _place(s, state, site):
+				return true
+	_power(s, state, by_kind, occupied)
+	# Losing the Lab and Reactor together can leave only maxed
+	# Plants. A provisional Plant buys time to rebuild the Lab.
+	if s.builders_used < s.builders_total and s.size < state.limit and s.credits >= Buildings.price("power") \
+			and s.supply < s.demand and not s.buildings.any(func(b): return b.kind == "power" and (b.raising or b.level < 3)):
+		var site := {"kind": "power", "radius": Buildings.spec("power").radius, "pos": Vector2.INF}
+		if _resite(s, state, site) and not s.place("power", site.pos):
+			state.plan.get_or_add("retire", []).append(site.pos)
+	return true
 
 
 static func _exposed(s, site: Dictionary) -> bool:
@@ -80,7 +165,7 @@ static func _build(s, state: Dictionary, by_kind: Dictionary, occupied: Dictiona
 					or _exposed(s, site):
 				continue
 			if Buildings.spec(kind).power > maxi(0, spare):
-				_power(s, plants)
+				_power(s, state, by_kind, occupied)
 				return
 			# Rebuilding a traced Bureau is a chance to change sites.
 			# Even a successful probe is too costly after three field losses.
@@ -109,7 +194,7 @@ static func _build(s, state: Dictionary, by_kind: Dictionary, occupied: Dictiona
 					state.plan.retire.erase(b.pos)
 					return
 	if spare < 0:
-		_power(s, plants)
+		_power(s, state, by_kind, occupied)
 		return
 	if state.get("strategy", {}).get("alarm") and not by_kind.has("interceptor"):
 		if _expand(s, state, by_kind, occupied, spare, 0, Strategy.DEFENSE):
@@ -128,7 +213,7 @@ static func _build(s, state: Dictionary, by_kind: Dictionary, occupied: Dictiona
 		for district in by_kind.get("district", []):
 			if district.level < 3 and not district.raising:
 				if spare < 5:
-					_power(s, plants)
+					_power(s, state, by_kind, occupied)
 				elif s.credits >= Buildings.price("district", district.level + 1) + reserve:
 					s.upgrade(district.id)
 				return
@@ -152,7 +237,7 @@ static func _build(s, state: Dictionary, by_kind: Dictionary, occupied: Dictiona
 			var dock: Dictionary = by_kind.shipyard[0]
 			if dock.working and not dock.raising and dock.level < 3 and s.credits >= Buildings.price("shipyard", dock.level + 1) + reserve:
 				if spare < 5:
-					_power(s, plants)
+					_power(s, state, by_kind, occupied)
 				else:
 					s.upgrade(dock.id)
 				return
@@ -174,14 +259,14 @@ static func _build(s, state: Dictionary, by_kind: Dictionary, occupied: Dictiona
 		if b.pos in state.plan.retire or b.raising or b.level >= step[1] or s.missing(kind):
 			continue
 		if b.stats.power > 0 and spare < 5:
-			_power(s, plants)
+			_power(s, state, by_kind, occupied)
 		elif s.credits >= Buildings.price(kind, b.level + 1) + reserve:
 			s.upgrade(b.id)
 		return
 	for b in by_kind.get("veil", []):
 		if b.working and b.level < 3 and not b.raising and b.stats.cover < Terrain.distance(b.pos, plans[0].pos):
 			if spare < 5:
-				_power(s, plants)
+				_power(s, state, by_kind, occupied)
 			elif s.credits >= Buildings.price("veil", b.level + 1) + reserve:
 				s.upgrade(b.id)
 			return
@@ -205,7 +290,7 @@ static func _build(s, state: Dictionary, by_kind: Dictionary, occupied: Dictiona
 			if b.pos in state.plan.retire or b.raising or b.level == 3 or s.missing(kind):
 				continue
 			if b.stats.power > 0 and spare < 5:
-				_power(s, plants)
+				_power(s, state, by_kind, occupied)
 			elif s.credits >= Buildings.price(kind, b.level + 1) + reserve:
 				s.upgrade(b.id)
 			return
@@ -221,7 +306,7 @@ static func _expand(s, state: Dictionary, by_kind: Dictionary, occupied: Diction
 			continue
 		if site.pos in state.started or s.missing(site.kind):
 			continue
-		var urgent: bool = site.kind in GunLine.GUNS or site.kind in ["flak", "skyguard", "airfield"] or (state.has("strategy") and site.kind not in Ports.SITES)
+		var urgent: bool = site.kind in GunLine.GUNS or site.kind in ["flak", "skyguard", "airfield", "power"] or (state.has("strategy") and site.kind not in Ports.SITES)
 		if _exposed(s, site) and (not urgent or not _resite(s, state, site)):
 			continue
 		if occupied.has(site.pos) and site.pos not in state.plan.retire:
@@ -231,7 +316,7 @@ static func _expand(s, state: Dictionary, by_kind: Dictionary, occupied: Diction
 				if _expand(s, state, by_kind, occupied, spare, 0, ["power"]):
 					return true
 				continue
-			_power(s, plants)
+			_power(s, state, by_kind, occupied)
 			return true
 		# The Barracks is still needed to build the gate. A conversion
 		# can take its lot after the wall or an unsuccessful survey.
@@ -247,13 +332,20 @@ static func _expand(s, state: Dictionary, by_kind: Dictionary, occupied: Diction
 		var cost := Buildings.price(site.kind) + reserve
 		if s.credits < cost and not (site.kind in ["flak", "skyguard"] and state.plan.retire):
 			return true
-		if s.size >= state.limit or overlap or s.credits < cost:
-			if not _convert(s, state.plan, site, overlap, keep):
+		if overlap and not _convert(s, state.plan, site, true, keep):
+			if not urgent or not _resite(s, state, site):
+				continue
+		if s.size >= state.limit or s.credits < cost:
+			if not _convert(s, state.plan, site, false, keep) and not _free_lot(s, state, site, plants):
 				continue
 		if s.credits < cost:
 			return true
 		if urgent and s.problem(site.kind, site.pos) in ["Site occupied", "Scout this area first", "Unit in the way"]:
-			_resite(s, state, site)
+			if not _resite(s, state, site) and not s.intel.known(site.pos) and s.game.phase == "prep":
+				for u in s.units:
+					if u.kind == "scout" and not u.moving and not u.inside:
+						s.move([u.id], site.pos)
+						break
 		if _place(s, state, site):
 			return true
 	return false
@@ -271,13 +363,17 @@ static func _resite(s, state: Dictionary, site: Dictionary) -> bool:
 	if state.has("strategy"):
 		others = others.filter(func(b): return b.pos in state.started or b.kind == "reactor")
 	var rings := [300, 450, 600]
-	if site.kind in Strategy.SITES or site.kind in GunLine.GUNS or site.kind in ["lab", "radar"]:
-		rings.append_array([750, 900, 375, 525, 675, 825])
-	for distance in rings:
+	if site.kind in Strategy.SITES or site.kind in GunLine.GUNS or site.kind in ["lab", "radar", "power", "airfield"] or state.has("strategy"):
+		rings.append_array([750, 900, 375, 525, 675, 825, 975, 1050, 1125])
+	# Try the gaps between spokes on a crowded base. Keep the
+	# factory lane and the Reactor exclusion zone in both passes.
+	for ring in rings.size() * 2:
+		var distance: int = rings[ring % rings.size()]
+		var tight := ring >= rings.size()
 		for i in 12:
 			var turn := ceili(i * 0.5) * (-1 if i % 2 else 1)
-			var pos: Vector2 = home + toward.rotated(turn * TAU / 12) * distance / Terrain.GROUND
-			if Terrain.distance(pos, state.plan.apron) < site.radius + 95 or not Base.clear(pos, site.radius, others, 60):
+			var pos: Vector2 = home + toward.rotated((turn + (0.5 if tight else 0.0)) * TAU / 12) * distance / Terrain.GROUND
+			if Terrain.distance(pos, state.plan.apron) < site.radius + 95 or not Base.clear(pos, site.radius, others, 20 if tight else 60):
 				continue
 			if Base.obstructs(state.plan, pos, site.radius):
 				continue
@@ -307,20 +403,45 @@ static func _needed_at_home(s, b: Dictionary) -> bool:
 
 static func _convert(s, plan: Dictionary, site: Dictionary, overlap: bool, keep_barracks: bool) -> bool:
 	# A retired site may still be training or under construction.
-	var old := {}
+	var choices := []
 	for b in s.buildings:
 		if b.pos not in plan.retire or _needed_at_home(s, b):
 			continue
 		if keep_barracks and b.kind == "barracks":
 			continue
+		if b.working and b.stats.power < 0 and s.supply + b.stats.power < s.demand + Buildings.spec(site.kind).power:
+			continue
 		if overlap and Terrain.distance(site.pos, b.pos) >= site.radius + b.radius + 8:
 			continue
-		if not old or Terrain.distance(site.pos, b.pos) < Terrain.distance(site.pos, old.pos):
-			old = b
-	if not old or s.sell(old.id) != "":
+		choices.append(b)
+	choices.sort_custom(func(a, b): return Terrain.distance(site.pos, a.pos) < Terrain.distance(site.pos, b.pos))
+	for old in choices:
+		if not s.sell(old.id):
+			plan.retire.erase(old.pos)
+			return true
+	return false
+
+
+# An inherited base can have more occupied housing than the new plan.
+# Once the Reactor is live, the smaller backup Plant can yield its lot.
+static func _free_lot(s, state: Dictionary, site: Dictionary, plants: Array) -> bool:
+	if site.kind not in Strategy.SITES or not s.buildings.any(func(b): return b.kind == "reactor" and b.working):
 		return false
-	plan.retire.erase(old.pos)
-	return true
+	var spare: int = s.supply - s.demand - Buildings.spec(site.kind).power
+	var smallest := {}
+	for b in plants:
+		if plants.size() > 1 and b.working and spare + b.stats.power >= 0 and (not smallest or b.level < smallest.level):
+			smallest = b
+	var choices := [smallest] if smallest else []
+	for b in s.buildings:
+		if b.kind in ["shield", "depot", "freight", "veil"] and b.kind not in state.get("line", {}).get("proven", []):
+			choices.append(b)
+	for b in choices:
+		if not s.sell(b.id):
+			state.started.erase(b.pos)
+			state.plan.retire.erase(b.pos)
+			return true
+	return false
 
 
 # Find an unexplored trade exit before sending the scout on another raid.
@@ -373,6 +494,8 @@ static func step(s, state: Dictionary) -> void:
 			counts[kind] = counts.get(kind, 0) + 1
 	for u in s.units:
 		counts[u.kind] = counts.get(u.kind, 0) + 1
+	if _recover(s, state, by_kind, occupied):
+		return
 	_build(s, state, by_kind, occupied)
 	_services(s, state)
 	# A captured refinery stops deliveries. The stockpile can still pay for troops.

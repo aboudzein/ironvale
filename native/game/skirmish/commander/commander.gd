@@ -124,7 +124,9 @@ func restore(data: Dictionary) -> bool:
 	for id in data.get("route_retry", {}):
 		if not id is int or not data.route_retry[id] is int:
 			return false
-	for id in data.wave + data.raid:
+	if not data.get("shed", []) is Array:
+		return false
+	for id in data.wave + data.raid + data.get("shed", []):
 		if not id is int or id <= 0:
 			return false
 	if data.truck and (not data.truck.get("at") is int or not data.truck.get("id") is int \
