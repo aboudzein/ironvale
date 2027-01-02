@@ -5,6 +5,7 @@ extends RefCounted
 ##
 ##   Burns.dress(material)            give a material the picture, once for each map
 ##   Burns.show(side.craters(), clock)   every frame. It does something only after a hit
+##                                       or when the player learns more about one
 ##   Burns.clear()                    the picture of another map, or none
 ##
 ## There is one picture for the whole program, because the materials of the land are
@@ -21,7 +22,9 @@ const RIM := 42.0
 
 static var _bytes := PackedByteArray()
 static var _sheet: ImageTexture
-static var _shown := []
+# The scars in the picture with the number of shields known for each, and their cells.
+static var _shown := {}
+static var _areas := {}
 static var _revision := -1
 
 
@@ -38,18 +41,41 @@ static func dress(material: ShaderMaterial) -> void:
 
 
 static func show(craters: Array, clock: float) -> void:
-	var due := []
+	var due := {}
 	for crater: Dictionary in craters:
 		if clock >= crater.at + AFTER[crater.kind]:
-			due.append(crater.id)
+			due[crater.id] = crater.domes.size()
 	if due == _shown and (due.is_empty() or _revision == Terrain.revision):
 		return
 	sheet()
-	if _revision != Terrain.revision or due.slice(0, _shown.size()) != _shown:
+	if _revision != Terrain.revision:
 		_wipe()
-	for crater: Dictionary in craters:
-		if crater.id in due and crater.id not in _shown:
-			_stamp(crater)
+	# The last ones go on top of what is there. Whatever else has changed is drawn again
+	# from clean ground, and only there: an older scar that was just found, one that is
+	# gone, or a shield that turns out to have held.
+	var known := craters.filter(func(crater: Dictionary) -> bool: return due.has(crater.id))
+	var fresh := []
+	while not known.is_empty() and not _shown.has(known[-1 - fresh.size()].id):
+		fresh.push_front(known[-1 - fresh.size()])
+		if fresh.size() == known.size():
+			break
+	var stale: Array[Rect2i] = []
+	for id: int in _shown:
+		if not due.has(id):
+			stale.append(_areas[id])
+	for crater: Dictionary in known:
+		var place := _area(crater)
+		_areas[crater.id] = place
+		if crater not in fresh and _shown.get(crater.id, -1) != due[crater.id]:
+			stale.append(place)
+	for place in stale:
+		for y in range(place.position.y, place.end.y):
+			for i in range((y * CELLS + place.position.x) * 4, (y * CELLS + place.end.x) * 4):
+				_bytes[i] = 0
+		for crater: Dictionary in known:
+			_stamp(crater, place)
+	for crater: Dictionary in fresh:
+		_stamp(crater, _areas[crater.id])
 	_shown = due
 	_revision = Terrain.revision
 	_sheet.update(_picture())
@@ -68,7 +94,8 @@ static func at(pos: Vector2) -> float:
 
 
 static func _wipe() -> void:
-	_shown = []
+	_shown = {}
+	_areas = {}
 	_bytes.fill(0)
 
 
@@ -76,22 +103,30 @@ static func _picture() -> Image:
 	return Image.create_from_data(CELLS, CELLS, false, Image.FORMAT_RGBA8, _bytes)
 
 
-static func _stamp(crater: Dictionary) -> void:
+# The cells a scar can reach. The outermost ones of the map stay clean, or a scar on the
+# coast would run on to the horizon.
+static func _area(crater: Dictionary) -> Rect2i:
 	var cell: Vector2 = Terrain.WORLD / CELLS
-	var wide: float = crater.reach * SOOT
+	var wide: Vector2 = Vector2.ONE * crater.reach * SOOT / Terrain.GROUND
+	var low := Vector2i(((crater.pos - wide) / cell).floor()).clamp(Vector2i.ONE, Vector2i.ONE * (CELLS - 1))
+	var high := Vector2i(((crater.pos + wide) / cell).ceil()).clamp(Vector2i.ONE, Vector2i.ONE * (CELLS - 1))
+	return Rect2i(low, high - low)
+
+
+static func _stamp(crater: Dictionary, within: Rect2i) -> void:
+	var cell: Vector2 = Terrain.WORLD / CELLS
 	var pos: Vector2 = crater.pos
-	# The outermost cells stay clean, or a scar on the coast would run on to the horizon.
-	var low := Vector2i(((pos - Vector2.ONE * wide) / cell).floor()).clamp(Vector2i.ONE, Vector2i.ONE * (CELLS - 1))
-	var high := Vector2i(((pos + Vector2.ONE * wide) / cell).ceil()).clamp(Vector2i.ONE, Vector2i.ONE * (CELLS - 1))
+	var place := _area(crater).intersection(within)
 	var glazed := 255 if crater.kind == "reactor" else 0
-	for y in range(low.y, high.y):
-		for x in range(low.x, high.x):
+	for y in range(place.position.y, place.end.y):
+		for x in range(place.position.x, place.end.x):
 			var here := (Vector2(x, y) + Vector2(0.5, 0.5)) * cell
-			var off := here - pos
+			# Round on the ground, as the rules measure it, and not on the map.
+			var off := (here - pos) * Terrain.GROUND
 			var far := off.length()
 			var burn := clampf((SOOT - far / crater.reach) / 0.9, 0.0, 1.0)
 			for dome: Dictionary in crater.domes:
-				var outside: float = (here.distance_to(dome.pos) - dome.radius) / RIM
+				var outside: float = (Terrain.distance(here, dome.pos) - dome.radius) / RIM
 				# The fire broke on the shield, and its rim is where the soot is thickest.
 				if burn > 0.0:
 					burn = maxf(burn, 0.75 * clampf(2.0 - outside, 0.0, 1.0))

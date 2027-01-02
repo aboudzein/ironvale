@@ -28,7 +28,7 @@ const STEP := 1.0 / 30.0
 ## Level ground with room for a whole base and ore beside it.
 const OPEN := {"highland-reach": Vector2(2140, 1450), "kestrel-sound": Vector2(9300, 3800)}
 var _options := {"scene": "base", "zoom": "0.97", "run": "1.0", "frames": "1", "gap": "6", "yaw": "0", "at": "0,0",
-	"map": "highland-reach", "stats": "0", "level": "2", "owner": "player", "hackers": "99", "air": "60", "army": "1", "water": "0", "launch": "0.6", "mark": "shipyard", "ships": "40", "kind": "missile", "strike": "0,0", "shield": "", "scars": "", "aboard": "tank,rifle,engineer", "left": "12", "out": "user://field.png"}
+	"map": "highland-reach", "stats": "0", "level": "2", "owner": "player", "hackers": "99", "air": "60", "army": "1", "water": "0", "launch": "0.6", "mark": "shipyard", "ships": "40", "kind": "missile", "strike": "0,0", "shield": "", "learn": "0", "scars": "", "aboard": "tank,rifle,engineer", "left": "12", "out": "user://field.png"}
 var _stage: Stage
 var _view := {}
 # Things that happen during the run, as [seconds, what].
@@ -1020,7 +1020,8 @@ func torpedoes() -> void:
 
 ## What a strategic missile leaves of a base. `kind` is missile or reactor, `strike` the
 ## place of the hit as x,y from the middle, `shield` the place of a shield that holds,
-## and `scars` are older ones, as x,y;x,y. It hits after `launch` seconds.
+## and `scars` are older ones, as x,y;x,y. It hits after `launch` seconds. With `learn`
+## the player finds out about the shield only so many seconds later.
 func strike() -> void:
 	_city("player")
 	_stage.open(true)
@@ -1057,3 +1058,8 @@ func _hit() -> void:
 		_stage.shield("player", _place(_options.shield), 12.0)
 	g.strategic._blast(g, 1000, "rival", _options.kind, _place(_options.strike), 300.0 if reactor else 350.0, 1500.0 if reactor else 3000.0, 750.0 if reactor else 600.0)
 	g.Weapon.resolve(g)
+	if _options.learn.to_float() > 0.0:
+		var scar: Dictionary = g.strategic.scars[-1]
+		var held: Array = scar.domes
+		scar.domes = []
+		_cues.append([_played + _options.learn.to_float(), func() -> void: scar.domes = held])

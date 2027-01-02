@@ -16,8 +16,6 @@ uniform float clock;
 varying flat vec4 tone;
 varying flat vec4 look;  // kind, age 0 to 1, seed, strength
 
-// A circle of the map is an ellipse on the ground. client/input/camera.gd says why.
-const float DEEP = 1.0 / 0.72;
 const vec3 WIND = vec3(0.42, 0.10, 0.0);
 
 vec3 roll(float n) {
@@ -115,7 +113,7 @@ void vertex() {
 			// The wall of dust behind that wave. Every puff has its own direction, so it
 			// stays a ring, and it slows down where the blast ends.
 			float way = (rank + (dice.x - 0.5) * 0.012) * 6.28318;
-			vec3 out_to = vec3(cos(way), 0.0, sin(way) * DEEP);
+			vec3 out_to = vec3(cos(way), 0.0, sin(way));
 			// `lean` is where it starts, for a wave that begins at the rim of a shield.
 			float front = mix(lean.x, shape.z, 1.0 - exp(-shape.y * age)) * (0.88 + 0.16 * dice.y);
 			at = MODEL_MATRIX[3].xyz + out_to * front + WIND * 0.25 * age * age;
@@ -173,7 +171,7 @@ void vertex() {
 			sight.xy += way * (corner.y + 0.5) + side * corner.x * size;
 			sight.z += 0.9;
 		} else if (kind == 8 || kind == 14 || kind == 15) {
-			sight = (VIEW_MATRIX * vec4(at + vec3(corner.x, 0.0, corner.y * DEEP) * size * 2.0, 1.0)).xyz;
+			sight = (VIEW_MATRIX * vec4(at + vec3(corner.x, 0.0, corner.y) * size * 2.0, 1.0)).xyz;
 		} else {
 			vec2 turned = vec2(cos(spin), sin(spin));
 			corner *= stretch * size;

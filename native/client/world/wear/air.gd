@@ -111,13 +111,20 @@ func burst(kind: String, at: Vector3, birth: float, scale_by := 1.0, seed := 0.0
 
 
 ## A burst whose numbers are not those of its recipe. `more` replaces any of them, and
-## `lean` and `tint` can stand there as well. Nothing grows or slows down with size.
-func cast(kind: String, at: Vector3, birth: float, seed: float, more := {}) -> void:
+## `lean` and `tint` can stand there as well. Nothing grows or slows down with size. What
+## it returns is only good for quench().
+func cast(kind: String, at: Vector3, birth: float, seed: float, more := {}) -> Dictionary:
 	var tune: Dictionary = RECIPES[kind].merged(more, true)
 	var source := {"tune": tune, "at": at, "since": birth, "until": birth + tune.spill, "strength": 1.0,
 		"scale": 1.0, "lean": tune.get("lean", Vector2.ZERO), "seed": seed, "loop": -1.0, "tint": Color(tune.tint)}
 	_claim(source, tune.count)
 	_retire(source, source.until + tune.life)
+	return source
+
+
+## End a burst before its time. Nothing happens if it is over already.
+func quench(source: Dictionary) -> void:
+	source.end = -INF
 
 
 func _claim(source: Dictionary, count: int) -> void:

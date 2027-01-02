@@ -3,8 +3,11 @@ extends RefCounted
 ## Fusion Reactor that melts. Both are placed by the crater the rules remember, so a game
 ## loaded in the middle of one shows the rest of it.
 ##
-##   Blast.play(air, crater, clock) -> Array   everything that flies. What it returns keeps
-##                                             burning until `until` and is the caller's to drop
+##   Blast.play(air, crater, clock) -> Dictionary   everything that flies. `fires` keep
+##                                             burning until `until` and are the caller's to
+##                                             drop. `glow` is the ember light of the ground
+##   Blast.spare(air, crater, left)            put out what burns where a shield held, for
+##                                             somebody who learns of the shield only now
 ##   Blast.wave(crater, pos)                   seconds after the hit until it gets there
 ##   Blast.shake(crater, clock, center, span)  how far the picture jumps
 ##
@@ -20,8 +23,8 @@ const FUSE := 0.5
 const OVER := 2.6
 const BURNS := 24.0
 const FROTH := 40.0
-## How high a shield stands over its middle, in metres.
-const SHELL := 1.7
+## How high a shield of one metre stands over its middle. skirmish/domes.gd draws it.
+const SHELL := 0.56
 ## The ring of dust runs at this pace and slows down as it arrives.
 const PACE := 6.0
 const COLD := Color("58d0ff")
@@ -33,13 +36,13 @@ static func fuse(crater: Dictionary) -> float:
 
 ## It takes a third of a second to the edge, and a reactor its half second more.
 static func wave(crater: Dictionary, pos: Vector2) -> float:
-	var far := clampf(pos.distance_to(crater.pos) / crater.reach, 0.0, 1.0)
+	var far := clampf(Terrain.distance(pos, crater.pos) / crater.reach, 0.0, 1.0)
 	return fuse(crater) - log(1.0 - far * 0.865) / PACE
 
 
 ## Ground that is covered by a shield which held.
 static func covered(crater: Dictionary, pos: Vector2) -> bool:
-	return crater.domes.any(func(dome: Dictionary) -> bool: return pos.distance_to(dome.pos) <= dome.radius)
+	return crater.domes.any(func(dome: Dictionary) -> bool: return Terrain.distance(pos, dome.pos) <= dome.radius)
 
 
 # The sea, or a lake on a map without one.
@@ -53,11 +56,12 @@ static func _dice(seed: float, lane: float) -> float:
 	return fposmod(sin(seed * 91.7 + lane * 37.3) * 43758.5, 1.0)
 
 
-static func play(air: Air, crater: Dictionary, clock: float) -> Array[Dictionary]:
+static func play(air: Air, crater: Dictionary, clock: float) -> Dictionary:
 	var lasting: Array[Dictionary] = []
+	var left := {"fires": lasting, "glow": {}, "domes": crater.domes.size()}
 	var birth: float = crater.at + fuse(crater)
 	if clock > birth + FROTH:
-		return lasting
+		return left
 	var seed := fposmod(crater.pos.x * 0.37 + crater.pos.y * 0.11, 89.0)
 	var wide: float = crater.reach / Camera.UNITS
 	var cold: bool = crater.kind == "reactor"
@@ -67,9 +71,9 @@ static func play(air: Air, crater: Dictionary, clock: float) -> Array[Dictionary
 	# A shield takes it on its shell, and nothing below that is touched.
 	var lift := 0.0
 	for dome: Dictionary in crater.domes:
-		var off: float = crater.pos.distance_to(dome.pos) / dome.radius
+		var off: float = Terrain.distance(crater.pos, dome.pos) / dome.radius
 		if off < 1.0:
-			lift = maxf(lift, SHELL * sqrt(1.0 - off * off))
+			lift = maxf(lift, SHELL * dome.radius / Camera.UNITS * sqrt(1.0 - off * off))
 	var heart := foot + Vector3(0, lift + 0.7, 0)
 	if clock < birth + OVER * 2.0:
 		if cold:
@@ -78,11 +82,22 @@ static func play(air: Air, crater: Dictionary, clock: float) -> Array[Dictionary
 	if wet:
 		air.cast("froth", foot + Vector3(0, 0.012, 0), birth + 0.1, seed, {"size": wide * 1.05, "life": FROTH})
 	elif crater.domes.is_empty():
-		air.cast("cinders", foot + Vector3(0, 0.012, 0), birth + 0.1, seed, {"size": wide * 0.80, "life": BURNS,
+		left.glow = air.cast("cinders", foot + Vector3(0, 0.012, 0), birth + 0.1, seed, {"size": wide * 0.80, "life": BURNS,
 			"tint": "2fc4ffff" if cold else "ff5a14ff"})
 	if clock < birth + BURNS:
 		_smoulder(air, crater, birth, seed, cold, lasting)
-	return lasting
+	return left
+
+
+static func spare(air: Air, crater: Dictionary, left: Dictionary) -> void:
+	left.domes = crater.domes.size()
+	if not left.glow.is_empty():
+		air.quench(left.glow)
+	var fires: Array = left.fires
+	for i in range(fires.size() - 1, -1, -1):
+		if covered(crater, Vector2(fires[i].at.x, fires[i].at.z * Terrain.ASPECT) * Camera.UNITS):
+			air.drop(fires[i])
+			fires.remove_at(i)
 
 
 # Light first: it climbs out of the core, and lightning crawls over the ground.
@@ -121,7 +136,7 @@ static func _burst(air: Air, birth: float, foot: Vector3, heart: Vector3, wide: 
 			"spread": lerpf(0.9, 1.5, _dice(seed + i, 4.0)), "tint": "7f98a4a0" if cold else "3a3431c0"})
 	if wet:
 		for i in 9:
-			var spot := foot + Vector3(cos(i * 0.7), 0, sin(i * 0.7) / Terrain.ASPECT) * wide * (0.25 + 0.5 * _dice(seed + i, 5.0))
+			var spot := foot + Vector3(cos(i * 0.7), 0, sin(i * 0.7)) * wide * (0.25 + 0.5 * _dice(seed + i, 5.0))
 			air.burst("splash", spot, birth + 0.1 + i * 0.03, 2.2, seed + i)
 		return
 	air.throw(foot + Vector3(0, 0.3, 0), birth, 44, wide * 0.72, Color("54483e"), seed, 0.14)
@@ -132,9 +147,9 @@ static func _burst(air: Air, birth: float, foot: Vector3, heart: Vector3, wide: 
 static func _smoulder(air: Air, crater: Dictionary, birth: float, seed: float, cold: bool, lasting: Array[Dictionary]) -> void:
 	for i in 13:
 		var away: float = crater.reach * lerpf(0.10, 0.95, sqrt((i + 0.4) / 13.0))
-		var pos: Vector2 = crater.pos + Vector2.from_angle(seed + i * 2.4) * away
+		var pos: Vector2 = crater.pos + Vector2.from_angle(seed + i * 2.4) * away / Terrain.GROUND
 		if Terrain.blocked(pos, 0.0) or covered(crater, pos) \
-				or Terrain.ORE.any(func(ore: Vector2) -> bool: return ore.distance_to(pos) < 110.0):
+				or Terrain.ORE.any(func(ore: Vector2) -> bool: return Terrain.distance(ore, pos) < 110.0):
 			continue
 		var at := Camera.ground(pos, 0.03)
 		var since := birth + 0.2 + i * 0.03
@@ -154,6 +169,6 @@ static func shake(crater: Dictionary, clock: float, center: Vector2, span: float
 	var age: float = clock - crater.at - fuse(crater)
 	if age < 0.0 or age >= 1.0:
 		return Vector3.ZERO
-	var near := 1.0 - smoothstep(span + crater.reach, span * 1.6 + crater.reach * 2.0, center.distance_to(crater.pos))
+	var near := 1.0 - smoothstep(span + crater.reach, span * 1.6 + crater.reach * 2.0, Terrain.distance(center, crater.pos))
 	var force := 0.075 * near * pow(1.0 - age, 2.5)
 	return Vector3(sin(age * 61.0), sin(age * 47.0 + 1.0), sin(age * 53.0 + 2.0)) * force

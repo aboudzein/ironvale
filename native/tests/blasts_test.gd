@@ -30,6 +30,7 @@ func _run() -> void:
 	_ground()
 	_shield()
 	_shared()
+	_found_out()
 	_sources()
 	_falls()
 	_jolt()
@@ -55,8 +56,15 @@ func _ground() -> void:
 	_check(Burns.at(HERE) == 0.0, "The ground is black before the blast has covered it")
 	Burns.show([first], 10.4)
 	_check(Burns.at(HERE) > 0.9, "The middle of a hit is not burnt")
-	_check(Burns.at(HERE + Vector2(0, 300)) > 0.15, "Ground within reach is not burnt")
+	_check(Burns.at(HERE + Vector2(0, 216)) > 0.15, "Ground within reach is not burnt")
 	_check(Burns.at(HERE + Vector2(450, 0)) == 0.0, "Ground far out of reach is burnt")
+	# The rules measure on the ground, where a map unit from north to south is longer.
+	var astray := 0
+	for i in 720:
+		var pos := HERE + Vector2.from_angle(i * 2.4) * (1.0 + i * 0.75)
+		var far := Terrain.distance(pos, HERE)
+		astray += int((far < 385.0 and Burns.at(pos) == 0.0) or (far > 450.0 and Burns.at(pos) > 0.0))
+	_check(astray == 0, "The scar has another shape than the harm, at %d of 720 places" % astray)
 	Burns.show([first, second], 400.0)
 	_check(Burns.at(HERE) > 0.9 and Burns.at(second.pos) > 0.9, "A second scar wipes the first")
 	var played := Burns._bytes.duplicate()
@@ -81,7 +89,7 @@ func _shield() -> void:
 	Burns.show([_crater("missile", HERE, 10.0, [dome])], 400.0)
 	var clean := true
 	for i in 200:
-		var off := Vector2.from_angle(i * 2.4) * 345.0 * sqrt(i / 200.0)
+		var off := Vector2.from_angle(i * 2.4) * 345.0 * sqrt(i / 200.0) / Terrain.GROUND
 		clean = clean and Burns.at(dome.pos + off) < 0.08
 	_check(clean, "Ground under a shield that held is burnt")
 	_check(Burns.at(dome.pos - Vector2(400, 0)) > 0.6, "Nothing shows where the fire broke on the shield")
@@ -113,6 +121,65 @@ func _shared() -> void:
 	Burns.clear()
 
 
+# A shield in the fog stays a secret until the player sees the ground. Its circle joins a
+# crater that is drawn already.
+func _found_out() -> void:
+	var dome := {"pos": HERE + Vector2(200, 0), "radius": 350.0}
+	# Nine more around it, all on the same base.
+	var others := []
+	for i in 9:
+		others.append(_crater(["missile", "reactor"][i % 2], HERE + Vector2.from_angle(i * 0.7) * 260.0, 5.0 + i, [], 20 + i))
+	for near: Array in [[], others]:
+		var hit := _crater("missile", HERE, 20.0, [], 7)
+		var all: Array = near + [hit]
+		Burns.clear()
+		Burns.show(all, 30.0)
+		_check(Burns.at(HERE) > 0.9, "A shield nobody knows of shows in the ground")
+		var before := Burns._bytes.duplicate()
+		hit.domes.append(dome)
+		var start := Time.get_ticks_usec()
+		Burns.show(all, 30.0)
+		print("  A circle found later among %d scars takes %.1f ms" % [all.size(), (Time.get_ticks_usec() - start) / 1000.0])
+		if near.is_empty():
+			_check(Burns.at(HERE) < 0.05 and Burns.at(dome.pos) < 0.05, "Ground stays burnt although a shield held there")
+		_check(Burns._bytes != before, "A circle that arrives later changes nothing")
+		var after := Burns._bytes.duplicate()
+		Burns.clear()
+		Burns.show(all, 30.0)
+		_check(Burns._bytes == after, "A circle that arrives later looks different after loading")
+		# An older scar that is found later, and one that is taken away.
+		Burns.show(all.slice(1), 30.0)
+		Burns.show(all, 30.0)
+		_check(Burns._bytes == after, "Finding an old scar late changes the ground")
+	Burns.clear()
+	# The fire on that ground goes out, the rest burns on and nothing explodes again.
+	var wear := Wear.new()
+	var hit := _crater("missile", HERE, 10.0, [], 7)
+	wear.blasts([hit], 10.0)
+	wear.present(10.0)
+	wear.blasts([hit], 20.0)
+	wear.present(20.0)
+	var aloft: int = wear.air.count()
+	var fires: int = wear._burning[7].fires.size()
+	hit.domes.append(dome)
+	wear.blasts([hit], 20.1)
+	wear.present(20.1)
+	_check(wear.air.count() < aloft, "The explosion starts anew when a shield is found out")
+	_check(wear._burning[7].fires.size() < fires and not wear._burning[7].fires.is_empty(), "The wrong fires go out")
+	for source: Dictionary in wear._burning[7].fires:
+		_check(Terrain.distance(Vector2(source.at.x, source.at.z * Terrain.ASPECT) * 100.0, dome.pos) > 350.0, "Something burns on ground that a shield held")
+	_check(wear.air._ending.all(func(source: Dictionary) -> bool: return not source.has("tune") or source.tune.kind != Air.Kind.CINDERS),
+		"The ground still glows under the shield")
+	aloft = wear.air.count()
+	wear.blasts([hit], 20.2)
+	wear.present(20.2)
+	_check(wear.air.count() <= aloft, "A known shield is found out again")
+	wear.blasts([hit], 70.0)
+	wear.present(70.0)
+	_check(wear.air.count() == 0, "A shield found out late leaves puffs behind")
+	wear.free()
+
+
 func _sources() -> void:
 	for kind: String in ["missile", "reactor"]:
 		var early := Wear.new()
@@ -140,13 +207,13 @@ func _sources() -> void:
 	var dome := {"pos": HERE + Vector2(200, 0), "radius": 350.0}
 	wear.blasts([_crater("missile", HERE, 300.0, [dome], 5)], 300.0)
 	wear.blasts([_crater("missile", Terrain.ORE[0], 300.0, [], 6)], 300.0)
-	_check(not wear._burning[6].is_empty(), "Nothing burns after a missile")
-	for source: Dictionary in wear._burning[5]:
+	_check(not wear._burning[6].fires.is_empty(), "Nothing burns after a missile")
+	for source: Dictionary in wear._burning[5].fires:
 		var pos := Vector2(source.at.x, source.at.z * Terrain.ASPECT) * 100.0
-		_check(pos.distance_to(dome.pos) > 350.0, "Something burns under a shield")
-	for source: Dictionary in wear._burning[6]:
+		_check(Terrain.distance(pos, dome.pos) > 350.0, "Something burns under a shield")
+	for source: Dictionary in wear._burning[6].fires:
 		var pos := Vector2(source.at.x, source.at.z * Terrain.ASPECT) * 100.0
-		_check(Terrain.ORE.all(func(ore: Vector2) -> bool: return ore.distance_to(pos) > 100.0), "Something burns on the ore")
+		_check(Terrain.ORE.all(func(ore: Vector2) -> bool: return Terrain.distance(ore, pos) > 100.0), "Something burns on the ore")
 	wear.free()
 
 

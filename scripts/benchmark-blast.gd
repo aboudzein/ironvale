@@ -108,7 +108,7 @@ func _hit(game, craters: Array, kind: String, at: Vector2) -> void:
 	craters.append({"id": 1000, "kind": kind, "pos": at, "reach": 350.0 if kind == "missile" else 300.0, "at": game.time, "domes": []})
 	var fell := 0
 	for b: Dictionary in game.player.buildings:
-		if b.kind != "hq" and (_all or b.pos.distance_to(at) <= craters[-1].reach):
+		if b.kind != "hq" and (_all or Field.Terrain.distance(b.pos, at) <= craters[-1].reach):
 			b.hp = 0
 			game.dead.append(b)
 			fell += 1

@@ -39,6 +39,7 @@ const Coat = preload("res://client/models/coat.gd")
 const Library = preload("res://client/models/library.gd")
 const Camera = preload("res://client/input/camera.gd")
 const Survey = preload("survey.gd")
+const Terrain = preload("res://game/terrain.gd")
 const Site = preload("site.gd")
 const Damage = preload("damage.gd")
 const Power = preload("power.gd")
@@ -303,8 +304,12 @@ func ruin(entry: Dictionary, clock: float, model: Node3D = null) -> void:
 func blasts(craters: Array, clock: float) -> void:
 	_craters = craters
 	for crater: Dictionary in craters:
-		if clock - crater.at < Blast.FROTH and not _burning.has(crater.id):
-			_burning[crater.id] = Blast.play(air, crater, clock)
+		if not _burning.has(crater.id):
+			if clock - crater.at < Blast.FROTH:
+				_burning[crater.id] = Blast.play(air, crater, clock)
+		elif _burning[crater.id].domes != crater.domes.size():
+			# A shield held there, and the player has just found out.
+			Blast.spare(air, crater, _burning[crater.id])
 
 
 ## How far the picture jumps when one of them goes off near the view, in metres. `span` is
@@ -321,7 +326,7 @@ func tremor(clock: float, center: Vector2, span: float) -> Vector3:
 # of it in one tick, so the time alone says it.
 func _struck(entry: Dictionary) -> Dictionary:
 	for crater: Dictionary in _craters:
-		if absf(entry.at - crater.at) < 0.01 and entry.pos.distance_to(crater.pos) <= crater.reach + entry.radius:
+		if absf(entry.at - crater.at) < 0.01 and Terrain.distance(entry.pos, crater.pos) <= crater.reach + entry.radius:
 			return crater
 	return {}
 
@@ -372,7 +377,7 @@ func present(clock: float) -> void:
 			_clear(_wrecks[i])
 			_wrecks.remove_at(i)
 	for id: int in _burning:
-		var fires: Array = _burning[id]
+		var fires: Array = _burning[id].fires
 		for i in range(fires.size() - 1, -1, -1):
 			if clock > fires[i].until + 4.0:
 				air.drop(fires[i])
