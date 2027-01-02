@@ -34,9 +34,9 @@ static func plan(s, state: Dictionary, contacts: Array, fly := true, cover := tr
 	var field := false
 	var battery := false
 	for b in s.scouted.values():
-		if b.kind == "airfield":
+		if b.jobs.has("pads"):
 			field = true
-		if b.kind in ["flak", "skyguard"] and b.working and s.weapon_owner(b) != s.id:
+		if b.jobs.has("weapon") and b.stats.aims == ["air"] and b.working and s.weapon_owner(b) != s.id:
 			battery = true
 	for c in contacts:
 		if c.kind == "flaktrack":
@@ -82,7 +82,7 @@ static func train(s, fields: Array, counts: Dictionary, state: Dictionary) -> in
 		var kind := "jet"
 		var air: Dictionary = state.get("air", {})
 		if Sorties._closed(air, b.pos, b.pos) or s.hostile_guns().any(func(gun):
-				return gun.kind == "skyguard" and Terrain.distance(gun.pos, b.pos) <= gun.stats.range):
+				return Sorties.guided(gun) and Terrain.distance(gun.pos, b.pos) <= gun.stats.range):
 			continue
 		if not counts.get("drone") and s.game.tick >= air.get("replace_after", 0):
 			kind = "drone"

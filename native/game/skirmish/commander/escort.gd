@@ -31,7 +31,7 @@ static func ready(s, ship: Dictionary) -> bool:
 
 
 static func batteries(s) -> Array:
-	return s.hostile_guns().filter(func(b): return b.kind == "coastal")
+	return s.hostile_guns().filter(func(b): return "hull" in b.stats.aims)
 
 
 static func safe(pos: Vector2, guns: Array) -> bool:
@@ -107,13 +107,13 @@ static func _target(s, sea: Dictionary, ship: Dictionary, guns: Array) -> Dictio
 			continue
 		if b.jobs.has("weapon") and s.weapon_owner(b) == s.id:
 			continue
-		if b.kind == "coastal" and b.working:
+		if b.jobs.has("weapon") and "hull" in b.stats.aims and b.working:
 			if b.id in sea.get("batteries", []) and e.get("battery") != b.id:
 				continue
 			cost -= 6000
 		elif not safe(b.pos, guns):
 			continue
-		elif b.working and (b.kind == "bunker" or (b.jobs.has("weapon") and "ground" in b.stats.aims)):
+		elif b.working and (b.jobs.has("garrison") or (b.jobs.has("weapon") and "ground" in b.stats.aims)):
 			cost -= 4000
 		elif b.kind == "hq":
 			cost -= 1500
@@ -158,7 +158,7 @@ static func step(s, sea: Dictionary) -> bool:
 			return true
 		if s.attack([ship.id], target.id) == "":
 			e.erase("battery")
-			if target.kind == "coastal":
+			if target.get("jobs", {}).has("weapon") and "hull" in target.stats.aims:
 				e.battery = target.id
 				if target.id not in sea.get_or_add("batteries", []):
 					sea.batteries.append(target.id)

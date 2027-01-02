@@ -50,7 +50,7 @@ static func _objective(s, ship: Dictionary) -> Dictionary:
 	for b in s.scouted.values():
 		var score := Terrain.distance(start, b.pos)
 		if ship.kind == "submarine":
-			if b.kind != "offshore":
+			if not b.jobs.has("rig"):
 				continue
 		else:
 			if b.fort or not s.detected(b.pos) or not Escort.reachable(ship, b.pos):
@@ -63,7 +63,7 @@ static func _objective(s, ship: Dictionary) -> Dictionary:
 				score -= 4000
 			elif b.kind == "hq":
 				score -= 3000
-			elif b.kind in ["shipyard", "offshore", "power"]:
+			elif b.kind in ["shipyard", "power"] or b.jobs.has("rig"):
 				score -= 1500
 			else:
 				continue

@@ -171,6 +171,8 @@ func _column() -> void:
 	var gun := g.structure(g.player, "skyguard", at + Vector2.UP * 430)
 	gun.working = true
 	Fog.remember(s, gun)
+	s.scouted[gun.id].kind = "pack_missiles"
+	check(Sorties._risk([s.scouted[gun.id]], at, gun.pos) == 10, "An extension missile battery still closes the flight path")
 	check(gun.id not in Base.ground_guns(s).map(func(b): return b.id), "Skyguards cannot block a ground advance")
 
 

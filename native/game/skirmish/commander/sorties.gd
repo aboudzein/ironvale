@@ -133,11 +133,17 @@ static func _patrol(s, state: Dictionary, u: Dictionary, guns: Array) -> void:
 		a.recon = s.game.tick + 1800
 
 
+# A magazine-backed anti-air battery can make several passes
+# through the same airspace unsafe, regardless of its catalog name.
+static func guided(b: Dictionary) -> bool:
+	return b.jobs.has("weapon") and "air" in b.stats.aims and b.stats.has("rounds")
+
+
 static func _risk(guns: Array, home: Vector2, point: Vector2) -> int:
 	var risk := 0
 	for b in guns:
 		if _near(b.pos, home, point, b.stats.range):
-			risk += 10 if b.kind == "skyguard" else 2
+			risk += 10 if guided(b) else 2
 	return risk
 
 
@@ -165,7 +171,7 @@ static func _target(s, state: Dictionary, guns: Array) -> Dictionary:
 			if s.weapon_owner(b) == s.id:
 				continue
 			score = 0
-		elif b.kind == "refinery":
+		elif b.jobs.has("truck"):
 			score = 3
 		var risk := _risk(guns, home, b.pos)
 		if risk >= 10:

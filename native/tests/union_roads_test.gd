@@ -5,6 +5,7 @@ func _initialize() -> void:
 	Terrain.use_map(Terrain.decode(preload("res://maps/twin-lakes.json").data))
 	_ore_road()
 	_stockpile()
+	_pack_targets()
 	_reserves()
 	_breach()
 	print("Union roads: %d passed, %d failed" % [passed, failed])
@@ -24,6 +25,18 @@ func _ore_road() -> void:
 	g.update(60)
 	_check(s.lost.get("truck", 0) == 1 and s.trucks.size() == 1, "The raid hurts, then the replacement makes it through")
 	_check(s.buildings.any(func(b): return b.kind == "district"), "Fund crew for the counterattack")
+
+
+func _pack_targets() -> void:
+	var g := Game.new({"style": "shadow"})
+	var s := g.rival
+	var ai: Commander = s.commander
+	for kind in ["bunker", "refinery"]:
+		var b := g.structure(g.player, kind, g.find(g.player.hq).pos)
+		s.scouted.clear()
+		s.intel.remember(s, b)
+		s.scouted[b.id].kind = "custom_site"
+		_check(ai._target(s, 5) == b.id, "Recognize the jobs of an extension " + kind)
 
 
 func _stockpile() -> void:

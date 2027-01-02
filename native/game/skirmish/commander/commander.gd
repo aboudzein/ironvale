@@ -430,19 +430,19 @@ func _target(s, strength: int) -> int:
 			return b.id
 		if b.jobs.has("weapon") and s.weapon_owner(b) == s.id:
 			continue
-		if b.kind not in ["hq", "refinery", "power", "bunker"] and not b.jobs.has("weapon"):
+		if b.kind not in ["hq", "power"] and not b.jobs.has("truck") and not b.jobs.has("garrison") and not b.jobs.has("weapon"):
 			continue
 		var score := Terrain.distance(b.pos, state.plan.apron)
 		if state.limit == 8 and state.counter == b.kind and b.working:
 			score -= 2000
 		if b.kind == "hq":
 			score -= 1600 if strength >= state.need else 100
-		elif b.kind == "refinery":
+		elif b.jobs.has("truck"):
 			# Leave repeated raids to scouts. A rebuilt refinery should
 			# not divert every full column from a known headquarters.
 			var raid: bool = state.style == "shadow" and (state.sortie == 0 or strength < state.need)
 			score -= 900 if raid else 300
-		elif b.working and (b.jobs.has("weapon") or b.kind == "bunker"):
+		elif b.working and (b.jobs.has("weapon") or b.jobs.has("garrison")):
 			score -= 550 if state.counter else 200
 		if score < best:
 			best = score
@@ -775,7 +775,7 @@ func _raid(g, s, scouts: Array) -> void:
 	var victim := {}
 	var risk := INF
 	for b in s.scouted.values():
-		if b.kind != "refinery":
+		if not b.jobs.has("truck"):
 			continue
 		var cover := _cover(s, b.pos)
 		if cover < risk:

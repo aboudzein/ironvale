@@ -200,6 +200,9 @@ func _warnings() -> void:
 	var hull := g.spawn(s, "submarine", EAST + Vector2.LEFT * 240)
 	var rig := g.structure(g.player, "offshore", Terrain.DEPOSITS[0])
 	Fog.remember(s, rig)
+	s.scouted[rig.id].kind = "pack_rig"
+	check(Navy._objective(s, hull).get("id") == rig.id, "A submarine recognizes an extension rig")
+	s.scouted[rig.id].kind = rig.kind
 	g.player.declare_war()
 	g.tick = 31
 	ai._observe(g, s)
@@ -272,6 +275,8 @@ func _battery() -> void:
 	g.refresh(g.player, true)
 	g.refresh(s, true)
 	Fog.remember(s, gun)
+	s.scouted[gun.id].kind = "pack_battery"
+	check(Escort.batteries(s).any(func(b): return b.id == gun.id), "Recognize a battery by its hull aim")
 	s.lost.submarine = 1
 	var plan := {"style": "shadow", "sea": {"shipyard": EAST, "sighted": true}, "limit": 14, "goal": 0}
 	Ports.train(s, {"shipyard": [dock]}, {"boat": 1}, plan)

@@ -123,10 +123,10 @@ static func train(s, by_kind: Dictionary, counts: Dictionary, state: Dictionary)
 	var goals := {"boat": 1}
 	if state.limit > 8 and state.goal and (state.style == "shadow" or state.failed or state.counter) and sea.get("landings", 0) < 2:
 		goals.lander = 1
-	if sea.get("sighted") or s.scouted.values().any(func(b): return b.kind == "offshore"):
+	if sea.get("sighted") or s.scouted.values().any(func(b): return b.jobs.has("rig")):
 		# After losing a submarine, save for shore bombardment while
 		# a known battery still covers the enemy coast.
-		if not s.lost.get("submarine", 0) or not s.hostile_guns().any(func(b): return b.kind == "coastal"):
+		if not s.lost.get("submarine", 0) or not s.hostile_guns().any(func(b): return "hull" in b.stats.aims):
 			goals.submarine = 1
 	# Air can follow a failed bombardment with sorties. Replacing the
 	# heavy ship repeatedly starves the runway and the ground column.
