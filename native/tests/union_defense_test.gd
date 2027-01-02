@@ -116,6 +116,9 @@ func _outpost(size: String, style: String) -> void:
 	var ai: Commander = s.commander
 	s.credits = 90000
 	s.alloy = 900
+	# A match has the land ready for the sizes that really drive about. Another one would
+	# stop the game for a moment, for 290 ms on Kestrel Sound.
+	var sizes := Routes._land.keys()
 	var seen := []
 	for i in 60:
 		g.tick += 60
@@ -143,6 +146,7 @@ func _outpost(size: String, style: String) -> void:
 			return
 	var note := "%s %s %s" % [size, style, seen]
 	_check(s.forts.any(func(b): return b.kind == "gate" and b.working) and s.forts.size() >= 3, "A short wall and working gate " + note)
+	_check(Routes._land.keys() == sizes, "Its plans draw the land for another size: %s, not %s" % [Routes._land.keys(), sizes])
 	_check(s.forts.all(func(b): return b.pos not in ai.state.started), "Fortifications stay outside the lot budget")
 	if size == "large":
 		_check(Line.SPECIALTY[style].all(func(kind): return s.buildings.any(func(b): return b.kind == kind and b.ready)),

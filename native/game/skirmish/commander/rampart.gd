@@ -5,6 +5,8 @@ const Terrain = preload("res://game/terrain.gd")
 const Routes = preload("ground.gd")
 const Wall = preload("../jobs/wall.gd")
 const Base = preload("base.gd")
+const Door = preload("../jobs/door.gd")
+const Units = preload("res://game/catalogs/units.gd")
 const RADIUS := 30.0
 const TURNS := [0.0, 0.35, -0.35, 0.7, -0.7, 1.05, -1.05, 1.35, -1.35]
 
@@ -84,15 +86,22 @@ static func _safe(s, state: Dictionary, points: Array, path: Array) -> bool:
 		return false
 	for b in s.buildings:
 		if b.kind in ["factory", "barracks"]:
-			var r := 40.0 if b.kind == "factory" else 28.0
-			var exit := Base.rollout(after if r == 40 else Routes.new(sites + walls, r), b, r)
-			# The first factory exit already supplied the path above.
-			# Reuse the vehicle grid for a conservative squad route.
-			if exit == path.front() or (exit.is_finite() and after.route(exit, path.back())):
+			var r: float = Units.spec("siege" if b.kind == "factory" else "rifle").radius
+			var doors := Door.new(after if b.kind == "factory" else Routes.new(sites + walls, r), b, r)
+			# Nearly always the front has a road. Then nobody has to divide up the land.
+			if doors.open and _leads(after, doors.place(doors.open[0]), path):
+				continue
+			var i := doors.first()
+			if i >= 0 and _leads(after, doors.place(i), path):
 				continue
 			if not Base.rollout_clear(sites + walls, b, path.back(), r) and Base.rollout_clear(sites, b, path.back(), r):
 				return false
 	return true
+
+
+# The first factory exit already supplied the path. For a squad the vehicle grid will do.
+static func _leads(after: Routes, exit: Vector2, path: Array) -> bool:
+	return exit == path.front() or not after.route(exit, path.back()).is_empty()
 
 
 # Reserve the route before the first District can close the only pass
