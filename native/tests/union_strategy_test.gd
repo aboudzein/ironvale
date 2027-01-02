@@ -4,6 +4,13 @@ const Strategy = preload("res://game/skirmish/commander/strategy.gd")
 
 
 func _initialize() -> void:
+	if "rest" in OS.get_cmdline_user_args():
+		Terrain.use_map(Terrain.decode(preload("res://maps/highland-reach.json").data))
+		for owner in ["rival", "player"]:
+			for threat in ["nobody", "scout", "camp", "plant"]:
+				_rest(owner, threat)
+		quit(1 if failed else 0)
+		return
 	if "ceasefire" in OS.get_cmdline_user_args():
 		_ceasefire(OS.get_cmdline_user_args())
 		return
@@ -409,6 +416,58 @@ func _free(g, near: Vector2, radius: int) -> Vector2:
 			if not g.structures.any(func(b): return b.slots.any(func(q): return Terrain.distance(p, q) < b.radius + radius + 8)):
 				return p
 	return Vector2.INF
+
+
+# Optional long regression. Run union_strategy_test.gd -- rest for
+# both sides with an empty approach, a scout, a camp and a visible Plant.
+func _rest(owner: String, threat: String) -> void:
+	var g := Game.new({"seed": 201, "rival_size": "large", "style": "armor"})
+	var s := g.side(owner)
+	var foe := g.enemy(owner)
+	foe.commander = null
+	s.commander = Commander.new("armor", "large")
+	s.credits += 6000
+	for i in 540 * 60:
+		g.update(Game.TICK)
+		g.events.clear()
+	g.phase = "combat"
+	var plan: Dictionary = s.commander.state.plan
+	var losses := {}
+	for b in s.buildings.duplicate():
+		if b.kind not in ["hq", "power", "refinery", "factory"]:
+			losses[b.pos] = {"last": g.tick, "until": g.tick + 120 * 60}
+			Weapon.hit(g, b, b.hp, foe.hq)
+	for u in s.units.duplicate():
+		if u.id != s.vanguard:
+			g.remove(u)
+	g.update(Game.TICK)
+	g.events.clear()
+	g.ruins.clear()
+	plan.losses = losses
+	var at := _free(g, g.find(s.hq).pos + plan.front * 560 / Terrain.GROUND, 90)
+	match threat:
+		"scout":
+			foe.hold([g.spawn(foe, "scout", at).id])
+		"camp":
+			for i in 3:
+				foe.hold([g.spawn(foe, "siege", at + Vector2(70 * i, 0)).id])
+		"plant":
+			g.structure(foe, "power", at)
+	g.refresh(s, true)
+	g.refresh(foe, true)
+	s.credits = 4000
+	var built := 0
+	for i in 600 * 60:
+		g.update(Game.TICK)
+		for e in g.events:
+			if e.side == owner and e.type == "build" and e.kind not in ["wall", "gate"]:
+				built += 1
+		g.events.clear()
+		if g.finished():
+			break
+	print("REST ", owner, " ", threat, " orders ", built, " lots ", s.size, " credits ", s.credits)
+	_check(built > 0 and (s.size > 8 or s.credits < 3000 or g.finished()),
+			owner + " resumes construction after ten minutes near " + threat)
 
 
 func _guard_home(owner: String, mine: float, theirs: float, guns: int, race := false) -> void:

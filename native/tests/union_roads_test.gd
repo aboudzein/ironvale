@@ -55,41 +55,44 @@ func _lost_lot() -> void:
 	Weapon.resolve(g)
 	Industry.Base.watch(s, plan)
 	Industry.Base.watch(s, plan)
-	_check(not Industry.Base.exposed_lot(s, plan, lot), "The same ruin twice still counts as one loss")
+	_check(not Industry.Base.exposed_lot(s, plan, lot, "factory"), "The same ruin twice still counts as one loss")
 	g.tick += 299 * 60
 	g.time += 299
-	var guard := g.structure(s, "cannon", lot + Vector2(-180, 0))
-	g.refresh(s, true)
-	_check(guard.working, "The original gun is still covering the second attempt")
+	s.credits = 2000
 	var terminal := g.structure(s, "freight", lot)
 	Weapon.hit(g, terminal, terminal.hp, g.player.hq)
 	Weapon.resolve(g)
 	Industry.Base.watch(s, plan)
-	_check(Industry.Base.exposed_lot(s, plan, lot), "Two losses close a footprint even under the gun that failed to protect it")
+	_check(Industry.Base.exposed_lot(s, plan, lot, "factory"), "Two losses close a footprint for two minutes")
 	_check(Commander.new().restore(ai.snapshot()), "Save the time and place of the losses")
 	var bad := ai.snapshot()
 	bad.plan.losses[lot].until = "never"
 	_check(not Commander.new().restore(bad), "Reject an invalid closure time")
-	s.credits = 5000
+	s.credits = 2000
 	Industry.step(s, st)
 	_check(s.buildings.any(func(b): return b.kind == "factory" and b.pos != lot and not b.ready),
 			"Restore the Factory elsewhere rather than waiting under fire")
 	g.tick += 119 * 60
-	var enemy := g.spawn(g.player, "scout", lot)
+	g.structure(g.player, "power", lot)
 	g._observe()
+	s.credits = 2399
 	Industry.Base.watch(s, plan)
-	g.remove(enemy)
-	g._observe()
-	g.tick += 60 * 60
+	_check(Industry.Base.exposed_lot(s, plan, lot, "freight"), "A thin bank waits for the full two minutes")
+	for kind in ["gate", "wall", "bunker", "cannon", "mortar", "flak"]:
+		_check(not Industry.Base.exposed_lot(s, plan, lot, kind), "Rebuild the defence immediately: " + kind)
+	s.credits += 1
+	_check(not Industry.Base.exposed_lot(s, plan, lot, "freight"), "Three times the price covers a fresh attempt")
+	s.credits = 0
+	g.tick += 60
 	Industry.Base.watch(s, plan)
-	_check(Industry.Base.exposed_lot(s, plan, lot), "A new sighting restarts the quiet period")
-	var cannon := g.structure(s, "cannon", lot + Vector2(180, 0))
-	g.refresh(s, true)
-	_check(not Industry.Base.exposed_lot(s, plan, lot), "A working gun can guard reconstruction")
-	s.switch(cannon.id)
-	g.tick += 60 * 60
-	Industry.Base.watch(s, plan)
-	_check(not Industry.Base.exposed_lot(s, plan, lot), "Two quiet minutes reopen a lot")
+	_check(not Industry.Base.exposed_lot(s, plan, lot, "freight"), "A visible Plant cannot extend the delay")
+	for i in 2:
+		g.ruins.append({"owner": s.id, "pos": lot, "at": g.tick / 60.0})
+		Industry.Base.watch(s, plan)
+		g.tick += 240 * 60 - 1
+		_check(Industry.Base.exposed_lot(s, plan, lot, "freight"), "Four minutes for later losses")
+		g.tick += 1
+		_check(not Industry.Base.exposed_lot(s, plan, lot, "freight"), "Later rests also have a fixed end")
 
 
 func _field_budget() -> void:

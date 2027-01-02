@@ -71,7 +71,7 @@ static func move_flak(s, state: Dictionary) -> bool:
 				continue
 			for i in 16:
 				var p: Vector2 = air.protection + Vector2.from_angle(i * TAU / 16.0) * 290 / Terrain.GROUND
-				if Base.exposed_lot(s, state.plan, p) or not Base.clear(p, site.radius, state.plan.sites, 45) or Terrain.distance(p, state.plan.apron) < 155 or s.problem("flak", p):
+				if not Base.clear(p, site.radius, state.plan.sites, 45) or Terrain.distance(p, state.plan.apron) < 155 or s.problem("flak", p):
 					continue
 				if not Base.may_sell(s, state.plan, b) or s.sell(b.id) != "":
 					return false

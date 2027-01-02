@@ -45,45 +45,26 @@ static func watch(s, plan: Dictionary) -> void:
 		if not mark:
 			losses[ruin.pos] = {"last": at, "until": 0}
 		elif at > mark.last:
-			if at <= mark.last + 300 * 60:
-				mark.until = at + 120 * 60
-				# A gun that watched both attempts fail cannot by itself
-				# justify another. Wait for fresh cover or a quiet road.
-				mark.failed = []
-				for b in s.buildings:
-					if _covers(b, ruin.pos):
-						mark.failed.append(b.id)
+			if at > mark.last + 300 * 60:
+				mark.until = 0
+			else:
+				mark.until = at + (240 if mark.until else 120) * 60
 			mark.last = at
-	if not losses:
-		return
-	var contacts: Array = s.contacts()
 	for pos in losses.keys():
-		var mark: Dictionary = losses[pos]
-		if mark.until and (contacts.any(func(c): return Terrain.distance(c.pos, pos) <= 700) or
-				s.scouted.values().any(func(b): return s.sees(b.pos) and Terrain.distance(b.pos, pos) <= 700)):
-			mark.until = now + 120 * 60
-		if now >= mark.until:
-			mark.until = 0
-		if now > mark.last + 300 * 60 and not mark.until:
+		if now > losses[pos].last + 300 * 60:
 			losses.erase(pos)
 	plan.losses = losses
 
 
-static func _covers(b: Dictionary, pos: Vector2) -> bool:
-	if not b.working or not b.jobs.has("weapon") or "ground" not in b.stats.aims:
-		return false
-	var d := Terrain.distance(pos, b.pos)
-	return d >= b.stats.get("minimum", 0) and d <= b.stats.range
-
-
-static func exposed_lot(s, plan: Dictionary, pos: Vector2) -> bool:
+# A fixed delay protects a thin bank. Neither a scout nor a harmless
+# building across the road can keep the lot closed indefinitely.
+static func exposed_lot(s, plan: Dictionary, pos: Vector2, kind: String) -> bool:
 	var mark: Dictionary = plan.get("losses", {}).get(pos, {})
 	if not mark or s.game.tick >= mark.until:
 		return false
-	for b in s.buildings:
-		if _covers(b, pos) and b.id not in mark.get("failed", []):
-			return false
-	return true
+	if kind in ["gate", "wall", "bunker"] or Buildings.spec(kind).jobs.has("weapon"):
+		return false
+	return s.credits < 3 * Buildings.price(kind)
 
 
 static func valid_losses(plan: Dictionary) -> bool:
@@ -99,8 +80,6 @@ static func valid_losses(plan: Dictionary) -> bool:
 			return false
 		var mark: Variant = plan.losses[pos]
 		if not mark is Dictionary or not mark.get("last") is int or not mark.get("until") is int:
-			return false
-		if not mark.get("failed", []) is Array or mark.get("failed", []).any(func(id): return not id is int):
 			return false
 	return true
 

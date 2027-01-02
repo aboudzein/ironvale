@@ -30,7 +30,7 @@ static func committed_sites(s) -> int:
 
 
 static func _place(s, state: Dictionary, site: Dictionary) -> bool:
-	if Base.exposed_lot(s, state.plan, site.pos):
+	if Base.exposed_lot(s, state.plan, site.pos, site.kind):
 		return false
 	# A replacement does not own the lot after another project has
 	# filled it. Count buildings again even when the plan says started.
@@ -124,7 +124,7 @@ static func _recover(s, state: Dictionary, by_kind: Dictionary, occupied: Dictio
 				continue
 			if s.credits < Buildings.price(kind):
 				return true
-			if Base.exposed_lot(s, state.plan, site.pos) or _exposed(s, site) or s.problem(kind, site.pos) in ["Site occupied", "Unit in the way"]:
+			if Base.exposed_lot(s, state.plan, site.pos, site.kind) or _exposed(s, site) or s.problem(kind, site.pos) in ["Site occupied", "Unit in the way"]:
 				var old: Vector2 = site.pos
 				if _resite(s, state, site):
 					state.started.erase(old)
@@ -183,7 +183,7 @@ static func _build(s, state: Dictionary, by_kind: Dictionary, occupied: Dictiona
 		for site in plans:
 			if site.kind != kind or occupied.has(site.pos) or site.pos not in state.started or s.missing(kind):
 				continue
-			if Base.exposed_lot(s, state.plan, site.pos):
+			if Base.exposed_lot(s, state.plan, site.pos, site.kind):
 				var old: Vector2 = site.pos
 				if kind not in ESSENTIAL or not _resite(s, state, site):
 					continue
@@ -344,7 +344,7 @@ static func _expand(s, state: Dictionary, by_kind: Dictionary, occupied: Diction
 		if site.pos in state.started or s.missing(site.kind):
 			continue
 		var urgent: bool = site.kind in GunLine.GUNS or site.kind in ["flak", "skyguard", "airfield", "power"] or (state.has("strategy") and site.kind not in Ports.SITES)
-		if Base.exposed_lot(s, state.plan, site.pos) and (site.kind not in ESSENTIAL or not _resite(s, state, site)):
+		if Base.exposed_lot(s, state.plan, site.pos, site.kind) and (site.kind not in ESSENTIAL or not _resite(s, state, site)):
 			continue
 		if _exposed(s, site) and (not urgent or not _resite(s, state, site)):
 			continue
@@ -414,7 +414,7 @@ static func _resite(s, state: Dictionary, site: Dictionary) -> bool:
 			var pos: Vector2 = home + toward.rotated((turn + (0.5 if tight else 0.0)) * TAU / 12) * distance / Terrain.GROUND
 			if Terrain.distance(pos, state.plan.apron) < site.radius + 95 or not Base.clear(pos, site.radius, others, 20 if tight else 60):
 				continue
-			if Base.obstructs(state.plan, pos, site.radius) or Base.exposed_lot(s, state.plan, pos):
+			if Base.obstructs(state.plan, pos, site.radius) or Base.exposed_lot(s, state.plan, pos, site.kind):
 				continue
 			if state.has("strategy") and not Strategy.safe({"sites": others}, site.kind, pos):
 				continue
