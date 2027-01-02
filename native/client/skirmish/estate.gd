@@ -28,8 +28,8 @@ const Pads = preload("res://game/skirmish/jobs/pads.gd")
 const Wear = preload("res://client/world/wear/wear.gd")
 const Wing = preload("wing.gd")
 const FORTS := ["wall", "gate"]
-const GUNS := ["cannon", "gatling", "missile", "barrage", "mortar", "tesla", "bunker", "shield", "radar", "veil", "flak", "skyguard", "coastal", "interceptor"]
-const DOORS := ["factory", "barracks", "depot", "yard", "refinery", "freight", "bureau", "airfield"]
+## Who has somebody drive or walk in and out all day, by the jobs of a building.
+const DOORS := ["produce", "mend", "builders", "truck", "trade"]
 ## Working chimneys of the player's original buildings, in the building's frame.
 const STACKS := {
 	"power": [Vector3(-0.269, 1.04, -0.105), Vector3(0.269, 1.04, -0.105)],
@@ -85,6 +85,10 @@ class Actor:
 	var bearing := INF
 	# How high a gun against aircraft points, and is to point.
 	var lofty := false
+	# Whose model it has. A building from a pack looks like one of the game's own.
+	var look := ""
+	# It fires with whoever is in it.
+	var manned := false
 	var pitch := 0.0
 	var raise := INF
 	var rest := 0.0
@@ -246,7 +250,9 @@ func at(pos: Vector2) -> Actor:
 ## How high a finished missile stands in its Silo, in metres.
 func deck(actor: Actor) -> float:
 	var file := _file(actor)
-	return file.get_script_constant_map().get("STAND", Vector3(0, 0.12, 0)).y if file else 0.12
+	var stand: Variant = file.get_script_constant_map().get("STAND") if file else null
+	# Out of another model it comes through the roof.
+	return stand.y if stand is Vector3 else Library.height(actor.kind, maxi(actor.level, 1)) * 0.8
 
 
 func actors() -> Array:
@@ -263,7 +269,7 @@ func doorway(id: int) -> Vector3:
 	var actor: Actor = _actors.get(id)
 	if actor == null:
 		return Vector3.INF
-	if actor.kind == "factory":
+	if actor.look == "factory":
 		return actor.node.position
 	var file := _file(actor)
 	var door: Vector3 = Vector3(0, 0, actor.record.radius / Camera.UNITS * 0.62)
@@ -288,9 +294,9 @@ func muzzle(actor: Actor, to: Vector3) -> Vector3:
 	if actor.turret:
 		var bores := Bores.of(actor.turret.mesh)
 		return at + actor.mount + Basis(Vector3.UP, yaw) * bores[actor.volley % bores.size()]
-	if actor.kind == "tesla":
+	if actor.look == "tesla":
 		return at + Vector3(0, 1.20, 0)
-	if actor.kind == "bunker":
+	if actor.look == "bunker":
 		var slit := sin(actor.volley * 2.4) * 0.14
 		return at + Basis(Vector3.UP, yaw) * Vector3(0.54, 0.20 if actor.volley % 2 or actor.level == 1 else 0.40, slit)
 	return at + Vector3(0, Library.height(actor.kind, maxi(actor.level, 1)) * 0.8, 0)
@@ -622,7 +628,7 @@ func _show(record: Dictionary, live: bool, clock: float, dt: float) -> bool:
 	elif live and not record.queue.is_empty() and not record.progress.is_empty():
 		pose.busy = record.queue[0]
 		pose.progress = record.progress.max()
-	if actor.kind == "shipyard":
+	if actor.look == "shipyard":
 		var slides: bool = pose.busy != "" and pose.progress >= DIPS
 		if slides and not actor.slides and actor.first != _frame:
 			for side: float in [-0.16, 0.16]:
@@ -646,11 +652,11 @@ func _show(record: Dictionary, live: bool, clock: float, dt: float) -> bool:
 			for part in actor.node.get_children():
 				if part.name.begins_with("Arc") or part.name.begins_with("Sparks"):
 					part.visible = false
-	_exhaust(actor, live and pose.working and not pose.locked and (actor.kind != "factory" or pose.busy != ""), clock)
+	_exhaust(actor, live and pose.working and not pose.locked and (actor.look != "factory" or pose.busy != ""), clock)
 	_note(actor, record, clock)
 	# The current drives every machine, so one without it stands still. A gun that is
 	# firing only turns and recoils, and that is no reason to go through everything.
-	actor.sweeps = pose.working and (actor.turret != null or actor.kind == "bunker")
+	actor.sweeps = pose.working and (actor.turret != null or actor.manned)
 	actor.asleep = wear.settled(actor.id, clock) and (not live or ((pose.busy == "" or actor.serves) and pose.project == "" and not record.mending and (age > CALM or actor.sweeps) and pose.get("reload", 0.0) <= 0.0))
 	actor.moves = pose.working and not Library.rests(actor.node, pose)
 	return true
@@ -705,6 +711,8 @@ func _raise(record: Dictionary, level: int) -> Actor:
 	var actor := Actor.new()
 	actor.id = record.id
 	actor.kind = record.kind
+	actor.look = Library.sprites.get(record.kind, record.kind)
+	actor.manned = record.get("jobs", {}).has("garrison")
 	actor.level = level
 	actor.style = record.style
 	actor.own = record.owner == "player"
@@ -741,7 +749,8 @@ func _raise(record: Dictionary, level: int) -> Actor:
 	actor.sleeps = actor.turret != null and _file(actor) != null and _file(actor).has_method("muzzle")
 	actor.hangar = record.get("jobs", {}).has("pads")
 	actor.strategic = _file(actor) != null and (record.has("clock") or record.has("ration") or record.has("ready_in") or record.stats.has("blast"))
-	actor.lofty = actor.turret != null and Structures.stats(record.kind, level).get("aims", []) == ["air"] and _file(actor) != null
+	actor.lofty = actor.turret != null and Structures.stats(record.kind, level).get("aims", []) == ["air"] \
+			and _file(actor) != null and _file(actor).get_script_constant_map().has("REST")
 	if actor.lofty:
 		actor.known = _file(actor).get_script_constant_map()
 		actor.rest = actor.known.REST
@@ -766,7 +775,7 @@ func _raze(actor: Actor) -> void:
 
 ## Turrets follow their last target for a while, then sweep their sector slowly.
 func _point(actor: Actor, age: float, clock: float, dt: float) -> void:
-	if actor.turret == null and actor.kind != "bunker":
+	if actor.turret == null and not actor.manned:
 		return
 	var record := actor.record
 	if not actor.live or not record.working:
@@ -849,11 +858,11 @@ func _vents(actor: Actor) -> Array:
 		for row: Array in file.vents(actor.level):
 			list.append([actor.node.position + turn * (row[0] as Vector3), row[1]])
 		return list
-	var mouths: Array = STACKS.get(actor.kind, [])
-	if actor.style == "cinder" or actor.kind == "factory":
-		mouths = CinderForge.chimneys(actor.kind, actor.level) if actor.kind != "power" else mouths
+	var mouths: Array = STACKS.get(actor.look, [])
+	if actor.style == "cinder" or actor.look == "factory":
+		mouths = CinderForge.chimneys(actor.look, actor.level) if actor.look != "power" else mouths
 	for mouth: Vector3 in mouths:
-		list.append([actor.node.position + turn * mouth, "steam" if actor.kind == "power" else "smoke"])
+		list.append([actor.node.position + turn * mouth, "steam" if actor.look == "power" else "smoke"])
 	return list
 
 
@@ -1072,6 +1081,19 @@ func _slab_left(ruin: Dictionary) -> int:
 	return roundi(clampf((60.0 - _clock + ruin.at) / 6.0, 0.0, 0.99) * 8.0)
 
 
+## Is this one of those that stand in a ring of sandbags and not on a clean slab? By what
+## it does, so that the building of a pack gets the ground it needs.
+static func guns(kind: String) -> bool:
+	var spec := Structures.spec(kind)
+	return spec["class"] == "defense" and kind not in FORTS or spec.jobs.has("radar")
+
+
+## A headquarters has its crews inside, and a yard at the shore has its own quay.
+static func drives(kind: String) -> bool:
+	var spec := Structures.spec(kind)
+	return kind != "hq" and not spec.jobs.has("dock") and DOORS.any(func(job: String) -> bool: return spec.jobs.has(job))
+
+
 ## What grounds.gd paves. Walls stand on open ground that is only cleared.
 func _survey() -> void:
 	surveyed = true
@@ -1092,10 +1114,10 @@ func _survey() -> void:
 			# The slab outlives the building. Just short of whole, it carries no equipment.
 			var ruin: Dictionary = _ruined[id]
 			lots.append({"id": id, "pos": ruin.pos, "radius": ruin.radius, "kind": ruin.kind, "style": ruin.style,
-				"paved": minf(0.99, ruin.eighths / 8.0), "guns": ruin.kind in GUNS})
+				"paved": minf(0.99, ruin.eighths / 8.0), "guns": guns(ruin.kind)})
 			continue
 		var lot := {"id": id, "pos": actor.record.pos, "radius": actor.record.radius, "kind": actor.kind, "style": actor.style,
-			"paved": actor.paved / 8.0, "guns": actor.kind in GUNS, "doors": actor.kind in DOORS}
+			"paved": actor.paved / 8.0, "guns": guns(actor.kind), "doors": drives(actor.kind)}
 		if actor.fort or site == "shore":
 			lot.bare = true
 		lots.append(lot)

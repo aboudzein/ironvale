@@ -382,12 +382,12 @@ func _reach(record: Dictionary) -> void:
 	if record.jobs.has("hack"):
 		_ring(at, stats.reach, CYAN if live else RED, 0.0, true)
 	if stats.get("range", 0) > 0:
-		var wide: bool = record.kind == "radar"
-		_ring(at, stats.range, _sky(stats) if live else RED, 0.0 if wide else 0.06, wide or record.kind == "shield")
+		var wide: bool = record.jobs.has("radar")
+		_ring(at, stats.range, _sky(stats) if live else RED, 0.0 if wide else 0.06, wide or record.jobs.has("shield"))
 	_ring(at, stats.get("sonar", 0.0), SEA if live else RED, 0.05, true)
 	if stats.get("minimum", 0) > 0:
 		_ring(at, stats.minimum, RED, 0.05)
-	if record.kind == "bunker" and not record.garrison.is_empty():
+	if record.jobs.has("garrison") and not record.garrison.is_empty():
 		var far := 0.0
 		for id: int in record.garrison:
 			far = maxf(far, _game.find(id).get("range", 0.0))
@@ -630,10 +630,10 @@ func _building(record: Dictionary) -> void:
 	elif not record.queue.is_empty() and not record.progress.is_empty():
 		_progress(Vector2(top.x, y), wide, record.progress[0], RED if record.wait != "" else CYAN)
 		y -= 9.0
-	if record.kind == "shield" and record.working and (focus or record.charge < record.stats.shield):
+	if record.jobs.has("shield") and record.working and (focus or record.charge < record.stats.shield):
 		_cells(Vector2(top.x, y - 1), record.stats.shield, record.charge, CYAN)
 		y -= 11.0
-	elif record.kind == "bunker" and (focus or not record.garrison.is_empty()):
+	elif record.jobs.has("garrison") and (focus or not record.garrison.is_empty()):
 		_cells(Vector2(top.x, y - 1), record.stats.get("slots", 2), record.garrison.size(), GREEN)
 		y -= 11.0
 	var sign := _trouble(record, _game.player.active)

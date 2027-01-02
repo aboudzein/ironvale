@@ -4,6 +4,7 @@ extends SceneTree
 ## nothing behind after a large battle.
 const Brush = preload("res://client/skirmish/brush.gd")
 const Camera = preload("res://client/input/camera.gd")
+const Estate = preload("res://client/skirmish/estate.gd")
 const Field = preload("res://client/skirmish/field.gd")
 const Freighter = preload("res://client/models/freighter.gd")
 const Marks = preload("res://client/skirmish/marks.gd")
@@ -32,7 +33,7 @@ func _initialize() -> void:
 
 
 func _run() -> void:
-	for test: Callable in [_smooth, _rollout, _pause, _fog, _capture, _walls, _losses, _cancel, _load, _people, _ghosts, _bunker, _quiet, _awake, _next_frame, _view, _wires, _secrets, _breaches, _operators, _finder, _outlines, _marks, _signs, _veils, _freight, _docks, _labs, _signals, _battle, _match]:
+	for test: Callable in [_smooth, _rollout, _pause, _fog, _capture, _walls, _losses, _cancel, _load, _people, _ghosts, _bunker, _quiet, _awake, _next_frame, _view, _wires, _secrets, _breaches, _operators, _finder, _outlines, _marks, _signs, _veils, _freight, _docks, _labs, _signals, _battle, _match, _yards, _packs]:
 		await test.call()
 		await process_frame
 	print("Field: %d passed, %d failed" % [_passed, _failed])
@@ -1159,3 +1160,47 @@ func _match() -> void:
 			break
 	_check(["built", "trained", "shot", "destroy"].all(func(type: String) -> bool: return seen.has(type)), "The match was too quiet to prove anything: %s" % [seen.keys()])
 	field.free()
+
+
+## The ground around a building goes by its jobs. For the game's own 32 that is what two
+## lists of names said before.
+func _yards() -> void:
+	var guns := ["cannon", "gatling", "missile", "barrage", "mortar", "tesla", "bunker", "shield", "radar", "veil", "flak", "skyguard", "coastal", "interceptor"]
+	var doors := ["factory", "barracks", "depot", "yard", "refinery", "freight", "bureau", "airfield"]
+	for kind: String in Structures.ids():
+		_check(Estate.guns(kind) == (kind in guns), "The ground around a %s is that of %s" % [kind, "a gun" if kind not in guns else "a hall"])
+		_check(Estate.drives(kind) == (kind in doors), "The yard of a %s is worn, or should be" % kind)
+
+
+## A gun and a Bunker from a pack, which look like something else.
+func _packs() -> void:
+	var extras := {}
+	for row: Array in [["test_nest", "bunker", "yard"], ["test_hail", "flak", "depot"], ["test_shaft", "silo", "power"]]:
+		var spec: Dictionary = Structures.spec(row[1]).duplicate(true)
+		spec.merge({"model": row[2], "color": "63efbd", "needs": [], "pack": "Test"}, true)
+		extras[row[0]] = spec
+	var before := Structures.use_packs(extras)
+	var stage := Stage.new("highland-reach", OPEN)
+	stage.put("player", "hq", 0, 0)
+	stage.put("rival", "hq", 6000, 3000)
+	for i in 3:
+		stage.put("player", "power", -900 + i * 200, -500, 3)
+	var nest := stage.put("player", "test_nest", 300, 0)
+	var hail := stage.put("player", "test_hail", 300, 300)
+	var shaft := stage.put("player", "test_shaft", -300, 300, 1, {"started": true, "clock": 0})
+	var squad := stage.unit("player", "rifle", 300, 0, {"inside": nest.id})
+	nest.garrison.append(squad.id)
+	stage.unit("rival", "tank", 480, 0)
+	stage.craft("rival", "gunship", 420, 320)
+	stage.open(true)
+	var field := _raise(stage)
+	_play(stage, field, 2.0)
+	for b: Dictionary in [nest, hail, shaft]:
+		var actor = field.estate.find(b.id)
+		var mouth: Vector3 = field.estate.muzzle(actor, actor.node.position + Vector3(3, 0, 0))
+		_check(mouth.y > 0.2 and mouth.y < 2.5, "A %s fires from %.2f m above the ground" % [b.kind, mouth.y])
+	_check(stage.game.player.fire_silo(shaft.id, stage.middle + Vector2(4000, 0)) == "", "The Silo of a pack can't fire")
+	_play(stage, field, 1.0)
+	_check(field.launches.count() == 1 and field.launches._missiles.values()[0].tail.y > 0.5, "The missile of a pack's Silo doesn't rise")
+	field.free()
+	Structures.use_packs(before)
