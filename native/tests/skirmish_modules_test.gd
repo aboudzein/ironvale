@@ -35,6 +35,8 @@ func _run() -> void:
 			{"type": "destroy", "kind": "jet", "layer": "air"},
 			{"type": "launched", "kind": "boat"}, {"type": "alert", "kind": "sea"}, {"type": "surfaced", "why": "sonar"}, {"type": "shot", "kind": "torpedo"},
 			{"type": "ashore", "kind": "lander"}, {"type": "destroy", "kind": "frigate", "layer": "sea"},
+			{"type": "alert", "kind": "fired"}, {"type": "alert", "kind": "silo", "left": 300}, {"type": "fired"}, {"type": "silo", "left": 30}, {"type": "silo", "left": 0},
+			{"type": "intercepted", "what": "missile"}, {"type": "intercepted", "what": "shell"}, {"type": "scan"}, {"type": "dome"}, {"type": "held"},
 		]:
 			change.side = "player"
 			var cue: String = audio._cue(change)
@@ -44,7 +46,8 @@ func _run() -> void:
 		_check(audio._cue({"type": "built", "side": "rival"}) == "", "No announcement of hidden construction")
 		for change in [{"type": "hack", "state": "connected"}, {"type": "project"}, {"type": "trade"}, {"type": "siphon"}, {"type": "airborne", "kind": "jet"},
 				{"type": "landed", "kind": "jet"}, {"type": "armed", "kind": "jet"}, {"type": "alert", "kind": "air"}, {"type": "alert", "kind": "fuel"},
-				{"type": "launched", "kind": "submarine"}, {"type": "boarded"}, {"type": "ashore"}, {"type": "alert", "kind": "sea"}]:
+				{"type": "launched", "kind": "submarine"}, {"type": "boarded"}, {"type": "ashore"}, {"type": "alert", "kind": "sea"},
+				{"type": "alert", "kind": "fired"}, {"type": "alert", "kind": "silo", "left": 0}, {"type": "scan"}, {"type": "dome"}, {"type": "fired"}, {"type": "silo", "left": 0}]:
 			change.side = "rival"
 			_check(audio._cue(change) == "", "The Union's hackers, trucks and Airfields make no sound")
 		_check(audio._clips.has("flyby") and audio._cue({"type": "strike", "side": "player", "ids": [1, 2]}) != "strike", "Jets that only take off don't explode yet")
@@ -61,7 +64,7 @@ func _run() -> void:
 			_check(audio._next == voices, "Repeated launches drown out other sounds")
 			modules.dispatch("start", {"mode": "skirmish", "wave": 1})
 			_check(audio._last.is_empty() and audio._voices.all(func(v): return not v.playing), "A launch outlasted the match")
-		for key in ["bell", "siren", "horn", "engines", "founder", "sonar", "torpedo", "ramp", "impact", "meltdown"]:
+		for key in ["bell", "siren", "horn", "engines", "founder", "sonar", "torpedo", "ramp", "impact", "meltdown", "doom", "omen", "roar", "stopped", "dart", "scan", "dome", "held"]:
 			var data: PackedByteArray = audio._clips[key].data
 			_check(data.decode_s16(0) == 0 and data.decode_s16(data.size() - 2) == 0, "%s cuts into or out of silence" % key)
 		for key: String in audio._clips:

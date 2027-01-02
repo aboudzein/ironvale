@@ -3,9 +3,10 @@ extends Node
 const RATE := 22050
 const VOICES := 10
 ## Milliseconds before the same effect may start again.
-const GAPS := {"flyby": 1100, "flak": 130, "bomb": 90, "siren": 3000, "rotors": 400, "bell": 3000, "horn": 1500, "engines": 1500, "sonar": 900, "torpedo": 150, "ramp": 500}
+const GAPS := {"flyby": 1100, "flak": 130, "bomb": 90, "siren": 3000, "rotors": 400, "bell": 3000, "horn": 1500, "engines": 1500, "sonar": 900, "torpedo": 150, "ramp": 500,
+	"doom": 1500, "omen": 1500, "roar": 1500, "held": 140, "dart": 90, "dome": 300}
 ## Everything else plays at -6 dB, and a shot at -10.
-const LOUD := {"strike": -2.0, "impact": -3.0, "meltdown": -3.0}
+const LOUD := {"strike": -2.0, "impact": -3.0, "meltdown": -3.0, "doom": -4.0, "omen": -7.0, "roar": -8.0, "held": -12.0, "count": -9.0}
 ## The loudest the two blasts ever get, out of 32767.
 const CEILING := 28500.0
 var _clips := {}
@@ -67,6 +68,18 @@ func _ready() -> void:
 		# The two that are heard everywhere, whoever they hit.
 		"impact": _blast(3.2, false),
 		"meltdown": _blast(3.4, true),
+		# Strategic weapons. Two hard tones that take turns mean one thing only: a missile
+		# is on its way to the player.
+		"doom": _alarm(2.8, 784, 554, 0.28),
+		"omen": _toll(2.1),
+		"roar": _roar(3.4),
+		"stopped": _volley(1.9, 3, 0.64),
+		"dart": _volley(0.62, 1, 0.17),
+		"scan": _sweep(1.5),
+		"dome": _locks(1.25),
+		"held": _glass(0.42),
+		"count": _tune([[1568, 0.05], [0, 0.09], [1568, 0.07]], 0.34),
+		"primed": _tune([[294, 0.13], [440, 0.13], [587, 0.42]], 0.46),
 	}
 
 
@@ -209,15 +222,102 @@ func _blast(duration: float, reactor: bool) -> AudioStreamWAV:
 	return sample
 
 
-func _sample(duration: float, wave: Callable) -> AudioStreamWAV:
-	var size := int(duration * RATE)
+## Two hard tones in turn, like a horn in a bunker.
+func _alarm(duration: float, high: float, low: float, turn: float) -> AudioStreamWAV:
+	return _sample(duration, func(i: int, t: float, hold: Dictionary) -> float:
+		var age := float(i) / RATE
+		var beat := fposmod(age, turn) / turn
+		hold.phase += TAU * (high if int(age / turn) % 2 == 0 else low) / RATE
+		var wave: float = tanh(2.6 * sin(hold.phase)) + 0.5 * tanh(3.0 * sin(hold.phase * 0.5)) + 0.25 * sin(hold.phase * 3.0)
+		return wave * 1.25 * smoothstep(0.0, 0.05, beat) * (1.0 - smoothstep(0.90, 1.0, beat)) * (1.0 - smoothstep(0.90, 1.0, t)))
+
+
+## Something very large begins: two low tones that don't go together, and the second
+## lies lower than the first.
+func _toll(duration: float) -> AudioStreamWAV:
+	return _sample(duration, func(i: int, t: float, hold: Dictionary) -> float:
+		var second := t >= 0.45
+		var part := (t - 0.45) / 0.55 if second else t / 0.45
+		hold.phase += TAU * (87.0 if second else 110.0) / (RATE / 2)
+		var growl: float = sin(hold.phase) + 0.7 * sin(hold.phase * 1.06) + 0.55 * sin(hold.phase * 2.83) + 0.3 * sin(hold.phase * 4.0)
+		return growl * 0.95 * (0.8 + 0.2 * sin(TAU * 9.0 * i / (RATE / 2))) * smoothstep(0.0, 0.07, part) * (1.0 - smoothstep(0.55, 1.0, part)), RATE / 2)
+
+
+## A rocket engine that climbs away: a deep rush that crackles, and then only distance.
+func _roar(duration: float) -> AudioStreamWAV:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1977
+	return _sample(duration, func(i: int, t: float, hold: Dictionary) -> float:
+		hold.air = lerpf(hold.air, rng.randf_range(-1, 1), lerpf(0.30, 0.05, t))
+		hold.phase += TAU * lerpf(58.0, 34.0, t) / (RATE / 2)
+		var age := t * duration
+		var crackle := 0.75 + 0.25 * sin(age * 61.0 + 3.0 * sin(age * 23.0))
+		return (hold.air * lerpf(3.4, 6.5, t) * crackle + sin(hold.phase) * 0.8) * smoothstep(0.0, 0.06, t) * pow(1.0 - t, 1.3) * 0.95, RATE / 2)
+
+
+## So many darts out of their tubes, and the blow where they meet something after `meets`
+## seconds. Three of them meet something big.
+func _volley(duration: float, darts: int, meets: float) -> AudioStreamWAV:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 90 + darts
+	return _sample(duration, func(i: int, t: float, hold: Dictionary) -> float:
+		var age := t * duration
+		hold.air = lerpf(hold.air, rng.randf_range(-1, 1), 0.55 if age < meets else maxf(0.06, 0.5 - (age - meets) * 1.2))
+		var wave := 0.0
+		for k in darts:
+			var gone := age - k * 0.06
+			if gone > 0.0 and gone < meets:
+				wave += (hold.air * 1.5 + 0.22 * sin(TAU * (520.0 + 900.0 * gone) * gone)) * minf(1.0, gone * 90.0) * pow(1.0 - gone / meets, 1.5) / sqrt(darts)
+		if age > meets:
+			var since := age - meets
+			var big := 1.0 if darts > 1 else 0.55
+			wave += (hold.air * 3.4 + sin(TAU * lerpf(120.0, 42.0, minf(1.0, since * 3.0)) * since)) * big * minf(1.0, since * 400.0) * exp(-since * (4.2 if darts > 1 else 11.0))
+		return wave * 0.85 * (1.0 - smoothstep(0.85, 1.0, t)), RATE / 2)
+
+
+## Far above somebody looks down: a shimmer that rises, and one clear answer.
+func _sweep(duration: float) -> AudioStreamWAV:
+	return _sample(duration, func(i: int, t: float, hold: Dictionary) -> float:
+		var age := float(i) / RATE
+		hold.phase += TAU * lerpf(310.0, 1240.0, t * t) / RATE
+		var shimmer: float = (sin(hold.phase) + 0.6 * sin(hold.phase * 1.5) + 0.4 * sin(hold.phase * 2.01)) * (0.55 + 0.45 * sin(age * 84.0)) * sin(PI * minf(1.0, t / 0.72))
+		var after := age - duration * 0.62
+		var answer := sin(TAU * 1865.0 * age) * minf(1.0, after * 300.0) * exp(-after * 6.0) if after > 0.0 else 0.0
+		return (shimmer * 0.42 + answer * 0.55) * (1.0 - smoothstep(0.92, 1.0, t)))
+
+
+## Plates that lock one after the other, faster and faster, over a hum that stays.
+func _locks(duration: float) -> AudioStreamWAV:
+	return _sample(duration, func(i: int, t: float, hold: Dictionary) -> float:
+		var age := float(i) / RATE
+		var wave := 0.0
+		for k in 11:
+			var since := age - 0.62 * (1.0 - pow(1.0 - k / 11.0, 1.7))
+			if since > 0.0 and since < 0.09:
+				wave += sin(TAU * (900.0 + 85.0 * k) * since) * exp(-since * 60.0) * minf(1.0, since * 2500.0) * 0.75
+		hold.phase += TAU * lerpf(150.0, 196.0, smoothstep(0.0, 0.55, t)) / RATE
+		var hum: float = sin(hold.phase) + 0.6 * sin(hold.phase * 1.5) + 0.35 * sin(hold.phase * 3.0)
+		return wave + hum * 0.42 * smoothstep(0.05, 0.55, t) * (1.0 - smoothstep(0.62, 1.0, t)))
+
+
+## A hit that a shield gives back.
+func _glass(duration: float) -> AudioStreamWAV:
+	return _sample(duration, func(i: int, t: float, _hold: Dictionary) -> float:
+		var age := float(i) / RATE
+		return (sin(TAU * 1730.0 * age) * exp(-age * 15.0) + 0.6 * sin(TAU * 2610.0 * age) * exp(-age * 22.0) + 0.5 * sin(TAU * 430.0 * age) * exp(-age * 18.0)) \
+			* minf(1.0, age * 900.0) * 0.62 * (1.0 - smoothstep(0.9, 1.0, t)))
+
+
+## Deep and long ones get half the samples, or they would hold up the start of the game.
+func _sample(duration: float, wave: Callable, rate := RATE) -> AudioStreamWAV:
+	var size := int(duration * rate)
 	var pcm := PackedByteArray()
 	pcm.resize(size * 2)
 	var hold := {"phase": 0.0, "air": 0.0}
 	for i in size:
 		pcm.encode_s16(i * 2, clampi(int(wave.call(i, float(i) / size, hold) * 10500), -32768, 32767))
 	var sample := AudioStreamWAV.new()
-	sample.mix_rate = RATE
+	sample.mix_rate = rate
 	sample.format = AudioStreamWAV.FORMAT_16_BITS
 	sample.data = pcm
 	return sample
@@ -269,7 +369,7 @@ func _lesser(voice: AudioStreamPlayer) -> bool:
 
 
 func _grand(clip: AudioStream) -> bool:
-	return clip in [_clips.impact, _clips.meltdown]
+	return clip in [_clips.impact, _clips.meltdown, _clips.doom]
 
 
 func on_event(event: String, payload: Dictionary) -> void:
@@ -291,6 +391,9 @@ func on_event(event: String, payload: Dictionary) -> void:
 					return other.type == "launched" and other.id == change.id):
 					continue
 				var cue := _cue(change)
+				if cue == "primed" and payload.events.any(func(other: Dictionary) -> bool: return other.type == "alert" and other.get("kind", "") == "silo"):
+					# It is theirs that is ready, and that has a sound of its own.
+					continue
 				if cue == "found" and caught:
 					continue
 				if cue == "bomb":
@@ -316,13 +419,17 @@ func _cue(change: Dictionary) -> String:
 		"trained": return "squad" if change.kind in ["rifle", "rocket", "engineer", "operator"] else "build"
 		"entered", "left": return "squad"
 		"built": return "ready"
-		"alert": return {"attack": "attack", "breach": "intruder", "traced": "found", "air": "siren", "fuel": "fuel", "sea": "bell"}.get(change.kind, "")
+		"alert": return {"attack": "attack", "breach": "intruder", "traced": "found", "air": "siren", "fuel": "fuel", "sea": "bell", "silo": "omen", "fired": "doom"}.get(change.kind, "")
 		"hack": return {"breaking": "dial", "connected": "link", "cut": "cut"}.get(change.state, "")
 		"project": return "project"
 		"trade": return "paid"
 		"power": return "power" if change.low else ""
 		"collapse": return "collapse"
 		"impact", "meltdown": return change.type
+		"fired": return "roar"
+		"silo": return "primed" if change.left <= 0 else "count"
+		"intercepted": return "stopped" if change.what == "missile" else "dart"
+		"scan", "dome", "held": return change.type
 		"wave", "war": return "wave"
 		"sell": return "select"
 		"airborne": return "takeoff" if change.kind == "jet" else "rotors"
