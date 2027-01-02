@@ -9,6 +9,9 @@ func _initialize() -> void:
 		return
 	Terrain.use_map(Terrain.decode(preload("res://maps/highland-reach.json").data))
 	for owner in ["player", "rival"]:
+		for scene in [[0.7, 1.0, 0], [0.7, 0.999, 0], [0.7, 0.3, 0], [0.7, 0.3, 4], [0.7, 0.999, 4], [1.0, 0.3, 4]]:
+			_guard_home(owner, scene[0], scene[1], scene[2])
+		_guard_home(owner, 0.3, 0.05, 0, true)
 		for level in [1, 3]:
 			_search(owner, level, false)
 			_search(owner, level, true)
@@ -395,6 +398,103 @@ func _combined() -> void:
 	_check(shield.ready_in > 0, "Protect the approaching battery")
 
 
+# Hold the army and the bank fixed. The three raiders are behind the
+# apron and a direct march to the enemy base takes the guard away.
+func _free(g, near: Vector2, radius: int) -> Vector2:
+	for r in range(100, 1200, 40):
+		for i in 24:
+			var p := near + Vector2.from_angle(i * TAU / 24) * r / Terrain.GROUND
+			if Terrain.blocked(p, radius) or g.units.any(func(u): return Terrain.distance(u.pos, p) < u.radius + radius):
+				continue
+			if not g.structures.any(func(b): return b.slots.any(func(q): return Terrain.distance(p, q) < b.radius + radius + 8)):
+				return p
+	return Vector2.INF
+
+
+func _guard_home(owner: String, mine: float, theirs: float, guns: int, race := false) -> void:
+	var g := Game.new({"seed": 201, "rival_size": "large", "style": "armor"})
+	var s := g.side(owner)
+	var foe := g.enemy(owner)
+	foe.commander = null
+	s.commander = Commander.new("armor", "large")
+	for i in 120:
+		g.update(Game.TICK)
+	g.tick = 60 * 1560
+	g.time = 1560.0
+	g.player.declare_war()
+	var home := g.find(s.hq)
+	var enemy := g.find(foe.hq)
+	s.projects.clear()
+	s.active.clear()
+	for b in s.buildings:
+		b.raising = 0
+	while home.level < 3:
+		home.raising = home.level + 1
+		g.finish_site(home)
+	home.hp = int(home.max_hp * mine)
+	enemy.hp = int(enemy.max_hp * theirs)
+	for b in g.structures.duplicate():
+		if b.jobs.has("weapon"):
+			g.remove(b)
+	for u in g.units.duplicate():
+		g.remove(u)
+	var st: Dictionary = s.commander.state
+	var apron: Vector2 = st.plan.apron
+	var guards := []
+	if race:
+		# Two guns are already on the far side, beyond the reach of
+		# the raiders. They can finish the base before the tanks do.
+		var forward: Vector2 = enemy.pos + ((home.pos - enemy.pos) * Terrain.GROUND).normalized() * 950 / Terrain.GROUND
+		for i in 2:
+			guards.append(g.spawn(s, "siege", _free(g, forward, 42)).id)
+	else:
+		for kind in ["tank", "tank", "tank", "rocket", "rocket", "siege"]:
+			guards.append(g.spawn(s, kind, _free(g, apron, 42)).id)
+	var attackers := []
+	for i in 3:
+		attackers.append(g.spawn(foe, "tank", _free(g, home.pos - (apron - home.pos) * 1.2, 42)).id)
+	for i in guns:
+		var gun := g.structure(foe, "cannon", _free(g, enemy.pos, 70))
+		gun.raising = 2
+		g.finish_site(gun)
+	g.refresh(s, true)
+	g.refresh(foe, true)
+	s.intel.remember(s, enemy)
+	foe.intel.remember(foe, home)
+	st.goal = enemy.id
+	g._observe()
+	foe.credits = 0
+	s.tax = 0
+	var start: int = home.hp
+	var departed := false
+	var said := -1
+	var left := -1
+	for tick in (180 if race else 90) * 60:
+		for id in attackers:
+			if g.find(id) and g.find(id).order.type != "attack":
+				foe.attack([id], home.id)
+		s.credits = 0
+		g.update(Game.TICK)
+		g.events.clear()
+		if said < 0 and st.has("countdown"):
+			said = tick
+		if left < 0 and st.wave:
+			left = tick
+		if g.finished():
+			break
+		if not race:
+			if not attackers.any(func(id): return g.find(id) != {}):
+				break
+			departed = departed or not st.wave.is_empty()
+	if race:
+		_check(not g.find(enemy.id) and g.find(home.id) and said >= 0 and left - said == 1200,
+				owner + " wins an open race on the announced second")
+	else:
+		_check(not departed and start - home.hp < 1000 and guards.all(func(id): return g.find(id) != {})
+				and not attackers.any(func(id): return g.find(id) != {}),
+				"%s clears three tanks before leaving (%.1f vs %.3f, %d Cannons)" % [owner, mine, theirs, guns])
+
+
 func _finish() -> void:
 	var g := Game.new({"rival_size": "large", "seed": 145})
 	var s := g.rival
@@ -421,7 +521,13 @@ func _finish() -> void:
 	s.intel.remember(s, enemy)
 	st.need = 10
 	ai._muster(s, s.scouted[enemy.id], 3, 0, Commander.NOTICE)
-	_check(Strategy.finish(s, st) and not st.has("countdown"), "A scratch changes the target without dispatching three unsupported guns")
+	_check(not Strategy.finish(s, st) and not st.has("countdown"), "A scratch does not trigger an assault")
+	home.raising = 2
+	g.finish_site(home)
+	home.hp = int(home.max_hp * 0.36)
+	enemy.hp = int(enemy.max_hp * 0.40)
+	s.intel.remember(s, enemy)
+	_check(home.hp > enemy.hp and not Strategy.finish(s, st), "Compare the fraction left at different HQ levels")
 	home.hp = 4000
 	enemy.hp = 3000
 	_check(not Strategy.finish(s, st), "Do not read unseen damage at the enemy base")

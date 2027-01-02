@@ -466,6 +466,36 @@ func _target(s, strength: int) -> int:
 	return id
 
 
+# Give nearby defenders the first shot at a raiding party. Do not
+# pull a column already fighting at the other end of the road back.
+func _hold_home(s, hq: Dictionary, available: Array) -> bool:
+	var attackers := []
+	for c in s.contacts():
+		if Terrain.distance(c.pos, hq.pos) > 700:
+			continue
+		var spec: Dictionary = Industry.Units.spec(c.kind)
+		if spec.get("layer") == "ground" and spec.damage and "ground" in spec.get("aims", ["ground"]):
+			attackers.append(c)
+	if not attackers:
+		return false
+	var guard := []
+	for u in s.units:
+		if u.id in available and u.id not in state.wave and u.damage and "ground" in u.aims \
+				and Terrain.distance(u.pos, hq.pos) <= 1200:
+			guard.append(u.id)
+	var enemy: Dictionary = s.scouted[state.goal]
+	if not guard or (enemy.hp * 8 < enemy.max_hp and attackers.size() >= 2 * guard.size()):
+		return false
+	if s.game.tick >= state.defend:
+		var nearest: Dictionary = attackers.front()
+		for c in attackers:
+			if Terrain.distance(c.pos, hq.pos) < Terrain.distance(nearest.pos, hq.pos):
+				nearest = c
+		_send(guard, nearest.id, nearest.pos)
+		state.defend = s.game.tick + 360
+	return state.wave.is_empty()
+
+
 func _field(g, s) -> void:
 	# A recall or an interception cancels the orders immediately.
 	var remaining: int = state.get("countdown", NOTICE + 1) - 1
@@ -502,6 +532,9 @@ func _field(g, s) -> void:
 		defenders.erase(s.vanguard)
 	var finish := Strategy.finish(s, state)
 	if finish:
+		if _hold_home(s, hq, available):
+			state.reason = "Clear attackers from headquarters before marching"
+			return
 		defenders.clear()
 		for u in s.units:
 			if u.id in available and u.kind != "siege" and u.damage and "ground" in u.aims:

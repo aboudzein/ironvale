@@ -47,8 +47,10 @@ static func finish(s, state: Dictionary) -> bool:
 	if not enemy or enemy.kind != "hq" or s.game.phase != "combat":
 		return false
 	var home: Dictionary = s.game.find(s.hq)
-	return enemy.hp * 3 < enemy.max_hp or (enemy.hp < enemy.max_hp and enemy.hp < home.hp and
-			(home.hp * 2 < home.max_hp or s.game.time >= 1500))
+	# Compare remaining shares across levels. A nearly healthy
+	# level-one base is not a reason to abandon a level-three one.
+	return enemy.hp * 3 < enemy.max_hp or (enemy.hp * 2 < enemy.max_hp and
+			enemy.hp * home.max_hp < home.hp * enemy.max_hp)
 
 
 static func obstacle(s, state: Dictionary) -> Dictionary:
