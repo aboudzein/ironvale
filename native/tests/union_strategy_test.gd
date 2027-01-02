@@ -9,6 +9,8 @@ func _initialize() -> void:
 	_power_gap()
 	_outer_site()
 	_launch()
+	_combined()
+	_first_column()
 	_old_report()
 	_cover()
 	for size in ["medium", "large"]:
@@ -230,3 +232,81 @@ func _cover() -> void:
 		g.strategic.advance(g)
 		g.strategic.expire(g)
 	_check(home.hp == hp and dome.ready_in, "With empty launchers the shield covers impact")
+
+
+func _combined() -> void:
+	var g := Game.new({"seed": 201, "style": "armor", "rival_size": "large"})
+	var s := g.rival
+	var ai: Commander = s.commander
+	var st: Dictionary = ai.state
+	var home: Vector2 = g.find(s.hq).pos
+	var enemy := g.find(g.player.hq)
+	var gun := g.structure(g.player, "barrage", enemy.pos + Vector2(0, -260))
+	g.structure(s, "reactor", home)
+	var silo := g.structure(s, "silo", home)
+	var station := g.structure(s, "satellite", home)
+	var shield := g.structure(s, "bastion", home)
+	g.refresh(s, true)
+	g.refresh(g.player, true)
+	g.player.declare_war()
+	st.strategy = {"full": true}
+	st.goal = enemy.id
+	st.target = gun.id
+	st.aim = gun.pos
+	for b in [gun, enemy]:
+		s.intel.remember(s, b)
+	Strategy.losses(st, gun.pos)
+	Strategy.regroup(st)
+	_check(not Strategy.obstacle(s, st), "One defeat does not commit the next column")
+	Strategy.losses(st, gun.pos + Vector2(25, 0))
+	Strategy.regroup(st)
+	_check(Strategy.obstacle(s, st).get("id") == gun.id, "Two losses on one approach identify the battery")
+	silo.clock = 0
+	st.countdown = 20
+	st.expected = 3
+	Strategy.step(s, st)
+	_check(ai.next_attack().get("by") == "ground" and not st.strategy.has("strike"), "Keep the column's own warning")
+	st.erase("countdown")
+	for i in 3:
+		var u := g.spawn(s, "siege", gun.pos - Vector2(760 + i * 35, 0))
+		st.wave.append(u.id)
+	st.launched = g.tick
+	st.initial = 3
+	g.refresh(s, true)
+	_check(Strategy.coordinate(s, st, gun, ai._send), "Stage outside the blast")
+	g.tick += 60
+	Strategy.step(s, st)
+	var report := ai.next_attack()
+	_check(report.get("by") == "missile" and report.get("in") == 20 and report.target == gun.id and station.ready_in,
+			"Scan the battery and give its own full warning")
+	var restored := Commander.new()
+	_check(restored.restore(ai.snapshot()) and restored.next_attack() == report, "Restore a coordinated strike")
+	var invalid := ai.snapshot()
+	invalid.assault.last = Vector2.INF
+	_check(not restored.restore(invalid), "Reject an invalid loss position")
+	for i in 20:
+		g.tick += 60
+		Strategy.step(s, st)
+	_check(s.missiles().size() == 1 and st.commit == g.tick + 720, "Resume the march at impact")
+	g.tick = st.commit - 60
+	Strategy.step(s, st)
+	_check(shield.ready_in > 0, "Protect the approaching battery")
+
+
+func _first_column() -> void:
+	var g := Game.new({"seed": 201, "style": "armor", "rival_size": "large"})
+	var s := g.rival
+	var ai: Commander = s.commander
+	var st: Dictionary = ai.state
+	g.player.declare_war()
+	g.time = 1100
+	g.tick = 66000
+	st.goal = g.player.hq
+	s.intel.remember(s, g.find(st.goal))
+	for kind in ["siege", "siege", "siege", "siege", "tank", "tank"]:
+		g.spawn(s, kind, st.plan.apron)
+	ai._field(g, s)
+	_check(not st.has("countdown"), "Keep saving until the Silo is funded")
+	g.structure(s, "silo", st.plan.apron, 0, false)
+	ai._field(g, s)
+	_check(st.get("countdown") == 20 and st.expected >= 6, "Send four guns with escorts before the Silo is finished")

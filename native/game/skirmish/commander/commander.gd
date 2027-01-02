@@ -59,7 +59,7 @@ func restore(data: Dictionary) -> bool:
 	if not plan.get("regrouped", false) is bool or not data.get("hook", false) is bool \
 			or not plan.get("switched", false) is bool or not plan.get("reversed", false) is bool or not data.get("guarded", false) is bool:
 		return false
-	if not Rampart.valid(plan):
+	if not Rampart.valid(plan) or not Strategy.valid_assault(data.get("assault", {})):
 		return false
 	if not GunLine.valid(data.get("line", {})) or not Strategy.valid(data.get("strategy", {})) or not plan.get("strategic", false) is bool:
 		return false
@@ -547,6 +547,7 @@ func _field(g, s) -> void:
 		_send(state.raid, 0, state.plan.apron)
 		state.raid.clear()
 	if state.initial:
+		Strategy.regroup(state)
 		if forward and Siege.switch_flank(s, state) and not Siege.long_road(state):
 			_send(siege, 0, state.plan.battery)
 		state.failed = true
@@ -568,6 +569,12 @@ func _field(g, s) -> void:
 	var late := Siege.active(s, state)
 	if late:
 		state.need = Siege.strength(s, state, siege.size())
+	# The Silo, its missile and the Bastion can occupy the treasury
+	# for ten minutes. Use the escorted battery already in the field
+	# once the Silo is paid for and home is clear.
+	if not state.sortie and state.limit > 8 and not threatened and g.time >= 1080 and defenders.size() >= 2 \
+			and s.buildings.any(func(b): return b.kind == "silo"):
+		state.need = mini(state.need, 4)
 	# Score the objective for the assembled column. Keep its orders while
 	# it gathers, even if a scout finds another gun closer to home.
 	var target: Dictionary = s.scouted.get(state.target, {})
@@ -579,6 +586,9 @@ func _field(g, s) -> void:
 		var decisive: bool = g.time >= Siege.REINFORCE and siege.size() >= 5
 		if late and s.scouted.get(state.target, {}).get("kind") != "silo" and (decisive or s.scouted.get(state.target, {}).get("kind") != "bureau"):
 			state.target = state.goal
+		var obstruction := Strategy.obstacle(s, state)
+		if obstruction:
+			state.target = obstruction.id
 		target = s.scouted.get(state.target, {})
 	if not target:
 		state.reason = "Scout likely headquarters sites"
@@ -616,7 +626,13 @@ func _field(g, s) -> void:
 	var recalled: bool = g.time >= Siege.MOBILIZE and target.hp * 2 < target.max_hp
 	var flank: bool = state.limit == 8 and state.sortie >= 3 and g.time >= 1080 and (Terrain.coastal or state.style != "armor" or recalled)
 	state.forming = (state.limit > 8 or flank) and target.kind == "hq"
-	if late and target.kind == "hq":
+	if Strategy.coordinate(s, state, target, _send):
+		state.reason = "Gather outside the defended approach"
+	elif state.get("assault", {}).get("count", 0) >= 2:
+		state.forming = true
+		state.approach = _approach(g, s, target.pos)
+		_send(state.wave, 0, state.approach)
+	elif late and target.kind == "hq":
 		Siege.assemble(g, s, state, _send)
 	elif state.forming:
 		state.approach = _approach(g, s, target.pos)
@@ -664,6 +680,7 @@ func _track_losses(s, available: Array) -> void:
 	for id in state.last_positions:
 		if positions.has(id):
 			continue
+		Strategy.losses(state, state.last_positions[id])
 		for b in Base.ground_guns(s):
 			if Terrain.distance(b.pos, state.last_positions[id]) < maxf(b.stats.range, 330) + 180:
 				state.cause = b.kind
@@ -685,6 +702,8 @@ func _approach(g, s, target: Vector2) -> Vector2:
 		if Terrain.blocked(p, 115):
 			continue
 		var cost := 0.0
+		if state.get("assault", {}).get("count", 0) >= 2:
+			cost = maxf(0, 1700 - Terrain.distance(p, state.assault.last))
 		for b in guns:
 			cost += maxf(0, radius + 300 - Terrain.distance(b.pos, p))
 		if cost < best:
@@ -723,7 +742,7 @@ func _fight(g, s, scouts: Array) -> void:
 		_send(state.wave + state.raid, 0, state.plan.apron)
 		state.wave.clear()
 		return
-	if Terrain.coastal and Siege.gather(g, s, state, _send):
+	if Terrain.coastal and not state.get("assault", {}).has("until") and Siege.gather(g, s, state, _send):
 		return
 	# A failed route or a lost secondary target can leave one member
 	# idle. Do not interrupt staging, a firing line or orders in flight.

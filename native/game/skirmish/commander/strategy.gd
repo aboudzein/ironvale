@@ -7,6 +7,106 @@ const SITES := ["reactor", "interceptor", "satellite", "silo", "bastion"]
 const DEFENSE := ["radar", "lab", "interceptor"]
 
 
+# Remember one point per column. Losses at home or a recalled column
+# do not establish a defended approach somewhere across the map.
+static func losses(state: Dictionary, p: Vector2) -> void:
+	if state.limit == 8 or not state.has("aim") or Terrain.distance(state.plan.sites[0].pos, p) < 550:
+		return
+	var data: Dictionary = state.get_or_add("assault", {})
+	if not data.has("loss") or Terrain.distance(p, state.aim) < Terrain.distance(data.loss, state.aim):
+		data.loss = p
+
+
+static func regroup(state: Dictionary) -> void:
+	if not state.has("assault"):
+		return
+	var data: Dictionary = state.assault
+	if data.has("loss"):
+		var same: bool = data.has("last") and Terrain.distance(data.last, data.loss) < 1150
+		state.assault = {"last": data.loss, "count": data.get("count", 0) + 1 if same else 1}
+	else:
+		state.erase("assault")
+
+
+static func valid_assault(data: Variant) -> bool:
+	if not data is Dictionary:
+		return false
+	for key in ["loss", "last"]:
+		if data.has(key) and (not data[key] is Vector2 or not Terrain.inside(data[key])):
+			return false
+	for key in ["count", "support", "until"]:
+		if not data.get(key, 0) is int or data.get(key, 0) < 0:
+			return false
+	return data.get("count", 0) < 1 or data.has("last")
+
+
+static func obstacle(s, state: Dictionary) -> Dictionary:
+	var data: Dictionary = state.get("assault", {})
+	if data.get("count", 0) < 2:
+		return {}
+	if data.has("support"):
+		return s.scouted.get(data.support, {})
+	var best := INF
+	var chosen := {}
+	for b in s.scouted.values():
+		var gun: bool = b.jobs.has("weapon") and "ground" in b.stats.aims and s.weapon_owner(b) != s.id
+		if not b.working or not (gun or b.jobs.has("garrison") or b.jobs.has("gate")):
+			continue
+		var d := Terrain.distance(b.pos, data.last)
+		if d > maxf(800, b.stats.get("range", 0) + 240):
+			continue
+		var score: float = d - (b.stats.get("range", 0) if gun else 0)
+		if score < best:
+			best = score
+			chosen = b
+	return chosen
+
+
+# Send the guns to a holding point outside the blast. With a long
+# approach, open the second warning only once the column is in reach.
+static func coordinate(s, state: Dictionary, target: Dictionary, send: Callable) -> bool:
+	if state.get("assault", {}).get("count", 0) < 2:
+		return false
+	var data: Dictionary = state.assault
+	var gun := obstacle(s, state)
+	if not gun or gun.id != target.id:
+		return false
+	data.support = gun.id
+	var missile: bool = s.buildings.any(func(b): return b.kind == "silo" and b.working and b.clock <= 1200 and _safe(s, gun.pos, b.stats.reach))
+	if not missile and not s.hackers and not s.aircraft.any(func(u): return u.kind == "jet"):
+		return false
+	var back: Vector2 = ((state.plan.apron - gun.pos) * Terrain.GROUND).normalized()
+	var distance := maxf(850, gun.stats.get("range", 0) + 200)
+	for turn in [0.0, -0.35, 0.35, -0.65, 0.65, -0.95, 0.95, -1.3, 1.3]:
+		var post: Vector2 = gun.pos + back.rotated(turn) * distance / Terrain.GROUND
+		if Terrain.blocked(post, 110):
+			continue
+		state.approach = post
+		state.forming = false
+		# The twenty-second missile or flight warning starts on a
+		# separate tick from the ground departure. Never wait forever
+		# for a Silo that loses power or a runway that falls.
+		data.until = s.game.tick + (65 if missile else 28) * 60
+		state.commit = data.until
+		send.call(state.wave, 0, post)
+		return true
+	return false
+
+
+static func _cover(s, state: Dictionary, gun: Dictionary, projector: Dictionary) -> void:
+	var ids := []
+	var lead := Vector2.ZERO
+	for u in s.units:
+		if u.id not in state.wave or u.inside or u.kind != "siege" or Terrain.distance(u.pos, gun.pos) > 970:
+			continue
+		if not ids:
+			lead = u.pos
+		if Terrain.distance(lead, u.pos) < projector.stats.reach:
+			ids.append(u.id)
+	if ids.size() >= 3:
+		s.protect(projector.id, lead, ids)
+
+
 static func valid(data: Variant) -> bool:
 	if not data is Dictionary or not data.get("alarm", false) is bool or not data.get("full", false) is bool \
 			or not data.get("launched", 0) is int or not data.get("search", 0) is int or data.get("search", 0) not in range(5):
@@ -169,6 +269,8 @@ static func step(s, state: Dictionary) -> void:
 	var silo := {}
 	var station := {}
 	var hold := false
+	var gun := obstacle(s, state)
+	var assisting: bool = gun and state.wave and state.assault.has("until")
 	for clock in s.countdowns():
 		if clock.side != s.id and clock.left <= 3600 and (clock.runs or not clock.left):
 			hold = true
@@ -192,9 +294,13 @@ static func step(s, state: Dictionary) -> void:
 				if b.ration != hold:
 					s.ration(b.id, hold)
 			"bastion":
+				if assisting and not hold and not b.ready_in and s.game.tick >= state.commit - 120:
+					_cover(s, state, gun, b)
 				if s.orders.dome != "both":
 					s.orders.change("auto/dome/both")
-	if station and (data.has("strike") or not silo or silo.clock or announced(state)):
+	if station and assisting and not data.has("strike") and (not silo or silo.clock):
+		s.scan(station.id, gun.pos)
+	elif station and (data.has("strike") or not silo or silo.clock or announced(state)):
 		_scan(s, state, station)
 	if data.has("strike"):
 		var strike: Dictionary = data.strike
@@ -209,7 +315,15 @@ static func step(s, state: Dictionary) -> void:
 		return
 	if not silo or silo.clock or announced(state):
 		return
-	var target := _aim(s, silo.stats.reach)
+	var target := {}
+	if gun:
+		if not assisting or not _safe(s, gun.pos, silo.stats.reach) or s.game.tick + 32 * 60 > state.assault.until:
+			return
+		if not s.units.any(func(u): return u.id in state.wave and u.kind == "siege" and Terrain.distance(u.pos, gun.pos) < 4500):
+			return
+		target = gun
+	else:
+		target = _aim(s, silo.stats.reach)
 	if station:
 		# Verify this particular sighting, even if it was far outside
 		# the base. A fresh scan can remove a sold site or reveal cover.
@@ -220,4 +334,6 @@ static func step(s, state: Dictionary) -> void:
 		if not s.scouted.has(target.id) or not _safe(s, target.pos, silo.stats.reach):
 			return
 	if target and not s.fireable(silo.id, target.pos):
+		if assisting:
+			state.commit = s.game.tick + 32 * 60
 		data.strike = {"source": silo.id, "target": target.id, "pos": target.pos, "in": 20}

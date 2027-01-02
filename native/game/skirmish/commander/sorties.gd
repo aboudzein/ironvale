@@ -153,6 +153,9 @@ static func _target(s, state: Dictionary, guns: Array) -> Dictionary:
 	var raids: int = a.get("raids", 0)
 	var best := 1000
 	var chosen := {}
+	var gun := Strategy.obstacle(s, state)
+	if gun and state.wave and not _closed(a, home, gun.pos) and _risk(guns, home, gun.pos) < 10:
+		return gun
 	var silo: Dictionary = s.scouted.get(Strategy.hostile_silo(s), {})
 	if silo and not _closed(a, home, silo.pos) and _risk(guns, home, silo.pos) < 10:
 		return silo

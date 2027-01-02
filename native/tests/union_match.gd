@@ -384,6 +384,8 @@ func _usage(g, stamp: String) -> void:
 			if b.working and b.kind not in row.used and _service(s, b):
 				row.used[b.kind] = stamp
 	for m in g.strategic.launches:
+		if m.id not in owners:
+			print(stamp, " ", m.side, " launch #", m.id, " at ", m.to)
 		usage[m.side].used.get_or_add("silo", stamp)
 		owners[m.id] = m.side
 	for e in g.events:
@@ -395,7 +397,10 @@ func _usage(g, stamp: String) -> void:
 			"delivery": id = e.home
 			"trained": id = e.site
 			"entered": id = e.bunker
-			"intercepted": id = e.by
+			"intercepted":
+				id = e.by
+				if e.what == "missile" and owners.get(id) == e.side:
+					print(stamp, " ", e.side, " stopped missile at ", e.pos)
 			"trade":
 				usage[e.side].used.get_or_add("freight", stamp)
 				continue
@@ -403,7 +408,10 @@ func _usage(g, stamp: String) -> void:
 				if known_units.get(id) == "wall":
 					usage[e.side].used.get_or_add("wall", stamp)
 				continue
-			"shot", "scan", "dome", "project", "shield": pass
+			"dome":
+				if owners.get(id) == e.side:
+					print(stamp, " ", e.side, " protected ", e.pos)
+			"shot", "scan", "project", "shield": pass
 			_: continue
 		if owners.has(id):
 			usage[owners[id]].used.get_or_add(known_units[id], stamp)
@@ -438,6 +446,9 @@ func _log(g, second: int) -> void:
 		var st: Dictionary = ai.state
 		if st.wave and not attacks.has(s.id):
 			attacks[s.id] = st.wave.duplicate()
+			if st.get("assault", {}).get("count", 0) >= 2:
+				print(stamp, s.id, " repeated losses near ", st.assault.last, " support #",
+						st.assault.get("support", 0), " gather at ", st.approach)
 			print(stamp, s.id, " attack ", st.sortie, " with ", st.initial, " on ",
 				s.scouted.get(st.target, {}).get("kind", "?"), " #", st.target)
 		if attacks.has(s.id) and (not st.wave or g.finished()):

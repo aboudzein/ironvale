@@ -207,6 +207,10 @@ static func _near(s, state: Dictionary) -> bool:
 
 
 static func _support(s, state: Dictionary, h: Dictionary, target: Dictionary) -> bool:
+	if state.get("assault", {}).get("support") == target.id:
+		for op in ["takeover", "open"]:
+			if not s.hackable(h.id, op, target.id) and not s.hack(h.id, op, target.id):
+				return true
 	var priority := ["takeover", "open", "blackout", "lock"]
 	if state.style == "armor" or state.counter in ["cannon", "tesla", "gatling", "mortar"]:
 		priority = ["blackout", "open", "takeover", "lock"]
