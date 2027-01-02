@@ -47,6 +47,8 @@ const CALM := 2.2
 const SELDOM := 8
 ## One building can turn into a ruin on each frame, or this many sections of wall.
 const RUBBLE := 4
+## With more than this many waiting to come down, two go at once.
+const CROWDED := 12
 ## A hangar opens its door this far ahead of the aircraft, in metres, for as long as
 ## somebody is in front of it. Seconds it takes to open.
 const GATEWAY := 0.75
@@ -154,6 +156,9 @@ class Actor:
 	# It has fallen, and waits for its turn to come down.
 	var doomed := false
 	var hurt := -INF
+	# A big blast has hit it, and its wave gets here only then. Until that moment it
+	# looks as it did.
+	var later := -INF
 
 
 var wear := Wear.new()
@@ -198,6 +203,8 @@ var _roster: Array[Actor] = []
 var _fading: Array[Actor] = []
 var _restless := false
 var _rubble := 0
+# Something has fallen and is not a ruin yet.
+var _waits := false
 var _union := false
 var _repave := false
 
@@ -344,8 +351,10 @@ func present(events: Array, clock: float, dt: float) -> void:
 			battery.bearing = Bores.bearing(event.from, event.pos)
 			battery.stale = true
 		elif event.type in ["hit", "held", "shield"] and _actors.has(event.id):
-			_actors[event.id].hurt = clock
-			_actors[event.id].stale = true
+			var struck: Actor = _actors[event.id]
+			struck.hurt = clock
+			struck.stale = true
+			struck.later = wear.arrival(struck.record.pos, struck.record.radius, _game.time, 0.1)
 	_serve()
 	if signals:
 		_listen()
@@ -355,14 +364,14 @@ func present(events: Array, clock: float, dt: float) -> void:
 	var uncovered: bool = _game.intel.revision != _revision
 	_revision = _game.intel.revision
 	var full: bool = _camera.zoom >= CLOSE or _camera.inspecting
-	if _rubble > 0 and _game.scouted.size() <= _known:
+	if (_rubble > 0 or _waits) and _game.scouted.size() <= _known:
 		# Something is coming down. Counting who is left can wait a frame.
 		_restless = true
 	elif _restless or _game.layout_revision != _layout or _game.structures.size() != _standing or (uncovered and _uncovered()):
 		_recount(clock, dt)
 	for i in _roster.size():
 		var actor := _roster[i]
-		if actor.shown != _frame and actor.node:
+		if actor.shown != _frame and actor.node and not actor.doomed:
 			_glance(actor, panned, full, clock, dt)
 			if actor.node == null:
 				# It has grown a level, and stands there as another model.
@@ -414,6 +423,10 @@ func _glance(actor: Actor, panned: bool, full: bool, clock: float, dt: float) ->
 	# Out of view, even news can wait for its turn. The camera arriving there is
 	# what matters, and then everything is brought up to date at once.
 	if not actor.watched and not panned and (_frame + actor.id) % SELDOM:
+		return
+	if clock < actor.later:
+		if actor.watched and actor.moves and full:
+			_run(actor, clock)
 		return
 	if not actor.stale and record.working == actor.working and record.raising == actor.raising \
 			and record.mending == actor.mending and (actor.plain or _same(actor, record)):
@@ -1027,6 +1040,8 @@ static func route(truck: Dictionary) -> Array:
 
 func _bury(clock: float) -> void:
 	_rubble = 0
+	_waits = false
+	var due := []
 	for ruin: Dictionary in _game.ruins:
 		if _ruined.has(ruin.id):
 			_ruined[ruin.id].named = _frame
@@ -1039,41 +1054,57 @@ func _bury(clock: float) -> void:
 		if wear.buried(ruin.id):
 			wear.ruin(ruin, clock)
 			continue
-		# Two that fall together come down a frame apart.
-		if _rubble >= RUBBLE and actor:
-			actor.doomed = true
-			continue
-		_rubble += 1 if ruin.kind in FORTS else RUBBLE
-		var model: Node3D
 		if actor == null:
-			# It fell before this field existed. The remains still need a shape.
-			actor = _raise(ruin.merged({"style": "vale" if ruin.owner == "player" else "cinder"}), ruin.level)
-			if actor.fort:
-				Library.animate(actor.node, clock, {"links": [Vector2(SLOT, 0), Vector2(-SLOT, 0)], "open": 0.0})
-			model = actor.node
-		else:
-			_damp(actor, clock)
-			if actor.stall:
-				herd.leave(actor.stall)
-			wear.release(actor.id)
-			model = actor.node
-			model.visible = true
-			actor.node = null
-			_actors.erase(ruin.id)
-			# A breach is no reason to lay the roads again.
-			changed = changed or not actor.fort
-		wear.ruin(ruin, clock, model)
-		if not _ruined.has(ruin.id) and ruin.kind not in FORTS:
-			var entry := ruin.duplicate()
-			entry.merge({"style": "vale" if ruin.owner == "player" else "cinder"})
-			entry.named = _frame
-			entry.eighths = _slab_left(entry)
-			_ruined[ruin.id] = entry
-			changed = true
+			_fell(ruin, null, clock)
+			continue
+		# Whatever a big blast brings down stands until its wave is there.
+		due.append([wear.arrival(ruin.pos, ruin.radius, ruin.at), ruin])
+	if due.size() > 1:
+		due.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0] or (a[0] == b[0] and a[1].id < b[1].id))
+	var room := RUBBLE * (2 if due.size() > CROWDED else 1)
+	for next: Array in due:
+		var actor: Actor = _actors[next[1].id]
+		# Two that fall together come down a frame apart.
+		if clock < next[0] or _rubble >= room:
+			actor.doomed = true
+			_waits = true
+			continue
+		_rubble += 1 if next[1].kind in FORTS else RUBBLE
+		_fell(next[1], actor, clock)
 	for id: int in _ruined.keys():
 		if clock - _ruined[id].at > 60.0 or _ruined[id].named != _frame:
 			_ruined.erase(id)
 			changed = true
+
+
+func _fell(ruin: Dictionary, actor: Actor, clock: float) -> void:
+	var model: Node3D
+	var stood := actor != null
+	if actor == null:
+		# It fell before this field existed. The remains still need a shape.
+		actor = _raise(ruin.merged({"style": "vale" if ruin.owner == "player" else "cinder"}), ruin.level)
+		if actor.fort:
+			Library.animate(actor.node, clock, {"links": [Vector2(SLOT, 0), Vector2(-SLOT, 0)], "open": 0.0})
+		model = actor.node
+	else:
+		_damp(actor, clock)
+		if actor.stall:
+			herd.leave(actor.stall)
+		wear.release(actor.id)
+		model = actor.node
+		model.visible = true
+		actor.node = null
+		_actors.erase(ruin.id)
+		# A breach is no reason to lay the roads again.
+		changed = changed or not actor.fort
+	wear.ruin(ruin, clock, model, stood)
+	if not _ruined.has(ruin.id) and ruin.kind not in FORTS:
+		var entry := ruin.duplicate()
+		entry.merge({"style": "vale" if ruin.owner == "player" else "cinder"})
+		entry.named = _frame
+		entry.eighths = _slab_left(entry)
+		_ruined[ruin.id] = entry
+		changed = true
 
 
 ## The slab breaks up with the last of its ruin.

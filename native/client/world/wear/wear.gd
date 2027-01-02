@@ -90,6 +90,13 @@ func _init() -> void:
 	add_child(air)
 
 
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE:
+		# Pieces that were never put up still hold on to their show.
+		for id: int in _burning:
+			_burning[id].steps.clear()
+
+
 ## Show one building and return the time its machinery should run on. `pose` is
 ## the state you give Library.animate. It shapes the next level of a wall.
 ## `cut` says that its current was taken from outside, whatever its record says.
@@ -249,8 +256,9 @@ func buried(id: int) -> bool:
 
 ## Show the remains of a building. The first call may hand over the model that
 ## stood there, and a half-built one then falls as it was. Without it, a whole
-## building is made from the entry, and a wall without its neighbours.
-func ruin(entry: Dictionary, clock: float, model: Node3D = null) -> void:
+## building is made from the entry, and a wall without its neighbours. `stood` says that
+## the player has seen it standing until now.
+func ruin(entry: Dictionary, clock: float, model: Node3D = null, stood := false) -> void:
 	if _ruins.has(entry.id):
 		_ruins[entry.id][1] = _frame
 		_ruins[entry.id][0].present(clock)
@@ -267,7 +275,6 @@ func ruin(entry: Dictionary, clock: float, model: Node3D = null) -> void:
 		_drop(record)
 		if model == record.model:
 			entry = entry.merged({"reached": reached})
-	var handed := model != null
 	if not model:
 		model = Library.structure(entry.kind, entry.level, style)
 		model.position = Camera.ground(entry.pos)
@@ -292,7 +299,7 @@ func ruin(entry: Dictionary, clock: float, model: Node3D = null) -> void:
 		# one by one, and the last of them begin from where they are, not half way down.
 		var reached: float = entry.at + Blast.wave(blast, entry.pos)
 		entry.fell = entry.at
-		entry.at = maxf(reached, minf(clock, reached + 1.2)) if handed else reached
+		entry.at = reached if not stood or clock - reached < 0.1 else minf(clock, reached + 1.2)
 		entry.swept = not light
 	heap.setup(air, entry, model, seen, coat, radius, light, clock)
 	heap.present(clock)
@@ -304,12 +311,24 @@ func ruin(entry: Dictionary, clock: float, model: Node3D = null) -> void:
 func blasts(craters: Array, clock: float) -> void:
 	_craters = craters
 	for crater: Dictionary in craters:
-		if not _burning.has(crater.id):
-			if clock - crater.at < Blast.FROTH:
-				_burning[crater.id] = Blast.play(air, crater, clock)
-		elif _burning[crater.id].domes != crater.domes.size():
+		var show: Dictionary = _burning.get(crater.id, {})
+		if show.is_empty():
+			if clock - crater.at >= Blast.FROTH:
+				continue
+			show = Blast.play(crater, clock)
+			_burning[crater.id] = show
+		elif show.domes != crater.domes.size():
 			# A shield held there, and the player has just found out.
-			Blast.spare(air, crater, _burning[crater.id])
+			Blast.spare(air, crater, show)
+		if not show.steps.is_empty():
+			Blast.go_on(air, show, clock)
+
+
+## When the wave of a big blast gets to a place where something was hit at `at`, or `at`
+## itself if it was nothing of that kind. `slack` is for news that may be a few ticks old.
+func arrival(pos: Vector2, radius: float, at: float, slack := 0.01) -> float:
+	var blast := _struck({"pos": pos, "radius": radius, "at": at}, slack)
+	return at if blast.is_empty() else blast.at + Blast.wave(blast, pos)
 
 
 ## How far the picture jumps when one of them goes off near the view, in metres. `span` is
@@ -324,9 +343,9 @@ func tremor(clock: float, center: Vector2, span: float) -> Vector3:
 
 # The blast that brought a building down, if it was one of the two. The rules settle all
 # of it in one tick, so the time alone says it.
-func _struck(entry: Dictionary) -> Dictionary:
+func _struck(entry: Dictionary, slack := 0.01) -> Dictionary:
 	for crater: Dictionary in _craters:
-		if absf(entry.at - crater.at) < 0.01 and Terrain.distance(entry.pos, crater.pos) <= crater.reach + entry.radius:
+		if absf(entry.at - crater.at) < slack and Terrain.distance(entry.pos, crater.pos) <= crater.reach + entry.radius:
 			return crater
 	return {}
 

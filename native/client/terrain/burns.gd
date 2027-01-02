@@ -42,8 +42,14 @@ static func dress(material: ShaderMaterial) -> void:
 
 static func show(craters: Array, clock: float) -> void:
 	var due := {}
+	var fresh_one := false
 	for crater: Dictionary in craters:
 		if clock >= crater.at + AFTER[crater.kind]:
+			if not _shown.has(crater.id) and clock < crater.at + 2.0:
+				# Several that go off together follow each other by a frame.
+				if fresh_one:
+					continue
+				fresh_one = true
 			due[crater.id] = crater.domes.size()
 	if due == _shown and (due.is_empty() or _revision == Terrain.revision):
 		return

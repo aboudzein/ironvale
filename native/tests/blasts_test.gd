@@ -5,6 +5,9 @@ const Aftermath = preload("res://client/world/wear/aftermath.gd")
 const Air = preload("res://client/world/wear/air.gd")
 const Blast = preload("res://client/world/wear/blast.gd")
 const Burns = preload("res://client/terrain/burns.gd")
+const Camera = preload("res://client/input/camera.gd")
+const Field = preload("res://client/skirmish/field.gd")
+const Stage = preload("res://tests/support/stage.gd")
 const Terrain = preload("res://game/terrain.gd")
 const Valley = preload("res://client/terrain/valley.gd")
 const Wear = preload("res://client/world/wear/wear.gd")
@@ -33,6 +36,8 @@ func _run() -> void:
 	_found_out()
 	_sources()
 	_falls()
+	await _spread()
+	await _hurry()
 	_jolt()
 	_aftermath()
 	_heard()
@@ -186,12 +191,26 @@ func _found_out() -> void:
 	wear.free()
 
 
+# As many frames as it takes until every piece of a blast is there.
+func _put_up(wear: Wear, craters: Array, clock: float) -> void:
+	for i in 30:
+		wear.blasts(craters, clock)
+
+
 func _sources() -> void:
 	for kind: String in ["missile", "reactor"]:
 		var early := Wear.new()
 		var late := Wear.new()
 		early.blasts([_crater(kind)], 10.0)
+		_check(early.air.count() > 0 and early.air.count() < 320, "The first frame of a %s makes %d puffs" % [kind, early.air.count()])
+		var tardy := 0
+		for i in 60:
+			for step: Array in early._burning[1].steps:
+				tardy += int(step[0] < 10.0 + i / 60.0 - 0.001)
+			early.blasts([_crater(kind)], 10.0 + (i + 1) / 60.0)
+		_check(tardy == 0, "%d pieces of a %s come too late" % [tardy, kind])
 		late.blasts([_crater(kind)], 11.0)
+		_put_up(late, [_crater(kind)], 11.0)
 		_check(early.air.count() > 200, "A %s makes no blast" % kind)
 		_check(early.air._murk._rows == late.air._murk._rows and early.air._fire._rows == late.air._fire._rows,
 			"A %s looks different in a game loaded in the middle of it" % kind)
@@ -213,6 +232,7 @@ func _sources() -> void:
 	var dome := {"pos": HERE + Vector2(200, 0), "radius": 350.0}
 	wear.blasts([_crater("missile", HERE, 300.0, [dome], 5)], 300.0)
 	wear.blasts([_crater("missile", Terrain.ORE[0], 300.0, [], 6)], 300.0)
+	_put_up(wear, [_crater("missile", HERE, 300.0, [dome], 5), _crater("missile", Terrain.ORE[0], 300.0, [], 6)], 300.0)
 	_check(not wear._burning[6].fires.is_empty(), "Nothing burns after a missile")
 	for source: Dictionary in wear._burning[5].fires:
 		var pos := Vector2(source.at.x, source.at.z * Terrain.ASPECT) * 100.0
@@ -221,7 +241,7 @@ func _sources() -> void:
 		var pos := Vector2(source.at.x, source.at.z * Terrain.ASPECT) * 100.0
 		_check(Terrain.ORE.all(func(ore: Vector2) -> bool: return Terrain.distance(ore, pos) > 100.0), "Something burns on the ore")
 	var late := _crater("missile", HERE, 300.0, [], 7)
-	wear.blasts([late], 300.0)
+	_put_up(wear, [late], 300.0)
 	_check(not wear._burning[7].fires.is_empty(), "The unscouted impact has no flames")
 	late.domes.append({"pos": HERE, "radius": 350.0})
 	wear.blasts([late], 302.0)
@@ -257,6 +277,133 @@ func _falls() -> void:
 	wear.ruin(fallen.merged({"id": 42, "pos": HERE + Vector2(900, 0)}, true), 10.0)
 	_check(wear._ruins[42][0].at == 10.0, "A building out of reach waits for the wave")
 	wear.free()
+
+
+func _raise(game, center: Vector2) -> Field:
+	var camera := Camera.new()
+	camera.size = Vector2(1600, 900)
+	camera.center = center
+	camera.zoom = 0.6
+	var field := Field.new()
+	root.add_child(field)
+	field.setup(game, camera)
+	while field.warm():
+		pass
+	return field
+
+
+# A hit on a full base is a lot of work. None of it may be done before its time: each
+# building stands until the wave gets there, and then comes down once.
+func _spread() -> void:
+	var stage := Stage.new("highland-reach", HERE)
+	stage.put("player", "hq", -900, 0)
+	stage.put("rival", "hq", 4000, 2000)
+	for i in 14:
+		var spot := Vector2.from_angle(i * 2.4) * 84.0 * sqrt(i + 0.5) / Terrain.GROUND
+		stage.put("player", ["power", "district", "cannon", "depot"][i % 4], spot.x, spot.y)
+	stage.open(true)
+	var game := stage.game
+	var field := _raise(game, HERE)
+	var view := Field.Marks.blank()
+	var step := func() -> void:
+		game.update(1.0 / 60.0)
+		var events: Array = game.events.duplicate()
+		game.events.clear()
+		field.present(view, events, 1.0 / 60.0)
+	for i in 4:
+		step.call()
+	var tough: Dictionary = game.player.buildings[2]
+	tough.merge({"hp": 4000, "max_hp": 4000}, true)
+	game.strategic._blast(game, 1000, "rival", "missile", HERE, 350.0, 3000.0, 2500.0)
+	game.Weapon.resolve(game)
+	var crater: Dictionary = game.player.craters()[0]
+	var wear: Wear = field.estate.wear
+	var fell: int = game.ruins.size()
+	_check(fell > 8, "Only %d buildings fall" % fell)
+	step.call()
+	_check(wear._ruins.size() <= 1, "%d ruins are made in the frame of the hit" % wear._ruins.size())
+	_check(wear._records.is_empty(), "%d buildings burn before they are hit" % wear._records.size())
+	var when := {}
+	var most := 0
+	var hurt_at := INF
+	for i in 60:
+		var before := when.size()
+		for id: int in wear._ruins:
+			if not when.has(id):
+				when[id] = field.clock
+		most = maxi(most, when.size() - before)
+		if wear._records.has(tough.id) and is_inf(hurt_at):
+			hurt_at = field.clock
+		if when.size() == fell and i > 32:
+			break
+		step.call()
+	_check(when.size() == fell, "%d of %d buildings came down" % [when.size(), fell])
+	_check(most <= 2, "%d come down in one frame" % most)
+	var early := 0
+	var late := 0.0
+	var order := []
+	for ruin: Dictionary in game.ruins:
+		var due := wear.arrival(ruin.pos, ruin.radius, ruin.at)
+		early += int(when[ruin.id] < due - 0.001)
+		late = maxf(late, when[ruin.id] - due)
+		order.append([when[ruin.id], due])
+	_check(early == 0, "%d buildings fall before the wave is there" % early)
+	_check(late < 0.2, "A building falls %.2f seconds after the wave" % late)
+	order.sort()
+	for i in order.size() - 1:
+		_check(order[i][1] <= order[i + 1][1] + 0.001, "A building further away falls first")
+	var reached := Blast.wave(crater, tough.pos)
+	_check(hurt_at >= crater.at + reached - 0.02 and hurt_at < crater.at + reached + 0.3,
+		"A building that survives shows its damage after %.2f seconds, the wave takes %.2f" % [hurt_at - crater.at, reached])
+	# Half a second after the hit, a loaded game shows the same collapse.
+	var other := _raise(game, HERE)
+	other.present(view, [], 0.0)
+	var loaded: Wear = other.estate.wear
+	_check(loaded._ruins.size() == fell, "A loaded game shows %d of %d ruins" % [loaded._ruins.size(), fell])
+	for id: int in loaded._ruins:
+		_check(absf(loaded._ruins[id][0].at - wear._ruins[id][0].at) < 0.2, "A ruin is at another moment in a loaded game")
+	var nodes := {}
+	for id: int in wear._ruins:
+		nodes[id] = wear._ruins[id][0]
+	for i in 60:
+		step.call()
+	_check(wear._ruins.size() == fell and nodes.keys().all(func(id: int) -> bool: return wear._ruins[id][0] == nodes[id]), "A building comes down twice")
+	other.free()
+	field.free()
+	Burns.clear()
+	await process_frame
+
+
+# The curtain may open before everything was drawn once. While a missile flies the rest is
+# caught up with, even if the player never holds still.
+func _hurry() -> void:
+	var stage := Stage.new("highland-reach", HERE)
+	stage.put("player", "hq", 0, 0)
+	stage.put("rival", "hq", 4000, 2000)
+	stage.open(true)
+	var rehearsal := Field.Rehearsal
+	rehearsal.done = rehearsal.EARLY.size()
+	rehearsal.patience = 0.0
+	var field := _raise(stage.game, HERE)
+	var view := Field.Marks.blank()
+	var steps := []
+	for launched: bool in [false, true]:
+		if launched:
+			stage.launch("rival", HERE + Vector2(4000, 2000), HERE, false)
+		var before: int = rehearsal.done
+		# Twelve seconds of a player who is always busy.
+		for i in 120:
+			view.pointer = Vector2(i, 0)
+			stage.game.update(1.0 / 60.0)
+			stage.game.events.clear()
+			field._waited += 0.1
+			field.present(view, [], 1.0 / 60.0)
+		steps.append(rehearsal.done - before)
+	_check(steps[0] == 0, "%d steps disturb a busy player" % steps[0])
+	_check(not rehearsal.needed(), "A missile lands after %d of %d steps" % [rehearsal.done, rehearsal.EARLY.size() + rehearsal.LATE.size()])
+	rehearsal.done = rehearsal.EARLY.size() + rehearsal.LATE.size()
+	field.free()
+	await process_frame
 
 
 func _jolt() -> void:
