@@ -7,6 +7,7 @@ func _initialize() -> void:
 	Terrain.use_map(Terrain.decode(preload("res://maps/twin-lakes.json").data))
 	_budget()
 	_power_gap()
+	_outer_site()
 	_launch()
 	_cover()
 	for size in ["medium", "large"]:
@@ -92,6 +93,23 @@ func _power_gap() -> void:
 	Industry.step(s, ai.state)
 	_check(s.buildings.any(func(b): return b.kind == "power" and not b.ready),
 			"Power a Lab before waiting for the Reactor it unlocks")
+
+
+func _outer_site() -> void:
+	var g := Game.new({"seed": 145, "rival_size": "large", "style": "air"})
+	var s := g.rival
+	var ai: Commander = s.commander
+	var home: Vector2 = g.find(s.hq).pos
+	s.credits = 9000
+	g.structure(s, "reactor", home)
+	g.structure(s, "satellite", home)
+	g.refresh(s, true)
+	ai.state.strategy = {"full": true}
+	# Reserve the inner rings to simulate a fully occupied outpost.
+	ai.state.plan.sites[0].radius = 490
+	var site := {"kind": "silo", "radius": 100.0, "pos": home + Vector2(20, 0)}
+	_check(Industry._resite(s, ai.state, site) and Terrain.distance(home, site.pos) > 600 and not s.place(site.kind, site.pos),
+			"A crowded Large base can move its Silo to a surveyed outer lot")
 
 
 func _launch() -> void:

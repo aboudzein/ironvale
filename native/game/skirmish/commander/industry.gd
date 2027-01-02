@@ -249,7 +249,10 @@ static func _resite(s, state: Dictionary, site: Dictionary) -> bool:
 	var toward: Vector2 = state.plan.front * (-1 if site.kind == "airfield" else 1)
 	if state.has("strategy"):
 		others = others.filter(func(b): return b.pos in state.started or b.kind == "reactor")
-	for distance in [300, 450, 600]:
+	var rings := [300, 450, 600]
+	if site.kind in Strategy.SITES:
+		rings.append_array([750, 900])
+	for distance in rings:
 		for i in 12:
 			var turn := ceili(i * 0.5) * (-1 if i % 2 else 1)
 			var pos: Vector2 = home + toward.rotated(turn * TAU / 12) * distance / Terrain.GROUND
