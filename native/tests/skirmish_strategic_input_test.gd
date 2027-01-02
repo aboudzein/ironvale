@@ -138,13 +138,15 @@ func _missile(on_map: bool) -> void:
 
 
 func _drag() -> void:
-	for key in ["minimap", "fire_silo"]:
+	for key in ["minimap", "fire_silo", "shelter/7"]:
 		for motion in [true, false]:
 			_ready_silo()
 			_press(KEY_ENTER)
 			var pin := _mini(CENTER)
 			_click(pin)
 			orders._confirm_after = 0
+			last = ""
+			hud.card = key
 			var end := pin if key == "minimap" else BUTTON
 			var away := end + Vector2(16, 0)
 			_button(end if motion else away, true)
@@ -153,8 +155,15 @@ func _drag() -> void:
 				move.position = away
 				controls.handle(move, self)
 			_button(end, false)
-			_check(not game.player.missiles() and orders.view.zero == map_point(pin),
-					"A drag ending on %s cannot launch a missile (motion %s)" % [key, motion])
+			_check(not game.player.missiles() and orders.view.zero == map_point(pin) and last != key,
+					"A drag ending on %s cannot launch or spend a shield (motion %s)" % [key, motion])
+	# A different missile can take the first one's place between the two clicks.
+	hud.card = "shelter/7"
+	_click(BUTTON)
+	_check(last == hud.card, "One click protects the impact point")
+	hud.card = "shelter/8"
+	_click(BUTTON, MOUSE_BUTTON_LEFT, false, true)
+	_check(last == "shelter/7", "The second half of a double click cannot protect a different missile")
 
 
 func _cancel() -> void:
