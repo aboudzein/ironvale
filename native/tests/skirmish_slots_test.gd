@@ -74,7 +74,7 @@ func _initialize() -> void:
 	var state: Dictionary = broken.rival.commander.state
 	for i in state.limit:
 		state.plan.pending.append("district")
-	check(not store.save(broken, 4) and store.message.contains("unchanged"), "Explain why the slot was not replaced")
+	check(not store.save(broken, 4) and store.message.contains("Nothing was overwritten"), "Say that the old save is still there")
 	check(FileAccess.get_file_as_bytes(store._file(4)) == previous and not FileAccess.file_exists(store._file(4) + ".new"),
 			"A rejected plan leaves the original save intact and no temporary file")
 	check(store.resume({}, maps, 4) is Game, "The previous save still opens")

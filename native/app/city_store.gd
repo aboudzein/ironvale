@@ -151,7 +151,7 @@ func save(game, slot: int = 0, panel := {}) -> bool:
 	# Check a fresh instance on the current map before replacing a slot.
 	if not _can_resume(game, saved):
 		DirAccess.remove_absolute(temp)
-		message = "This game could not be reopened. Your save slot is unchanged."
+		message = "This match cannot be saved right now. Nothing was overwritten. Try again in a moment."
 		return false
 	# Even after explicit overwrite confirmation, preserve an unreadable file.
 	if exists(slot) and not _valid_header(_read(file)):
