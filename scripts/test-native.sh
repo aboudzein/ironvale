@@ -70,6 +70,7 @@ suites=(
   extensions
   pack_buildings
   skirmish_modules
+  music
   army
   industry
   models

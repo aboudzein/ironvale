@@ -53,7 +53,8 @@ The [architecture suite](native/tests/architecture_test.gd) checks literal resou
 | Build and cache meshes for vehicles, structures and turrets | [client/models](native/client/models/) |
 | Present the world, sunlight, shroud, targeting and effects | [client/world](native/client/world/) |
 | Display the right sidebar, radar, survey and modal screens | [client/ui](native/client/ui/) |
-| Add a bundled weapon, sound effect or off-screen marker | [Longbow](native/extensions/longbow/), [sound](native/modules/sound/) and [threats](native/modules/threats/) |
+| Add a bundled weapon, sound effect, music or off-screen marker | [Longbow](native/extensions/longbow/), [sound](native/modules/sound/), [music](native/modules/music/) and [threats](native/modules/threats/) |
+| Set and keep the volumes | [client/ui/sound_page.gd](native/client/ui/sound_page.gd) and [app/loudness.gd](native/app/loudness.gd) |
 | Verify rules, packs and interaction | [tests](native/tests/) |
 
 ## From launch to restart

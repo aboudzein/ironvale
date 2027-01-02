@@ -1,0 +1,263 @@
+{
+	"pieces": [
+		{
+			"file": "title",
+			"title": "Ore and Iron",
+			"mood": "title",
+			"sources": [
+				"crusade",
+				"motherlode"
+			],
+			"changes": "Both tracks cut and joined, the first raised by a semitone. Boots, anvils and booms added."
+		},
+		{
+			"file": "night-shift",
+			"title": "Night Shift",
+			"mood": "build",
+			"sources": [
+				"cinematic"
+			],
+			"changes": "Made to loop. Steam press and anvils added."
+		},
+		{
+			"file": "assembly-line",
+			"title": "Assembly Line",
+			"mood": "build",
+			"sources": [
+				"cephalopod"
+			],
+			"changes": "Shortened and made to loop. Steam press and anvils added."
+		},
+		{
+			"file": "smokestacks",
+			"title": "Smokestacks",
+			"mood": "build",
+			"sources": [
+				"coming"
+			],
+			"changes": "Cut, rearranged and made to loop. Steam press and anvils added."
+		},
+		{
+			"file": "heavy-industry",
+			"title": "Heavy Industry",
+			"mood": "build",
+			"sources": [
+				"crusade"
+			],
+			"changes": "The second half, made to loop. Steam press added."
+		},
+		{
+			"file": "ceasefire-over",
+			"title": "Ceasefire Over",
+			"mood": "war",
+			"sources": [
+				"militaire",
+				"takeover",
+				"speech"
+			],
+			"changes": "Snare line and guitars cut and joined. Many voices put together into a crowd. Boots, anvils and a boom added."
+		},
+		{
+			"file": "column-forward",
+			"title": "Column Forward",
+			"mood": "front",
+			"sources": [
+				"militaire",
+				"speech"
+			],
+			"changes": "Cut, rearranged and made to loop. Boots, anvils, steam press and marching voices added."
+		},
+		{
+			"file": "steel-takes-the-valley",
+			"title": "Steel Takes the Valley",
+			"mood": "battle",
+			"sources": [
+				"takeover",
+				"militaire",
+				"speech"
+			],
+			"changes": "Cut and made to loop, with the snare line of the second track in the tempo of the first. Boots, anvils, booms and marching voices added."
+		},
+		{
+			"file": "hold-the-ridge",
+			"title": "Hold the Ridge",
+			"mood": "battle",
+			"sources": [
+				"line",
+				"militaire",
+				"speech"
+			],
+			"changes": "Made to loop, with the snare line of the second track in the tempo of the first. Boots, anvils and marching voices added."
+		},
+		{
+			"file": "furnace",
+			"title": "Furnace",
+			"mood": "battle",
+			"sources": [
+				"harmful"
+			],
+			"changes": "Cut, rearranged and made to loop. Boots, anvils and booms added."
+		},
+		{
+			"file": "metal-storm",
+			"title": "Metal Storm",
+			"mood": "battle",
+			"sources": [
+				"metalmania"
+			],
+			"changes": "Cut and made to loop. Anvils and booms added."
+		},
+		{
+			"file": "victory",
+			"title": "The Valley Is Ours",
+			"mood": "victory",
+			"sources": [
+				"motherlode",
+				"speech"
+			],
+			"changes": "The last part. Anvils, booms and a crowd added."
+		},
+		{
+			"file": "defeat",
+			"title": "Last Light",
+			"mood": "defeat",
+			"sources": [
+				"funeral"
+			],
+			"changes": "The last part. Booms added."
+		}
+	],
+	"sources": {
+		"crusade": {
+			"title": "Crusade - Heavy Industry",
+			"author": "Kevin MacLeod",
+			"site": "incompetech.com",
+			"license": "CC BY 4.0",
+			"page": "https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1800022",
+			"file": "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Crusade%20-%20Heavy%20Industry.mp3",
+			"year": "2019",
+			"bpm": 90,
+			"sha256": "4cd149a412337c8d15e1a3669093f4b5b5eba0c79b0306b047598c1fe8d7b4ba"
+		},
+		"motherlode": {
+			"title": "Motherlode",
+			"author": "Kevin MacLeod",
+			"site": "incompetech.com",
+			"license": "CC BY 4.0",
+			"page": "https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1500033",
+			"file": "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Motherlode.mp3",
+			"year": "2015",
+			"bpm": 90,
+			"sha256": "d70ebf2a86d4ce137c1b6f0bd14866270da04f7b21e4c61f50fa58d5d153fead"
+		},
+		"cinematic": {
+			"title": "Industrial Cinematic",
+			"author": "Kevin MacLeod",
+			"site": "incompetech.com",
+			"license": "CC BY 4.0",
+			"page": "https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1600047",
+			"file": "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Industrial%20Cinematic.mp3",
+			"year": "2016",
+			"bpm": 110,
+			"sha256": "bfe3cf4e221793d713eedd47cec4d7ca6524da39d2369b85bf2582e18f0e7d5a"
+		},
+		"cephalopod": {
+			"title": "Cephalopod",
+			"author": "Kevin MacLeod",
+			"site": "incompetech.com",
+			"license": "CC BY 4.0",
+			"page": "https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1200081",
+			"file": "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Cephalopod.mp3",
+			"year": "2012",
+			"bpm": 124,
+			"sha256": "fa87b4b9861683585cec3e38e2f7e057f84140dc6a6ce64d630aa449171f8fe2"
+		},
+		"coming": {
+			"title": "Long Time Coming",
+			"author": "Kevin MacLeod",
+			"site": "incompetech.com",
+			"license": "CC BY 4.0",
+			"page": "https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100173",
+			"file": "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Long%20Time%20Coming.mp3",
+			"year": "2006",
+			"bpm": 120,
+			"sha256": "2d0d5d087d744221e617f67c8786d940e7b40162f7aaeab49597739a73c3abfd"
+		},
+		"militaire": {
+			"title": "Militaire Electronic",
+			"author": "Kevin MacLeod",
+			"site": "incompetech.com",
+			"license": "CC BY 4.0",
+			"page": "https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100442",
+			"file": "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Militaire%20Electronic.mp3",
+			"year": "2008",
+			"bpm": 122,
+			"sha256": "8aaf3e0c8bd3dd879eef221cd64fb03d24b7654f7052ae3868a26049cefd9c2c"
+		},
+		"harmful": {
+			"title": "Harmful or Fatal",
+			"author": "Kevin MacLeod",
+			"site": "incompetech.com",
+			"license": "CC BY 4.0",
+			"page": "https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100210",
+			"file": "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Harmful%20or%20Fatal.mp3",
+			"year": "2006",
+			"bpm": 135,
+			"sha256": "a0fe0abc8641d09ffa982e4bf7e50556b0117f04280a9d2079e24639fb20ed7f"
+		},
+		"metalmania": {
+			"title": "Metalmania",
+			"author": "Kevin MacLeod",
+			"site": "incompetech.com",
+			"license": "CC BY 4.0",
+			"page": "https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1700023",
+			"file": "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Metalmania.mp3",
+			"year": "2017",
+			"bpm": 150,
+			"sha256": "fe6298b6f9fed30870d21edd97d9be4f35de271789e648eee14a3e8472b6ee4a"
+		},
+		"funeral": {
+			"title": "Funeral March for Brass",
+			"author": "Kevin MacLeod",
+			"site": "incompetech.com",
+			"license": "CC BY 4.0",
+			"page": "https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100797",
+			"file": "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Funeral%20March%20for%20Brass.mp3",
+			"year": "2011",
+			"bpm": 62,
+			"sha256": "390809dfab8987158da616f278ab044f2bed8dd5c87aca746980894360b51c2d"
+		},
+		"takeover": {
+			"title": "Machine Takeover",
+			"author": "TeknoAXE",
+			"site": "teknoaxe.com",
+			"license": "CC BY 4.0",
+			"page": "https://www.teknoaxe.com/Link_Code_3.php?q=1385&genre=Metal",
+			"file": "https://www.teknoaxe.com/direct_download.php?file=Machine_Takeover.mp3",
+			"year": "2018",
+			"bpm": 120,
+			"sha256": "df2203f7c12a34bf1bf518a027ff5f21cdb86a021a183a2c9acb4f48435f9794"
+		},
+		"line": {
+			"title": "Holding the Line",
+			"author": "TeknoAXE",
+			"site": "teknoaxe.com",
+			"license": "CC BY 4.0",
+			"page": "https://www.teknoaxe.com/Link_Code_3.php?q=1663&genre=Metal",
+			"file": "https://www.teknoaxe.com/direct_download.php?file=Holding_the_Line.mp3",
+			"year": "2020",
+			"bpm": 130,
+			"sha256": "652b75243677f158943c2f38f1839a0b12a57e6f9bcd44c176f6f5a858b5127a"
+		},
+		"speech": {
+			"title": "Speech Commands v0.02, test set",
+			"author": "Pete Warden, Google",
+			"site": "tensorflow.org",
+			"license": "CC BY 4.0",
+			"page": "https://huggingface.co/datasets/google/speech_commands",
+			"file": "http://download.tensorflow.org/data/speech_commands_test_set_v0.02.tar.gz",
+			"year": "2018",
+			"sha256": "cc2a00c1147c2254e9be3fa0f779d8c17421dc349b86366567a8edfa9acd51df"
+		}
+	}
+}

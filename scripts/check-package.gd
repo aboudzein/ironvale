@@ -27,6 +27,10 @@ func _initialize() -> void:
 	for id in Buildings.ids():
 		if not Library.knows(id):
 			problems.append("no model for " + id)
+	if ResourceLoader.exists("res://modules/music/module.gd"):
+		for piece in load("res://modules/music/tracks.json").data.pieces:
+			if not ResourceLoader.exists("res://modules/music/tracks/%s.ogg" % piece.file):
+				problems.append("no music called " + piece.title)
 	Terrain.use_map(Terrain.decode(load("res://maps/highland-reach.json").data))
 	var game := Skirmish.new()
 	game.player.declare_war()

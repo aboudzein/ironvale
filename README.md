@@ -248,6 +248,7 @@ These work in every mode unless the table says otherwise. Press **H** in the gam
 | Alerts | Click one to go there, or press `Backspace` for the newest. Skirmish only. |
 | Standing orders · ledger · mark sites | `O` · `C` · `L` |
 | New game · speed · mute · pause | `N` · `F` · `M` · `P` |
+| Music and effects | **Sound** on the title screen or in the pause menu sets how loud each is and names the musicians. `M` turns everything off and on. |
 | Manual · extensions · fullscreen | `H` · `E` · `F11` |
 
 ## Make an extension

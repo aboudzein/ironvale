@@ -1,4 +1,4 @@
-# Art and sound
+# Art, sound and music
 
 The native game builds its original 3D [structures and vehicles](../native/client/models/), [terrain and scenery](../native/client/terrain/) and [supply crates](../native/client/world/cargo.gd) in Godot. The sidebar renders portraits from the same models. The radar and browser prototype use the Twin Lakes painting.
 
@@ -6,7 +6,52 @@ The native terrain shaders blend turf, soil, granite and beach shingle on a 3D l
 
 The terrain painting and browser sprite sheets are original game assets generated with OpenAI's built-in image generation tool for this project. They are included under the project license to the extent rights apply. The sprite sheets retain transparent backgrounds. The game selects individual frames in code. The source prompts below are useful for creating alternative art, but will not reproduce the same pixels.
 
-Both clients share the [Twin Lakes asset directory](../native/assets/). The interface uses Barlow and Barlow Condensed by the Barlow Project Authors under the [SIL Open Font License 1.1](Barlow-OFL.txt). The desktop fonts come from the Google Fonts [Barlow](https://github.com/google/fonts/tree/main/ofl/barlow) and [Barlow Condensed](https://github.com/google/fonts/tree/main/ofl/barlowcondensed) directories. The browser client uses Fontsource. Sound effects are synthesized in the game. No external media requests are made at runtime.
+Both clients share the [Twin Lakes asset directory](../native/assets/). The interface uses Barlow and Barlow Condensed by the Barlow Project Authors under the [SIL Open Font License 1.1](Barlow-OFL.txt). The desktop fonts come from the Google Fonts [Barlow](https://github.com/google/fonts/tree/main/ofl/barlow) and [Barlow Condensed](https://github.com/google/fonts/tree/main/ofl/barlowcondensed) directories. The browser client uses Fontsource. Sound effects are synthesized in the game, and the [music](#music) is mixed from free tracks. No external media requests are made at runtime.
+
+## Music
+
+The [music module](../native/modules/music/) plays pieces that were mixed for Ironvale from the tracks below. All of these may be changed, shared as files and sold, as long as their authors are named. The game does that under **Sound → Credits**. [tracks.json](../native/modules/music/tracks.json) is the list the game and the mixer read, with the address and checksum of every source file.
+
+| Piece | Plays | Made from | What was changed |
+| --- | --- | --- | --- |
+| **Ore and Iron**, [title.ogg](../native/modules/music/tracks/title.ogg) | Title screen | Crusade - Heavy Industry, Motherlode | Both tracks cut and joined, the first raised by a semitone. Boots, anvils and booms added. |
+| **Night Shift**, [night-shift.ogg](../native/modules/music/tracks/night-shift.ogg) | Before the war | Industrial Cinematic | Made to loop. Steam press and anvils added. |
+| **Assembly Line**, [assembly-line.ogg](../native/modules/music/tracks/assembly-line.ogg) | Before the war | Cephalopod | Shortened and made to loop. Steam press and anvils added. |
+| **Smokestacks**, [smokestacks.ogg](../native/modules/music/tracks/smokestacks.ogg) | Before the war | Long Time Coming | Cut, rearranged and made to loop. Steam press and anvils added. |
+| **Heavy Industry**, [heavy-industry.ogg](../native/modules/music/tracks/heavy-industry.ogg) | Before the war | Crusade - Heavy Industry | The second half, made to loop. Steam press added. |
+| **Ceasefire Over**, [ceasefire-over.ogg](../native/modules/music/tracks/ceasefire-over.ogg) | War is declared | Militaire Electronic, Machine Takeover, Speech Commands v0.02, test set | Snare line and guitars cut and joined. Many voices put together into a crowd. Boots, anvils and a boom added. |
+| **Column Forward**, [column-forward.ogg](../native/modules/music/tracks/column-forward.ogg) | At war, nobody in sight | Militaire Electronic, Speech Commands v0.02, test set | Cut, rearranged and made to loop. Boots, anvils, steam press and marching voices added. |
+| **Steel Takes the Valley**, [steel-takes-the-valley.ogg](../native/modules/music/tracks/steel-takes-the-valley.ogg) | A fight | Machine Takeover, Militaire Electronic, Speech Commands v0.02, test set | Cut and made to loop, with the snare line of the second track in the tempo of the first. Boots, anvils, booms and marching voices added. |
+| **Hold the Ridge**, [hold-the-ridge.ogg](../native/modules/music/tracks/hold-the-ridge.ogg) | A fight | Holding the Line, Militaire Electronic, Speech Commands v0.02, test set | Made to loop, with the snare line of the second track in the tempo of the first. Boots, anvils and marching voices added. |
+| **Furnace**, [furnace.ogg](../native/modules/music/tracks/furnace.ogg) | A fight | Harmful or Fatal | Cut, rearranged and made to loop. Boots, anvils and booms added. |
+| **Metal Storm**, [metal-storm.ogg](../native/modules/music/tracks/metal-storm.ogg) | A fight | Metalmania | Cut and made to loop. Anvils and booms added. |
+| **The Valley Is Ours**, [victory.ogg](../native/modules/music/tracks/victory.ogg) | Victory | Motherlode, Speech Commands v0.02, test set | The last part. Anvils, booms and a crowd added. |
+| **Last Light**, [defeat.ogg](../native/modules/music/tracks/defeat.ogg) | Defeat | Funeral March for Brass | The last part. Booms added. |
+
+| Source | Author | Published | License |
+| --- | --- | ---: | --- |
+| [Crusade - Heavy Industry](https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1800022) | Kevin MacLeod (incompetech.com) | 2019 | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| [Motherlode](https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1500033) | Kevin MacLeod (incompetech.com) | 2015 | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| [Industrial Cinematic](https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1600047) | Kevin MacLeod (incompetech.com) | 2016 | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| [Cephalopod](https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1200081) | Kevin MacLeod (incompetech.com) | 2012 | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| [Long Time Coming](https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100173) | Kevin MacLeod (incompetech.com) | 2006 | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| [Militaire Electronic](https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100442) | Kevin MacLeod (incompetech.com) | 2008 | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| [Harmful or Fatal](https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100210) | Kevin MacLeod (incompetech.com) | 2006 | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| [Metalmania](https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1700023) | Kevin MacLeod (incompetech.com) | 2017 | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| [Funeral March for Brass](https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100797) | Kevin MacLeod (incompetech.com) | 2011 | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| [Machine Takeover](https://www.teknoaxe.com/Link_Code_3.php?q=1385&genre=Metal) | TeknoAXE (teknoaxe.com) | 2018 | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| [Holding the Line](https://www.teknoaxe.com/Link_Code_3.php?q=1663&genre=Metal) | TeknoAXE (teknoaxe.com) | 2020 | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| [Speech Commands v0.02, test set](https://huggingface.co/datasets/google/speech_commands) | Pete Warden, Google (tensorflow.org) | 2018 | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+
+The marching boots, anvils, steam press, engines and booms are worked out in [mix.py](../native/modules/music/mix.py) from sines and noise. The voices that count the step, call “go” and call “yes” are several dozen speakers of the Speech Commands recordings, put together. No music generator was used, and every source is older than those.
+
+To change a piece, edit its recipe in mix.py and run it with an empty folder for the downloads:
+
+```sh
+uv run --no-project --with numpy,scipy,pedalboard,pyloudnorm native/modules/music/mix.py ~/ironvale-music title
+```
+
+Without a name it mixes all of them. It cuts on the bar, sets every piece to the same loudness, and reads each finished file back to check its length, its peaks and the seam of its loop. A new source needs an entry in tracks.json with a license that lets others share, change and sell it, and its author then appears in the credits by itself.
 
 ## river-pass.webp (original prototype, archived)
 
