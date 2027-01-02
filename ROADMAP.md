@@ -58,4 +58,5 @@ A release is finished when two computer commanders play full matches with it on 
 - [x] Choose a site on Twin Lakes, Highland Reach or Kestrel Sound, or load [local maps](MAPS.md) from JSON.
 - [x] Mix saved games from all modes in five slots.
 - [x] Add buildings and weapons with [JSON packs](native/EXTENSIONS.md) and behavior with trusted modules, and run without either.
+- [x] Hear music that follows the match, with a volume of its own.
 - [x] Run on Linux and Apple silicon from a clean build.
