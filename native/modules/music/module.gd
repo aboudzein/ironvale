@@ -65,6 +65,15 @@ func _ready() -> void:
 		add_to_group("ironvale_music")
 
 
+# What was read ahead and never played has to be fetched once, or it is left behind when
+# the program ends.
+func _exit_tree() -> void:
+	for list: Array in _pieces.values():
+		for piece: Dictionary in list:
+			if _early(_path(piece)):
+				ResourceLoader.load_threaded_get(_path(piece))
+
+
 ## One line for every track the music was made from, for the page with the credits.
 func credits() -> Array:
 	var used := {}
@@ -203,9 +212,12 @@ func _begin(kind: String, seconds: float) -> void:
 
 func _stream(path: String) -> AudioStream:
 	if not _streams.has(path):
-		var early := ResourceLoader.load_threaded_get_status(path) in [ResourceLoader.THREAD_LOAD_IN_PROGRESS, ResourceLoader.THREAD_LOAD_LOADED]
-		_streams[path] = ResourceLoader.load_threaded_get(path) if early else load(path)
+		_streams[path] = ResourceLoader.load_threaded_get(path) if _early(path) else load(path)
 	return _streams[path]
+
+
+static func _early(path: String) -> bool:
+	return ResourceLoader.load_threaded_get_status(path) in [ResourceLoader.THREAD_LOAD_IN_PROGRESS, ResourceLoader.THREAD_LOAD_LOADED]
 
 
 ## Every piece of a mood once, in no fixed order, before one comes back.

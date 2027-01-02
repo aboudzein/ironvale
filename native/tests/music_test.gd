@@ -35,6 +35,7 @@ func _run() -> void:
 		_waves()
 		_decks()
 		_missing()
+		_ahead()
 	modules.shutdown()
 	_check(not has_group("ironvale_music"), "The music outlived its module")
 	print("Music: %d passed, %d failed" % [passed, failed])
@@ -234,3 +235,18 @@ func _missing() -> void:
 	_wait(10.0)
 	_check(music.decks.is_empty() and music.credits().is_empty(), "Silence needs no files")
 	music._pieces = all
+
+
+## With speakers every piece is read while the title is on. The ones nobody has heard must
+## not stay behind when the game ends.
+func _ahead() -> void:
+	var other = music.get_script().new()
+	other._hearing = true
+	root.add_child(other)
+	var paths := []
+	for list: Array in other._pieces.values():
+		for piece: Dictionary in list:
+			paths.append(other._path(piece))
+	_check(paths.size() > 5 and paths.all(other._early), "Some pieces are not read ahead")
+	other.free()
+	_check(not paths.any(music._early), "Music that never played is left behind")
