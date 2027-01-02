@@ -38,6 +38,7 @@ func _run() -> void:
 	await _battle()
 	await _again()
 	await _scenery()
+	await _hurry()
 	print("Rehearsal: %d passed, %d failed, %d ways of drawing" % [_passed, _failed, _known.size()])
 	quit(1 if _failed else 0)
 
@@ -283,6 +284,39 @@ func _scenery() -> void:
 		await process_frame
 	Rehearsal.blind = true
 	_check(waits[0] > waits[1] and waits[0] < 10 and waits[1] < 5, "The scenery takes %s frames" % [waits])
+
+
+## Once a missile is being built nobody waits for a calm moment any more, and everything is
+## done long before it can land.
+func _hurry() -> void:
+	Terrain.use_map(Terrain.decode(load("res://maps/highland-reach.json").data))
+	var stage := Stage.new("highland-reach", Terrain.WORLD * 0.5)
+	var hq := stage.put("player", "hq", 0, 0)
+	stage.put("rival", "hq", 3000, 0)
+	stage.open(true)
+	Rehearsal.done = Rehearsal.EARLY.size()
+	Rehearsal.patience = 0.0
+	var field := _raise(stage.game)
+	while field.warm():
+		pass
+	var hit := [{"type": "hit", "side": "player", "id": hq.id, "pos": hq.pos}]
+	var view := Marks.blank()
+	for round_ in 2:
+		if round_ == 1:
+			stage.put("rival", "silo", 2600, 0, 1, {"started": true})
+		var before := Rehearsal.done
+		for i in 30:
+			stage.game.update(TICK)
+			stage.game.events.clear()
+			# A third of a second, in the middle of a fight.
+			field._waited += 1.0 / 3.0
+			field.present(view, hit, TICK)
+		var steps := Rehearsal.done - before
+		_check(steps == 0 if round_ == 0 else steps >= 9 and steps <= 11, "%d steps in ten seconds of fighting, %s a missile being built" % [steps, "with" if round_ else "without"])
+	_check(Rehearsal.LATE.size() < 120, "One step a second takes longer than the quickest missile")
+	field.free()
+	Rehearsal.done = Rehearsal.EARLY.size() + Rehearsal.LATE.size()
+	await process_frame
 
 
 ## A distant battle must not change which preview is drawn in a quiet frame.

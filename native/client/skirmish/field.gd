@@ -52,6 +52,7 @@ const TICK := 1.0 / 60.0
 ## of them.
 const CALM := 0.8
 const SPACED := 2.5
+const HURRIES := 1.0
 ## Frames between two looks at who drills where.
 const SURVEYS := 12
 
@@ -237,7 +238,10 @@ func _wait_for_calm(view: Dictionary, events: Array) -> void:
 	_calm = 0.0 if fighting or resting != _resting else _calm + get_process_delta_time()
 	_resting = resting
 	_waited += get_process_delta_time()
-	if _calm < CALM or _waited < SPACED:
+	# The heaviest picture of the game is at least three minutes away once somebody builds a
+	# missile. By then everything has been drawn once, calm or not.
+	var hurry: bool = not tidings.clocks.is_empty() and _waited >= HURRIES
+	if not hurry and (_calm < CALM or _waited < SPACED):
 		return
 	_waited = 0.0
 	if not _rehearsal.step():
