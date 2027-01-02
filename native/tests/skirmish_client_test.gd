@@ -213,7 +213,6 @@ func _run() -> void:
 	_key(KEY_ESCAPE)
 	_key(KEY_6, false, false, true)
 	_check(app.hud.console.group() == "ground", "Without a sea its number opens nothing")
-	_key(KEY_ESCAPE)
 	await _drawn()
 	app.orders.click(barracks.pos, false)
 	await _drawn()
