@@ -7,6 +7,7 @@ func _initialize() -> void:
 	for owner in ["player", "rival"]:
 		_replay_strategic(owner)
 		_column_replay(owner)
+		_pack_effects(owner)
 	print("Strategic saves: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
 
@@ -129,3 +130,72 @@ func _column_replay(owner: String) -> void:
 	check(copy.side(owner).domes() == s.domes(), "The shield keeps its position after loading")
 	raw.strategic.shields[0].offset = Vector2.INF
 	check(Save.restore(raw) == null, "Reject a malformed shield offset")
+
+
+# Flat job stats permit scan + silo. Bastion conflicts with scan on
+# lasts/wait and with silo on reach. All four can include reactor power.
+func _pack_effects(owner: String) -> void:
+	var manifest := preload("res://kernel/manifest.gd")
+	var entries := []
+	for name in ["scan", "bastion", "silo", "combined"]:
+		var jobs := {"power": Game.Buildings.spec("reactor").jobs.power}
+		if name in ["scan", "combined"]:
+			jobs.scan = Game.Buildings.spec("satellite").jobs.scan
+		if name in ["silo", "combined"]:
+			jobs.silo = Game.Buildings.spec("silo").jobs.silo
+		if name == "bastion":
+			jobs.bastion = Game.Buildings.spec("bastion").jobs.bastion
+		entries.append({"id": name, "name": name, "tab": "city", "order": 1, "class": "city",
+			"price": 900, "power": -400, "needs": [], "radius": 80, "sight": 450,
+			"model": "reactor", "color": "ffffff", "text": "Test plant", "adds": ["a", "b", "c"],
+			"facts": [], "jobs": jobs})
+	var pack := manifest.parse(JSON.stringify({"api": 2, "id": "fusion", "version": "1.0.0",
+			"name": "Fusion", "description": "Strategic plants", "buildings": entries}))
+	check(not pack.has("error"), "Accept every compatible strategic power plant")
+	if pack.has("error"):
+		return
+	var previous := Game.Buildings.use_packs(pack.structures)
+	var g := Game.new({"commander": false})
+	var s := g.side(owner)
+	var plants := []
+	for kind in pack.structures:
+		plants.append(g.structure(s, kind, CENTER - Vector2(1100 * plants.size(), 0)))
+	g.refresh(s, true)
+	s.declare_war()
+	g.update(Game.TICK)
+	for b in plants:
+		if b.jobs.has("scan"):
+			check(not s.scan(b.id, g.find(g.enemy(owner).hq).pos), "Scan from " + b.kind)
+		if b.jobs.has("bastion"):
+			check(not s.protect(b.id, b.pos + Vector2(400, 0)), "Project beyond the plant")
+		if b.jobs.has("silo"):
+			b.clock = 0
+			check(not s.fire_silo(b.id, AT), "Launch from " + b.kind)
+	g.update(0.5)
+	for b in plants:
+		Weapon.hit(g, b, b.hp, 0)
+	Weapon.resolve(g)
+	g.update(Game.TICK)
+	g.ruins.clear()
+	var data := Save.capture(g)
+	check(s.craters().size() == 4 and s.scans().size() == 2 and s.domes().size() == 1 and s.missiles().size() == 2,
+			"All active effects survive the plants")
+	check(data.get("packs", {}).size() == 4 and not s.scans()[0].has("kind") and not s.domes()[0].has("kind"),
+			"Keep source packs for effects alone without exposing them to viewers")
+	var copy := Save.restore(bytes_to_var(var_to_bytes(data)))
+	check(copy != null and Save.capture(copy) == data, "Open a save with a crater and effect from the same building")
+	if copy:
+		for key in ["launches", "sweeps", "shields", "scars"]:
+			var bad := data.duplicate(true)
+			bad.strategic[key].append(bad.strategic[key][0].duplicate(true))
+			check(not Save.restore(bad), "Reject a duplicate id within " + key)
+		g.events.clear()
+		g.update(12)
+		copy.update(12)
+		check(copy.events == g.events and Save.capture(copy) == Save.capture(g) and not s.missiles()
+				and not s.domes() and s.scans().size() == 2, "Replay through both impacts and shield expiry")
+	var missing: Dictionary = pack.structures.duplicate()
+	missing.erase("fusion.bastion")
+	Game.Buildings.use_packs(missing)
+	check(not Save.restore(data), "Do not substitute a built-in shield for a missing pack source")
+	Game.Buildings.use_packs(previous)

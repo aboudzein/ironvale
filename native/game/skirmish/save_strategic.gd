@@ -49,7 +49,13 @@ static func _circle(row: Variant) -> bool:
 # Check the shape and duration against the installed levels, including packs.
 static func _effect(g, row: Dictionary, job: String) -> bool:
 	var source: Dictionary = g.find(row.id)
-	var kinds: Array = [source.kind] if source else Buildings.ids()
+	var kinds: Array
+	if row.has("kind"):
+		if not row.kind is String or (source and source.kind != row.kind):
+			return false
+		kinds = [row.kind]
+	else:
+		kinds = [source.kind] if source else Buildings.ids()
 	for kind in kinds:
 		if not Buildings.spec(kind).get("jobs", {}).has(job):
 			continue
@@ -64,8 +70,10 @@ static func _effect(g, row: Dictionary, job: String) -> bool:
 static func restore(g, data: Variant) -> bool:
 	if not data is Dictionary or not data.get("sticks") is Dictionary:
 		return false
-	var ids := {}
+	# A reactor's crater shares its building id with any outstanding
+	# scan or shield. Only duplicates of the same effect are invalid.
 	for key in ["launches", "sweeps", "shields", "scars"]:
+		var ids := {}
 		if not data.get(key) is Array or data[key].size() >= g._next_id:
 			return false
 		for r in data[key]:

@@ -91,6 +91,10 @@ static func capture(g: Game) -> Dictionary:
 		_require(data, shot.structure_kind)
 	for row in g.ruins + g.strategic.launches:
 		_require(data, row.kind)
+	# Pack effects can outlive both the source and its ruin.
+	for effect in g.strategic.sweeps + g.strategic.shields:
+		if effect.has("kind"):
+			_require(data, effect.kind)
 	for b in g.structures:
 		_require(data, b.kind)
 		data.structures.append(_pick(b, BUILDING + Air.site_keys(b) + Strategic.keys(b) + Game.Sea.site_keys(b)))

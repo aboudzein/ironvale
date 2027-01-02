@@ -45,6 +45,7 @@ func scans(s) -> Array:
 		if sweep.side == s.id:
 			var row: Dictionary = sweep.duplicate()
 			row.erase("side")
+			row.erase("kind")
 			result.append(row)
 	return result
 
@@ -55,6 +56,7 @@ func domes(s) -> Array:
 		if shield.side == s.id or s.sees(shield.pos):
 			var row: Dictionary = shield.duplicate()
 			row.erase("ids")
+			row.erase("kind")
 			row.erase("offset")
 			result.append(row)
 	return result
@@ -135,8 +137,11 @@ static func _middle(group: Array) -> Vector2:
 
 func scan(s, b: Dictionary, pos: Vector2) -> void:
 	b.ready_in = b.stats.wait * 60
-	sweeps.append({"side": s.id, "id": b.id, "pos": pos, "radius": 0 if b.stats.all else b.stats.width,
-			"left": b.stats.lasts * 60})
+	var sweep := {"side": s.id, "id": b.id, "pos": pos, "radius": 0 if b.stats.all else b.stats.width,
+			"left": b.stats.lasts * 60}
+	if b.kind.contains("."):
+		sweep.kind = b.kind
+	sweeps.append(sweep)
 	s.intel.satellite(s)
 	s.game._observe()
 	s.game.event(s, "scan", {"id": b.id, "pos": pos, "lasts": b.stats.lasts})
@@ -153,6 +158,8 @@ func protect(s, b: Dictionary, pos: Vector2, ids: Array, automatic := false) -> 
 	b.ready_in = (b.stats.lasts + b.stats.wait) * 60
 	var shield := {"side": s.id, "id": b.id, "pos": pos, "radius": b.stats.reach,
 			"left": b.stats.lasts * 60, "ids": ids.duplicate()}
+	if b.kind.contains("."):
+		shield.kind = b.kind
 	if offset != Vector2.ZERO:
 		shield.offset = offset
 	shields.append(shield)
