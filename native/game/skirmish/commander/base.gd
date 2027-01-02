@@ -330,10 +330,13 @@ static func modernize(state: Dictionary, offensive: bool) -> void:
 	state.offensive = offensive
 	if state.has("sea"):
 		Ports.reserve(state, kinds)
-	if state.has("strategy"):
+	if state.limit == LIMIT.large and (state.get("line", {}).get("wanted") or state.has("strategy")):
+		GunLine.large(state, kinds)
+	else:
 		Strategy.fit(state, kinds)
+		GunLine.fit(state, kinds)
+	if state.has("strategy"):
 		plan.strategic = true
-	GunLine.fit(state, kinds)
 	# This also upgrades 0.11 plans. Keep built sites and their original
 	# footprints wherever possible, including the old player's Tesla.
 	var kept := []

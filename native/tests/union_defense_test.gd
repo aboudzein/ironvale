@@ -6,6 +6,7 @@ const Line = preload("res://game/skirmish/commander/gun_line.gd")
 func _initialize() -> void:
 	Terrain.use_map(Terrain.decode(preload("res://maps/highland-reach.json").data))
 	_observations()
+	_hold_the_line()
 	for size in ["medium", "large"]:
 		for style in Commander.STYLES:
 			_outpost(size, style)
@@ -32,6 +33,26 @@ func _observations() -> void:
 	var g := Game.new({"style": "armor", "rival_size": "small"})
 	var ai: Commander = g.rival.commander
 	_check(not Line.observe(g.rival, ai.state, [tank]), "Keep the eight-lot opening")
+
+
+func _hold_the_line() -> void:
+	var g := Game.new({"style": "air", "rival_size": "large"})
+	var s := g.rival
+	var ai: Commander = s.commander
+	var pos: Vector2 = g.find(s.hq).pos
+	var shield := g.structure(s, "shield", pos)
+	var bunker := g.structure(s, "bunker", pos)
+	g.structure(s, "reactor", pos)
+	g.refresh(s, true)
+	shield.charge = 0
+	bunker.garrison.append(1001)
+	Line.observe(s, ai.state, [])
+	ai.state.strategy = {"full": true}
+	ai.state.line.wanted = ["barrage", "mortar"]
+	var kinds := ["airfield", "shipyard", "flak", "skyguard", "offshore", "coastal"]
+	Line.large(ai.state, kinds)
+	_check("shield" in kinds and "bunker" in kinds and "freight" in kinds and kinds.size() == 22,
+			"Keep a depleted shield and a garrison despite new demands on the coast")
 
 
 func _outpost(size: String, style: String) -> void:
@@ -66,6 +87,9 @@ func _outpost(size: String, style: String) -> void:
 			_check(false, "Over budget " + size)
 			return
 	var note := "%s %s %s" % [size, style, seen]
+	if size == "large":
+		_check(Line.SPECIALTY[style].all(func(kind): return s.buildings.any(func(b): return b.kind == kind and b.ready)),
+				"Preserve the specialist buildings " + note)
 	_check(seen.size() >= 2 and Line.OPEN[style].all(func(k): return k in seen), "Style before contact " + note)
 	_check(ai.state.line.get("ready") and ai.restore(ai.snapshot()), "Save the completed line " + note)
 	_check(Commander.Strategy.SITES.all(func(k): return s.buildings.any(func(b): return b.kind == k and b.ready)),

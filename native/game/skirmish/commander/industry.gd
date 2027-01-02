@@ -116,6 +116,9 @@ static func _build(s, state: Dictionary, by_kind: Dictionary, occupied: Dictiona
 	if state.get("line", {}).get("wanted") and not state.line.get("ready"):
 		if _expand(s, state, by_kind, occupied, spare, reserve, GunLine.GUNS):
 			return
+	if state.limit == 22 and state.get("line", {}).get("ready"):
+		if _expand(s, state, by_kind, occupied, spare, reserve, GunLine.SPECIALTY[state.style]):
+			return
 	if state.get("strategy", {}).get("full"):
 		if _expand(s, state, by_kind, occupied, spare, reserve, ["district"]):
 			return
