@@ -238,6 +238,8 @@ func tick(g, s) -> void:
 		21: _support(s)
 		31:
 			Strategy.step(s, state)
+			if state.has("sea") and state.limit > 8 and g.time >= Siege.MOBILIZE:
+				Navy.Landing.prepare(s, state)
 			_field(g, s)
 			Sorties.step(s, state)
 			if state.has("sea"):
@@ -666,6 +668,8 @@ func _field(g, s) -> void:
 	state.last_positions.clear()
 	state.initial = state.wave.size()
 	state.launched = g.tick
+	if state.has("sea"):
+		state.sea.erase("wait_until")
 	state.erase("march")
 	state.erase("deployed")
 	state.erase("route_retry")
@@ -727,6 +731,8 @@ func _muster(s, target: Dictionary, ready: int, escorts: int, remaining: int) ->
 				return false
 		if target.kind != "bureau" and not Strategy.finish(s, state) and Signals.awaiting_report(s, state) and state.wait_until > g.tick + NOTICE * 60:
 			state.reason = "Wait for a report on the enemy base"
+			return false
+		if state.has("sea") and state.limit > 8 and g.time >= Siege.MOBILIZE and Navy.Landing.first(s, state, ready + Industry.arriving(s, 60)):
 			return false
 		state.escort = escorts
 		state.expected = guns + escorts

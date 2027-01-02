@@ -19,6 +19,7 @@ func _initialize() -> void:
 	_perimeter()
 	_ports()
 	_armored_port()
+	_late_crossing()
 	_air_budget()
 	_refits()
 	_warnings()
@@ -183,6 +184,62 @@ func _armored_port() -> void:
 	st.sea.landings = 2
 	Ports.train(s, {"shipyard": [dock]}, {"boat": 1}, st)
 	check(dock.queue == ["lander"], "Replace a lost craft after repeated crossings")
+
+
+func _late_crossing() -> void:
+	Terrain.use_map(Terrain.decode(Bay.data))
+	var g := Game.new({"style": "armor", "rival_size": "medium"})
+	var s = g.rival
+	var ai: Commander = s.commander
+	var st := ai.state
+	var hq := g.find(g.player.hq)
+	Fog.remember(s, hq)
+	g.player.declare_war()
+	g.time = 31 * 60
+	g.tick = 60 * int(g.time) + 31
+	st.goal = hq.id
+	st.air = {}
+	st.sea = {"shipyard": EAST}
+	for i in 8:
+		g.spawn(s, "siege", st.plan.apron)
+	g.refresh(s, true)
+	ai._field(g, s)
+	check(st.get("countdown") == 20 and st.expected >= 5, "The road can launch without a craft")
+	st.erase("countdown")
+	var craft := g.spawn(s, "lander", EAST + Vector2.LEFT * 190)
+	for u in s.units:
+		if u.kind == "siege" and craft.aboard.size() < craft.hold:
+			u.inside = craft.id
+			craft.aboard.append(u.id)
+	Navy.Landing.prepare(s, st)
+	Navy.Landing.prepare(s, st)
+	check(st.sea.get("loaded") == g.tick and craft.aboard.size() == 4, "Wait at home with four guns aboard")
+	if not st.sea.has("loaded"):
+		return
+	check(Navy.Landing.first(s, st, 4), "The loaded craft takes priority over the road")
+	var saved := ai.snapshot()
+	var bad := saved.duplicate(true)
+	bad.sea.wait_until = "later"
+	check(not ai.restore(bad), "Reject an invalid land deadline")
+	bad = saved.duplicate(true)
+	bad.sea.joint = 1
+	check(not ai.restore(bad), "Reject an invalid fleet plan")
+	check(ai.restore(saved), "Remember the column's wait")
+	st = ai.state
+	g.tick += 60 * 60
+	check(not Navy.Landing.first(s, st, 4), "The column waits at most a minute for a stalled crossing")
+	g.tick -= 60 * 60
+	Navy.step(s, st)
+	check(ai.next_attack().get("in") == 20 and ai.next_attack().get("by") == "sea",
+			"Give the craft the first warning")
+	for i in 20:
+		g.tick += 60
+		Navy.step(s, st)
+	check(craft.order.type == "unload", "The craft sails after its own warning")
+	g.tick += 60
+	ai._field(g, s)
+	check(ai.next_attack().get("in") == 20 and ai.next_attack().get("by") == "ground",
+			"Give the road its own warning once the craft has sailed")
 
 
 func _air_budget() -> void:
@@ -421,7 +478,20 @@ func _union_crossing(escorted: bool) -> void:
 	var crossing: Dictionary = ai.state.sea.mission.duplicate(true)
 	var saved := Save.capture(g)
 	var twin := Save.restore(bytes_to_var(var_to_bytes(saved)), func(_g, _s): return Commander.new())
-	check(twin != null and twin.rival.commander.next_attack() == ai.next_attack(), "Save a crossing")
+	check(twin != null and twin.rival.commander.next_attack() == ai.next_attack(), "Resume a 0.15.0 crossing without loading time")
+	var old := saved.duplicate(true)
+	old.version = 5
+	old.erase("strategic")
+	for side in g.sides:
+		old[side.id].orders.erase("scan")
+		old[side.id].orders.erase("dome")
+		for kind in ["reactor", "interceptor", "satellite", "silo", "bastion"]:
+			old[side.id].orders.levels.erase(kind)
+	var previous := Save.restore(old, func(_g, _s): return Commander.new())
+	check(previous != null and previous.rival.commander.next_attack() == ai.next_attack(), "Resume a 0.14 crossing")
+	if previous:
+		previous.update(45)
+		check(previous.find(craft.id).aboard.is_empty(), "The old landing reaches shore")
 	if not twin:
 		return
 	for i in 45:

@@ -7,6 +7,7 @@ const Landing = preload("landing.gd")
 const Ports = preload("ports.gd")
 const Strategy = preload("strategy.gd")
 const Terrain = preload("res://game/terrain.gd")
+const Siege = preload("siege.gd")
 const NOTICE := 20
 
 
@@ -91,9 +92,16 @@ static func _contact(s, id: int) -> Dictionary:
 static func step(s, state: Dictionary) -> void:
 	var sea: Dictionary = state.sea
 	var now: int = s.game.tick
-	Landing.prepare(s, state)
+	if s.game.time < Siege.MOBILIZE or state.get("limit", 8) == 8:
+		Landing.prepare(s, state)
 	if Escort.step(s, sea):
 		return
+	if sea.has("loaded") and not sea.has("ashore") and sea.has("mission") and not sea.mission.has("beach") and not sea.mission["in"]:
+		# End the previous bombardment before warning of a new crossing.
+		for ship in s.ships:
+			if ship.id in sea.mission.ids and ship.order.type == "attack":
+				Escort.home(s, sea, ship)
+		sea.erase("mission")
 	if sea.has("mission"):
 		var m: Dictionary = sea.mission
 		if not m["in"]:
@@ -140,6 +148,8 @@ static func step(s, state: Dictionary) -> void:
 				Escort.muster(s, sea, ship, sea.mission.beach)
 				sea.mission.ids.append(ship.id)
 				break
+		return
+	if sea.has("loaded") and not sea.has("ashore"):
 		return
 	for u in s.ships:
 		if u.kind not in ["submarine", "frigate"] or not _ready(s, u):

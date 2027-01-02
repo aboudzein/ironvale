@@ -1,6 +1,7 @@
 extends RefCounted
 ## Reserve four vehicles for the crossing. The craft may load at home
 ## before the warning, but it cannot set out until the countdown ends.
+const Siege = preload("siege.gd")
 const Terrain = preload("res://game/terrain.gd")
 
 
@@ -10,10 +11,10 @@ static func valid(sea: Dictionary) -> bool:
 	for id in sea.get("troops", []):
 		if not id is int or id <= 0 or sea.troops.count(id) != 1:
 			return false
-	for key in ["craft", "embark", "landings", "again", "ashore"]:
+	for key in ["craft", "embark", "landings", "again", "ashore", "loaded", "wait_until"]:
 		if not sea.get(key, 0) is int:
 			return false
-	if sea.has("craft") != sea.has("troops") or (sea.has("ashore") and not sea.has("craft")):
+	if sea.has("craft") != sea.has("troops") or ((sea.has("ashore") or sea.has("loaded")) and not sea.has("craft")):
 		return false
 	if sea.has("craft") and (sea.craft <= 0 or sea.troops.size() != 4 or not sea.has("embark") or not sea.has("shipyard")):
 		return false
@@ -50,13 +51,14 @@ static func _clear(sea: Dictionary, now: int) -> void:
 	sea.erase("troops")
 	sea.erase("embark")
 	sea.erase("ashore")
+	sea.erase("loaded")
 	sea.again = now + 3600
 
 
 static func _board(s, state: Dictionary, craft: Dictionary) -> void:
 	var sea: Dictionary = state.sea
 	var ids: Array = craft.aboard.duplicate()
-	for kind in ["siege", "tank"]:
+	for kind in (["siege"] if s.game.time >= Siege.MOBILIZE else ["siege", "tank"]):
 		for u in s.units:
 			if u.kind != kind or u.inside or u.retreating or u.refitting or u.id in state.wave or u.id in state.raid:
 				continue
@@ -106,6 +108,8 @@ static func prepare(s, state: Dictionary) -> void:
 				sea.erase("mission")
 				sea.again = now + 1200
 			return
+		if craft.aboard.size() == craft.hold and s.game.time >= Siege.MOBILIZE and not sea.has("loaded"):
+			sea.loaded = now
 		if craft.aboard.size() < craft.hold and now - sea.embark > 2700:
 			_clear(sea, now)
 			if craft.aboard:
@@ -113,13 +117,13 @@ static func prepare(s, state: Dictionary) -> void:
 		return
 	# A safe crossing is not a reason to send every replacement
 	# down the same beach. Rebuild the land column between landings.
-	if sea.get("landings", 0) > state.sortie:
+	if s.game.time < Siege.MOBILIZE and sea.get("landings", 0) > state.sortie:
 		return
 	if now < sea.get("again", 0) or state.has("countdown") or state.danger or not s.scouted.has(state.goal) \
 			or s.game.phase != "combat" or not sea.has("shipyard"):
 		return
 	for craft in s.ships:
-		if craft.kind == "lander" and not craft.retreating and craft.order.type != "repair" \
+		if craft.kind == "lander" and not craft.retreating and craft.order.type != "repair" and craft.hp * 2 >= craft.max_hp \
 				and Terrain.distance(craft.pos, sea.shipyard) < 950:
 			_board(s, state, craft)
 			return
@@ -131,3 +135,16 @@ static func ready(s, state: Dictionary) -> bool:
 		return false
 	var craft: Dictionary = s.game.find(sea.craft)
 	return not craft.is_empty() and craft.aboard.size() == craft.hold
+
+
+# Let the craft draw the guard to the beach. Start at most one
+# minute of waiting when the road column first has enough guns.
+static func first(s, state: Dictionary, nearby: int) -> bool:
+	var sea: Dictionary = state.sea
+	var now: int = s.game.tick
+	if not sea.has("shipyard") or sea.has("ashore") or now < sea.get("again", 0) or sea.get("mission", {}).has("beach"):
+		return false
+	if not sea.has("craft") and (state.danger or nearby < 4 or not s.ships.any(func(u):
+			return u.kind == "lander" and not u.retreating and u.order.type != "repair" and u.hp * 2 >= u.max_hp and Terrain.distance(u.pos, sea.shipyard) < 950)):
+		return false
+	return now < sea.get_or_add("wait_until", now + 60 * 60)
