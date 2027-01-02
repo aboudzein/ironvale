@@ -86,6 +86,7 @@ static func draw(c) -> void:
 		"intercept": _rounds(c)
 		"ration": _ration(c)
 		"countdown": _countdown(c, parts[1].to_int())
+		"shelter": _line(h, "Put your shield over this place now. Whatever you hold stays in hand.", true)
 		"incoming_missile": _line(h, "Go to where it lands", true)
 		"incoming": _line(h, "Go to where they will strike", true)
 		"aims": _line(h, SIGHTS.get(" ".join(Rulebook.aims(parts[1])), "").format({"land": "land and sea" if Rulebook.coastal() else "the ground"}))

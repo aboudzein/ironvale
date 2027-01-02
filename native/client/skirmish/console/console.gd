@@ -11,6 +11,7 @@ extends RefCounted
 ##   console.card(slot)       key for a number key, slot 0 to 8
 ##   console.producer(kind)   id of the next producer to select, 0 if there is none
 ##   console.place_of(key)    where an alert, a site or the rival HQ lies, or (-1, -1)
+##   console.shelter(missile) the Projector that can still hold it off, or 0
 ##   console.hacker()         the hacker that gets the next operation, or {}. Once it has
 ##                            one, this is the next free one in the same Bureau
 ##   console.spare()          the next hacker with nothing to do, or {}
@@ -101,6 +102,9 @@ extends RefCounted
 ## silo/<id>                      Move the camera to console.place_of(key), a Silo whose
 ##                                place is known, from its clock
 ## missile/<id>                   The same for where a missile in the air will land
+## shelter/<id>                   player.protect(console.shelter(id), console.place_of(
+##                                "missile/<id>")), unless shelter() is 0. Whatever is
+##                                in hand stays there: selection, card and aim
 ## incoming                       Move the camera to console.place_of("incoming"), where
 ##                                the announced attack is going
 ## site/<id>                      Select that site, or a ship at the quay, and move the
@@ -538,6 +542,16 @@ func place_of(key: String) -> Vector2:
 	return NOWHERE
 
 
+## The Projector that can cover the place where this missile will land, or 0: none is
+## ready, or something holds it already. Asked at the click, so that a second click
+## doesn't spend a second one.
+func shelter(missile: int) -> int:
+	for row: Dictionary in side.missiles():
+		if row.id == missile and row.side != side.id:
+			return Doom.answer(self, row).projector
+	return 0
+
+
 # --- Tabs and pages ----------------------------------------------------------------
 
 func places() -> Dictionary:
@@ -738,6 +752,7 @@ func still(key: String) -> String:
 		"scan", "fire_silo", "ration": there = h.view.sites.any(_ours)
 		"protect": there = h.view.sites.any(_ours) or h.view.army.any(_ours)
 		"silo", "missile": there = place_of(key) != NOWHERE
+		"shelter": there = shelter(id) != 0
 		"land": there = h.view.army.any(func(unit): return _ours(unit) and Wing.flies(game.find(unit)))
 		"patrol": there = h.view.army.any(func(unit): return _ours(unit) and game.find(unit).layer != "ground")
 		"unload": there = h.view.army.any(func(unit): return _ours(unit) and game.find(unit).get("aboard"))

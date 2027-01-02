@@ -5,9 +5,13 @@ extends RefCounted
 ## beats, and a missile on its way says where it lands.
 const Sidebar = preload("res://client/ui/sidebar.gd")
 const Arsenal = preload("res://client/skirmish/console/arsenal.gd")
+const Terrain = preload("res://game/terrain.gd")
 const ROW := Vector2(214, 38)
 const LARGE := Vector2(304, 66)
 const FLIGHT := Vector2(420, 66)
+## Under the banner of an incoming missile: what can still be done.
+const STRIP := 48.0
+const BUTTON := Vector2(172, 38)
 const TOP := 18.0
 const GAP := 6.0
 ## Ticks from which on nobody should overlook it.
@@ -49,25 +53,31 @@ static func place(c) -> Rect2:
 	return Rect2(right - LARGE.x - 6, TOP - 6, LARGE.x + 12, maxf(0, y - TOP + 6))
 
 
-static func _capacity(c) -> int:
-	return maxi(3, floori((c.h.size.y - 90) / (FLIGHT.y + GAP)))
-
-
-## A loaded match has no launch alerts. Give incoming missiles first claim
-## on the banners and never reorder the side's own list.
+## Each missile with its banner. Incoming ones get a strip that says what can be done,
+## the soonest first when there isn't room for all. A loaded match has no launch alerts,
+## so they also have the first claim on the banners themselves. The side's own list keeps
+## its order otherwise.
 static func _flights(c) -> Array:
 	var list: Array = c.side.missiles()
-	if list.size() <= _capacity(c):
-		return list
-	var incoming := list.filter(func(row): return row.side != c.side.id)
-	var own := list.filter(func(row): return row.side == c.side.id)
-	return (incoming + own).slice(0, _capacity(c))
+	var room: float = c.h.size.y - 90
+	var most := maxi(3, floori(room / (FLIGHT.y + GAP)))
+	if list.size() > most:
+		var incoming := list.filter(func(row): return row.side != c.side.id)
+		var own := list.filter(func(row): return row.side == c.side.id)
+		list = (incoming + own).slice(0, most)
+	var strips := floori((room - list.size() * (FLIGHT.y + GAP)) / STRIP)
+	var soonest := list.filter(func(row): return row.side != c.side.id)
+	soonest.sort_custom(func(a, b): return a.left < b.left if a.left != b.left else a.id < b.id)
+	soonest = soonest.slice(0, maxi(0, strips)).map(func(row): return row.id)
+	return list.map(func(row): return [row, FLIGHT + Vector2(0, STRIP if row.id in soonest else 0.0)])
 
 
 static func sky(c) -> Rect2:
-	var count: int = mini(_capacity(c), c.side.missiles().size())
+	var tall := 0.0
+	for each in _flights(c):
+		tall += each[1].y + GAP
 	var middle: float = (c.h.size.x - c.h.WIDTH) * 0.5
-	return Rect2(middle - FLIGHT.x * 0.5 - 6, 74 - 6, FLIGHT.x + 12, count * (FLIGHT.y + GAP) + 6)
+	return Rect2(middle - FLIGHT.x * 0.5 - 6, 74 - 6, FLIGHT.x + 12, tall + 6)
 
 
 static func face(c) -> Array:
@@ -75,7 +85,9 @@ static func face(c) -> Array:
 
 
 static func sky_face(c) -> Array:
-	return [c.h.menu] + _flights(c).map(func(row): return [row.id, row.side, Arsenal.whereabouts(c, row.to)])
+	return [c.h.menu] + _flights(c).map(func(each):
+		var row: Dictionary = each[0]
+		return [row.id, row.side, Arsenal.whereabouts(c, row.to), each[1].y, answer(c, row) if each[1].y > FLIGHT.y else {}])
 
 
 ## The record of the moment, because the answer to a question doesn't grow older.
@@ -168,18 +180,22 @@ static func flights(c) -> void:
 		return
 	var at := sky(c).position + Vector2(6, 6)
 	var rows := []
-	for row: Dictionary in _flights(c):
+	for each in _flights(c):
+		var row: Dictionary = each[0]
 		var r := Rect2(at, FLIGHT)
+		var whole := Rect2(at, each[1])
 		var mine: bool = row.side == c.side.id
 		var tint: Color = h.GOLD if mine else h.RED
-		_back(h, r, tint, r.has_point(h.pointer))
+		_back(h, whole, tint, r.has_point(h.pointer))
 		h.area(r, "missile/%d" % row.id)
 		c.zone(r, "incoming_missile")
+		if whole.size.y > r.size.y:
+			_strip(c, Rect2(r.position + Vector2(0, r.size.y), Vector2(r.size.x, STRIP)), row)
 		Arsenal.rocket(h, Vector2(r.position.x + 23, r.get_center().y), tint.lightened(0.2), 1.8, PI)
 		h.label("YOUR MISSILE LANDS" if mine else "THEIR MISSILE LANDS", r.position.x + 57, r.position.y + 21, 22, h.WHITE)
 		h.label(Arsenal.whereabouts(c, row.to), r.position.x + 57, r.position.y + 45, 17, tint.lightened(0.25), FLIGHT.x - 150, Sidebar.LEFT, h.BODY)
-		rows.append([r, row.id, tint])
-		at.y += FLIGHT.y + GAP
+		rows.append([r, row.id, tint, whole])
+		at.y += whole.size.y + GAP
 	if rows.is_empty():
 		return
 	h.above.append(func():
@@ -190,9 +206,95 @@ static func flights(c) -> void:
 				continue
 			var r: Rect2 = each[0]
 			var beat := 0.5 + 0.5 * cos(now.left / 30.0 * TAU)
-			c.h.draw_rect(r.grow(1.5), Color(each[2], 0.35 + 0.65 * beat), false, 3.0)
+			c.h.draw_rect(each[3].grow(1.5), Color(each[2], 0.35 + 0.65 * beat), false, 3.0)
 			c.h.label("%d" % ceili(now.left / 60.0), r.position.x, r.get_center().y - 3, 46, each[2].lightened(0.25 * beat), r.size.x - 14, Sidebar.RIGHT, Sidebar.figures())
 			c.h.meter(Rect2(r.position.x + 57, r.end.y - 9, r.size.x - 150, 3), 1.0 - now.left / AIR, each[2]))
+
+
+static func _strip(c, r: Rect2, row: Dictionary) -> void:
+	var h = c.h
+	var now := answer(c, row)
+	h.draw_rect(Rect2(r.position + Vector2(1, 0), r.size - Vector2(2, 1)), Color("0a0e10"))
+	h.draw_rect(Rect2(r.position + Vector2(1, 0), Vector2(r.size.x - 2, 1)), Color(now.tint, 0.5))
+	h.draw_rect(Rect2(r.position + Vector2(1, 1), Vector2(4, r.size.y - 2)), now.tint)
+	var room := r.size.x - 30
+	if now.projector:
+		var button := Rect2(Vector2(r.end.x - BUTTON.x - 6, r.get_center().y - BUTTON.y * 0.5), BUTTON)
+		h.button("shelter/%d" % row.id, button, "PROTECT", true, 24)
+		c.zone(button, "shelter")
+		room -= BUTTON.x + 6
+	h.area(Rect2(r.position, Vector2(r.size.x - (BUTTON.x + 10 if now.projector else 0.0), r.size.y)), "missile/%d" % row.id)
+	h.label(now.text, r.position.x + 17, r.get_center().y - 0.5, h.fitted(now.text, room, 17, 13, h.BODY), now.tint, -1, Sidebar.LEFT, h.BODY)
+
+
+# --- What can still be done --------------------------------------------------------
+
+## The line under an incoming missile: what will hold it, or what would. `projector` is
+## the one that can cover the place with a click, or 0 when that is no use or too late.
+## All of it is asked anew for every drawing, because a battery can lose its power on
+## the way.
+static func answer(c, row: Dictionary) -> Dictionary:
+	var h = c.h
+	var reach: float = row.get("reach", Arsenal.scar())
+	var near := func(u: Dictionary) -> bool: return u.owner == c.side.id and u.hp > 0 and Terrain.distance(u.pos, row.to) <= reach
+	var units: Array = c.game.units.filter(func(u): return not u.inside and near.call(u))
+	var struck: Array = c.side.caught(row.to, reach).map(func(id): return c.game.find(id)) + units
+	if struck.is_empty():
+		# A truck passing by is no reason to call a place covered or not.
+		struck = c.game.trucks.filter(near)
+	if struck.is_empty():
+		return {"text": "Nothing of yours stands there", "tint": h.GREEN, "projector": 0}
+	# A shield that ends before the missile lands is none.
+	var shields: Array = c.side.domes().filter(func(dome): return dome.side == c.side.id and dome.left >= row.left)
+	var open := struck.filter(func(thing): return not shields.any(func(dome): return Terrain.distance(thing.pos, dome.pos) <= dome.radius))
+	if open.is_empty():
+		return {"text": "Your shield covers it", "tint": h.GREEN, "projector": 0}
+	var rounds := ready(c, row)
+	if rounds >= Arsenal.COST:
+		return {"text": "Interceptors will stop it  ·  %d rounds" % rounds, "tint": h.GREEN, "projector": 0}
+	var projector := _projector(c, row, reach)
+	if open.size() < struck.size():
+		return {"text": "Your shield covers a part of it", "tint": h.GOLD, "projector": projector}
+	if rounds > 0:
+		return {"text": "Only %d of %d rounds ready" % [rounds, Arsenal.COST], "tint": h.GOLD, "projector": projector}
+	if projector:
+		return {"text": "Your shield can cover it", "tint": h.WHITE, "projector": projector}
+	return {"text": "Nothing covers it." + (" Move your units away." if units else ""), "tint": h.RED.lightened(0.15), "projector": 0}
+
+
+## Rounds that the batteries around its target could give, in the way the rules spend
+## them: whatever lands earlier takes its three first, if it can be stopped at all.
+static func ready(c, row: Dictionary) -> int:
+	var batteries: Array = c.mine.filter(func(b): return b.ready and b.jobs.has("intercept") and b.working and b.hp > 0 and not b.get("spell", {}).has("takeover"))
+	batteries.sort_custom(func(a, b): return a.id < b.id)
+	var left := {}
+	for b in batteries:
+		left[b.id] = b.rounds
+	var due: Array = c.side.missiles().filter(func(each): return each.side != c.side.id)
+	due.sort_custom(func(a, b): return a.left < b.left if a.left != b.left else a.id < b.id)
+	for each: Dictionary in due:
+		var around := batteries.filter(func(b): return Terrain.distance(b.pos, each.to) <= b.stats.reach)
+		var all: int = around.reduce(func(sum, b): return sum + left[b.id], 0)
+		if each.id == row.id:
+			return all
+		var need := Arsenal.COST if all >= Arsenal.COST else 0
+		for b in around:
+			var give := mini(need, left[b.id])
+			left[b.id] -= give
+			need -= give
+	return 0
+
+
+## The first one that may do it now and whose shield still stands at the impact. One
+## that is wide enough for the whole circle goes before one that isn't.
+static func _projector(c, row: Dictionary, reach: float) -> int:
+	var found := 0
+	for b: Dictionary in c.mine:
+		if b.ready and b.jobs.has("bastion") and b.stats.lasts * 60 >= row.left and c.side.protectable(b.id, row.to) == "":
+			if b.stats.reach >= reach:
+				return b.id
+			found = found if found else b.id
+	return found
 
 
 ## A page pauses the match and takes all clicks. Keep the times along its top
