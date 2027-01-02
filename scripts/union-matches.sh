@@ -8,6 +8,7 @@
 # AIR_PAIRS=1 FIRST_SEED=151 scripts/union-matches.sh
 # SMALL_ONLY=1 FIRST_SEED=121 scripts/union-matches.sh
 # SHADOW_OPENINGS=1 scripts/union-matches.sh
+# CEASEFIRES=1 JOBS=4 scripts/union-matches.sh  # 45 minutes of peace on each map in each style
 # STRATEGIC_SERIES=1 JOBS=4 scripts/union-matches.sh  # 40 ranked, 30 Small, 10 rich and 36 openings
 # SEA_PAIRS=1 scripts/union-matches.sh   # twenty distinct fleet games
 # SEA_SERIES=1 JOBS=4 scripts/union-matches.sh   # ranked, openings, pairs and manual starts
@@ -29,6 +30,23 @@ styles=(armor air shadow)
 opponents=(air shadow air shadow armor armor shadow armor armor air)
 matches=()
 maps=(highland-reach twin-lakes foundry-plains kestrel-sound)
+if [[ ${CEASEFIRES:-0} == 1 ]]; then
+  for map in "${maps[@]}"; do
+    path="native/maps/$map.json"
+    [[ -f "$path" ]] || path="examples/maps/$map.json"
+    for style in "${styles[@]}"; do
+      printf '%s\0' "$PWD/$path" "$style" "$logs/$map-$style.log"
+    done
+  done | nice -n 5 xargs -0 -P "${JOBS:-4}" -n 3 bash -c '
+    status=0
+    "${GODOT:-godot}" --headless --max-fps 0 --path native --script res://tests/union_strategy_test.gd -- ceasefire "$1" "$2" >"$3" 2>&1 || status=1
+    grep "^QUIET" "$3" || status=1
+    if grep -q "ERROR:" "$3"; then status=1; fi
+    if ((status)); then echo "Check $3" >&2; fi
+    exit "$status"
+  ' _
+  exit
+fi
 if [[ ${SEA_SERIES:-0} == 1 || ${SEA_PAIRS:-0} == 1 ]]; then
   # Compare fleets on five openings at each size. Swap who may buy
   # ships within each pairing, with a fresh seed for every battle.

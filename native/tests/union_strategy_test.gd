@@ -4,9 +4,14 @@ const Strategy = preload("res://game/skirmish/commander/strategy.gd")
 
 
 func _initialize() -> void:
+	if "ceasefire" in OS.get_cmdline_user_args():
+		_ceasefire(OS.get_cmdline_user_args())
+		return
 	Terrain.use_map(Terrain.decode(preload("res://maps/twin-lakes.json").data))
 	_budget()
 	_power_gap()
+	_blackout()
+	_rebuild_income()
 	_outer_site()
 	_launch()
 	_combined()
@@ -96,6 +101,47 @@ func _power_gap() -> void:
 	Industry.step(s, ai.state)
 	_check(s.buildings.any(func(b): return b.kind == "power" and not b.ready),
 			"Power a Lab before waiting for the Reactor it unlocks")
+
+
+func _blackout() -> void:
+	var g := Game.new({"seed": 145, "rival_size": "large", "style": "armor"})
+	var s := g.rival
+	var ai: Commander = s.commander
+	g.player.declare_war()
+	var mill: Dictionary = s.buildings[2]
+	var home: Vector2 = g.find(s.hq).pos
+	g.structure(s, "depot", home)
+	g.structure(s, "factory", home)
+	g.structure(s, "factory", home)
+	g.remove(s.buildings[1])
+	g.refresh(s, true)
+	s.credits = 0
+	_check(mill.id in s.dark, "Loss of the only Plant stops the ore road")
+	Industry.step(s, ai.state)
+	_check(mill.working and s.orders.cuts.back() == "production", "Restore the Refinery while the Plant is down")
+	_check(not s.buildings.any(func(b): return b.kind == "depot") and s.buildings.back().kind == "power"
+			and not s.buildings.back().ready, "Sell spare equipment to pay for emergency power")
+	_check(ai.state.has("shed") and ai.restore(ai.snapshot()), "Save the list of disconnected loads")
+	var count: int = s.size
+	g.update(9)
+	_check(s.size == count and mill.working, "No new loads or repeated sales before restoration")
+	g.update(16)
+	_check(not ai.state.has("shed") and s.buildings.all(func(b): return b.on), "Reconnect after the grid recovers")
+
+
+func _rebuild_income() -> void:
+	var g := Game.new({"seed": 201, "rival_size": "large", "style": "shadow"})
+	var s := g.rival
+	g.player.declare_war()
+	g.remove(s.buildings[2])
+	g.remove(s.buildings[1])
+	g.refresh(s, true)
+	s.credits = 0
+	g.update(1)
+	_check(s.buildings.back().kind == "power" and not s.buildings.back().ready, "Replace power before ore")
+	# Five credits per second from headquarters, then 34 seconds to build.
+	g.update(240)
+	_check(s.buildings.any(func(b): return b.kind == "refinery" and b.working), "Recover income after losing both producers")
 
 
 func _outer_site() -> void:
@@ -310,3 +356,48 @@ func _first_column() -> void:
 	g.structure(s, "silo", st.plan.apron, 0, false)
 	ai._field(g, s)
 	_check(st.get("countdown") == 20 and st.expected >= 6, "Send four guns with escorts before the Silo is finished")
+
+
+# Optional long check (-- ceasefire <map path> <style>).
+func _ceasefire(args: PackedStringArray) -> void:
+	var map := Terrain.parse(FileAccess.get_file_as_string(args[1]))
+	Terrain.use_map(map)
+	var g := Game.new({"seed": 4063489754, "rival_size": "large", "style": args[2], "outpost": true})
+	var s := g.rival
+	var gap := 0
+	var longest := 0
+	var last: int = s.earned
+	var dry := 0
+	var slowest := 0
+	var times := {}
+	for second in 2700:
+		g.update(1)
+		g.events.clear()
+		gap = gap + 1 if s.supply < s.demand else 0
+		longest = maxi(longest, gap)
+		dry = dry + 1 if s.earned == last else 0
+		slowest = maxi(slowest, dry)
+		last = s.earned
+		for b in s.buildings:
+			if b.ready and b.kind not in times:
+				times[b.kind] = second + 1
+		if second % 300 == 299:
+			print("PREP ", map.id, " ", args[2], " ", second + 1, " credits ", s.credits, " power ", s.supply - s.demand,
+					" sites ", s.size, " income ", s.per_minute, " strategy ", s.commander.state.get("strategy"))
+	var st: Dictionary = s.commander.state
+	print("QUIET ", map.id, " ", args[2], " sites ", s.size, " gap ", longest, " dry ", slowest, " income ", s.per_minute, " ", times)
+	_check(g.phase == "prep" and longest <= 60 and slowest <= 60 and s.per_minute > 0, "Sustain the grid and income in peace")
+	_check(Strategy.SITES.all(func(k): return s.buildings.any(func(b): return b.kind == k and b.working)), "All five strategic buildings work")
+	_check(s.size == st.limit, "Use every available lot")
+	if failed:
+		print("PLAN ", st.plan.sites.map(func(site):
+			return [site.kind, site.pos, s.problem(site.kind, site.pos)] if site.pos not in st.started else site.kind))
+		print("ACTUAL ", s.buildings.map(func(b): return [b.kind, b.pos, b.level, b.on, b.working, b.pos in st.plan.retire]))
+		print("ARMY ", s.units.map(func(u): return u.kind))
+		for site in st.plan.sites:
+			if site.pos in st.started:
+				continue
+			print("BLOCK ", site.kind, " ", st.plan.apron, " ", s.units.filter(
+					func(u): return Terrain.distance(u.pos, site.pos) < site.radius + u.radius).map(
+					func(u): return [u.kind, u.pos, u.moving]), " ", Industry._resite(s, st, site.duplicate()))
+	quit(1 if failed else 0)
