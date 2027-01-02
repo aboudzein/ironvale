@@ -390,10 +390,7 @@ func on_event(event: String, payload: Dictionary) -> void:
 				if change.type == "trained" and payload.events.any(func(other: Dictionary) -> bool:
 					return other.type == "launched" and other.id == change.id):
 					continue
-				var cue := _cue(change)
-				if cue == "primed" and payload.events.any(func(other: Dictionary) -> bool: return other.type == "alert" and other.get("kind", "") == "silo"):
-					# It is theirs that is ready, and that has a sound of its own.
-					continue
+				var cue := _cue(change, payload.events)
 				if cue == "found" and caught:
 					continue
 				if cue == "bomb":
@@ -407,7 +404,7 @@ func on_event(event: String, payload: Dictionary) -> void:
 
 # Both sides emit the same events. Never announce the Union's private
 # production, power cuts or alerts to the player.
-func _cue(change: Dictionary) -> String:
+func _cue(change: Dictionary, events: Array = []) -> String:
 	if change.type == "surfaced":
 		# Either side's sonar has found somebody. One that fires gives itself away, and
 		# its torpedo says so.
@@ -427,7 +424,14 @@ func _cue(change: Dictionary) -> String:
 		"collapse": return "collapse"
 		"impact", "meltdown": return change.type
 		"fired": return "roar"
-		"silo": return "primed" if change.left <= 0 else "count"
+		"silo":
+			if change.left > 0:
+				return "count"
+			# The other side's ready missile already has its own warning.
+			if events.any(func(other: Dictionary) -> bool:
+					return other.type == "alert" and other.get("kind") == "silo" and other.get("side") == "player" and other.get("id") == change.get("id")):
+				return ""
+			return "primed"
 		"intercepted": return "stopped" if change.what == "missile" else "dart"
 		"scan", "dome", "held": return change.type
 		"wave", "war": return "wave"

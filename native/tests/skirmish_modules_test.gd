@@ -42,6 +42,13 @@ func _run() -> void:
 			var cue: String = audio._cue(change)
 			_check(audio._clips.has(cue) and audio._clips[cue].data not in sounds, "Distinct effect for " + str(change))
 			sounds.append(audio._clips[cue].data)
+		# Both observers get the same ready event. Only the opponent gets an alert.
+		var ours := {"type": "silo", "side": "player", "id": 7, "left": 0}
+		var theirs := {"type": "silo", "side": "player", "id": 8, "left": 0}
+		var warning := {"type": "alert", "side": "player", "kind": "silo", "id": 8, "left": 0}
+		var events := [ours, theirs, warning, {"type": "alert", "side": "rival", "kind": "silo", "id": 7, "left": 0}]
+		_check(audio._cue(ours, events) == "primed", "Another Silo's warning must not silence our ready signal")
+		_check(audio._cue(theirs, events) == "" and audio._cue(warning, events) == "omen", "Only the warning sounds for their Silo")
 		_check(audio._cue({"type": "power", "low": false}) == "", "Restored power cannot sound like a power cut")
 		_check(audio._cue({"type": "built", "side": "rival"}) == "", "No announcement of hidden construction")
 		for change in [{"type": "hack", "state": "connected"}, {"type": "project"}, {"type": "trade"}, {"type": "siphon"}, {"type": "airborne", "kind": "jet"},
