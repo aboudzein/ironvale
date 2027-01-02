@@ -70,10 +70,10 @@ godot --path native --script "$PWD/scripts/field.gd" -- scene=siege zoom=0.97,2.
 
 ## Preview the sidebar
 
-The Skirmish [console](native/client/skirmish/console/) reads cards, hints, panels and both pages from the rules files, so a new building or unit appears on all of them without a change here. The table at the top of [console.gd](native/client/skirmish/console/console.gd) lists every click area and what it does. [console.gd](scripts/console.gd) photographs any tab, selection or page over a real match, or over a stand-in that also knows the buildings planned for later releases. `scene=wires` is a real match in which both sides hack each other.
+The Skirmish [console](native/client/skirmish/console/) reads cards, hints, panels and both pages from the rules files, so a new building or unit appears on all of them without a change here. [rulebook.gd](native/client/skirmish/console/rulebook.gd) deals the cards into groups by their jobs and by what they aim at, never by name. The table at the top of [console.gd](native/client/skirmish/console/console.gd) lists every click area and what it does. [console.gd](scripts/console.gd) photographs any tab, group, selection or page over a real match, or over a stand-in that also knows the buildings planned for later releases. `scene=wires` is a real match in which both sides hack each other.
 
 ```sh
-godot --path native --script "$PWD/scripts/console.gd" -- scene=match tab=defense placing=tesla out=/tmp/defense.png
+godot --path native --script "$PWD/scripts/console.gd" -- scene=match tab=ground placing=tesla out=/tmp/defense.png
 ```
 
 The [console suite](native/tests/console_test.gd) draws every state at six window heights and fails on text that is cut off or crowded and on click areas that overlap.

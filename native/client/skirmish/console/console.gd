@@ -34,15 +34,19 @@ extends RefCounted
 ## city                           * Open the City tab
 ## military                       * Open the Military tab
 ## defense                        * Open the Defense tab
-## page/<tab>/<n>                 * Open page n of a tab, counted from 1
-## prev, next          [ ]        * Previous or next page, then on to the next tab
+## group/<group>                  * Open a group of cards: city, train, support, ground,
+##                                air, sea or protect. A tab opens the one it had last
+## page/<group>/<n>               * Open page n of a group, counted from 1
+## prev, next          [ ]        * Previous or next page, then on to the next group and
+##                                the next tab. Whatever is in hand may take these two
+##                                first. Only act() turns them into turn()
 ## build/<kind>        1 to 9     Arm the card for placing. Pressing it again disarms it.
 ##                                Locked cards keep this key, so say what is missing.
 ##                                `wall` is placed by dragging.
 ## train/<unit>        1 to 9     player.train(selected producer, unit). In a Bureau
 ##                                only 9, because the operations have the others. In an
 ##                                Airfield 1 to 3
-## pad/<aircraft>      4 to 9     Select the aircraft that has this pad and move the
+## pad/<aircraft>      4 to 9      Select the aircraft that has this pad and move the
 ##                                camera to it, on the pad or away. A free pad has no key
 ## cancel_job                     player.untrain(selected producer)
 ## works               B          Select console.producer() and move the camera there
@@ -179,7 +183,9 @@ var game:
 var side:
 	get: return h.game.player
 var tab := "city"
-var leaf := {"city": 0, "military": 0, "defense": 0}
+## The group that each tab had open last, and the page of each group, counted from 0.
+var pane := {}
+var leaf := {}
 ## The page of standing orders that was open last, counted from 0.
 var policy := 0
 ## The chapter of the manual that is open, counted from 0.
@@ -229,6 +235,10 @@ var _tolls := {}
 
 func _init(hud) -> void:
 	Rulebook.reset()
+	for each in Rulebook.GROUPS:
+		pane[each] = Rulebook.GROUPS[each][0]
+		for which in Rulebook.GROUPS[each]:
+			leaf[which] = 0
 	h = hud
 	stack = Stack.new(self, hud, hud.canvas)
 	hud.add_child(stack)
@@ -556,21 +566,29 @@ func shelter(missile: int) -> int:
 # --- Tabs and pages ----------------------------------------------------------------
 
 func places() -> Dictionary:
-	return Layout.solve(h.size, Rulebook.longest())
+	return Layout.solve(h.size)
 
 
 func per_page() -> int:
 	return places().rows * Layout.COLUMNS
 
 
+## The open group of a tab.
+func group(of := tab) -> String:
+	var all := Rulebook.groups(of)
+	return pane[of] if pane[of] in all else all[0]
+
+
+## The pages of a group, or of the open group of a tab.
 func pages(of: String) -> int:
-	return maxi(1, ceili(float(Rulebook.cards(of).size()) / per_page()))
+	return maxi(1, ceili(float(Rulebook.cards(group(of) if of in Rulebook.TABS else of).size()) / per_page()))
 
 
+## The kinds on the page that is open.
 func cards() -> Array:
-	leaf[tab] = mini(leaf[tab], pages(tab) - 1)
-	var from: int = leaf[tab] * per_page()
-	return Rulebook.cards(tab).slice(from, from + per_page())
+	var which := group()
+	leaf[which] = mini(leaf[which], pages(which) - 1)
+	return Rulebook.cards(which).slice(leaf[which] * per_page(), (leaf[which] + 1) * per_page())
 
 
 ## What a number key presses: a control of whatever is in hand, else a card.
@@ -587,38 +605,41 @@ func card(slot: int) -> String:
 		"produce": keys = Rulebook.trained(line().kind).map(func(unit): return "train/" + unit)
 	if desk() != "":
 		return keys[slot] if slot < keys.size() else ""
-	var shown := cards()
-	if slot >= mini(KEYS, shown.size()):
-		return ""
-	# The second press on a shared card takes its other half.
-	var at: int = shown[slot].find(h.view.placing)
-	return "build/" + shown[slot][(at + 1) % shown[slot].size()]
+	return "build/" + cards()[slot] if slot < mini(KEYS, cards().size()) else ""
 
 
+## Open a tab at the group it had last, or a group.
 func open(which: String, page := 0) -> void:
-	tab = which
-	leaf[tab] = clampi(page, 0, pages(tab) - 1)
+	tab = Rulebook.home(which) if which not in Rulebook.TABS else which
+	if which not in Rulebook.TABS:
+		pane[tab] = which
+	leaf[group()] = clampi(page, 0, pages(tab) - 1)
 	_aside = _in_hand()
 
 
-## Turn to the tab and page that hold a card. A word that is no building leads
-## to the first one that trains units.
+## Turn to the group and page that hold a card. The open group comes first, because a
+## gun may be in two. A word that is no building leads to the first one that trains units.
 func show_card(kind: String) -> void:
 	if Rulebook.spec(kind).is_empty() and not Rulebook.producers().is_empty():
 		kind = Rulebook.producers()[0]
-	for which in Rulebook.TABS:
-		var list := Rulebook.cards(which)
-		for i in list.size():
-			if kind in list[i]:
-				open(which, i / per_page())
-
-
-func turn(step: int) -> void:
-	var page: int = leaf[tab] + step
-	if page >= 0 and page < pages(tab):
-		open(tab, page)
+	var of := Rulebook.tab_of(kind)
+	if of == "":
 		return
-	var which: String = Rulebook.TABS[posmod(Rulebook.TABS.find(tab) + step, Rulebook.TABS.size())]
+	for which in [group(of)] + Rulebook.groups(of):
+		var at := Rulebook.cards(which).find(kind)
+		if at >= 0:
+			open(which, at / per_page())
+			return
+
+
+## One page on or back, through every group of every tab and around.
+func turn(step: int) -> void:
+	var page: int = leaf[group()] + step
+	if page >= 0 and page < pages(tab):
+		open(group(), page)
+		return
+	var all: Array = Rulebook.TABS.reduce(func(list, each): return list + Rulebook.groups(each), [])
+	var which: String = all[posmod(all.find(group()) + step, all.size())]
 	open(which, 0 if step > 0 else pages(which) - 1)
 
 
@@ -646,8 +667,10 @@ func act(key: String) -> bool:
 		_parting = id if parting != id else 0
 		return parting != id
 	if key in Rulebook.TABS:
-		open(key, leaf[key])
-	elif key.begins_with("page/"):
+		open(key, leaf[group(key)])
+	elif what == "group" and Rulebook.home(key.get_slice("/", 1)) != "":
+		open(key.get_slice("/", 1), leaf[key.get_slice("/", 1)])
+	elif what == "page" and Rulebook.home(key.get_slice("/", 1)) != "":
 		open(key.get_slice("/", 1), key.get_slice("/", 2).to_int() - 1)
 	elif what == "orders":
 		policy = clampi(id - 1, 0, 1)
@@ -794,63 +817,53 @@ func refresh() -> void:
 	stack.refresh()
 
 
-## Whole rows without a card go to the tab's board, if it has one.
-func _given(at: Dictionary) -> int:
-	var used := maxi(1, ceili(cards().size() / float(Layout.COLUMNS)))
-	var wanted := Board.wants(self, tab) if leaf[tab] == 0 else 0.0
-	return mini(at.rows - used, ceili((wanted + Layout.GAP) / (at.cell.y + Layout.GAP))) if wanted > 0 else 0
+## How the open page fills the deck. What its cards don't need goes to the board.
+func deal(at: Dictionary) -> Dictionary:
+	return Layout.deal(at.deck, cards().size(), Board.wants(self))
 
 
 func deck(at: Dictionary) -> void:
 	if desk() == "":
-		Cards.draw(self, at.deck, at.cell, at.rows - _given(at))
+		Cards.draw(self, at.deck, deal(at))
 
 
 func deck_face(at: Dictionary) -> Array:
-	return [desk(), _given(at), Cards.face(self)]
+	return [desk(), deal(at), Cards.face(self)]
 
 
 func clocks(at: Dictionary) -> void:
 	if desk() == "":
-		Cards.clocks(self, at.deck, at.cell)
+		Cards.clocks(self, at.deck, deal(at))
 
 
-## The controls of what is in hand, or the tab at work below its cards.
+## The controls of what is in hand, or the production lines below the cards that train.
+## The trucks run beside the tabs, whatever fills the deck.
 func bench(at: Dictionary) -> void:
+	if tab == "city":
+		Board.trucks(self, at.groups)
 	match desk():
-		"hack":
-			Hacks.draw(self, at.deck)
-			return
-		"research":
-			Lab.draw(self, at.deck, line())
-			return
-		"trade":
-			Freight.draw(self, at.deck, line())
-			return
-		"pads":
-			Wing.draw(self, at.deck, line())
-			return
-		"harbor":
-			Fleet.draw(self, at.deck, line())
-			return
-		"produce":
-			Lines.draw(self, at.deck, line())
-			return
-	var given := _given(at)
-	if given > 0:
-		var height: float = given * (at.cell.y + Layout.GAP) - Layout.GAP
-		Board.draw(self, Rect2(at.deck.position.x, at.deck.end.y - height, at.deck.size.x, height), tab)
+		"hack": Hacks.draw(self, at.deck)
+		"research": Lab.draw(self, at.deck, line())
+		"trade": Freight.draw(self, at.deck, line())
+		"pads": Wing.draw(self, at.deck, line())
+		"harbor": Fleet.draw(self, at.deck, line())
+		"produce": Lines.draw(self, at.deck, line())
+		_:
+			if deal(at).below.has_area():
+				Board.lines(self, deal(at).below)
 
 
 func bench_face(at: Dictionary) -> Array:
+	var list := [desk(), tab, Board.haul(self) if tab == "city" else []]
 	match desk():
-		"hack": return Hacks.face(self)
-		"research": return Lab.face(self, line())
-		"trade": return Freight.face(self, line())
-		"pads": return Wing.face(self, line())
-		"harbor": return Fleet.face(self, line())
-		"produce": return [line().id, Lines.face(self, line())]
-	return [_given(at), tab, Board.face(self, tab)]
+		"hack": list.append(Hacks.face(self))
+		"research": list.append(Lab.face(self, line()))
+		"trade": list.append(Freight.face(self, line()))
+		"pads": list.append(Wing.face(self, line()))
+		"harbor": list.append(Fleet.face(self, line()))
+		"produce": list.append([line().id, Lines.face(self, line())])
+		_: list.append([group(), deal(at).below, Board.face(self)])
+	return list
 
 
 func hint() -> void:
@@ -901,19 +914,34 @@ func strip(r: Rect2) -> void:
 	var top := Color("2f4f43") if on else h.STEEL as Color
 	var low := Color("1d302b") if on else h.STEEL_LOW as Color
 	h.plate(r, top.lightened(0.1) if hover else top, low.lightened(0.07) if hover else low, Color("6fa581") if on else Color("0a0d0e"))
-	var thin := r.size.y < 30
-	var y := r.position.y + (r.size.y * 0.5 - 0.5 if thin else 10.0)
-	var x := r.position.x
-	Sidebar.lamp(h, Vector2(x+14, y+0.5), h.GREEN, on)
-	h.label("STANDING ORDERS", x+27, y, 15, h.WHITE)
-	h.keycap(Rect2(r.end.x-22, y-7, 15, 15), "O", on)
-	h.label("ON" if on else "OFF", r.end.x-60, y, 15, h.GREEN if on else h.MUTED, 32, Sidebar.RIGHT)
 	var plans: int = d.get("plans", 0)
-	if plans > 0:
-		h.label("%d PLANNED" % plans, r.end.x-136, y, 13, h.CYAN, 70, Sidebar.RIGHT)
-	if not thin:
+	if r.size.x < 150:
+		_tile(r, on, plans)
+	else:
+		var y := r.position.y + 10.0
+		var x := r.position.x
+		Sidebar.lamp(h, Vector2(x+14, y+0.5), h.GREEN, on)
+		h.label("STANDING ORDERS", x+27, y, 15, h.WHITE)
+		h.keycap(Rect2(r.end.x-22, y-7, 15, 15), "O", on)
+		h.label("ON" if on else "OFF", r.end.x-60, y, 15, h.GREEN if on else h.MUTED, 32, Sidebar.RIGHT)
+		if plans > 0:
+			h.label("%d PLANNED" % plans, r.end.x-136, y, 13, h.CYAN, 70, Sidebar.RIGHT)
 		var note := "Automate building, training and repairs"
 		if on:
 			note = str(d.get("reason", "")) if str(d.get("reason", "")) != "" else "Watching your targets"
 		Sidebar.sentence(h, note, x+27, r.position.y+24, r.size.x-34, Color("d5ded8") if on else h.MUTED)
 	h.area(r, "directives")
+
+
+## The same beside a small radar. What it does next is in its hint.
+func _tile(r: Rect2, on: bool, plans: int) -> void:
+	var x := r.position.x
+	var step := r.size.y / 3.0
+	h.label("STANDING", x + 9, r.position.y + step * 0.5 + 1, 14, h.WHITE)
+	h.label("ORDERS", x + 9, r.position.y + step * 1.5 - 1, 14, h.WHITE)
+	h.keycap(Rect2(r.end.x - 20, r.position.y + step * 1.5 - 8.5, 15, 15), "O", on)
+	var y := r.position.y + step * 2.5 - 1
+	Sidebar.lamp(h, Vector2(x + 14, y + 0.5), h.GREEN, on)
+	h.label("ON" if on else "OFF", x + 24, y, 14, h.GREEN if on else h.MUTED)
+	if plans > 0:
+		h.label("+%d" % plans, x, y, 14, h.CYAN, r.size.x - 7, Sidebar.RIGHT)

@@ -104,12 +104,12 @@ func _init(console, hud, canvas: GDScript) -> void:
 	_part("forces", LOOK, LOOK - 2, DIVE, func(): Scope.forces(c, _at.map), Callable(), _around("map"))
 	_part("rings", 2, 0, 0, func(): Scope.rings(c, _at.map), func(): return Scope.pulse(c), _around("map"))
 	_part("stock", LOOK, 0, BASE, func(): Stock.draw(c, _at.stock), func(): return Stock.face(c), _around("stock"))
-	_part("tabs", LOOK, 1, BASE | HAND, func(): Cards.tabs(c, _at.tabs), func(): return Cards.tabs_face(c), _around("tabs"))
+	_part("tabs", LOOK, 1, BASE | HAND, func(): Cards.tabs(c, _at.tabs, _at.groups), func(): return Cards.tabs_face(c), _around("tabs", "groups"))
 	_part("cards", 12, 11, BASE | HAND, func(): c.deck(_at), func(): return c.deck_face(_at), _around("deck"))
 	_part("goal", 1, 0, 0, func(): Scope.objective(c), func(): return _lens() if Scope.hidden(c) else 0)
 	_part("below", 4, 1, 0, func(): _run(&"below"), func(): return _runs(&"below"))
 	_part("clocks", ROUND, 1, BASE | HAND, func(): c.clocks(_at), func(): return Cards.clocks_face(c), _around("deck"), true)
-	_part("bench", 4, 3, BASE | HAND, func(): c.bench(_at), func(): return c.bench_face(_at), _around("deck"), true)
+	_part("bench", 4, 3, BASE | HAND, func(): c.bench(_at), func(): return c.bench_face(_at), _around("groups", "deck"), true)
 	_part("muster", LOOK, 3, HAND | DETAIL, func(): Muster.draw(c, _at.jump), func(): return Muster.face(c), _around("jump"))
 	_part("panel", ROUND, 1, BASE | HAND | DETAIL, func(): Selection.draw(c, _at.panel), func(): return Selection.face(c), _around("panel"))
 	_part("strip", 30, 1, 0, func(): c.strip(_at.orders), func(): return hash(c.brief(true)), _around("orders"))
@@ -134,8 +134,8 @@ func _init(console, hud, canvas: GDScript) -> void:
 
 
 ## Shadows and glows reach a little way out of the place a module has.
-func _around(key: String) -> Callable:
-	return func(): return _at[key].grow(20)
+func _around(key: String, and_this := "") -> Callable:
+	return func(): return _at[key].merge(_at[and_this] if and_this != "" else _at[key]).grow(20)
 
 
 ## A part with a `place` is kept as a picture of it. The others go straight to the
@@ -295,7 +295,7 @@ func _runs(layer: StringName) -> int:
 func _held() -> int:
 	var c = _console
 	var view: Dictionary = _hud.view
-	return hash([c.tab, c.leaf, c.aside(), view.sites, view.army if view.army.size() <= Hacks.MOST else [], view.placing, view.planning, view.rallying,
+	return hash([c.group(), c.leaf, c.aside(), view.sites, view.army if view.army.size() <= Hacks.MOST else [], view.placing, view.planning, view.rallying,
 		view.targeting, view.get("aim", ""), view.get("hack", {}), view.get("patrol"), view.get("zero"), c.hacker().get("id", 0), c.parting(), _hud.camera.inspecting])
 
 

@@ -87,6 +87,8 @@ static func measure(r: Rect2) -> Dictionary:
 	var spare := r.size.y - 136
 	if spare < -8:
 		return {"short": true, "row": 18.0, "gauge": 25.0, "stage": 0.0, "gap": 3.0}
+	if spare < 0:
+		return {"short": false, "row": 20.0, "gauge": 32.0 + spare * 0.5, "stage": 0.0, "gap": 3.0 + spare * 0.2}
 	var ease := clampf(spare, 0, 24)
 	var stage := spare - ease
 	return {"short": false, "row": 20.0 + ease * 0.2, "gauge": 32.0 + ease * 0.5, "stage": stage - 6 if stage >= 56 else 0.0, "gap": 3.0 + ease * 0.03}

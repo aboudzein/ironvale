@@ -11,6 +11,11 @@ const Projects = preload("res://game/catalogs/projects.gd")
 const Research = preload("res://game/skirmish/jobs/research.gd")
 const Damage = preload("res://game/skirmish/damage.gd")
 const TABS := ["city", "military", "defense"]
+## What the cards of each tab are dealt into, in the order of the buttons. A tab with
+## one group needs no button for it. `belongs()` says who goes where.
+const GROUPS := {"city": ["city"], "military": ["train", "support"], "defense": ["ground", "air", "sea", "protect"]}
+## Jobs that keep harm away from something else.
+const GUARDS := ["shield", "bastion", "intercept", "veil", "garrison", "wall", "gate"]
 ## Armor as a player would call it.
 const ARMORS := {"soldier": "soldiers", "light": "light vehicles", "heavy": "heavy vehicles", "building": "buildings", "air": "aircraft", "ship": "ships"}
 const LEVELS := 3
@@ -66,10 +71,50 @@ static func kinds(tab := "") -> Array:
 	return structures.ids(tab).filter(func(kind): return coastal() or not marine(kind))
 
 
-## The cards of a tab in order. A gate shares the card of the wall it goes in,
-## and a kind without a price, such as the headquarters, is never for sale.
-static func cards(tab: String) -> Array:
-	return keep("cards/" + tab, _deal.bind(tab))
+## The groups of a tab on this map. Without a sea there is no group for it.
+static func groups(tab: String) -> Array:
+	return GROUPS[tab].filter(func(group): return group != "sea" or coastal())
+
+
+## The tab that has a group, or "" for a word that is none.
+static func home(group: String) -> String:
+	for tab in TABS:
+		if group in GROUPS[tab]:
+			return tab
+	return ""
+
+
+## The tab that has the card of a building. Whatever shoots or protects is looked for
+## among the defenses, even if its rules file counts it to the military.
+static func tab_of(kind: String) -> String:
+	var rules := spec(kind)
+	if rules.get("tab", "") == "military" and not rules.jobs.has("produce") and (rules.jobs.has("weapon") or protects(kind)):
+		return "defense"
+	return rules.get("tab", "")
+
+
+static func protects(kind: String) -> bool:
+	return GUARDS.any(func(job): return spec(kind).jobs.has(job))
+
+
+## Whether a building of its tab goes into a group. The rules decide, never a name, so
+## that one from a pack sorts itself, and a gun with two kinds of target is in both.
+static func belongs(kind: String, group: String) -> bool:
+	var at := aims(kind)
+	match group:
+		"train": return desk(kind) in ["pads", "harbor", "produce"]
+		"support": return not belongs(kind, "train")
+		"ground": return "ground" in at or "hull" in at and not coastal()
+		"air": return "air" in at
+		"sea": return "ground" in at or "hull" in at
+		"protect": return at.is_empty() or protects(kind)
+	return true
+
+
+## The cards of a tab or of one of its groups, in order. A kind without a price, such
+## as the headquarters, is never for sale.
+static func cards(which: String) -> Array:
+	return keep("cards/" + which, _deal.bind(which))
 
 
 ## A list that is made once and holds until the books or the sea change.
@@ -80,35 +125,23 @@ static func keep(key: String, make: Callable) -> Array:
 	return _kept[key]
 
 
-static func _deal(tab: String) -> Array:
-	var list := []
-	var wall := -1
-	for kind in kinds(tab):
-		var rules := spec(kind)
-		if rules.price <= 0:
-			continue
-		if rules.jobs.has("gate") and wall >= 0:
-			list[wall].append(kind)
-			continue
-		if rules.jobs.has("wall"):
-			wall = list.size()
-		list.append([kind])
-	return list
+static func _deal(which: String) -> Array:
+	if which in TABS:
+		var list := []
+		# Its own come first, and then those that the rules keep elsewhere.
+		for tab in [which] + TABS.filter(func(each): return each != which):
+			list.append_array(kinds(tab).filter(func(kind): return spec(kind).price > 0 and tab_of(kind) == which))
+		return list
+	var found := cards(home(which)).filter(belongs.bind(which))
+	if which == "sea":
+		# Guns that were made for ships, before those that hit them as well.
+		return found.filter(func(kind): return "ground" not in aims(kind)) + found.filter(func(kind): return "ground" in aims(kind))
+	return found
 
 
-static func longest() -> int:
-	var most := 0
-	for tab in TABS:
-		most = maxi(most, cards(tab).size())
-	return most
-
-
+## Every building that is for sale, once.
 static func priced() -> Array:
-	var list := []
-	for tab in TABS:
-		for card in cards(tab):
-			list.append_array(card)
-	return list
+	return TABS.reduce(func(list, tab): return list + cards(tab), [])
 
 
 ## The layers a building or a unit shoots at, the one it prefers first. Empty for

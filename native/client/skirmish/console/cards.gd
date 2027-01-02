@@ -1,194 +1,203 @@
 extends RefCounted
-## Three tabs of build cards. A card answers four questions without a click:
-## what it is, what it costs, whether it can be paid and powered now, and how
-## far along the ones already ordered are.
+## Three tabs of build cards, and the groups that Military and Defense are dealt into.
+## A card answers five questions without a click: what it is, what it can hit, what it
+## costs, whether it can be paid and powered now, and how far along the ones already
+## ordered are.
 const Sidebar = preload("res://client/ui/sidebar.gd")
 const Layout = preload("res://client/skirmish/console/layout.gd")
+const Layers = preload("res://client/skirmish/console/layers.gd")
 const Rulebook = preload("res://client/skirmish/console/rulebook.gd")
-const PIP := 17.0
-const FOOT := 29.0
+const Signs = preload("res://client/skirmish/console/signs.gd")
+## How the buttons of a row are dressed: the size of their letters, of their sign and of
+## the buttons for more pages. Packs can fill so many pages that only the open group
+## keeps its word.
+const PLAIN := {"px": 16, "sign": 0.0, "pip": 17.0, "named": true}
+const DRESSED := [{"px": 14, "sign": 19.0, "pip": 17.0, "named": true}, {"px": 12, "sign": 15.0, "pip": 13.0, "named": true}, {"px": 12, "sign": 15.0, "pip": 13.0, "named": false}]
+## The name and the price below the picture.
+const FOOT := 31.0
 const FACT := 13.0
-## Whatever can aim up is marked in this color, wherever it is shown.
-const SKY := Color("9fd4ff")
+## The signs of what something can hit stand at the right edge of its picture. A tall
+## card has a row for them below it, and its picture gets the whole width.
+const EDGE := 20.0
+const ROW := 18.0
+const ROOMY := 116.0
+## The lowest picture that still leaves room for numbers.
+const STAGE := 55.0
+## Whatever has to do with the air has this color, wherever it is shown.
+const SKY: Color = Signs.TINTS.plane
 ## Whatever came with a pack.
 const PACK := Color("f2a3d8")
+const ICONS := {"ground": "tank", "air": "plane", "sea": "ship", "protect": "shield", "train": "train", "support": "support"}
 
 
-# --- Tabs ------------------------------------------------------------------------
+# --- Tabs and groups -------------------------------------------------------------
 
-## A tab with more than one page carries a button for each page, so every card in
-## the game is one click on the tab row and one click on the card.
 static func tabs_face(c) -> Array:
-	var list := [c.tab, c.leaf[c.tab], c.desk() == ""]
+	var list := [c.tab, c.group(), c.leaf[c.group()], c.desk() == ""]
 	for tab in Rulebook.TABS:
-		list.append(c.pages(tab))
-		list.append(_furthest(c, tab))
+		list.append(_furthest(c, Rulebook.cards(tab)))
+	for group in Rulebook.groups(c.tab):
+		list.append([c.pages(group), _furthest(c, Rulebook.cards(group))])
 	return list
 
 
-## How far the first site of a tab has come.
-static func _furthest(c, tab: String) -> float:
+## How far the first site of some kinds has come.
+static func _furthest(c, kinds: Array) -> float:
 	var best := 0.0
 	for kind in c.sites:
-		if Rulebook.spec(kind).get("tab") == tab:
+		if kind in kinds:
 			for b: Dictionary in c.sites[kind]:
 				best = maxf(best, maxf(c.now(b), 0.04))
 	return best
 
 
-static func tabs(c, r: Rect2) -> void:
+## The tabs, and the groups of the open one in a groove below them. City has only one
+## group and keeps its trucks there. See board.gd.
+static func tabs(c, r: Rect2, below: Rect2) -> void:
 	var h = c.h
-	var spare := r.size.x - 6.0 * (Rulebook.TABS.size() - 1)
-	var widths := []
-	for tab in Rulebook.TABS:
-		var pages: int = c.pages(tab)
-		var w := Sidebar.span(tab.to_upper(), 16) + (pages * (PIP + 3) + 5 if pages > 1 else 0.0)
-		widths.append(w)
-		spare -= w
+	h.well(below)
+	h.draw_rect(below.grow(-1), Color("23292c"))
+	_row(c, r, Rulebook.TABS, 6.0, [PLAIN])
+	if Rulebook.groups(c.tab).size() > 1:
+		_row(c, below.grow(-3), Rulebook.groups(c.tab), 3.0, DRESSED)
+
+
+## Buttons side by side, each as wide as it needs, and they share what is left. The
+## first way to dress them that fits is taken.
+static func _row(c, r: Rect2, list: Array, gap: float, ways: Array) -> void:
+	var room := r.size.x - gap * (list.size() - 1)
+	var way: Dictionary = ways[-1]
+	for each: Dictionary in ways:
+		if list.reduce(func(sum, which): return sum + _width(c, which, each), 0.0) <= room:
+			way = each
+			break
+	var spare: float = list.reduce(func(left, which): return left - _width(c, which, way), room)
 	var x := r.position.x
-	for i in Rulebook.TABS.size():
-		var tab: String = Rulebook.TABS[i]
-		var w: float = roundf(widths[i] + spare / Rulebook.TABS.size())
-		if i == Rulebook.TABS.size() - 1:
-			w = r.end.x - x
-		_tab(c, Rect2(x, r.position.y, w, r.size.y), tab)
-		x += w + 6
+	for which: String in list:
+		var w := roundf(_width(c, which, way) + spare / list.size()) if which != list[-1] else r.end.x - x
+		_button(c, Rect2(x, r.position.y, w, r.size.y), which, way)
+		x += w + gap
 
 
-static func _tab(c, r: Rect2, tab: String) -> void:
+static func _width(c, which: String, way: Dictionary) -> float:
+	return _pips(c, which, way) + way.sign + (Sidebar.span(which.to_upper(), way.px) + 6 if way.named or _open(c, which) else 2.0)
+
+
+static func _open(c, which: String) -> bool:
+	return c.desk() == "" and which in [c.tab, c.group()]
+
+
+## Room for a button for each page. A tab with groups leaves the pages to them, so that
+## every card is at most three clicks away.
+static func _pips(c, which: String, way: Dictionary) -> float:
+	var divided: bool = which in Rulebook.TABS and Rulebook.groups(which).size() > 1
+	return c.pages(which) * (way.pip + 2) + 4.0 if not divided and c.pages(which) > 1 else 0.0
+
+
+static func _button(c, r: Rect2, which: String, way: Dictionary) -> void:
 	var h = c.h
-	var open: bool = c.tab == tab and c.desk() == ""
-	var pages: int = c.pages(tab)
-	var pips := pages * (PIP + 3) + 5 if pages > 1 else 0.0
+	var pips := _pips(c, which, way)
+	var open := _open(c, which)
 	var face := Rect2(r.position, Vector2(r.size.x - pips, r.size.y))
 	var hover: bool = face.has_point(h.pointer)
 	if open:
-		h.plate(r, Color("5c6569"), Color("3b4447"))
+		h.plate(r, Color("66716f") if way.sign > 0 else Color("5c6569"), Color("434d4f") if way.sign > 0 else Color("3b4447"))
 		h.draw_rect(Rect2(r.position.x+2, r.end.y-4, r.size.x-4, 3), h.GOLD)
 	else:
 		h.plate(r, Color("566064") if hover else h.STEEL, Color("363e41") if hover else h.STEEL_LOW)
 	var y := r.get_center().y - (2.0 if open else 1.0)
-	h.label(tab.to_upper(), face.position.x + (4.0 if pips > 0 else 0.0), y, 16, h.WHITE, face.size.x, Sidebar.CENTER)
+	var word := which.to_upper() if way.named or open else ""
+	var w: float = way.sign + (Sidebar.span(word, way.px) + 4 if word != "" else 0.0)
+	var x := roundf(face.position.x + (face.size.x - w) * 0.5 + (1.0 if pips > 0 else 0.0))
+	if way.sign > 0:
+		Signs.put(h, ICONS[which], Rect2(x, y - 8, way.sign, 16), Signs.TINTS[ICONS[which]])
+	h.label(word, x + way.sign + (4 if way.sign > 0 else 2), y, way.px)
 	# A thin line on the lid follows the furthest site, whichever tab is open.
-	var best := _furthest(c, tab)
+	var best := _furthest(c, Rulebook.cards(which))
 	if best > 0:
 		h.draw_rect(Rect2(r.position.x+2, r.position.y+1.5, r.size.x-4, 2), Color("10181b"))
 		h.draw_rect(Rect2(r.position.x+2, r.position.y+1.5, (r.size.x-4) * best, 2), h.CYAN)
-	h.area(face, tab)
-	for i in pages if pages > 1 else 0:
-		var pip := Rect2(r.end.x - pips + i * (PIP + 3) + 2, r.position.y + 5, PIP, PIP)
-		var here: bool = open and c.leaf[tab] == i
-		var over: bool = pip.has_point(h.pointer)
-		h.box(pip, h.GOLD if here else Color("0b0e10d8"), h.WHITE if over else (Color.TRANSPARENT if here else Color("5b6568")), 2)
-		h.label(str(i+1), pip.position.x, pip.get_center().y-0.5, 14, h.INK if here else h.WHITE, pip.size.x, Sidebar.CENTER)
-		h.area(pip, "page/%s/%d" % [tab, i+1])
+	h.area(face, which if which in Rulebook.TABS else "group/" + which)
+	for i in c.pages(which) if pips > 0 else 0:
+		var pip := Rect2(r.end.x - pips + i * (way.pip + 2) + 2, r.position.y + (r.size.y - 17) * 0.5 - 0.5, way.pip, 17)
+		var here: bool = open and c.leaf[which] == i
+		h.box(pip, h.GOLD if here else Color("0b0e10d8"), h.WHITE if pip.has_point(h.pointer) else (Color.TRANSPARENT if here else Color("5b6568")), 2)
+		h.label(str(i+1), pip.position.x, pip.get_center().y-0.5, 14 if way.pip > 15 else 12, h.INK if here else h.WHITE, pip.size.x, Sidebar.CENTER)
+		h.area(pip, "page/%s/%d" % [which, i+1])
 
 
 # --- Cards -----------------------------------------------------------------------
 
-## Draws `rows` rows. Places without a card become empty bays.
-static func draw(c, r: Rect2, cell: Vector2, rows: int) -> void:
+## Draws one page. Places in its last row without a card become empty bays.
+static func draw(c, r: Rect2, deal: Dictionary) -> void:
 	var h = c.h
 	var shown: Array = c.cards()
-	var lines := _lines(shown, cell)
-	for i in rows * Layout.COLUMNS:
-		var box := _box(r, cell, i)
+	var layers := Layers.new()
+	for i in deal.rows * Layout.COLUMNS:
+		var box := Layout.place(r, deal.cell, i)
 		if i >= shown.size():
-			_socket(h, box)
-		elif shown[i].size() > 1:
-			_pair(c, box, shown[i], i, lines)
+			socket(h, box)
 		else:
-			_card(c, box, shown[i][0], i, lines)
-
-
-static func _box(r: Rect2, cell: Vector2, i: int) -> Rect2:
-	return Rect2(r.position + Vector2(i % Layout.COLUMNS, i / Layout.COLUMNS) * (cell + Vector2.ONE * Layout.GAP), cell)
-
-
-## Lines of numbers that fit on a card of this height.
-static func _lines(shown: Array, cell: Vector2) -> int:
-	if cell.y < Layout.CELL.y + FACT:
-		return 0
-	var most := 0
-	for card in shown:
-		most = maxi(most, Rulebook.spec(card[0]).facts.size())
-	return mini(most, floori((cell.y - Layout.CELL.y - 2) / FACT))
+			_card(c, box, shown[i], i, layers)
+	layers.paint()
+	if not deal.below.has_area():
+		Sidebar.vented(h, r, deal.rows * (deal.cell.y + Layout.GAP) - Layout.GAP)
 
 
 ## Everything on the cards except the clocks, which run on a canvas of their own.
 static func face(c) -> Array:
-	var list := [c.tab, c.leaf[c.tab]]
-	for card in c.cards():
-		for kind in card:
-			var now := state(c, kind)
-			list.append([kind, now.missing, now.funded, now.powered, now.placing, now.sites.size()])
+	var list := [c.group(), c.leaf[c.group()]]
+	for kind in c.cards():
+		var now := state(c, kind)
+		list.append([kind, now.missing, now.funded, now.powered, now.placing, now.sites.size()])
 	return list
 
 
 static func clocks_face(c) -> Array:
 	var list := []
 	if c.desk() == "":
-		for card in c.cards():
-			for kind in card:
-				if c.sites.has(kind):
-					var now := state(c, kind)
-					list.append([kind, now.work, now.sites.size(), now.placing])
+		for kind in c.cards():
+			if c.sites.has(kind):
+				var now := state(c, kind)
+				list.append([kind, now.work, now.sites.size(), now.placing])
 	return list
 
 
 ## The clocks, with the corner of the card that lies above them.
-static func clocks(c, r: Rect2, cell: Vector2) -> void:
-	var h = c.h
+static func clocks(c, r: Rect2, deal: Dictionary) -> void:
 	var shown: Array = c.cards()
-	var lines := _lines(shown, cell)
 	for i in shown.size():
-		var box := _box(r, cell, i)
-		var stage := _stage(box)
-		var kinds: Array = shown[i]
-		var under := false
-		for k in kinds.size():
-			var now := state(c, kinds[k])
-			if now.sites.is_empty():
-				continue
-			under = true
-			if kinds.size() > 1:
-				var half := box.size.x * 0.5
-				_clock(h, Rect2(box.position.x + k * half + 2, stage.position.y, half-3, stage.size.y), now.work, now.sites.size())
-				if now.placing:
-					h.draw_rect(Rect2(box.position.x + k * half, box.position.y, half, box.size.y).grow(-1), h.GOLD, false, 2)
-			else:
-				_clock(h, Rect2(stage.position, Vector2(stage.size.x, stage.size.y - lines * FACT)), now.work, now.sites.size())
-		if under and kinds.size() > 1:
-			_seam(h, box, false)
-		if under:
-			_corner(h, box, i, kinds.has(h.view.placing), kinds.size() == 1)
+		var now := state(c, shown[i])
+		if not now.sites.is_empty():
+			var box := Layout.place(r, deal.cell, i)
+			clock(c.h, parts(box, shown[i]).art, now.work, now.sites.size())
+			corner(c.h, box, i, now.placing)
 
 
 ## The key and the golden frame lie above the clock, wherever that is drawn.
-static func _corner(h, r: Rect2, slot: int, placing: bool, framed: bool) -> void:
-	if slot < 9:
-		h.keycap(Rect2(r.position + Vector2(3,3), Vector2(13,13)), str(slot+1), placing)
-	if placing and framed:
+static func corner(h, r: Rect2, slot: int, placing := false) -> void:
+	h.keycap(Rect2(r.position + Vector2(3, 3), Vector2(15, 15)), str(slot+1), placing)
+	if placing:
 		h.draw_rect(r.grow(-1), h.GOLD, false, 2)
 
 
-static func _seam(h, r: Rect2, locked: bool) -> void:
-	var foot := r.end.y - (16 if locked else 3)
-	h.draw_rect(Rect2(r.get_center().x-0.5, r.position.y+2, 1, foot - r.position.y - 2), Color("0a0d0e"))
-	h.draw_rect(Rect2(r.get_center().x+0.5, r.position.y+2, 1, foot - r.position.y - 2), Color(1,1,1,0.12))
-
-
-static func _stage(r: Rect2) -> Rect2:
-	return Rect2(r.position + Vector2(2,2), r.size - Vector2(4, 4 + FOOT))
+## The picture, what it can hit beside or below it, and the numbers over the name.
+static func parts(r: Rect2, kind: String) -> Dictionary:
+	var armed := not Rulebook.aims(kind).is_empty()
+	var row := ROW if armed and r.size.y >= ROOMY else 0.0
+	var lines := clampi(floori((r.size.y - 4 - FOOT - row - STAGE) / FACT), 0, 3)
+	var art := Rect2(r.position + Vector2(2, 2), r.size - Vector2(4 + (EDGE if armed and row == 0 else 0.0), 4 + FOOT + row + lines * FACT))
+	var signs := Rect2(art.position.x, art.end.y, art.size.x, row) if row > 0 else Rect2(art.end.x, art.position.y, EDGE, art.size.y)
+	return {"art": art, "signs": signs, "lines": lines, "facts": Rect2(r.position.x + 2, art.end.y + row, r.size.x - 4, lines * FACT)}
 
 
 ## An empty bay keeps the grid's shape without asking for attention.
-static func _socket(h, r: Rect2) -> void:
+static func socket(h, r: Rect2) -> void:
 	h.draw_rect(Rect2(r.position.x+2, r.end.y, r.size.x-4, 1), Color(1,1,1,0.07))
 	h.box(r, Color("161b1d"), Color("0c1012"), 3)
 	h.gradient(Rect2(r.position + Vector2(1,1), Vector2(r.size.x-2, 12)), Color(0,0,0,0.34), Color(0,0,0,0))
-	for corner in [Vector2(6,6), Vector2(r.size.x-6, 6), Vector2(6, r.size.y-6), r.size - Vector2(6,6)]:
-		h.draw_circle(r.position + corner, 1.3, Color("2a3235"), true, -1, true)
+	for at in [Vector2(6,6), Vector2(r.size.x-6, 6), Vector2(6, r.size.y-6), r.size - Vector2(6,6)]:
+		h.draw_circle(r.position + at, 1.3, Color("2a3235"), true, -1, true)
 
 
 ## What one card knows before it is drawn.
@@ -205,128 +214,105 @@ static func state(c, kind: String) -> Dictionary:
 	}
 
 
-static func _frame(h, r: Rect2, now: Dictionary, hover: bool) -> Rect2:
-	var rim: Color = h.GOLD if now.placing else (Color("b9c0c0") if hover else Color("07090a"))
-	h.box(r, Color("15191b"), rim, 3, 3)
-	var stage := _stage(r)
-	if now.locked:
-		h.gradient(stage, Color("232a2d") if hover else Color("1d2326"), Color("111517"))
+## The plate of a card, of a building or of a unit: a stage for the picture and a foot
+## for its name and its price.
+static func plate(h, r: Rect2, locked: bool, placing := false) -> void:
+	var hover: bool = r.has_point(h.pointer)
+	h.box(r, Color("15191b"), h.GOLD if placing else (Color("b9c0c0") if hover else Color("07090a")), 3, 3)
+	var stage := Rect2(r.position + Vector2(2, 2), r.size - Vector2(4, 4 + FOOT))
+	if locked:
+		h.gradient(stage, Color("2c3539") if hover else Color("242c30"), Color("13181a"))
 	else:
-		h.gradient(stage, Color("5d676b") if hover else Color("485256"), Color("1a1f21"))
+		h.gradient(stage, Color("6b777b") if hover else Color("566166"), Color("1e2426"))
 		h.brushed(stage, 0.8)
 	var foot := Rect2(r.position.x+2, r.end.y-FOOT-2, r.size.x-4, FOOT)
-	if now.placing:
+	if placing:
 		h.gradient(foot, Color("6b5526"), Color("35290f"))
-	elif now.locked:
+	elif locked:
 		h.gradient(foot, Color("20272a"), Color("15191b"))
 	else:
 		h.gradient(foot, Color("3d464a"), Color("23292c"))
-	h.draw_rect(Rect2(foot.position, Vector2(foot.size.x, 1)), Color(1,1,1,0.07 if now.locked else 0.17))
-	return stage
+	h.draw_rect(Rect2(foot.position, Vector2(foot.size.x, 1)), Color(1,1,1,0.07 if locked else 0.17))
 
 
-static func _art(c, r: Rect2, kind: String, now: Dictionary, hover: bool) -> void:
-	var h = c.h
-	var texture: Texture2D = h._portraits.building(kind)
-	if now.placing:
-		h.glow(r.grow_individual(10, 6, 10, 6), Color(1.0, 0.8, 0.45, 0.5))
-	elif not now.locked:
-		h.glow(r.grow_individual(8, 4, 8, 4), Color(0.86, 0.92, 0.95, 0.34 if hover else 0.2))
-	if texture == null:
-		blueprint(h, r, h.GOLD if now.placing else (Color("56666c") if now.locked else Color("8fb6c0")))
+## Numbers between the picture and the name, each with its caption.
+static func facts(h, layers: Layers, r: Rect2, list: Array, quiet: bool) -> void:
+	if not r.has_area():
 		return
-	if now.locked:
-		h.artwork(texture, r, Color(0.28, 0.33, 0.36))
-		return
-	h.artwork(texture, Rect2(r.position + Vector2(1.5, 2.5), r.size), Color(0,0,0,0.5))
-	h.artwork(texture, r, Color.WHITE if now.funded and now.powered else Color("9aa0a1"))
+	layers.marks.append(func(): h.draw_rect(r, Color(0,0,0,0.3)))
+	layers.words.append(func():
+		for i in mini(roundi(r.size.y / FACT), list.size()):
+			var y := r.position.y + (i + 0.5) * FACT
+			var w := Sidebar.figure(h, str(list[i][1]).replace(",", ""), r.end.x-3, y-0.5, 13, h.MUTED if quiet else h.WHITE, 40)
+			var space := r.size.x - 9 - w
+			var wide := Sidebar.span(list[i][0], 11, Sidebar._spaced()) <= space
+			h.label(Sidebar.cut(list[i][0], space, 11), r.position.x+3, y, 11, Sidebar.QUIET if quiet else h.MUTED, -1, Sidebar.LEFT, Sidebar._spaced() if wide else h.DISPLAY))
 
 
-static func _card(c, r: Rect2, kind: String, slot: int, lines: int) -> void:
+static func _card(c, r: Rect2, kind: String, slot: int, layers: Layers) -> void:
 	var h = c.h
 	var rules := Rulebook.spec(kind)
 	var now := state(c, kind)
 	var hover: bool = r.has_point(h.pointer)
-	var stage := _frame(h, r, now, hover)
-	var facts := Rulebook.facts(kind).slice(0, lines)
-	var art := Rect2(stage.position + Vector2(1, 1), Vector2(stage.size.x-2, stage.size.y + 3 - lines * FACT))
-	_art(c, art, kind, now, hover)
-	var y := stage.end.y - lines * FACT
-	if lines > 0:
-		h.draw_rect(Rect2(stage.position.x, y, stage.size.x, lines * FACT), Color(0,0,0,0.3))
-	for fact in facts:
-		y += FACT
-		var w := Sidebar.figure(h, fact.value.replace(",", ""), r.end.x-5, y-7, 12, h.MUTED if now.locked else h.WHITE, 30)
-		var room := r.size.x - 13 - w
-		var wide := Sidebar.span(fact.name, 10, Sidebar._spaced()) <= room
-		h.label(Sidebar.cut(fact.name, room, 10), r.position.x+5, y-6.5, 10, Sidebar.QUIET if now.locked else h.MUTED, -1, Sidebar.LEFT, Sidebar._spaced() if wide else h.DISPLAY)
-	_name(h, r, Rulebook.label(kind, r.size.x-5, 11), now, r.position.x+2, r.size.x-4)
+	plate(h, r, now.locked, now.placing)
+	var at := parts(r, kind)
+	_art(h, layers, at.art, kind, now, hover)
+	Signs.targets(h, layers, at.signs, kind, now.locked)
+	var list := Rulebook.facts(kind).filter(func(fact): return fact.key != "power" and fact.value != "–").map(func(fact): return [fact.name, fact.value])
+	facts(h, layers, at.facts, list + [["BUILDS IN", Rulebook.seconds(Rulebook.structures.seconds(kind))]], now.locked)
+	layers.words.append(func():
+		var title := Rulebook.label(kind, r.size.x-6, 13)
+		h.label(title[0], r.position.x+2, r.end.y-FOOT+6.5, title[1], h.GOLD if now.placing else (Color("a3acae") if now.locked else h.WHITE), r.size.x-4, Sidebar.CENTER))
 	if now.locked:
-		_need(h, r, now.missing)
+		_need(h, layers, r, now.missing)
 	else:
-		_price(h, r, rules, now)
-	if Rulebook.reaches_up(kind) or Rulebook.aims(kind) == ["hull"]:
-		(skyward if Rulebook.reaches_up(kind) else afloat).call(h, r.position + Vector2(r.size.x - (21 if now.locked else 10), 10.5), Color(SKY, 0.6) if now.locked else SKY)
+		_price(h, layers, r, rules, now)
 	if Rulebook.pack(kind) != "":
-		# Below the lock or the arrow, so that a building can have both.
-		piece(h, r.position + Vector2(r.size.x - 10, 24), Color(PACK, 0.6) if now.locked else PACK)
+		# Below the key, where nothing else is.
+		layers.marks.append(func(): piece(h, r.position + Vector2(11, 28), Color(PACK, 0.7) if now.locked else PACK))
 	if now.sites.is_empty():
-		_corner(h, r, slot, now.placing, true)
+		layers.words.append(func(): corner(h, r, slot, now.placing))
 	h.area(r, "build/" + kind)
 
 
-static func _name(h, r: Rect2, title: Array, now: Dictionary, x: float, w: float) -> void:
-	var tint: Color = h.GOLD if now.placing else (Color("8d9698") if now.locked else h.WHITE)
-	h.label(title[0], x, r.end.y-FOOT+5.5, title[1], tint, w, Sidebar.CENTER)
+static func _art(h, layers: Layers, r: Rect2, kind: String, now: Dictionary, hover: bool) -> void:
+	var texture: Texture2D = h._portraits.building(kind)
+	if now.placing:
+		layers.light.append(func(): h.glow(r.grow_individual(4, 4, 4, 4), Color(1.0, 0.8, 0.45, 0.55)))
+	elif not now.locked:
+		layers.light.append(func(): h.glow(r.grow_individual(4, 2, 4, 2), Color(0.86, 0.92, 0.95, 0.38 if hover else 0.24)))
+	# The picture may reach a little over the edge of its stage.
+	var stage := r.grow_individual(0, -1, 0, 2)
+	layers.art.append(func():
+		if texture == null:
+			blueprint(h, r, h.GOLD if now.placing else (Color("56666c") if now.locked else Color("8fb6c0")))
+		elif now.locked:
+			h.artwork(texture, stage, Color(0.45, 0.52, 0.56))
+		else:
+			h.artwork(texture, Rect2(stage.position + Vector2(1.5, 2.5), stage.size), Color(0,0,0,0.5))
+			h.artwork(texture, stage, Color.WHITE if now.funded and now.powered else Color("9aa0a1")))
 
 
-static func _price(h, r: Rect2, rules: Dictionary, now: Dictionary) -> void:
-	var y := r.end.y - 9.5
+static func _price(h, layers: Layers, r: Rect2, rules: Dictionary, now: Dictionary) -> void:
+	var y := r.end.y - 10.0
 	var cost := str(rules.price)
-	h.label(cost, r.position.x+6, y, 14, h.GOLD if now.funded else h.RED, -1, Sidebar.LEFT, Sidebar.figures())
+	layers.words.append(func(): h.label(cost, r.position.x+7, y, 16, h.GOLD if now.funded else h.RED, -1, Sidebar.LEFT, Sidebar.figures()))
 	if rules.power == 0:
 		return
 	var tint: Color = h.GREEN if rules.power < 0 else (h.CYAN if now.powered else h.RED)
-	var left := r.position.x + 9 + Sidebar.span(cost, 14, Sidebar.figures())
-	var w := Sidebar.figure(h, Rulebook.reading("power", rules.power) if rules.power < 0 else str(rules.power), r.end.x-5, y, 13, tint, r.end.x-5-left)
+	var left := r.position.x + 10 + Sidebar.span(cost, 16, Sidebar.figures())
+	var text := Rulebook.reading("power", rules.power) if rules.power < 0 else str(rules.power)
+	var w := minf(Sidebar.span(text, 15, Sidebar.figures()), r.end.x-6-left)
+	layers.words.append(func(): Sidebar.figure(h, text, r.end.x-6, y, 15, tint, r.end.x-6-left))
 	# A reactor's output needs the room its bolt would take. Green says it is power.
-	if r.end.x - 16 - w > left:
-		h.bolt(Vector2(r.end.x-11-w, y+0.5), 4.8, tint)
+	if r.end.x - 18 - w > left:
+		layers.marks.append(func(): h.bolt(Vector2(r.end.x-13-w, y+0.5), 5.4, tint))
 
 
-static func _need(h, r: Rect2, missing: Array) -> void:
-	padlock(h, r.position + Vector2(r.size.x-9, 11), h.GOLD)
-	h.label(Rulebook.needs(missing, r.size.x-7, 10), r.position.x+2, r.end.y-9.5, 10, h.GOLD, r.size.x-4, Sidebar.CENTER)
-
-
-## Two things on one card, split down the middle. Both halves keep their own
-## price, and one line names what the pair is waiting for.
-static func _pair(c, r: Rect2, kinds: Array, slot: int, lines: int) -> void:
-	var h = c.h
-	var half := r.size.x * 0.5
-	var first := state(c, kinds[0])
-	first.placing = kinds.has(h.view.placing)
-	var stage := _frame(h, r, first, false)
-	for i in 2:
-		var kind: String = kinds[i]
-		var rules := Rulebook.spec(kind)
-		var now := state(c, kind)
-		var part := Rect2(r.position.x + i * half, r.position.y, half, r.size.y)
-		var hover: bool = part.has_point(h.pointer)
-		if hover and not now.locked:
-			h.draw_rect(Rect2(part.position.x+2, stage.position.y, half-3, r.size.y-4), Color(1,1,1,0.1))
-		_art(c, Rect2(part.position.x+2, stage.position.y+4, half-3, stage.size.y-2), kind, now, hover)
-		_name(h, r, Rulebook.label(kind, half-4, 11), now, part.position.x, half)
-		if not now.locked:
-			h.label(str(rules.price), part.position.x, r.end.y-9.5, 14, h.GOLD if now.funded else h.RED, half, Sidebar.CENTER, Sidebar.figures())
-		if now.placing and now.sites.is_empty():
-			h.draw_rect(part.grow(-1), h.GOLD, false, 2)
-		h.area(part, "build/" + kind)
-	if first.locked:
-		_need(h, r, first.missing)
-	if not kinds.any(func(kind): return c.sites.has(kind)):
-		_seam(h, r, first.locked)
-		_corner(h, r, slot, first.placing, false)
+static func _need(h, layers: Layers, r: Rect2, missing: Array) -> void:
+	var y := r.end.y - 10.0
+	layers.marks.append(func(): padlock(h, Vector2(r.position.x+10, y), h.GOLD))
+	layers.words.append(func(): h.label(Rulebook.needs(missing, r.size.x-23, 12), r.position.x+18, y, 12, h.GOLD))
 
 
 # --- Clocks and glyphs -----------------------------------------------------------
@@ -362,7 +348,7 @@ static func _rim(r: Rect2, angle: float) -> Vector2:
 	return r.get_center() + d * reach
 
 
-static func _clock(h, r: Rect2, work: float, count: int) -> void:
+static func clock(h, r: Rect2, work: float, count: int) -> void:
 	sweep(h, r, work, minf(12, r.size.x * 0.3))
 	var text := "%d%%" % floori(work * 100)
 	var px := 15 if r.size.x > 40 else 12
@@ -393,15 +379,6 @@ static func piece(h, at: Vector2, tint: Color, k := 1.0) -> void:
 static func padlock(h, at: Vector2, tint: Color, k := 1.0) -> void:
 	h.draw_rect(Rect2(at + Vector2(-3.5,-0.5) * k, Vector2(7, 5) * k), tint)
 	h.draw_arc(at + Vector2(0,-0.8) * k, 2.3 * k, PI, TAU, 10, tint, 1.4 * k, true)
-
-
-## A hull on a line: this one only shoots at ships.
-static func afloat(h, at: Vector2, tint: Color) -> void:
-	var line := PackedVector2Array([at + Vector2(-5.5, -0.5), at + Vector2(5.5, -0.5), at + Vector2(3.5, 3.5), at + Vector2(-3.8, 3.5), at + Vector2(-5.5, -0.5)])
-	h.draw_polyline(line, Color(0, 0, 0, 0.75), 3.4, true)
-	h.draw_line(at + Vector2(-0.5, -1), at + Vector2(-0.5, -5), Color(0, 0, 0, 0.75), 3.2, true)
-	h.draw_polyline(line, tint, 1.5, true)
-	h.draw_line(at + Vector2(-0.5, -1), at + Vector2(-0.5, -5), tint, 1.5, true)
 
 
 ## An arrow over a pair of wings: this one can aim up.

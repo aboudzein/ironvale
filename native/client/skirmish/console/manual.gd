@@ -28,11 +28,11 @@ const CHAPTERS := [
 		["CREW AND BUILDERS", "Every unit needs crew, and Housing provides it. The HQ has one construction crew. Each Engineering Yard adds another, up to three."],
 		["SCOUT", "Press T for Vanguard and right-click where it should go. It collects supplies, the green crosses on the radar, and takes lookouts, the gold flags."],
 		["AN ARMY", "Barracks train squads and Vehicle Works build tanks. Click one of them and pick a unit. Drag a box around your units, then right-click to send them."],
-		["GUNS", "Put a few where the road reaches your base. Some of them should have a blue arrow on the card, because only those hit aircraft."],
+		["GUNS", "Put a few where the road reaches your base. The signs on a card show what it can hit. A few of yours need the plane lit, because only those hit aircraft."],
 		["WAR", "Press Space when you are ready. Then lead your army to the red diamond on the radar. Standing orders (O) can look after the base meanwhile."],
 	]],
 	["YOUR BASE", [
-		["CARDS", "Three tabs hold every building. [ and ] turn their pages. Hold Shift to place several, press Esc to stop. A puzzle piece marks what came with a pack."],
+		["CARDS", "Military and Defense have groups, such as guns against aircraft. [ and ] go through all of them. Hold Shift to place several, press Esc to stop. A puzzle piece marks what came with a pack."],
 		["UPGRADES", "Select a building and press U for the next of its three levels. Green numbers on the panel show what that adds. It keeps working meanwhile."],
 		["POWER CUTS", "When power runs short, whole groups go dark, one after the other. Standing orders decide which goes first. You can also switch off what you don’t need."],
 		["INCOME", "Short, safe roads to ore earn the most. Housing pays taxes. Trucks bring alloy as well, and the better units cost it. C opens the ledger."],
@@ -59,7 +59,7 @@ const CHAPTERS := [
 		["PATROL", "Press Z and click two places. They fly back and forth between them. A Recon Drone has no weapon, but it shows what hides in the fog."],
 		["AIRSTRIKE", "During the war press Space and click a place in sight. Two armed jets drop twelve bombs on it and fly home."],
 		["TARGETS FOR JETS", "Select jets or an Airfield, press the period key and click buildings you have scouted. With automation on, spare jets bomb them in pairs."],
-		["GUNS THAT AIM UP", "A blue arrow marks them. Flak works close by, Skyguard far out. A siren warns you and names the building that aircraft are near."],
+		["GUNS THAT AIM UP", "They stand under Defense, Air, with the plane lit. Flak works close by, Skyguard far out. A siren warns you and names the building that aircraft are near."],
 		["HARBOR", "Build a Shipyard on the shore for ships. It repairs them too. Offshore Rigs earn from deposits in the sea, without a truck.", "sea"],
 		["UNDER WATER", "Only sonar finds a submarine that has dived. Patrol Boats have it, so send one along with every fleet.", "sea"],
 		["LANDINGS", "Press J and click a Landing Craft to board. Right-click a beach to send it there. Then select the craft and press J to unload.", "sea"],
@@ -91,7 +91,7 @@ const CHAPTERS := [
 const KEYS := [
 	["CAMERA", [["W A S D", "Move, like the arrow keys"], ["+ −", "Zoom, like the wheel"], ["Q R", "Turn"], ["Home", "Go to your HQ"], ["Backspace", "Go to the newest alert"], ["I", "Look up close, and back"]]],
 	["SELECT", [["T", "Vanguard"], ["G", "Every unit"], ["Tab", "The next unit"], ["B", "The next building that trains units"], ["Ctrl 1–9", "Keep as a group"], ["Alt 1–9", "Bring a group back"], ["Esc", "Clear, or go back"]]],
-	["BUILD", [["1–9", "Press a card"], ["[ ]", "Turn the page"], ["Shift", "Place several"], ["U", "Upgrade, or refit a vehicle"], ["L", "Mark sites for later"]]],
+	["BUILD", [["1–9", "Press a card"], ["[ ]", "The next group of cards, or the last"], ["Shift", "Place several"], ["U", "Upgrade, or refit a vehicle"], ["L", "Mark sites for later"]]],
 	["ORDERS", [["V", "Fight along the way, then guard"], ["X", "Hold"], ["J", "Go into a Bunker{sea}"], ["K", "Repair"], ["Y", "Capture"], ["Z", "Patrol between two places"], [",", "Fly home and stay"], [".", "Mark for jets"], ["Enter", "Scan, launch or protect"]]],
 	["GAME", [["Space", "Declare war, then airstrike"], ["O", "Standing orders"], ["C", "Ledger"], ["F", "Speed"], ["P", "Pause, save, load and settings"], ["N", "New game"], ["E", "Extensions"], ["M", "Sound"], ["H", "This manual"], ["F11", "Full screen"]]],
 ]

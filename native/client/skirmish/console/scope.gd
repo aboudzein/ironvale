@@ -273,20 +273,25 @@ static func _alarms(c, rect: Rect2, scale: Vector2) -> void:
 			c.h.draw_arc(p, 3 + age * 11, 0, TAU, 24, Color(note.tint, 1.0 - age), 1.8, true)
 
 
+## Zoom, the way home and the lookouts: in one column beside a large radar, and two
+## by two beside a small one.
 static func controls(c, r: Rect2) -> void:
 	var h = c.h
-	var step := (r.size.y - 44) / 3.0
+	var pairs := r.size.x > 40
+	var wide := (r.size.x - 3) * 0.5 if pairs else r.size.x
+	var step := (r.size.y - 3) * 0.5 if pairs else (r.size.y - 44) / 3.0
 	var keys := ["in", "out", "home"]
 	for i in 3:
-		var cell := Rect2(r.position.x, r.position.y + i * (step + 3), r.size.x, step)
-		h.button(keys[i], cell, ["+", "−", "HQ"][i], false, 15 if i == 2 else 22)
-	var posts := Rect2(r.position.x, r.end.y - 35, r.size.x, 35)
+		var at := Vector2(i % 2, i / 2) if pairs else Vector2(0, i)
+		h.button(keys[i], Rect2(r.position + at * Vector2(wide + 3, step + 3), Vector2(wide, step)), ["+", "−", "HQ"][i], false, 15 if i == 2 else 22)
+	var tall := step if pairs else 35.0
+	var posts := Rect2(r.end - Vector2(wide, tall), Vector2(wide, tall))
 	h.well(posts)
-	var flag := Vector2(posts.get_center().x - 3, posts.position.y + 13)
+	var flag := Vector2(posts.get_center().x - 3, posts.position.y + (11 if pairs else 13))
 	h.line(flag + Vector2(0,4), flag - Vector2(0,7), h.WHITE, 1.5)
 	h.poly([flag - Vector2(0,7), flag + Vector2(8,-4), flag - Vector2(0,1)], h.GOLD)
 	var held := "%d/%d" % [c.game.outposts.size(), Terrain.CAMPS.size()]
-	h.label(held, posts.position.x, posts.end.y - 9, h.fitted(held, posts.size.x-3, 13, 9), h.MUTED, posts.size.x, Sidebar.CENTER, Sidebar.figures())
+	h.label(held, posts.position.x, posts.end.y - (8 if pairs else 9), h.fitted(held, posts.size.x-3, 13, 9), h.MUTED, posts.size.x, Sidebar.CENTER, Sidebar.figures())
 	c.zone(posts, "lookouts")
 
 

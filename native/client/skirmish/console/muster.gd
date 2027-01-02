@@ -94,7 +94,8 @@ static func _producer(c, r: Rect2, kind: String, next: bool) -> void:
 		h.box(Rect2(at - Vector2(13,0), Vector2(13,13)), Color("0b0e10e0"), Color("5b6568"), 2)
 		h.label(str(ready.size()), at.x-13, at.y+6, 12, h.WHITE, 13, Sidebar.CENTER)
 	if next:
-		h.keycap(Rect2(r.end.x-15, r.position.y+2, 13, 12), "B")
+		# Five kinds and more leave no room for it beside the count.
+		h.keycap(Rect2(r.end.x-15, r.position.y+2 if r.size.x > 30 else r.end.y-14, 13, 12), "B")
 	_work(h, r, ready)
 
 

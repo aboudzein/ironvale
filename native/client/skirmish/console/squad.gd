@@ -168,8 +168,8 @@ static func _one(c, r: Rect2, u: Dictionary) -> void:
 		y = bay.end.y + 15
 	Sidebar.lamp(h, Vector2(left+5, y+0.5), state[1])
 	var reason := wing or Fleet.sails(u)
-	if stacked and reason and Sidebar.span(state[0], 14, h.BODY) > right-left-16:
-		# Beside a tall picture a reason needs two lines, and there is height for them.
+	if (stacked or step > 25) and reason and Sidebar.span(state[0], 14, h.BODY) > right-left-16:
+		# Beside a large picture a reason needs two lines, and there is height for them.
 		h.paragraph(state[0], left+15, y-14, right-left-15, 2, state[1], 12)
 	else:
 		var px := 12 if reason and Sidebar.span(state[0], 14, h.BODY) > right-left-16 else 14

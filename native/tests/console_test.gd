@@ -167,11 +167,13 @@ func _run() -> void:
 	await _workplaces()
 	await _break_ins()
 	await _newcomer()
+	await _sorting()
 	_shapes()
 	await _best()
 	await _card_states()
 	await _wall_job()
 	await _stopped_truck()
+	await _fleet_of_trucks()
 	await _income()
 	await _blueprint()
 	await _appetites()
@@ -231,7 +233,12 @@ func _region(key: String) -> Rect2:
 	return Rect2()
 
 
-## The signs in the heading of whatever is selected, or "" for each that is dark.
+## The signs in a place, in the order of the screen, each with whether it is lit.
+func _signs(r: Rect2) -> Array:
+	return hud.signs.filter(func(item): return r.has_point(item[1].get_center())).map(func(item): return [item[0], item[2]])
+
+
+## The same in the heading of whatever is selected.
 func _sights() -> Array:
 	var panel: Rect2 = hud.console.places().panel
 	return hud.signs.filter(func(item): return item[3] == "panel" and panel.encloses(item[1])).map(func(item): return item[0] if item[2] else "")
@@ -273,11 +280,11 @@ func _inland() -> void:
 			_check(not g.book.spec("shipyard").is_empty() and not g.roster.spec("boat").is_empty(), "The books should have ships, or this proves nothing")
 			var c := _open(g, height)
 			c.look()
-			for tab in Rulebook.TABS:
-				for page in c.pages(tab):
-					c.open(tab, page)
+			for group in _groups():
+				for page in c.pages(group):
+					c.open(group, page)
 					await _drawn()
-					_dry("%s %s %d at %d" % [scene, tab, page + 1, height])
+					_dry("%s %s %d at %d" % [scene, group, page + 1, height])
 			if scene in ["base", "air"]:
 				await _dry_selections(g, height)
 			for page in ["orders/1", "orders/2", "economy", "help"] + range(1, 8).map(func(i): return "manual/%d" % i):
@@ -291,8 +298,8 @@ func _inland() -> void:
 	var c := _open(g)
 	for kind in ["", "barracks", "factory", "airfield", "cannon", "bunker"]:
 		hud.view.sites = [g.of(kind).id] if kind else []
-		for tab in Rulebook.TABS if kind == "" else ["city"]:
-			c.open(tab)
+		for group in _groups() if kind == "" else ["city"]:
+			c.open(group)
 			hud.pointer = Vector2(-1, -1)
 			await _drawn()
 			var places: Array = hud.regions.duplicate()
@@ -305,9 +312,9 @@ func _inland() -> void:
 				await _drawn()
 				_dry("The hint of %s" % place[1])
 	hud.pointer = Vector2(-1, -1)
-	_check(Rulebook.producers().size() == 4 and Rulebook.cards("military").size() == 9, "Without a sea there are four producers")
+	_check(Rulebook.producers().size() == 4 and Rulebook.cards("military").size() == 8, "Without a sea there are four producers")
 	StandIn.new("sea")
-	_check(Rulebook.producers().size() == 5 and Rulebook.cards("military").size() == 10 and "frigate" in Rulebook.soldiers(), "At a coast the lists grow at once")
+	_check(Rulebook.producers().size() == 5 and Rulebook.cards("military").size() == 9 and "frigate" in Rulebook.soldiers(), "At a coast the lists grow at once")
 	StandIn.new("base")
 
 
@@ -344,24 +351,37 @@ func _dry(what: String) -> void:
 		for id in marine + ["unload", "rigs"]:
 			if id in region[1].split("/"):
 				said.append(region[1])
+	said.append_array(hud.signs.filter(func(item): return item[0] == "ship").map(func(_item): return "the sign of a ship"))
 	_check(said.is_empty(), "%s talks about the sea: %s" % [what, ", ".join(said.slice(0, 5))])
 
 
 # --- Nothing overlaps --------------------------------------------------------------
 
 func _modules(height: int) -> void:
-	for most in [9, 14, 40]:
-		var places := Layout.solve(Vector2(1600, height), most)
+	# Also the heights between the six, where the radar and the orders change places.
+	for tall in range(height, height + 80, 7):
+		var places := Layout.solve(Vector2(1600, tall))
 		var last := 51.0
-		for part in ["map", "stock", "tabs", "deck", "jump", "panel", "orders", "dock"]:
+		# The standing orders stand beside a small radar and below a large one.
+		var beside: bool = places.orders.position.y < places.stock.position.y
+		for part in ["map", "stock", "tabs", "groups", "deck", "jump", "panel"] + ([] if beside else ["orders"]) + ["dock"]:
 			var r: Rect2 = places[part]
-			_check(r.position.y >= last and r.size.y > 0, "%s starts inside the module above it at %d" % [part, height])
+			_check(r.position.y >= last and r.size.y > 0, "%s starts inside the module above it at %d" % [part, tall])
 			last = r.end.y
-		_check(last <= height, "The dock leaves a %d pixel window" % height)
+		_check(last <= tall, "The dock leaves a %d pixel window" % tall)
+		if beside:
+			_check(places.nav.position.x > places.map.end.x and places.orders.position.y >= places.nav.end.y and places.orders.end.y <= places.map.end.y + 5 and places.orders.size.y >= 48, "The orders don't fit beside the radar at %d" % tall)
 		var cell: Vector2 = places.cell
-		_check(cell.x * 4 + 18 <= places.deck.size.x and places.rows * (cell.y + 6) - 6 <= places.deck.size.y + 0.5, "Cards leave the deck at %d" % height)
-	var standard := Layout.solve(Vector2(1600, 900), 9)
-	_check(standard.rows == 3 and standard.cell == Vector2(67, 66), "A 900 pixel window shows twelve cards")
+		_check(cell.x * 3 + 10 <= places.deck.size.x and places.rows * (cell.y + 5) - 5 <= places.deck.size.y + 0.5, "Cards leave the deck at %d" % tall)
+		_check(cell.y >= Layout.LOW and cell.y <= Layout.TALL and (places.rows == 3 or tall < 800), "A card is %d high at %d" % [cell.y, tall])
+		for count in range(1, 10):
+			for wanted in [0, 62, 300]:
+				var deal := Layout.deal(places.deck, count, wanted)
+				var end: Rect2 = Layout.place(places.deck, deal.cell, count - 1)
+				_check(places.deck.encloses(end) and (not deal.below.has_area() or deal.below.position.y >= end.end.y and places.deck.grow(0.5).encloses(deal.below)), "%d cards leave the deck at %d" % [count, tall])
+	var standard := Layout.solve(Vector2(1600, 900))
+	_check(standard.rows == 3 and standard.cell == Vector2(92, 88), "A 900 pixel window shows nine cards")
+	_check(Layout.solve(Vector2(1600, 1000)).map.size.y == 168, "A taller window should have the radar over its whole width")
 
 
 func _clean(what: String) -> void:
@@ -399,11 +419,13 @@ func _states(height: int, complete: bool) -> void:
 	for scene in ["opening", "base", "blackout", "poor"]:
 		var g := StandIn.new(scene, complete)
 		var c := _open(g, height)
-		for tab in Rulebook.TABS:
-			for page in c.pages(tab):
-				c.open(tab, page)
+		for group in _groups():
+			for page in c.pages(group):
+				c.open(group, page)
 				await _drawn()
-				_clean("%s %s %s %d" % [name, scene, tab, page + 1])
+				_clean("%s %s %s %d" % [name, scene, group, page + 1])
+				_whole("%s %s %s %d" % [name, scene, group, page + 1])
+				_marked(c, "%s %s %s %d" % [name, scene, group, page + 1])
 	var g := StandIn.new("base", complete)
 	var c := _open(g, height)
 	# Late in a long match every number is wide.
@@ -642,10 +664,10 @@ func _signals(height: int) -> void:
 		_whole("%s at %d" % [state, height])
 	var g := StandIn.new("signals")
 	var c := _open(g, height)
-	for tab in Rulebook.TABS:
-		c.open(tab)
+	for group in _groups():
+		c.open(group)
 		await _drawn()
-		_clean("The %s tab of a base with a Bureau at %d" % [tab, height])
+		_clean("The %s cards of a base with a Bureau at %d" % [group, height])
 	g.player.flows = {"siphoned": 128450, "stolen": 128450, "sold": 128450, "bought": 128450}
 	for orders in [{}, {"hackers": 12, "siphon": 5000, "stock": [490, 500], "projects": Rulebook.Projects.ids()}, {"hackers": 0, "siphon": 0, "stock": [0, 10], "watch": false, "guard": false, "projects": []}]:
 		g.player.orders.state.merge(orders, true)
@@ -792,10 +814,10 @@ func _air(height: int) -> void:
 		_uncovered("%s at %d" % [state, height])
 	var g := StandIn.new("air")
 	var c := _open(g, height)
-	for tab in Rulebook.TABS:
-		c.open(tab)
+	for group in _groups():
+		c.open(group)
 		await _drawn()
-		_clean("The %s tab of a base with an Airfield at %d" % [tab, height])
+		_clean("The %s cards of a base with an Airfield at %d" % [group, height])
 	var all: Array = g.structures.filter(func(b): return b.owner == "rival").map(func(b): return b.id)
 	for id in all:
 		g.scouted[id] = g.find(id).duplicate(true)
@@ -904,7 +926,7 @@ func _wing() -> void:
 	_fields(g)[1].merge({"working": false, "why": "Low power"}, true)
 	await _drawn()
 	_check(_says("NOTHING TAKES OFF") and not _says("PADS FREE"), "A dark Airfield says so first")
-	# What each can hit.
+	# What each can hit, in the same signs as on its card.
 	for pair in [["skyguard", ["", "plane"]], ["cannon", ["tank", ""]], ["gatling", ["tank", "plane"]], ["bunker", []]]:
 		hud.view.sites = [g.of(pair[0]).id]
 		await _drawn()
@@ -1268,11 +1290,12 @@ func _sea(height: int) -> void:
 		_uncovered("%s at %d" % [state, height])
 	var g := StandIn.new("sea")
 	var c := _open(g, height)
-	for tab in Rulebook.TABS:
-		for page in c.pages(tab):
-			c.open(tab, page)
+	for group in _groups():
+		for page in c.pages(group):
+			c.open(group, page)
 			await _drawn()
-			_clean("The %s tab %d at a coast at %d" % [tab, page + 1, height])
+			_clean("The %s cards %d at a coast at %d" % [group, page + 1, height])
+			_marked(c, "The %s cards %d at a coast at %d" % [group, page + 1, height])
 	for rigs in [0, 2, 5]:
 		g.player.orders.state.rigs = rigs
 		for page in ["orders/1", "orders/2", "economy", "help"]:
@@ -1296,8 +1319,8 @@ func _sea_hints() -> void:
 				hud.view.army = [u[0].id]
 			elif pair[0] != "":
 				hud.view.sites = [g.of(pair[0]).id]
-			for tab in Rulebook.TABS if pair[0] == "" else ["military"]:
-				c.open(tab, c.pages(tab) - 1)
+			for group in _groups() if pair[0] == "" else ["train"]:
+				c.open(group, c.pages(group) - 1)
 				await _drawn()
 				var places: Array = hud.regions.filter(func(region): return pair[1].any(func(key): return region[1].begins_with(key)))
 				for part in c.stack._parts:
@@ -2175,31 +2198,165 @@ func _reach(height: int, complete: bool) -> void:
 	var g := StandIn.new("base", complete)
 	var c := _open(g, height)
 	await _drawn()
-	var first := _keys().filter(func(key): return key in Rulebook.TABS or key.begins_with("page/"))
 	var found := {}
-	for key in first:
+	for tab in Rulebook.TABS:
 		c = _open(g, height)
 		await _drawn()
-		_check(_press(key), "%s does not respond at %d" % [key, height])
+		_check(_press(tab), "%s does not respond at %d" % [tab, height])
 		await _drawn()
-		for card in _keys().filter(func(each): return each.begins_with("build/")):
-			if hud.hit(_region(card).get_center()) == card:
-				found[card.trim_prefix("build/")] = true
+		_collect(found)
+		for key in _keys().filter(func(each): return each.begins_with("group/") or each.begins_with("page/")):
+			c.open(tab)
+			await _drawn()
+			_check(_press(key), "%s does not respond at %d" % [key, height])
+			await _drawn()
+			_collect(found)
 	for kind in Rulebook.priced():
-		_check(found.has(kind), "%s takes more than two clicks at %d" % [kind, height])
+		_check(found.has(kind), "%s takes more than three clicks at %d" % [kind, height])
 	_check(not found.has("hq"), "The headquarters is for sale")
 	_check(found.size() == (33 if complete else 30), "%d cards at %d" % [found.size(), height])
-	if height >= 900:
-		_check(c.pages("city") == 1 and c.pages("military") == 1, "City and Military fit one page at %d" % height)
-	# Brackets walk through every page of every tab and come back.
+	# Brackets walk through every page of every group and come back.
 	c.open("city")
+	var seen := {}
 	var steps := 0
-	while steps < 12:
+	while steps < 30:
 		c.turn(1)
 		steps += 1
+		seen[c.group()] = true
 		if c.tab == "city" and c.leaf.city == 0:
 			break
-	_check(steps == c.pages("city") + c.pages("military") + c.pages("defense"), "Turning pages skips one at %d" % height)
+	_check(steps == _groups().reduce(func(sum, group): return sum + c.pages(group), 0) and seen.size() == _groups().size(), "Turning pages skips one at %d" % height)
+	c.turn(-1)
+	_check(c.group() == "protect" and c.leaf.protect == c.pages("protect") - 1, "The other way around begins at the end at %d" % height)
+
+
+func _collect(found: Dictionary) -> void:
+	for card in _keys().filter(func(each): return each.begins_with("build/")):
+		if hud.hit(_region(card).get_center()) == card:
+			found[card.trim_prefix("build/")] = true
+
+
+## Every group of this map, in the order of the buttons.
+func _groups() -> Array:
+	return Rulebook.TABS.reduce(func(list, tab): return list + Rulebook.groups(tab), [])
+
+
+## Every card on the page has its number, and every gun the signs of what it can hit.
+func _marked(c, what: String) -> void:
+	var shown: Array = c.cards()
+	_check(shown.size() <= 9, "%s has %d cards" % [what, shown.size()])
+	for i in shown.size():
+		var r := _region("build/" + shown[i])
+		var caps: Array = hud.texts.filter(func(item): return item[0] == str(i + 1) and item[2] in ["cards", "clocks"] and r.has_point(item[1].get_center()) and item[1].end.x < r.position.x + 22)
+		_check(not caps.is_empty() and c.card(i) == "build/" + shown[i], "%s: %s has no key" % [what, shown[i]])
+		_check(_signs(r) == Rulebook.strikes(shown[i]), "%s: the signs of %s are %s" % [what, shown[i], _signs(r)])
+
+
+# --- Groups and signs --------------------------------------------------------------
+
+## Who stands where, and that the rules decide it: also for guns nobody has heard of.
+func _sorting() -> void:
+	var g := StandIn.new("sea")
+	var c := _open(g)
+	c.look()
+	_check(Rulebook.cards("train") == ["barracks", "factory", "airfield", "shipyard"] and Rulebook.cards("support") == ["radar", "bureau", "lab", "satellite", "silo"], "Military: %s, %s" % [Rulebook.cards("train"), Rulebook.cards("support")])
+	_check(Rulebook.cards("ground") == ["cannon", "gatling", "missile", "tesla", "barrage", "mortar"], "Against the ground: %s" % [Rulebook.cards("ground")])
+	_check(Rulebook.cards("air") == ["gatling", "flak", "skyguard"], "Against aircraft: %s" % [Rulebook.cards("air")])
+	_check(Rulebook.cards("sea") == ["coastal", "cannon", "gatling", "missile", "tesla", "barrage", "mortar"], "Against ships: %s" % [Rulebook.cards("sea")])
+	_check(Rulebook.cards("protect") == ["shield", "bunker", "wall", "gate", "veil", "interceptor", "bastion"], "To protect: %s" % [Rulebook.cards("protect")])
+	_check(Rulebook.priced().size() == 33 and Rulebook.priced().all(func(kind): return Rulebook.priced().count(kind) == 1), "Every building is for sale once")
+	for kind in Rulebook.cards("defense"):
+		for pair in [["ground", "tank"], ["air", "plane"], ["sea", "ship"]]:
+			_check((kind in Rulebook.cards(pair[0])) == ([pair[1], true] in Rulebook.strikes(kind)), "%s is in the wrong group" % kind)
+	# The sign on the card is the one that stands in front of the gun.
+	for pair in [["missile", "tank"], ["flak", "plane"], ["skyguard", "plane"], ["coastal", "ship"]]:
+		_check([pair[1], true] in Rulebook.strikes(pair[0]), "%s carries the sign of a %s in the field" % pair)
+	# What was never heard of sorts itself by what it does, whatever its tab.
+	var book := Roster.structures()
+	for row in [["lance", "defense", {"weapon": book.specs.skyguard.jobs.weapon}], ["storm", "military", {"weapon": book.specs.gatling.jobs.weapon}], ["ward", "military", {"shield": book.specs.shield.jobs.shield}],
+			["keep", "defense", {"weapon": book.specs.cannon.jobs.weapon, "shield": book.specs.shield.jobs.shield}], ["camp", "military", {"produce": {"units": ["rifle"], "lines": 1}, "garrison": {"slots": 2}}], ["mill", "city", {"shield": book.specs.shield.jobs.shield}]]:
+		book.specs[row[0]] = book.specs.depot.duplicate(true)
+		book.specs[row[0]].merge({"name": row[0].capitalize(), "tab": row[1], "order": 200, "facts": [], "jobs": row[2]}, true)
+	g.book = book
+	c = _open(g)
+	c.look()
+	for row in [["lance", ["air"]], ["storm", ["ground", "air", "sea"]], ["ward", ["protect"]], ["keep", ["ground", "sea", "protect"]], ["camp", ["train"]], ["mill", ["city"]]]:
+		var found := _groups().filter(func(group): return row[0] in Rulebook.cards(group))
+		_check(found == row[1], "%s should stand in %s, not in %s" % [row[0], row[1], found])
+		c.show_card(row[0])
+		_check(row[0] in c.cards() and c.group() in row[1], "The card of %s can't be opened" % row[0])
+	# Ten of a kind take a second page, with a button of its own on the group.
+	for i in 5:
+		book.specs["extra%d" % i] = book.specs.lance.duplicate(true)
+		book.specs["extra%d" % i].name = "Extra %d" % i
+	for i in 3:
+		book.specs["more%d" % i] = book.specs.storm.duplicate(true)
+		book.specs["more%d" % i].name = "More %d" % i
+	for height in HEIGHTS:
+		c = _open(g, height)
+		c.open("air")
+		await _drawn()
+		_clean("Two pages of guns at %d" % height)
+		_check(c.pages("air") >= 2 and "page/air/2" in _keys() and "group/air" in _keys(), "A second page has no button at %d" % height)
+		_check(_press("page/air/2"), "The button turns the page")
+		await _drawn()
+		_clean("The second page of guns at %d" % height)
+		_marked(c, "The second page of guns at %d" % height)
+	# Each tab opens the group it had last, and a gun in two groups stays where one is.
+	g = StandIn.new("sea")
+	c = _open(g)
+	c.act("group/air")
+	c.act("group/support")
+	_check(c.tab == "military" and c.group() == "support", "A group opens its tab")
+	c.act("defense")
+	_check(c.group() == "air", "A tab should remember its group")
+	c.show_card("gatling")
+	_check(c.group() == "air", "The Rotary Gun is on the page that is open")
+	c.show_card("cannon")
+	_check(c.group() == "ground", "The Cannon is not")
+	_check(c.act("group/nonsense") == false and c.act("page/nonsense/2") == false and c.group() == "ground", "Other words open nothing")
+	# Without a sea the group is gone, also if it was open.
+	c.open("sea")
+	g = StandIn.new("base")
+	_check(c.group() == "ground" and "sea" not in Rulebook.groups("defense"), "Without a sea there is no group for it")
+	c = _open(g)
+	c.open("ground")
+	await _drawn()
+	hud.pointer = _region("group/air").get_center()
+	await _drawn()
+	_check(_says("Guns that hit aircraft"), "A group says what it is")
+	hud.pointer = Vector2(-1, -1)
+
+
+## Shapes come before colors: in gray the three signs still differ, and lit from dark.
+func _shapes() -> void:
+	var names := ["tank", "plane", "ship"]
+	var outlines := names.map(func(name): return Signs.picture(name).get_image())
+	for i in 3:
+		outlines[i].resize(16, 16)
+		for j in i:
+			var apart := 0
+			for at in 256:
+				apart += int(absf(outlines[i].get_pixel(at % 16, at / 16).a - outlines[j].get_pixel(at % 16, at / 16).a) > 0.5)
+			_check(apart > 40, "%s and %s look alike" % [names[i], names[j]])
+		var tint: Color = Signs.TINTS[names[i]]
+		var light := [tint.darkened(0.22), Signs.DARK].map(func(color): return color.srgb_to_linear().get_luminance() + 0.05)
+		_check(light[0] > light[1] * 3, "A dark %s looks like a lit one" % names[i])
+	_check(names.all(func(name): return Signs.picture(name).atlas == Signs.picture("shield").atlas), "All signs should share one texture, or each is a call of its own")
+
+
+## What a gun is best against comes from the damage table, and its hint says it in words.
+func _best() -> void:
+	var g := StandIn.new("base")
+	var c := _open(g)
+	for pair in [["gatling", "soldiers"], ["cannon", "vehicles"], ["missile", "heavy vehicles"], ["mortar", "buildings"], ["jet", "vehicles and buildings"], ["flak", ""], ["rocket", "heavy vehicles"], ["depot", ""], ["engineer", ""]]:
+		_check(Rulebook.best(pair[0]) == pair[1], "%s is best against %s, not %s" % [pair[0], pair[1], Rulebook.best(pair[0])])
+	c.open("defense")
+	await _drawn()
+	hud.pointer = _region("build/gatling").get_center()
+	await _drawn()
+	_check(_says("HITS") and _says("GROUND + AIR") and _says("BEST AGAINST") and _says("SOLDIERS") and hud.signs.filter(func(item): return item[3] == "hint" and item[2]).size() == 2, "The hint of a gun says the same in words")
+	hud.pointer = Vector2(-1, -1)
 
 
 # --- A building nobody planned -----------------------------------------------------
@@ -2251,39 +2408,6 @@ func _newcomer() -> void:
 	_check(c.line().is_empty(), "A building without units still opens a production line")
 
 
-# --- Signs -----------------------------------------------------------------------
-
-## Shapes come before colors: in gray the three signs still differ, and lit from dark.
-func _shapes() -> void:
-	var names := ["tank", "plane", "ship"]
-	var outlines := names.map(func(name): return Signs.picture(name).get_image())
-	for i in 3:
-		outlines[i].resize(16, 16)
-		for j in i:
-			var apart := 0
-			for at in 256:
-				apart += int(absf(outlines[i].get_pixel(at % 16, at / 16).a - outlines[j].get_pixel(at % 16, at / 16).a) > 0.5)
-			_check(apart > 40, "%s and %s look alike" % [names[i], names[j]])
-		var tint: Color = Signs.TINTS[names[i]]
-		var light := [tint.darkened(0.22), Signs.DARK].map(func(color): return color.srgb_to_linear().get_luminance() + 0.05)
-		_check(light[0] > light[1] * 3, "A dark %s looks like a lit one" % names[i])
-	_check(names.all(func(name): return Signs.picture(name).atlas == Signs.picture("shield").atlas), "All signs should share one texture, or each is a call of its own")
-
-
-## What a gun is best against comes from the damage table, and its hint says it in words.
-func _best() -> void:
-	var g := StandIn.new("base")
-	var c := _open(g)
-	for pair in [["gatling", "soldiers"], ["cannon", "vehicles"], ["missile", "heavy vehicles"], ["mortar", "buildings"], ["jet", "vehicles and buildings"], ["flak", ""], ["rocket", "heavy vehicles"], ["depot", ""], ["engineer", ""]]:
-		_check(Rulebook.best(pair[0]) == pair[1], "%s is best against %s, not %s" % [pair[0], pair[1], Rulebook.best(pair[0])])
-	c.open("defense")
-	await _drawn()
-	hud.pointer = _region("build/gatling").get_center()
-	await _drawn()
-	_check(_says("HITS") and _says("GROUND + AIR") and _says("BEST AGAINST") and _says("SOLDIERS") and hud.signs.filter(func(item): return item[3] == "hint" and item[2]).size() == 2, "The hint of a gun says the same in words")
-	hud.pointer = Vector2(-1, -1)
-
-
 # --- Cards tell the truth ----------------------------------------------------------
 
 func _card_states() -> void:
@@ -2310,7 +2434,6 @@ func _card_states() -> void:
 	var now := Cards.state(c, "missile")
 	_check(now.sites.size() == 2 and is_equal_approx(now.work, 0.35), "The clock follows the site that is furthest along")
 	_check(_says("×2"), "Two sites of a kind show no count")
-	_check(_region("build/wall").end.x <= _region("build/gate").position.x + 0.01 and _region("build/wall").position.y == _region("build/gate").position.y, "Walls and gates should share a card")
 
 
 func _wall_job() -> void:
@@ -2362,6 +2485,25 @@ func _stopped_truck() -> void:
 	g.update(0.1)
 	await _drawn()
 	_check(_says("1 WORKING") and truck.pos != pos, "The truck should get back to work when power returns")
+
+
+## From none to more than there is room for, each truck beside the tabs leads to its home.
+func _fleet_of_trucks() -> void:
+	for count in [0, 1, 2, 3, 6, 9, 14]:
+		var g := StandIn.new("base")
+		var home: int = g.of("refinery").id
+		var one: Dictionary = g.trucks[0]
+		g.trucks.clear()
+		for i in count:
+			g.trucks.append(one.merged({"id": 90000 + i, "owner": "player", "home": home, "state": ["unloading", "returning", "blocked"][i % 3], "cargo": 0.5}, true))
+		_open(g)
+		await _drawn()
+		_clean("%d trucks" % count)
+		_whole("%d trucks" % count)
+		var places: Rect2 = hud.console.places().groups
+		var ways: Array = hud.regions.filter(func(region): return region[1] == "site/%d" % home and places.encloses(region[0]))
+		_check(ways.size() == (count if count < 6 else ways.size()) and _says("NO TRUCKS" if count == 0 else ("%d AT WORK" % count if count < 3 else "%d WAITING" % (count / 3))), "%d trucks: %d of them lead home" % [count, ways.size()])
+		_check(count < 9 or _says("+%d" % (count - ways.size())), "%d trucks: the rest is not counted" % count)
 
 
 func _income() -> void:
@@ -2479,11 +2621,8 @@ func _producers() -> void:
 	await _drawn()
 	_check(c.card(0) == "build/power" and c.building().id == halls[0], "Browsing cards should keep the selection")
 	_check(not c.act("producer/barracks") and c.card(0) == "train/rifle", "Asking for the producer again should bring its units back")
-	c.open("defense")
-	_check(c.card(8) == "build/wall", "The ninth key should take the wall")
-	hud.view.placing = "wall"
-	_check(c.card(8) == "build/gate", "Pressed again, it should take the gate")
-	hud.view.placing = ""
+	c.open("protect")
+	_check(c.card(2) == "build/wall" and c.card(3) == "build/gate", "Walls and gates each have a key of their own")
 	g = StandIn.new("opening")
 	c = _open(g)
 	await _drawn()

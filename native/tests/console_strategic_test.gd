@@ -133,22 +133,21 @@ func _panels(height: int) -> void:
 
 # --- Cards -------------------------------------------------------------------------
 
-## 32 buildings: every name whole on its card, and every card two clicks away.
+## 32 buildings, and every name whole on its card.
 func _cards(height: int) -> void:
 	var g := StandIn.new("base", true)
 	var c := _open(g, height)
 	var named := {}
-	for tab in Rulebook.TABS:
-		for page in c.pages(tab):
-			c.open(tab, page)
+	for group in Rulebook.TABS.reduce(func(list, tab): return list + Rulebook.groups(tab), []):
+		for page in c.pages(group):
+			c.open(group, page)
 			await _drawn()
-			_clean("%s, page %d, at %d" % [tab, page + 1, height])
+			_clean("%s, page %d, at %d" % [group, page + 1, height])
 			var deck: Rect2 = c.places().deck
 			var words: Array = hud.texts.filter(func(item): return deck.encloses(item[1])).map(func(item): return item[0])
-			for card in c.cards():
-				for kind: String in card:
-					var spec := Rulebook.spec(kind)
-					named[kind] = [str(spec.name).to_upper(), str(spec.get("short", spec.name)).to_upper()].any(func(text): return text in words)
+			for kind: String in c.cards():
+				var spec := Rulebook.spec(kind)
+				named[kind] = [str(spec.name).to_upper(), str(spec.get("short", spec.name)).to_upper()].any(func(text): return text in words)
 	_check(named.size() == 33 and named.values().all(func(whole): return whole), "Not whole at %d: %s" % [height, named.keys().filter(func(kind): return not named[kind])])
 
 

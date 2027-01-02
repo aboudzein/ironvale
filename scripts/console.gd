@@ -16,7 +16,8 @@ extends SceneTree
 ##   clock    seconds until the own missile is ready, in doom. Theirs takes 20 longer
 ##   aim      scan, fire_silo or protect, with `zero` as x,y of a pinned missile
 ##   fire     1 launches a missile at the base, in doom
-##   tab      city, military or defense      page    page of that tab
+##   tab      city, military, defense or one of their groups: train, support, ground,
+##            air, sea, protect              page    page of that group
 ##   select   kind of the building or unit to select, `army` for every unit
 ##   placing  kind in hand                   menu    directives, economy, help, pause, won, survey
 ##   hover    key under the pointer, for example build/depot

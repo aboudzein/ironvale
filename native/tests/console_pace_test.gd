@@ -88,6 +88,7 @@ func _run() -> void:
 	await _hold()
 	await _percentages()
 	await _clicks()
+	await _groups()
 	await _gone()
 	await _alerts()
 	await _menus()
@@ -424,13 +425,30 @@ func _percentages() -> void:
 		for i in 60:
 			# Ten frames a second at double speed, with the pointer on the move.
 			g.update(0.1)
-			hud.pointer = _region(["speed", "city", "halt", "build/wall"][i % 4]).get_center()
+			hud.pointer = _region(["speed", "city", "halt", "build/mortar"][i % 4]).get_center()
 			hud.console.hear([])
 			await _frame()
 			apart += int(said.call("clocks").is_empty() or said.call("clocks")[0] not in said.call("panel"))
 			if site.work > 0.9:
 				site.work = 0.1
 		_check(apart == 0, "%d of 60 frames show two different percentages" % apart)
+
+
+## Another group is another page: its button and its cards, and nothing around them.
+func _groups() -> void:
+	await _open(StandIn.new("sea"))
+	for group in ["ground", "air", "sea", "protect", "train", "support", "city"]:
+		var before := _counts()
+		_check(hud.console.act("group/" + group), "Nobody opens " + group)
+		await _frame()
+		var drawn := _since(before)
+		_check(drawn.tabs == 1 and drawn.cards == 1, "%s should open in the next frame" % group)
+		for part in ["frame", "land", "sight", "stock", "muster", "panel", "strip", "dock"]:
+			_check(drawn[part] == 0, "Opening %s draws %s as well" % [group, part])
+		await _agree("the group " + group)
+		before = _counts()
+		await _frames(60)
+		_check(_since(before).tabs == 0 and _since(before).cards == 0, "%s is drawn again although nothing changed" % group)
 
 
 func _clicks() -> void:
@@ -1466,13 +1484,15 @@ func _refinery() -> void:
 	stage.open()
 	var g := stage.game
 	await _open(g)
-	_check(_says("bench", "+%d" % mine.stats.load), "Show the original load on the truck board")
+	hud.view.sites = [mine.id]
+	await _frames(12)
+	_check(_says("panel", str(mine.stats.load)) and _says("bench", "1 AT WORK"), "Show the original load of its truck")
 	_check(g.player.research(lab.id, "mining") == "", "Start Deep Mining")
 	lab.research = 0.99999
 	g.Research.step(g, lab)
 	hud.console.hear(g.events)
 	await _frames(12)
-	_check(_says("bench", "+%d" % mine.stats.load), "Deep Mining should change the load even when the truck stands still")
+	_check(_says("panel", str(mine.stats.load)), "Deep Mining should change the load even when the truck stands still")
 	var current: Dictionary = mine.stats
 	var facts := Rulebook.facts(mine.kind, mine.level, mine)
 	mine.raising = 2

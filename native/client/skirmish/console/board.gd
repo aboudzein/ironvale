@@ -1,22 +1,19 @@
 extends RefCounted
-## Rows the cards don't need yet show the tab at work. City follows the trucks
-## and Military the production lines. As later buildings fill the page, the board
-## makes way for them.
+## A tab at work. City follows its trucks beside the tabs, where the other tabs have
+## their groups. Below the cards that train units stand the production lines. As more
+## buildings fill that page, they make way.
 const Sidebar = preload("res://client/ui/sidebar.gd")
 const Rulebook = preload("res://client/skirmish/console/rulebook.gd")
 const Cards = preload("res://client/skirmish/console/cards.gd")
 const Freight = preload("res://client/skirmish/console/freight.gd")
 const ROW := 28.0
-const THIN := 20.0
 const LID := 20.0
 
 
-## How tall a tab's board would like to be. Zero when the tab has none.
-static func wants(c, tab: String) -> float:
-	match tab:
-		"city": return LID + 4 + maxi(1, c.game.trucks.filter(func(t): return t.owner == c.side.id).size()) * 32
-		"military": return LID + 4 + maxi(1, _producing(c).size()) * 38
-	return 0.0
+## How tall the lines would like to be below the cards that train units. Zero for every
+## other group.
+static func wants(c) -> float:
+	return LID + 4 + maxi(1, _producing(c).size()) * 38 if c.group() == "train" else 0.0
 
 
 static func _producing(c) -> Array:
@@ -26,24 +23,16 @@ static func _producing(c) -> Array:
 	return list
 
 
-static func face(c, tab: String) -> Array:
-	if tab == "city":
-		return c.game.trucks.filter(func(t): return t.owner == c.side.id).map(func(t):
-			var home: Dictionary = c.game.find(t.home)
-			var stats: Dictionary = home.get("stats", {})
-			return [t.home, c.truck_state(t), t.cargo, home.get("trade", ""), stats.get("load", 0), stats.get("alloy", 0)])
-	if tab == "military":
-		return _producing(c).map(func(b): return [b.id, b.level, b.why, b.working, b.queue.hash(), b.progress.hash()])
-	return []
+static func face(c) -> Array:
+	return _producing(c).map(func(b): return [b.id, b.level, b.why, b.working, b.queue.hash(), b.progress.hash()]) if c.group() == "train" else []
 
 
-static func draw(c, r: Rect2, tab: String) -> void:
-	var h = c.h
-	h.well(r)
-	if tab == "city":
-		_trucks(c, r)
-	else:
-		_lines(c, r)
+static func _fleet(c) -> Array:
+	return c.game.trucks.filter(func(t): return t.owner == c.side.id)
+
+
+static func haul(c) -> Array:
+	return _fleet(c).map(func(t): return [t.home, c.truck_state(t), t.cargo])
 
 
 static func _lid(h, r: Rect2, title: String, note: String, tint: Color) -> Rect2:
@@ -100,47 +89,44 @@ static func _named(job: String) -> String:
 	return " or ".join(kinds.slice(0, 2).map(func(kind): return Rulebook.name(kind)))
 
 
-static func _trucks(c, r: Rect2) -> void:
+## Every truck beside the tabs of the city: where it is on its round, and red when it
+## stands still. Two have room for a word each.
+static func trucks(c, r: Rect2) -> void:
 	var h = c.h
 	var words: Dictionary = preload("res://client/ui/city_deck.gd").HARVESTER_STATES
-	var trucks: Array = c.game.trucks.filter(func(t): return t.owner == c.side.id)
-	var stuck: int = trucks.filter(func(t): return c.truck_state(t) in ["idle", "blocked", "paused"]).size()
-	var note := "%d WAITING" % stuck if stuck > 0 else ("%d AT WORK" % trucks.size() if not trucks.is_empty() else "")
-	var body := _lid(h, r, "TRUCKS", note, h.RED if stuck > 0 else h.GREEN)
-	if trucks.is_empty():
-		_empty(h, body, "NO TRUCKS", "A %s sends one to the ore" % _named("truck"))
+	var all := _fleet(c)
+	var y := r.get_center().y - 0.5
+	var halted := func(t): return c.truck_state(t) in ["idle", "blocked", "paused"]
+	var stuck: int = all.filter(halted).size()
+	var note := "%d WAITING" % stuck if stuck > 0 else "%d AT WORK" % all.size()
+	if all.is_empty():
+		h.label("NO TRUCKS", r.position.x + 9, y, 13, h.WHITE)
+		h.label("A %s sends one" % _named("truck"), r.position.x, y, 13, h.MUTED, r.size.x - 9, Sidebar.RIGHT, h.BODY)
 		return
-	if body.size.y < THIN * 3 and trucks.size() > 2:
-		_tiles(h, body, trucks.size(), func(cell: Rect2, i: int) -> void:
-			var t: Dictionary = trucks[i]
+	h.label(note, r.position.x, y, 13, h.RED if stuck > 0 else h.GREEN, r.size.x - 9, Sidebar.RIGHT)
+	var wide := all.size() < 3
+	var room := r.size.x - 24 - Sidebar.span(note, 13)
+	var step := 92.0 if wide else 31.0
+	var shown := mini(all.size(), floori(room / step))
+	for i in shown:
+		var t: Dictionary = all[i]
+		var cell := Rect2(r.position.x + 5 + i * step, r.position.y + 3, step - 2, r.size.y - 6)
+		if i == shown - 1 and all.size() > shown:
+			h.label("+%d" % (all.size() - i), cell.position.x, y, 14, h.MUTED, cell.size.x, Sidebar.CENTER)
+			return
+		_hover(h, cell, "site/%d" % t.home)
+		var tint: Color = h.RED if halted.call(t) else h.WHITE
+		Sidebar.truck(h, Vector2(cell.position.x + 14, y - 3), tint)
+		h.meter(Rect2(cell.position.x + 4, cell.end.y - 5, 21, 2), t.cargo, Sidebar.ALLOY if Freight.drives(t) else h.GOLD)
+		if wide:
 			var state: String = c.truck_state(t)
-			var halted := state in ["idle", "blocked", "paused"]
-			_hover(h, cell, "site/%d" % t.home)
-			Sidebar.truck(h, Vector2(cell.get_center().x, cell.position.y+12), h.RED if halted else h.WHITE)
-			h.meter(Rect2(cell.get_center().x-16, cell.position.y+22, 32, 3), t.cargo, Sidebar.ALLOY if Freight.drives(t) else h.GOLD)
 			var word: String = Freight.WORDS.get(state, "") if Freight.drives(t) else words.get(state, state.to_upper())
-			h.label(word, cell.position.x, cell.end.y-8, h.fitted(word, cell.size.x-4, 12, 9), h.RED if halted else h.CYAN, cell.size.x, Sidebar.CENTER))
-		return
-	_rows(h, body, THIN, trucks.size(), func(row: Rect2, i: int) -> void:
-		var t: Dictionary = trucks[i]
-		var home: Dictionary = c.game.find(t.home)
-		var state: String = c.truck_state(t)
-		var halted := state in ["idle", "blocked", "paused"]
-		var y := row.get_center().y - 0.5
-		_hover(h, row, "site/%d" % t.home)
-		Sidebar.truck(h, Vector2(row.position.x+18, y), h.RED if halted else h.WHITE)
-		var freight: bool = Freight.drives(t)
-		h.label(Freight.WORDS.get(state, "") if freight else words.get(state, state.to_upper()), row.position.x+36, y, 14, h.RED if halted else h.CYAN)
-		h.meter(Rect2(row.position.x+106, y-1.5, 76, 4), t.cargo, Sidebar.ALLOY if freight else h.GOLD)
-		if freight:
-			h.label("TRADE: %s" % str(home.get("trade", "")).to_upper(), row.position.x, y, 12, h.MUTED, row.size.x-7, Sidebar.RIGHT)
-		elif home.has("stats"):
-			var at := row.end.x - 7 - Sidebar.figure(h, "+%d" % home.stats.get("alloy", 0), row.end.x-7, y, 14, Sidebar.ALLOY)
-			Sidebar.figure(h, "+%d" % home.stats.get("load", 0), at-9, y, 14, h.GOLD), "%d more trucks")
+			h.label(word, cell.position.x + 30, y, h.fitted(word, cell.size.x - 32, 13, 10), h.RED if halted.call(t) else h.CYAN)
 
 
-static func _lines(c, r: Rect2) -> void:
+static func lines(c, r: Rect2) -> void:
 	var h = c.h
+	h.well(r)
 	var list := _producing(c)
 	var busy := list.filter(func(b): return not b.queue.is_empty()).size()
 	var note := "%d OF %d BUSY" % [busy, list.size()] if not list.is_empty() else ""
@@ -148,7 +134,8 @@ static func _lines(c, r: Rect2) -> void:
 	if list.is_empty():
 		_empty(h, body, "NOTHING TRAINS UNITS YET", "Build a %s" % _named("produce"))
 		return
-	if body.size.y < ROW * 2 and list.size() > 1:
+	# Side by side more of them fit than one below the other, until there is height.
+	if body.size.y < ROW * mini(3, list.size()):
 		_tiles(h, body, list.size(), func(cell: Rect2, i: int) -> void:
 			var b: Dictionary = list[i]
 			_hover(h, cell, "site/%d" % b.id)

@@ -1,6 +1,7 @@
 extends SceneTree
 ## Exercise the same sidebar, minimap, menu and input routes as a human player.
 const Game = preload("res://game/skirmish/skirmish.gd")
+const Rulebook = preload("res://client/skirmish/console/rulebook.gd")
 const Buildings = preload("res://game/catalogs/structures.gd")
 const Weapon = preload("res://game/skirmish/jobs/weapon.gd")
 const Main = preload("res://app/main.tscn")
@@ -395,13 +396,13 @@ func _disabled_pack() -> void:
 	DirAccess.remove_absolute(path)
 
 
+## To a card in three clicks: the tab, the group or its page, and the card.
 func _card(kind: String) -> void:
-	var tab: String = Buildings.spec(kind).tab
-	await _press(tab)
-	for page in app.hud.console.pages(tab):
-		if _control("build/" + kind).has_area():
-			break
-		await _press("page/%s/%d" % [tab, page + 1])
+	await _press(Rulebook.tab_of(kind))
+	if not _control("build/" + kind).has_area():
+		var group: String = Rulebook.groups(Rulebook.tab_of(kind)).filter(func(each): return kind in Rulebook.cards(each))[0]
+		var page: int = Rulebook.cards(group).find(kind) / app.hud.console.per_page()
+		await _press("page/%s/%d" % [group, page + 1] if app.hud.console.pages(group) > 1 else "group/" + group)
 	await _press("build/" + kind)
 	_check(app.orders.view.placing == kind, "Arm the " + kind + " card")
 

@@ -662,12 +662,14 @@ static func _job(c, r: Rect2, b: Dictionary) -> void:
 			h.label("WAITS", bay.end.x+13+w, r.get_center().y-0.5, 12, h.GOLD)
 		h.area(r, "site/%d" % b.id)
 		return
-	h.label(text, r.position.x, r.get_center().y-7, 14, h.WHITE, r.size.x-8, Sidebar.RIGHT, Sidebar.figures())
-	h.label(Rulebook.seconds(_left(c, b)), r.position.x, r.get_center().y+6.5, 12, h.MUTED, r.size.x-8, Sidebar.RIGHT, h.BODY)
+	# The line under a low row would run through the tails of the letters.
+	var middle := r.get_center().y - (1.5 if r.size.y < 31 else 0.0)
+	h.label(text, r.position.x, middle-7, 14, h.WHITE, r.size.x-8, Sidebar.RIGHT, Sidebar.figures())
+	h.label(Rulebook.seconds(_left(c, b)), r.position.x, middle+6.5, 12, h.MUTED, r.size.x-8, Sidebar.RIGHT, h.BODY)
 	var x := bay.end.x + 7
-	Sidebar.title(h, Rulebook.name(b.kind).to_upper(), x, r.get_center().y-7, right-x-40, h.WHITE, 15, 12)
+	Sidebar.title(h, Rulebook.name(b.kind).to_upper(), x, middle-7, right-x-40, h.WHITE, 15, 12)
 	var note: String = waiting(b) if waits else ("New building" if b.raising == 1 else "Upgrade to level %d" % b.raising)
-	h.label(Sidebar.cut(note, right-x-40, 12, h.BODY), x, r.get_center().y+6.5, 12, h.GOLD if waits else h.MUTED, -1, Sidebar.LEFT, h.BODY)
+	h.label(Sidebar.cut(note, right-x-40, 12, h.BODY), x, middle+6.5, 12, h.GOLD if waits else h.MUTED, -1, Sidebar.LEFT, h.BODY)
 	h.area(r, "site/%d" % b.id)
 
 

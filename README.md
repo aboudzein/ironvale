@@ -27,6 +27,8 @@ Most matches take 15 to 40 minutes. You can save at any point, including in the 
 
 Each building has three levels. An upgrade adds a job, a bigger number or both, and 25% health. Hover over a card to see what it costs, what it needs and how long it takes.
 
+The sidebar sorts Defense into **Ground**, **Air**, **Sea** and **Protect**, and Military into **Train** and **Support**. Three signs on every gun and every unit that shoots show what it can hit: a tank, a plane and a ship. They are lit if it can and dark if not. Maps without a sea have no ship and no Sea group.
+
 | City | Credits | Needs | What it does |
 | --- | ---: | --- | --- |
 | Power Plant | 300 | | 60 power, up to 150 |
@@ -49,7 +51,6 @@ Each building has three levels. An upgrade adds a job, a bigger number or both, 
 | Shipyard | 1,400 | Radar Station, Vehicle Works, a shore | Patrol Boats and Landing Craft, then submarines, then Missile Frigates. Repairs ships at its quay |
 | Satellite Station | 2,000 | Research Lab | Shows any place you choose for 20 seconds, every 90 seconds, then every 60. At level 3 it shows the whole map for 10 seconds |
 | Missile Silo | 5,000 | Satellite Station | Builds a missile in 5 minutes, then in 4, then in 3. It can hit any place on the map |
-| Bastion Projector | 3,000 | Research Lab | Nothing of yours in its circle takes damage for 12, 15 or 18 seconds. Recharges for 4 minutes |
 
 | Defense | Credits | Needs | Use it against |
 | --- | ---: | --- | --- |
@@ -68,6 +69,7 @@ Each building has three levels. An upgrade adds a job, a bigger number or both, 
 | Skyguard Battery | 900 | Radar Station | Single aircraft from far away. Has four, six or eight missiles and then reloads for 10 seconds |
 | Coastal Battery | 900 | Radar Station, a shore nearby | Ships and rigs up to 900 units away, and nothing else. Hears submarines from level 2. Level 3 has a second barrel |
 | Interceptor Battery | 1,500 | Research Lab | Bombs, rockets, mortar shells and missiles that would land near it. Has three, four or five rounds |
+| Bastion Projector | 3,000 | Research Lab | Everything. Nothing of yours in its circle takes damage for 12, 15 or 18 seconds. Recharges for 4 minutes |
 
 Rifles are good against soldiers and poor against armor. Rockets and shells are the other way round. Siege vehicles do two and a half times their damage to buildings but less than a third to tanks and other heavy vehicles, so send tanks along. Heavy Mortars and Frigates do one and a half times to buildings. Soldiers in a Bunker get a little more range and walk out if it falls.
 
@@ -231,7 +233,7 @@ These work in every mode unless the table says otherwise. Press **H** in the gam
 | Action | Control |
 | --- | --- |
 | Look around | `WASD`, arrow keys, a screen edge, middle-drag or a trackpad. Scroll or pinch to zoom. `Q` and `R` turn the view. `Home` returns to headquarters. |
-| Build | Click a card or press its number, then click scouted ground. Hold `Shift` to repeat. `[` and `]` turn pages. `Esc` or right-click cancels. |
+| Build | Click a card or press its number, then click scouted ground. Hold `Shift` to repeat. `[` and `]` go through the groups of cards. `Esc` or right-click cancels. |
 | Draw a wall | Pick **Wall** and drag. Place a **Gate** on a finished stretch. Skirmish only. |
 | Select | Click, or drag a box. `Shift` adds and removes. `T` selects Vanguard and `G` the army. In Skirmish, double-click picks every unit of that kind in view. |
 | Groups | `Ctrl` + `1`–`9` saves the selection and `Alt` + the number recalls it. Press it twice to go there. Skirmish only. |
