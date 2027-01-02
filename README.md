@@ -63,7 +63,7 @@ Each building has three levels. An upgrade adds a job, a bigger number or both, 
 | Rocket Rack | 650 | Radar Station | Tanks and siege vehicles |
 | Tesla Coil | 700 | Radar Station | Up to three targets at once, which it also slows |
 | Heavy Mortar | 800 | Radar Station | Distant groups that a unit or radar has spotted. It can't hit anything close |
-| Shield Array | 800 | Radar Station | Each charge absorbs one whole hit on a building it covers |
+| Shield Array | 800 | Radar Station | Each charge absorbs one whole hit on a building it covers, but not a missile from a Silo |
 | Veil Tower | 800 | Radar Station | Enemy radar and hackers. It hides what stands in its circle from radar, and breaking in there takes twice as long |
 | Skyguard Battery | 900 | Radar Station | Single aircraft from far away. Has four, six or eight missiles and then reloads for 10 seconds |
 | Coastal Battery | 900 | Radar Station, a shore nearby | Ships and rigs up to 900 units away, and nothing else. Hears submarines from level 2. Level 3 has a second barrel |
@@ -151,9 +151,9 @@ Five buildings decide a war that lasts. All of them need a **Research Lab**, and
 
 - **Everybody sees the clock.** A Missile Silo only works during war and with power. Its clock is on both screens from the start, but not the place where it stands. Find the Silo in time and its missile is lost with it. The first missile is included in the price. Each later one costs 1,500 credits and 12 alloy.
 - **Nobody fires by accident.** The first click sets a mark, and a second one on the mark launches. Standing orders never fire a missile.
-- **You have 12 seconds.** From launch on, both sides see where the missile will land. It deals 3,000 damage in the middle and 600 at the edge, 350 units away. That flattens guns and power plants and cripples a factory. A headquarters at full health survives one.
+- **You have 12 seconds.** From launch on, both sides see where the missile will land, and the warning says what can still be done about it. It deals 3,000 damage in the middle and 600 at the edge, 350 units away. That flattens guns and power plants and cripples a factory. A headquarters at full health survives one.
 - **Three rounds stop it and two don't.** An Interceptor Battery also spends a round on each volley of rockets, mortar shell or load of bombs that would land within 500 units. **Save 3** keeps three back for a missile. Batteries in reach of the same missile add their rounds together.
-- **A shield stops everything.** Put the circle of a Bastion Projector over your base when a missile comes. Or select a group and press `Enter`, and the shield goes with them past the enemy's guns.
+- **A shield stops everything.** When a missile comes and a Bastion Projector is ready, **Protect** on the warning puts its shield over the place with one click. Or select a group and press `Enter`, and the shield goes with them past the enemy's guns.
 - **Mind your Reactors.** One Fusion Reactor does the work of seven Power Plants. When it is destroyed, it damages everything within 300 units and can set off the next one. The game warns you if your headquarters is that close. You can sell a Reactor safely.
 - **They do all of this too.** When the Union has a Silo, you hear about it. Then find it, build Interceptors, or keep a Projector ready.
 
