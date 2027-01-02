@@ -47,8 +47,10 @@ func _initialize() -> void:
 	_check(Damage.amount(siege.weapon, "building", siege.damage) == 230, "Siege Vehicles break buildings")
 	_check(Buildings.stats("mortar").weapon == "siege" and Units.stats("frigate").weapon == "siege",
 			"Mortars and Frigates retain the standard siege weapon")
+	_check(siege.speed == 150 and Damage.amount(siege.weapon, "heavy", 100) == 30,
+			"Siege Vehicles move at 150 and deal 30 percent against heavy armor")
 	for armor in Damage.ARMOR:
-		if armor != "building":
+		if armor not in ["building", "heavy"]:
 			_check(Damage.amount(siege.weapon, armor, 100) == Damage.amount("siege", armor, 100),
 					"Siege Vehicle damage against " + armor)
 	_check(Damage.amount("rocket", "air", 45) == 45 and Damage.amount("bomb", "soldier", 100) == 80, "Air")

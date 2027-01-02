@@ -14,6 +14,8 @@ func _initialize() -> void:
 		quit(1 if failed else 0)
 		return
 	Terrain.use_map(Terrain.decode(preload("res://maps/highland-reach.json").data))
+	_open_field(true)
+	_open_field(false)
 	_observations()
 	_hold_the_line()
 	_service_life()
@@ -212,3 +214,31 @@ func _all_sites(size: String, style: String) -> void:
 				"All sites at second %d " % (second + 1) + note)
 		if not copy:
 			return
+
+
+func _open_field(tanks_first: bool) -> void:
+	var g := Game.new({}, Game.Rules.IDLE, true)
+	var center := Vector2(5700, 3850)
+	var tanks = g.player if tanks_first else g.rival
+	var guns = g.rival if tanks_first else g.player
+	var bills := []
+	for side in g.sides:
+		var sign_x := -1 if side == g.player else 1
+		g.structure(side, "hq", center + Vector2(1600 * sign_x, 0))
+		side.orders.enabled = false
+		var bill := Vector2i.ZERO
+		var rows := 5 if side == tanks else 3
+		for row in rows:
+			for rank in 2:
+				var offset := Vector2(sign_x * (340 + rank * 94), (row - rows / 2) * 105)
+				var u := g.spawn(side, "tank" if side == tanks else "siege", center + offset)
+				bill += Vector2i(u.price, u.alloy)
+		bills.append(bill)
+		g.refresh(side, true)
+	_check(bills[0] == bills[1], "Spend the same credits and alloy on both forces")
+	g.player.declare_war()
+	for side in g.sides:
+		var ids: Array = side.units.map(func(u): return u.id)
+		_check(not side.guard(ids, center), "Contest the same open ground")
+	g.update(45)
+	_check(not tanks.units.is_empty() and guns.units.is_empty(), "Ten Tanks beat six Siege Vehicles in the open")
