@@ -1,6 +1,7 @@
 extends RefCounted
 ## Spend from the live ledger. An unstarted site is just a reservation.
 const Ports = preload("ports.gd")
+const GunLine = preload("gun_line.gd")
 const Strategy = preload("strategy.gd")
 const Base = preload("base.gd")
 const Air = preload("air.gd")
@@ -12,7 +13,7 @@ const Refit = preload("../refit.gd")
 const Units = preload("res://game/catalogs/units.gd")
 const Terrain = preload("res://game/terrain.gd")
 const RESTORE := ["power", "refinery", "factory", "barracks", "district", "yard",
-	"flak", "skyguard", "cannon", "gatling", "tesla", "bunker", "radar", "airfield", "shield", "depot", "bureau", "veil", "lab", "freight", "shipyard", "coastal", "offshore", "reactor", "interceptor", "satellite", "silo", "bastion"]
+	"flak", "skyguard", "cannon", "gatling", "bunker", "radar", "airfield", "shield", "depot", "bureau", "veil", "lab", "freight", "shipyard", "coastal", "offshore", "reactor", "interceptor", "satellite", "silo", "bastion"] + GunLine.GUNS
 
 
 static func _place(s, state: Dictionary, site: Dictionary) -> bool:
@@ -111,6 +112,9 @@ static func _build(s, state: Dictionary, by_kind: Dictionary, occupied: Dictiona
 		return
 	if state.get("strategy", {}).get("alarm") and not by_kind.has("interceptor"):
 		if _expand(s, state, by_kind, occupied, spare, 0, Strategy.DEFENSE):
+			return
+	if state.get("line", {}).get("wanted") and not state.line.get("ready"):
+		if _expand(s, state, by_kind, occupied, spare, reserve, GunLine.GUNS):
 			return
 	if state.get("strategy", {}).get("full"):
 		if _expand(s, state, by_kind, occupied, spare, reserve, ["district"]):
@@ -211,12 +215,16 @@ static func _expand(s, state: Dictionary, by_kind: Dictionary, occupied: Diction
 			continue
 		if site.pos in state.started or s.missing(site.kind):
 			continue
-		var urgent: bool = site.kind in ["flak", "skyguard", "airfield"] or (state.has("strategy") and site.kind not in Ports.SITES)
+		var urgent: bool = site.kind in GunLine.GUNS or site.kind in ["flak", "skyguard", "airfield"] or (state.has("strategy") and site.kind not in Ports.SITES)
 		if _exposed(s, site) and (not urgent or not _resite(s, state, site)):
 			continue
 		if occupied.has(site.pos) and site.pos not in state.plan.retire:
 			continue
 		if Buildings.spec(site.kind).power > maxi(spare, 0):
+			if site.kind in GunLine.GUNS and plants.all(func(b): return b.level == 3):
+				if _expand(s, state, by_kind, occupied, spare, 0, ["power"]):
+					return true
+				continue
 			_power(s, plants)
 			return true
 		# A retired gun can overlap the edge of the runway even when
@@ -250,7 +258,7 @@ static func _resite(s, state: Dictionary, site: Dictionary) -> bool:
 	if state.has("strategy"):
 		others = others.filter(func(b): return b.pos in state.started or b.kind == "reactor")
 	var rings := [300, 450, 600]
-	if site.kind in Strategy.SITES:
+	if site.kind in Strategy.SITES or site.kind in GunLine.GUNS:
 		rings.append_array([750, 900])
 	for distance in rings:
 		for i in 12:

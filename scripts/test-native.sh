@@ -59,6 +59,7 @@ suites=(
   union
   union_roads
   union_strategy
+  union_defense
   union_signals
   union_air
   union_sea

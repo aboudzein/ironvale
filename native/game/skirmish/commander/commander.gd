@@ -4,6 +4,7 @@ extends RefCounted
 const Reserves = preload("reserves.gd")
 const Navy = preload("navy.gd")
 const Ports = preload("ports.gd")
+const GunLine = preload("gun_line.gd")
 const Strategy = preload("strategy.gd")
 const Sorties = preload("sorties.gd")
 const Air = preload("air.gd")
@@ -57,7 +58,7 @@ func restore(data: Dictionary) -> bool:
 	if not plan.get("regrouped", false) is bool or not data.get("hook", false) is bool \
 			or not plan.get("switched", false) is bool or not plan.get("reversed", false) is bool or not data.get("guarded", false) is bool:
 		return false
-	if not Strategy.valid(data.get("strategy", {})) or not plan.get("strategic", false) is bool:
+	if not GunLine.valid(data.get("line", {})) or not Strategy.valid(data.get("strategy", {})) or not plan.get("strategic", false) is bool:
 		return false
 	if not Air.valid(data.get("air", {})) or not Signals.valid(data) or not data.get("offensive", false) is bool or not data.get("breached", false) is bool \
 			or not plan.get("retry", false) is bool or (data.has("offensive") and not plan.has("retire")) \
@@ -307,7 +308,8 @@ func _observe(g, s) -> void:
 		state.sea = {}
 	_air_plan(s, contacts)
 	var mobilize := Strategy.review(s, state)
-	if (Terrain.coastal and Ports.observe(s, state, contacts, _fleet())) or mobilize:
+	var guns := GunLine.observe(s, state, contacts)
+	if (Terrain.coastal and Ports.observe(s, state, contacts, _fleet())) or mobilize or guns:
 		Base.modernize(state, state.offensive)
 	for c in contacts:
 		if c.kind in ["truck", "freight"]:
@@ -551,6 +553,10 @@ func _field(g, s) -> void:
 	if state.limit == 8 and g.time >= 1080 and not state.has("countdown") and remaining == NOTICE:
 		var room: int = (s.crew_total - s.crew_used) / 3
 		state.need = clampi(siege.size() + room, 2, 4)
+	# A short approach under constant fire needs a counterattack
+	# while the ore road is still open, before the full column.
+	if reserve and not state.sortie and s.lost.get("truck", 0) >= 2 and state.get("line", {}).get("ready"):
+		state.need = mini(state.need, 4)
 	var late := Siege.active(s, state)
 	if late:
 		state.need = Siege.strength(s, state, siege.size())

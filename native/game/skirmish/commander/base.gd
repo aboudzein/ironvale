@@ -2,6 +2,7 @@ extends RefCounted
 ## The first eight sites are deployed at match creation. The same search
 ## continues a few grid points at a time for the paid part of the base.
 const Ports = preload("ports.gd")
+const GunLine = preload("gun_line.gd")
 const Strategy = preload("strategy.gd")
 const Rules = preload("res://game/rules.gd")
 const Units = preload("res://game/catalogs/units.gd")
@@ -332,6 +333,7 @@ static func modernize(state: Dictionary, offensive: bool) -> void:
 	if state.has("strategy"):
 		Strategy.fit(state, kinds)
 		plan.strategic = true
+	GunLine.fit(state, kinds)
 	# This also upgrades 0.11 plans. Keep built sites and their original
 	# footprints wherever possible, including the old player's Tesla.
 	var kept := []
@@ -340,7 +342,7 @@ static func modernize(state: Dictionary, offensive: bool) -> void:
 	for b in plan.sites:
 		if b.pos not in state.started:
 			continue
-		var kind: String = "cannon" if b.kind == "tesla" else b.kind
+		var kind: String = "cannon" if b.kind == "tesla" and "tesla" not in kinds else b.kind
 		if kind in kinds:
 			kinds.erase(kind)
 			kept.append(b)
@@ -369,6 +371,10 @@ static func modernize(state: Dictionary, offensive: bool) -> void:
 			if kind in kinds:
 				kinds.erase(kind)
 				kinds.push_front(kind)
+	for gun in state.get("line", {}).get("wanted", []):
+		if gun in kinds:
+			kinds.erase(gun)
+			kinds.push_front(gun)
 	plan.pending = kinds
 	plan.index = 0
 	plan.best = 1e9

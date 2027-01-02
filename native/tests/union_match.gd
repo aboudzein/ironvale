@@ -307,7 +307,7 @@ func _opening(g) -> void:
 					print("RUSH ", g.time)
 
 
-func _naval_log(g, stamp: String) -> void:
+func _combat_log(g, stamp: String) -> void:
 	# A lethal hit can remove either end of a shot before the end of
 	# this second. Resolve it from the observer's previous roster.
 	for s in g.sides:
@@ -316,11 +316,17 @@ func _naval_log(g, stamp: String) -> void:
 	for e in g.events:
 		if e.type in ["destroy", "collapse", "truck_lost"]:
 			known_units[e.id] = e.kind
+		elif e.type == "fired":
+			known_units[e.id] = "strategic"
 	for e in g.events:
 		if e.type == "shot" and e.get("structure_kind") == "frigate":
 			print(stamp, e.side, " frigate #", e.id, " fires at ", known_units.get(e.target, "unknown"), " #", e.target)
 		elif e.type == "hit":
 			last_hit[e.id] = e.from
+			var source: String = known_units.get(e.from, "unknown")
+			var target: String = known_units.get(e.id, "unknown")
+			if source in Commander.GunLine.GUNS or source == "strategic" or target in ["hq", "gate", "wall"]:
+				print(stamp, e.side, " damage ", e.amount, " to ", target, " #", e.id, " from ", source, " #", e.from)
 		elif e.type == "destroy" and e.kind == "frigate":
 			var source: int = last_hit.get(e.id, 0)
 			print(stamp, e.side, " frigate #", e.id, " sunk by ", known_units.get(source, "unknown"), " #", source)
@@ -328,8 +334,7 @@ func _naval_log(g, stamp: String) -> void:
 
 func _log(g, second: int) -> void:
 	var stamp := "%02d:%02d " % [floori(g.time / 60), int(g.time) % 60]
-	if Terrain.coastal:
-		_naval_log(g, stamp)
+	_combat_log(g, stamp)
 	for e in g.events:
 		if e.type in ["fired", "scan", "impact", "dome", "intercepted", "meltdown"]:
 			print(stamp, e.side, " ", e.type, " ", e)
