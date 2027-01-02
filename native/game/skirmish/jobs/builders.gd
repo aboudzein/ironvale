@@ -1,11 +1,16 @@
 extends RefCounted
-## Each line of wall sections shares one crew. If a Yard falls the oldest
-## jobs continue and the others keep their paid progress.
+## Each line of wall sections or buildings shares one crew. If a Yard falls the
+## oldest jobs continue and the others keep their paid progress.
 const Buildings = preload("res://game/catalogs/structures.gd")
 const Power = preload("power.gd")
 const Terrain = preload("res://game/terrain.gd")
 const Harbor = preload("harbor.gd")
 const Wall = preload("wall.gd")
+## Clear ground between two buildings of a line. Two more than the rules ask for, so
+## that rounding never keeps one of them from being rebuilt.
+const CLEARANCE := 10.0
+## Buildings in one line.
+const LONGEST := 32
 
 
 static func missing(side, kind: String) -> Array:
@@ -87,6 +92,47 @@ static func problem(g, side, kind: String, pos: Vector2, angle: float, replace: 
 	return ""
 
 
+## Its owner says which way it stands. Walls and gates follow their line, and a Shipyard
+## the shore.
+static func turns(kind: String) -> bool:
+	return kind not in ["", "wall", "gate"] and Buildings.spec(kind).get("site", "") != "shore"
+
+
+## It can stand in a line with others. A deposit has room for one.
+static func lines_up(kind: String) -> bool:
+	return turns(kind) and kind != "hq" and Buildings.spec(kind).get("site", "") != "deposit"
+
+
+## Where buildings of one kind stand between two points, the first one at the start.
+static func line(kind: String, start: Vector2, end: Vector2, gap := 0.0) -> Array:
+	if not lines_up(kind) or not Terrain.inside(start) or not Terrain.inside(end):
+		return []
+	var pitch: float = Buildings.spec(kind).radius * 2.0 + CLEARANCE + maxf(0.0, gap)
+	var way := (end - start) * Terrain.GROUND
+	var points := [start]
+	for i in range(1, mini(LONGEST, floori(way.length() / pitch) + 1)):
+		points.append(start + way.normalized() * pitch * i / Terrain.GROUND)
+	return points
+
+
+## Pay for every building of a line that fits, and give them to one crew. Something the
+## player couldn't see may still be in the way of some.
+static func place_line(g, side, kind: String, points: Array, angle: float) -> String:
+	if points.is_empty() or points.size() > LONGEST or not lines_up(kind):
+		return "Choose clear ground for the line"
+	var spots := []
+	var first := ""
+	for p: Vector2 in points:
+		var issue := problem(g, side, kind, p, angle, [], false, true)
+		if issue == "" and spots.any(func(q): return Terrain.distance(p, q) < Buildings.spec(kind).radius * 2.0 + 8):
+			issue = "Site occupied"
+		if issue == "":
+			spots.append(p)
+		elif first == "":
+			first = issue
+	return place(g, side, kind, spots, angle) if spots else first
+
+
 static func place(g, side, kind: String, points: Array, angle: float, retire := 0) -> String:
 	if points.is_empty():
 		return "Choose an empty section"
@@ -95,7 +141,7 @@ static func place(g, side, kind: String, points: Array, angle: float, retire := 
 		var error := problem(g, side, kind, p, angle, replace, false, true)
 		if error != "":
 			return error
-	if Buildings.spec(kind).has("site"):
+	if Buildings.spec(kind).has("site") and points.size() == 1:
 		var snapped := Harbor.snap(side, kind, points[0], angle)
 		points = [snapped.pos]
 		angle = snapped.angle
@@ -177,6 +223,9 @@ static func assign(g, side) -> void:
 			b.why = Power.reason(b, side)
 		else:
 			b.why = Power.reason(b, side) if b.spell else "Waiting for a construction crew"
+		if line.size() > 1 and not b.fort:
+			for id in line.slice(1):
+				g.find(id).why = "Next in the line" if i < side.builders_used else b.why
 	side.active.sort_custom(func(a, b): return a.id < b.id)
 
 

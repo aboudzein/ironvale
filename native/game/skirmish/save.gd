@@ -484,13 +484,18 @@ static func _projects(g: Game, s, projects: Array) -> bool:
 			if not Check.integer(id, 1) or seen.has(id):
 				return false
 			var b := g.find(id)
-			if b.get("owner") != s.id or not b.get("raising") or (line.size() > 1 and b.kind != "wall"):
+			if b.get("owner") != s.id or not b.get("raising") or (line.size() > 1 and not _lined(b, g.find(line[0]))):
 				return false
 			seen[id] = true
 	for b in s.buildings:
 		if (b.raising > 0) != seen.has(b.id):
 			return false
 	return true
+
+
+# One crew works through a wall, or through new buildings of one kind.
+static func _lined(b: Dictionary, first: Dictionary) -> bool:
+	return b.kind == first.get("kind") and (b.kind == "wall" or not b.ready and Game.Builders.lines_up(b.kind))
 
 
 # A sighting records the observed state. Rules, including pack weapons and

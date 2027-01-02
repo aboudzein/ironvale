@@ -166,6 +166,10 @@ func relocate(site: int, pos: Vector2) -> String:
 	return Builders.place(game, self, b.kind, [pos], b.angle, site)
 
 
+func place_line(kind: String, points: Array, angle := 0.0) -> String:
+	return Builders.place_line(game, self, kind, points, angle)
+
+
 func wall_line(start: Vector2, end: Vector2) -> Array:
 	return Wall.line(self, start, end)
 
