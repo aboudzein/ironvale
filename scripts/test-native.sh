@@ -138,22 +138,23 @@ alone=(
 )
 # The slowest ones start first, so that nobody waits for a late one at the end.
 slowest=(
-  console_pace
   console
   fresh_copy
-  field
   skirmish_match
+  field
+  skirmish_releases
+  console_pace
   rehearsal
-  console_strategic
-  sea_match
+  skirmish_client
 )
 
 # Some script failures only show up in Godot's log, even on a zero exit.
 # Nobody looks at a headless picture, so nothing has to wait for the next one.
+# Without a window Godot rests 7 ms after each frame, unless frames have a fixed length.
 child=
 run() {
   local code=0 part="$home/log"
-  "$godot" --headless --max-fps 0 --path "$@" > "$part" 2>&1 &
+  "$godot" --headless --max-fps 0 --fixed-fps 60 --path "$@" > "$part" 2>&1 &
   child=$!
   wait "$child" || code=$?
   child=
