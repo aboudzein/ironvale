@@ -111,7 +111,7 @@ func _column_replay(owner: String) -> void:
 	g.structure(s, "reactor", base - Vector2(900, 0))
 	g.structure(s, "bastion", base - Vector2(490, 0))
 	var ids := []
-	for x in [0, 490, 620, 670]:
+	for x in [0, 490, 620, 640]:
 		var u := g.spawn(s, "tank", base + Vector2(x, 0))
 		u.order = {"type": "attack", "pos": enemy.pos, "target": enemy.id}
 		ids.append(u.id)

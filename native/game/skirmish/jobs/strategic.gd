@@ -11,7 +11,11 @@ var scars := []
 var sticks := {}
 # Rebuilt with power, never serialized. Preserve the building id order.
 var interceptors := {"player": [], "rival": []}
+var projectors := {"player": [], "rival": []}
 var silos := {"player": false, "rival": false}
+# A salvo can hit every member of a column within one simulation tick.
+var _checked_at := -1
+var _checked := {}
 
 
 static func running(s, b: Dictionary) -> bool:
@@ -148,14 +152,11 @@ func scan(s, b: Dictionary, pos: Vector2) -> void:
 	s.game.event(s, "scan", {"id": b.id, "pos": pos, "lasts": b.stats.lasts})
 
 
-func protect(s, b: Dictionary, pos: Vector2, ids: Array, automatic := false) -> void:
-	var offset := Vector2.ZERO
-	if ids:
-		var center := _middle(_group(s, ids))
-		if automatic:
-			offset = pos - center
-		else:
-			pos = center
+func protect(s, b: Dictionary, pos: Vector2, ids: Array, offset := Vector2.INF) -> void:
+	if not offset.is_finite():
+		offset = Vector2.ZERO
+		if ids:
+			pos = _middle(_group(s, ids))
 	b.ready_in = (b.stats.lasts + b.stats.wait) * 60
 	var shield := {"side": s.id, "id": b.id, "pos": pos, "radius": b.stats.reach,
 			"left": b.stats.lasts * 60, "ids": ids.duplicate()}
@@ -292,7 +293,7 @@ func _blast(g, id: int, owner: String, kind: String, pos: Vector2, reach: float,
 	# One blast has one set of shields. A column reacting to the blast
 	# must cover bystanders too, even if they have lower ids.
 	for s in g.sides:
-		if s.orders.enabled and s.orders.dome in ["army", "both"]:
+		if projectors[s.id] and s.orders.enabled and s.orders.dome in ["army", "both"]:
 			for u in s.units:
 				if u.order.type == "attack" and not u.inside and u.hp > 0 and Terrain.distance(pos, u.pos) <= reach:
 					if dome_order(s, true, u):
@@ -366,21 +367,55 @@ func dome_order(s, execute: bool, struck := {}) -> String:
 		return "Off"
 	var target := Vector2.INF
 	if struck:
-		if mode == "hq" or struck.get("order", {}).get("type") != "attack" or struck.inside or struck.retreating:
+		if _checked_at == s.game.tick and _checked.has(struck.id):
+			return ""
+		if not projectors[s.id] or mode == "hq" or struck.get("order", {}).get("type") != "attack" or struck.inside or struck.retreating:
+			return ""
+		var ready := []
+		var diameter := 0.0
+		var hit: Vector2 = struck.pos
+		for b: Dictionary in projectors[s.id]:
+			if b.ready_in or b.spell.has("lock") or b.hp <= 0:
+				continue
+			if Terrain.distance(hit, b.pos) <= b.stats.away + b.stats.reach:
+				ready.append(b)
+				diameter = maxf(diameter, 2 * b.stats.reach)
+		if not ready:
 			return ""
 		for dome in shields:
-			if dome.side == s.id and Terrain.distance(dome.pos, struck.pos) <= dome.radius:
+			if dome.side == s.id and Terrain.distance(dome.pos, hit) <= dome.radius:
 				return ""
-		var best := {"ids": []}
-		for b in s.buildings:
-			if not b.jobs.has("bastion") or not b.working or b.ready_in or b.spell.has("lock"):
+		if execute and _checked_at != s.game.tick:
+			_checked.clear()
+			_checked_at = s.game.tick
+		# Distant wings may share a target but need their own decision.
+		var focus: int = struck.order.target
+		var ids := []
+		var points := PackedVector2Array()
+		var sum := Vector2.ZERO
+		for u: Dictionary in s.units:
+			var order: Dictionary = u.order
+			if order.type != "attack" or order.target != focus or u.inside or u.retreating or u.hp <= 0:
 				continue
-			if Terrain.distance(struck.pos, b.pos) <= b.stats.away + b.stats.reach:
-				_column(s, b, struck, best)
+			var point: Vector2 = u.pos
+			if ((point - hit) * Terrain.GROUND).length_squared() > diameter * diameter:
+				continue
+			ids.append(u.id)
+			points.append(point)
+			sum += point
+			if execute:
+				_checked[u.id] = true
+		if ids.size() < 3:
+			return ""
+		var best := {"ids": []}
+		for b in ready:
+			_column(s, b, hit, points, ids, sum, diameter, best)
+			if best.ids.size() == ids.size():
+				break
 		if not best.ids:
 			return ""
 		if execute:
-			protect(s, best.projector, best.pos, best.ids, true)
+			protect(s, best.projector, best.pos, best.ids, best.offset)
 			best.projector.ready_in -= 1
 		return "Shielding the attack"
 	elif mode != "army":
@@ -408,75 +443,44 @@ func dome_order(s, execute: bool, struck := {}) -> String:
 	return note.left(36)
 
 
-# Every member under the same shield is within a diameter of the unit
-# under fire. Keep the ordinary center for a compact group. For a spread
-# column, sweep possible centers around each member's reach circle. Each
-# neighbor contributes an arc of centers that would also cover it.
-static func _column(s, b: Dictionary, struck: Dictionary, best: Dictionary) -> void:
+# Try a fixed number of centers, even when no shield fits. Leave room
+# for a faster leader to move away from the column's middle. A Projector
+# at the limit of its range can only help on the near side of the group.
+static func _column(s, b: Dictionary, hit: Vector2, points: PackedVector2Array, group: Array,
+		total: Vector2, diameter: float, best: Dictionary) -> void:
 	var radius: float = b.stats.reach
-	var near := []
-	for u in s.units:
-		if u.order.type == "attack" and u.order.target == struck.order.target and not u.inside \
-				and not u.retreating and u.hp > 0 and Terrain.distance(u.pos, struck.pos) <= 2 * radius:
-			near.append(u)
-	if near.size() < 3 or near.size() <= best.ids.size():
+	var count := points.size()
+	if 2 * radius < diameter:
+		for p in points:
+			if ((p - hit) * Terrain.GROUND).length_squared() > 4 * radius * radius:
+				total -= p
+				count -= 1
+	if count < 3 or count <= best.ids.size():
 		return
-	_cover(s, b, struck, near, _middle(near), best)
-	_cover(s, b, struck, near, struck.pos, best)
-	for anchor in near:
-		if best.ids.size() == near.size():
-			return
-		var events := []
-		var count := 0
-		for u in near:
-			var diff: Vector2 = (u.pos - anchor.pos) * Terrain.GROUND
-			var distance := diff.length()
-			if not distance:
-				count += 1
-			elif distance <= 2 * radius:
-				var half := acos(distance / (2 * radius))
-				var first := fposmod(diff.angle() - half, TAU)
-				var last := fposmod(diff.angle() + half, TAU)
-				if first > last:
-					count += 1
-				# Open before closing at the same angle (a tangent counts).
-				events.append([first, -1])
-				events.append([last, 1])
-		# A legal arc can also start or end at the projector's range.
-		var delta: Vector2 = (b.pos - anchor.pos) * Terrain.GROUND
-		var d := delta.length()
-		var away: float = b.stats.away
-		if d > 0 and absf(away - radius) <= d and d <= away + radius:
-			var half := acos(clampf((d * d + radius * radius - away * away) / (2 * d * radius), -1, 1))
-			events.append([fposmod(delta.angle() - half, TAU), 0])
-			events.append([fposmod(delta.angle() + half, TAU), 0])
-		events.sort()
-		for i in events.size():
-			var event: Array = events[i]
-			count -= event[1]
-			if count < 3 or count <= best.ids.size() or event[1] == 1:
-				continue
-			var direction := Vector2.from_angle(event[0])
-			var point: Vector2 = anchor.pos + direction * radius / Terrain.GROUND
-			_cover(s, b, struck, near, point, best)
-			# Try just inside the arc too: rounded map coordinates can
-			# put an endpoint a fraction of a unit outside either circle.
-			if count > best.ids.size():
-				var end: float = events[i + 1][0] if i + 1 < events.size() else events[0][0] + TAU
-				direction = Vector2.from_angle((event[0] + end) * 0.5)
-				_cover(s, b, struck, near, anchor.pos + direction * (radius - 0.005) / Terrain.GROUND, best)
-
-
-static func _cover(s, b: Dictionary, struck: Dictionary, near: Array, pos: Vector2, best: Dictionary) -> void:
-	var radius: float = b.stats.reach
-	if Terrain.distance(struck.pos, pos) > radius or s.protectable(b.id, pos):
-		return
-	var members := near.filter(func(u): return Terrain.distance(u.pos, pos) <= radius)
-	if members.size() < 3 or members.size() <= best.ids.size():
-		return
-	var center := _middle(members)
-	if members.all(func(u): return Terrain.distance(u.pos, center) <= radius) and not s.protectable(b.id, center):
-		pos = center
-	best.pos = pos
-	best.projector = b
-	best.ids = members.map(func(u): return u.id)
+	var middle := total / count
+	var delta := (middle - hit) * Terrain.GROUND
+	var step := delta.limit_length(radius * 6.0 / 7.0) / Terrain.GROUND
+	var sites: Array[Vector2] = [hit + step, hit + step * 0.75, hit + step * 0.5, hit + step * 0.25, hit]
+	if delta.length() <= radius and delta.length() > radius * 6.0 / 7.0:
+		sites.append(middle)
+	var tested := []
+	for pos in sites:
+		var aim: Vector2 = (pos - b.pos) * Terrain.GROUND
+		if aim.length() > b.stats.away:
+			pos = b.pos + aim.limit_length(b.stats.away - 0.01) / Terrain.GROUND
+		if tested.has(pos) or Terrain.distance(hit, pos) > radius or s.protectable(b.id, pos):
+			continue
+		tested.append(pos)
+		var ids := []
+		var sum := Vector2.ZERO
+		for i in points.size():
+			if ((points[i] - pos) * Terrain.GROUND).length_squared() <= radius * radius:
+				ids.append(group[i])
+				sum += points[i]
+		if ids.size() >= 3 and ids.size() > best.ids.size():
+			best.pos = pos
+			best.projector = b
+			best.ids = ids
+			best.offset = pos - sum / ids.size()
+			if ids.size() == count:
+				return

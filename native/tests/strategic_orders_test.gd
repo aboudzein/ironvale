@@ -9,6 +9,7 @@ func _initialize() -> void:
 		_hacks(owner)
 		_blast_order(owner)
 		_column_order(owner)
+		_salvo(owner)
 	print("Strategic orders: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
 
@@ -182,7 +183,7 @@ func _column_order(owner: String) -> void:
 	g.structure(s, "reactor", AT - Vector2(650, 0))
 	var b := g.structure(s, "bastion", AT - Vector2(300, 0))
 	var group := []
-	for x in [0, 490, 620, 670, 1700, 1900, 2100]:
+	for x in [0, 490, 620, 640, 1700, 1900, 2100]:
 		var u := g.spawn(s, "tank", AT + Vector2(x, 0))
 		u.order = {"type": "attack", "target": foe.hq, "pos": g.find(foe.hq).pos}
 		group.append(u)
@@ -192,6 +193,7 @@ func _column_order(owner: String) -> void:
 	Weapon.hit(g, group[4], 1, foe.hq)
 	check(s.domes().size() == 1 and g.strategic.shields[0].ids == group.slice(4).map(func(u): return u.id),
 			"Shield the local three even when the other wing is larger")
+	g.update(Game.TICK)
 	g.strategic.shields.clear()
 	b.ready_in = 0
 	group[5].order.type = "hold"
@@ -204,7 +206,7 @@ func _column_order(owner: String) -> void:
 	var front := group.slice(0, 4)
 	var pos: Vector2 = s.domes()[0].pos
 	check(g.strategic.shields[0].ids == front.map(func(u): return u.id)
-			and front.all(func(u): return Terrain.distance(u.pos, pos) <= b.stats.reach), "Fit all four even when the middle misses the leader")
+			and Terrain.distance(group[0].pos, pos) <= 300.01 and front.all(func(u): return Terrain.distance(u.pos, pos) <= b.stats.reach), "Fit all four even when the middle misses the leader")
 	for u in front:
 		u.pos += Vector2(40, 0)
 	group[6].pos -= Vector2(300, 0)
@@ -215,3 +217,38 @@ func _column_order(owner: String) -> void:
 	var ids := group.map(func(u): return u.id)
 	var mid := g.strategic._middle(group)
 	check(not s.protect(b.id, AT, ids) and s.domes()[0].pos == mid, "A manual group still uses its plain middle")
+
+
+func _salvo(owner: String) -> void:
+	var g := Game.new({"commander": false})
+	var s := g.side(owner)
+	var foe := g.enemy(owner)
+	g.structure(s, "reactor", AT - Vector2(0, 900))
+	var a := g.structure(s, "bastion", AT - Vector2(0, 250))
+	var b := g.structure(s, "bastion", AT + Vector2(0, 250))
+	var group := []
+	for x in [0, 150, -260, 450]:
+		var u := g.spawn(s, "tank", AT + Vector2(x, 0))
+		u.order = {"type": "attack", "target": foe.hq, "pos": g.find(foe.hq).pos}
+		group.append(u)
+	g.refresh(s, true)
+	s.orders.enabled = true
+	s.orders.dome = "both"
+	a.ready_in = 1
+	b.ready_in = 1
+	Weapon.hit(g, group[0], 1, foe.hq)
+	check(not s.domes() and s.orders.report().notes.dome == "Waiting for incoming fire", "Ignore hits during recharge")
+	g.update(Game.TICK)
+	Weapon.hit(g, group[0], 1, foe.hq)
+	if not s.domes():
+		check(false, "A recharged Projector can defend the column")
+		return
+	var uncovered := group.filter(func(u): return u.id not in g.strategic.shields[0].ids)
+	check(uncovered.size() == 1, "Only three of the four fit")
+	if uncovered.size() != 1:
+		return
+	Weapon.hit(g, uncovered[0], 1, foe.hq)
+	check(s.domes().size() == 1 and not b.ready_in, "One salvo asks only once about the same attack group")
+	g.update(Game.TICK)
+	Weapon.hit(g, uncovered[0], 1, foe.hq)
+	check(s.domes().size() == 2 and b.ready_in > 0, "Consider an uncovered member again on the next tick")
