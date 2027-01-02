@@ -255,7 +255,7 @@ func meltdowns(g) -> void:
 	while i < g.dead.size():
 		var b: Dictionary = g.dead[i]
 		i += 1
-		if not b.get("stats", {}).has("blast"):
+		if not b.get("ready", false) or not b.stats.has("blast"):
 			continue
 		for s in g.sides:
 			if s.shows(b):

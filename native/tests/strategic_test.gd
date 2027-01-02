@@ -7,6 +7,7 @@ func _initialize() -> void:
 		_clock(owner)
 		_sight(owner)
 		_meltdown(owner)
+		_reactor_site(owner)
 		_rounds(owner)
 		_shield(owner)
 		_collateral(owner)
@@ -213,3 +214,30 @@ func _intel(owner: String) -> void:
 	Weapon.hit(g, silo, silo.hp, foe.hq)
 	Weapon.resolve(g)
 	check(not battery.ration and not s.countdowns() and foe.missiles().size() == 1, "Flight survives same-tick collapse")
+
+
+func _reactor_site(owner: String) -> void:
+	var g := Game.new({"commander": false})
+	var s := g.side(owner)
+	var foe := g.enemy(owner)
+	var gun := g.structure(foe, "cannon", AT + Vector2(200, 0))
+	var reactor := g.structure(s, "reactor", AT, 0.0, false)
+	reactor.work = 0.99
+	s.projects.append([reactor.id])
+	g.refresh(s, true)
+	g.refresh(foe, true)
+	check(reactor.id in s.caught(gun.pos, 300), "A site still counts in the blast preview")
+	Weapon.hit(g, reactor, reactor.hp, gun.id)
+	Weapon.resolve(g)
+	check(not g.find(reactor.id) and gun.hp == gun.max_hp and not s.craters()
+			and not g.events.any(func(e): return e.type == "meltdown"), "Unfinished reactor falls quietly")
+	var live := g.structure(s, "reactor", AT)
+	live.raising = 2
+	live.work = 0.1
+	s.projects.append([live.id])
+	g.refresh(s, true)
+	s.switch(live.id)
+	Weapon.hit(g, live, live.hp, gun.id)
+	Weapon.resolve(g)
+	check(gun.hp < gun.max_hp and s.craters().size() == 1 and s.craters()[0].id == live.id,
+			"Completed reactor melts down even while offline and upgrading")
