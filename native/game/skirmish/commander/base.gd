@@ -17,6 +17,61 @@ const WIDTH := 13
 const POINTS := WIDTH * WIDTH
 
 
+# Ruins live for one minute. Keep the last loss per footprint for
+# five, including construction sites destroyed before completion.
+static func watch(s, plan: Dictionary) -> void:
+	var now: int = s.game.tick
+	var losses: Dictionary = plan.get("losses", {})
+	for ruin in s.game.ruins:
+		if ruin.owner != s.id:
+			continue
+		var at := roundi(ruin.at * 60)
+		var mark: Dictionary = losses.get(ruin.pos, {})
+		if not mark:
+			losses[ruin.pos] = {"last": at, "until": 0}
+		elif at > mark.last:
+			if at <= mark.last + 300 * 60:
+				mark.until = at + 120 * 60
+			mark.last = at
+	if not losses:
+		return
+	var contacts: Array = s.contacts()
+	for pos in losses.keys():
+		var mark: Dictionary = losses[pos]
+		if mark.until and (contacts.any(func(c): return Terrain.distance(c.pos, pos) <= 700) or
+				s.scouted.values().any(func(b): return s.sees(b.pos) and Terrain.distance(b.pos, pos) <= 700)):
+			mark.until = now + 120 * 60
+		if now >= mark.until:
+			mark.until = 0
+		if now > mark.last + 300 * 60 and not mark.until:
+			losses.erase(pos)
+	plan.losses = losses
+
+
+static func exposed_lot(s, plan: Dictionary, pos: Vector2) -> bool:
+	var mark: Dictionary = plan.get("losses", {}).get(pos, {})
+	if not mark or s.game.tick >= mark.until:
+		return false
+	for b in s.buildings:
+		if b.working and b.jobs.has("weapon") and "ground" in b.stats.aims:
+			var d := Terrain.distance(pos, b.pos)
+			if d >= b.stats.get("minimum", 0) and d <= b.stats.range:
+				return false
+	return true
+
+
+static func valid_losses(plan: Dictionary) -> bool:
+	if not plan.get("losses", {}) is Dictionary or not plan.get("income", 0) is int or not plan.get("lean", 0) is int:
+		return false
+	for pos in plan.get("losses", {}):
+		if not pos is Vector2 or not Terrain.inside(pos):
+			return false
+		var mark: Variant = plan.losses[pos]
+		if not mark is Dictionary or not mark.get("last") is int or not mark.get("until") is int:
+			return false
+	return true
+
+
 static func ground_guns(s) -> Array:
 	return s.hostile_guns().filter(func(b): return "ground" in b.stats.aims)
 

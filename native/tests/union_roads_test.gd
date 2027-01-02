@@ -3,6 +3,8 @@ extends "res://tests/union_test.gd"
 
 func _initialize() -> void:
 	Terrain.use_map(Terrain.decode(preload("res://maps/twin-lakes.json").data))
+	_lost_lot()
+	_field_budget()
 	_ore_road()
 	_stockpile()
 	_pack_targets()
@@ -10,6 +12,77 @@ func _initialize() -> void:
 	_breach()
 	print("Union roads: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
+
+
+func _lost_lot() -> void:
+	var g := Game.new({"seed": 242, "rival_size": "large", "style": "air"})
+	var s := g.rival
+	var ai: Commander = s.commander
+	var st: Dictionary = ai.state
+	var plan: Dictionary = st.plan
+	Industry.Base.modernize(st, false)
+	g.player.declare_war()
+	for b in s.buildings:
+		if b.jobs.has("weapon"):
+			s.switch(b.id)
+	var factory: Dictionary = s.buildings[4]
+	var lot: Vector2 = factory.pos
+	Weapon.hit(g, factory, factory.hp, g.player.hq)
+	Weapon.resolve(g)
+	Industry.Base.watch(s, plan)
+	Industry.Base.watch(s, plan)
+	_check(not Industry.Base.exposed_lot(s, plan, lot), "The same ruin twice still counts as one loss")
+	g.tick += 299 * 60
+	g.time += 299
+	var terminal := g.structure(s, "freight", lot)
+	Weapon.hit(g, terminal, terminal.hp, g.player.hq)
+	Weapon.resolve(g)
+	Industry.Base.watch(s, plan)
+	_check(Industry.Base.exposed_lot(s, plan, lot), "Two different buildings lost on one footprint close it")
+	_check(Commander.new().restore(ai.snapshot()), "Save the time and place of the losses")
+	var bad := ai.snapshot()
+	bad.plan.losses[lot].until = "never"
+	_check(not Commander.new().restore(bad), "Reject an invalid closure time")
+	s.credits = 5000
+	Industry.step(s, st)
+	_check(s.buildings.any(func(b): return b.kind == "factory" and b.pos != lot and not b.ready),
+			"Restore the Factory elsewhere rather than waiting under fire")
+	g.tick += 119 * 60
+	var enemy := g.spawn(g.player, "scout", lot)
+	g._observe()
+	Industry.Base.watch(s, plan)
+	g.remove(enemy)
+	g._observe()
+	g.tick += 60 * 60
+	Industry.Base.watch(s, plan)
+	_check(Industry.Base.exposed_lot(s, plan, lot), "A new sighting restarts the quiet period")
+	var cannon := g.structure(s, "cannon", lot + Vector2(180, 0))
+	g.refresh(s, true)
+	_check(not Industry.Base.exposed_lot(s, plan, lot), "A working gun can guard reconstruction")
+	s.switch(cannon.id)
+	g.tick += 60 * 60
+	Industry.Base.watch(s, plan)
+	_check(not Industry.Base.exposed_lot(s, plan, lot), "Two quiet minutes reopen a lot")
+
+
+func _field_budget() -> void:
+	var g := Game.new({"seed": 242, "rival_size": "large", "style": "air"})
+	var s := g.rival
+	var st: Dictionary = s.commander.state
+	g.player.declare_war()
+	g.tick = 3601
+	st.failed = true
+	st.plan.income = 1800
+	s.per_minute = 600
+	s.credits = 1500
+	s.alloy = 100
+	Industry.Base.modernize(st, false)
+	var factory: Dictionary = s.buildings[4]
+	factory.raising = 2
+	g.finish_site(factory)
+	g.refresh(s, true)
+	Industry.step(s, st)
+	_check(factory.queue == ["tank"] and not s.buildings[0].raising, "Rebuild the column before upgrading the city")
 
 
 func _ore_road() -> void:

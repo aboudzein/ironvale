@@ -47,6 +47,8 @@ func restore(data: Dictionary) -> bool:
 	if data.style not in STYLES or data.limit not in Base.LIMIT.values():
 		return false
 	var plan: Dictionary = data.plan
+	if not Base.valid_losses(plan):
+		return false
 	if not plan.get("sites") is Array or not plan.sites or plan.sites.size() > data.limit \
 			or not plan.get("pending") is Array or plan.pending.size() + plan.sites.size() > data.limit:
 		return false

@@ -187,7 +187,7 @@ static func step(s, state: Dictionary) -> bool:
 				return true
 			for flank in [line.slice(0, mid - 1), line.slice(mid + 2)]:
 				var gaps: Array = s.wall_line(flank.front(), flank.back())
-				if gaps and not gaps.any(func(p): return _road(s, plan, p)) and not s.place_wall(flank.front(), flank.back()):
+				if gaps and not gaps.any(func(p): return _road(s, plan, p) or Base.exposed_lot(s, plan, p)) and not s.place_wall(flank.front(), flank.back()):
 					return true
 			plan.wall_retry = s.game.tick + 900
 			return false
@@ -195,7 +195,7 @@ static func step(s, state: Dictionary) -> bool:
 	# A new ore road may now cross a breach. Let it stay open.
 	plan.wall_retry = s.game.tick + 900
 	for p in Wall.slots("gate", gate, across.angle()):
-		if _road(s, plan, p):
+		if _road(s, plan, p) or Base.exposed_lot(s, plan, p):
 			return false
 	if s.forts and plan.get("road"):
 		var sites: Array = s.buildings + s.scouted.values()

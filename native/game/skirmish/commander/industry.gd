@@ -13,11 +13,15 @@ const Signals = preload("signals.gd")
 const Refit = preload("../refit.gd")
 const Units = preload("res://game/catalogs/units.gd")
 const Terrain = preload("res://game/terrain.gd")
+const ESSENTIAL := ["power", "reactor", "refinery", "factory"]
+const DEFENCE := ESSENTIAL + ["barracks", "district", "radar", "cannon", "gatling", "bunker", "skyguard", "flak", "interceptor"] + GunLine.GUNS
 const RESTORE := ["power", "refinery", "factory", "barracks", "district", "yard",
 	"flak", "skyguard", "cannon", "gatling", "bunker", "radar", "airfield", "shield", "depot", "bureau", "veil", "lab", "freight", "shipyard", "coastal", "offshore", "reactor", "interceptor", "satellite", "silo", "bastion"] + GunLine.GUNS
 
 
 static func _place(s, state: Dictionary, site: Dictionary) -> bool:
+	if Base.exposed_lot(s, state.plan, site.pos):
+		return false
 	var reason: String = s.place(site.kind, site.pos)
 	if not reason:
 		if site.pos not in state.started:
@@ -106,7 +110,7 @@ static func _recover(s, state: Dictionary, by_kind: Dictionary, occupied: Dictio
 				continue
 			if s.credits < Buildings.price(kind):
 				return true
-			if _exposed(s, site) or s.problem(kind, site.pos) in ["Site occupied", "Unit in the way"]:
+			if Base.exposed_lot(s, state.plan, site.pos) or _exposed(s, site) or s.problem(kind, site.pos) in ["Site occupied", "Unit in the way"]:
 				var old: Vector2 = site.pos
 				if _resite(s, state, site):
 					state.started.erase(old)
@@ -145,7 +149,7 @@ static func _exhausted(s, state: Dictionary, kind: String) -> bool:
 	return losses >= 2 and (Siege.reserve(s, state) or (losses >= 6 and Siege.active(s, state)))
 
 
-static func _build(s, state: Dictionary, by_kind: Dictionary, occupied: Dictionary) -> void:
+static func _build(s, state: Dictionary, by_kind: Dictionary, occupied: Dictionary, regroup := false) -> void:
 	if s.builders_used >= s.builders_total:
 		return
 	var plans: Array = state.plan.sites
@@ -156,13 +160,21 @@ static func _build(s, state: Dictionary, by_kind: Dictionary, occupied: Dictiona
 		if b.raising and b.stats.power > 0:
 			spare -= b.stats.power if not b.ready else 5
 	for kind in RESTORE:
+		if regroup and kind not in DEFENCE:
+			continue
 		# A visible battery can outrange the guns on this footprint.
 		# After two losses fund a mobile battery to clear it first.
 		if kind in ["gatling", "cannon", "tesla", "bunker"] and _exhausted(s, state, kind):
 			continue
 		for site in plans:
-			if site.kind != kind or occupied.has(site.pos) or site.pos not in state.started or s.missing(kind) \
-					or _exposed(s, site):
+			if site.kind != kind or occupied.has(site.pos) or site.pos not in state.started or s.missing(kind):
+				continue
+			if Base.exposed_lot(s, state.plan, site.pos):
+				var old: Vector2 = site.pos
+				if kind not in ESSENTIAL or not _resite(s, state, site):
+					continue
+				state.started[state.started.find(old)] = site.pos
+			elif _exposed(s, site):
 				continue
 			if Buildings.spec(kind).power > maxi(0, spare):
 				_power(s, state, by_kind, occupied)
@@ -178,6 +190,9 @@ static func _build(s, state: Dictionary, by_kind: Dictionary, occupied: Dictiona
 					site.pos = p
 			if _place(s, state, site) or s.credits < Buildings.price(kind):
 				return
+	if regroup:
+		_expand(s, state, by_kind, occupied, spare, 0, DEFENCE)
+		return
 	# The Lab needs forty spare power before it can unlock the
 	# Reactor. A single maxed plant can be five short after housing.
 	if state.has("strategy") and not by_kind.has("reactor") and plants and plants.all(func(b): return b.level == 3):
@@ -307,6 +322,8 @@ static func _expand(s, state: Dictionary, by_kind: Dictionary, occupied: Diction
 		if site.pos in state.started or s.missing(site.kind):
 			continue
 		var urgent: bool = site.kind in GunLine.GUNS or site.kind in ["flak", "skyguard", "airfield", "power"] or (state.has("strategy") and site.kind not in Ports.SITES)
+		if Base.exposed_lot(s, state.plan, site.pos) and (site.kind not in ESSENTIAL or not _resite(s, state, site)):
+			continue
 		if _exposed(s, site) and (not urgent or not _resite(s, state, site)):
 			continue
 		if occupied.has(site.pos) and site.pos not in state.plan.retire:
@@ -375,7 +392,7 @@ static func _resite(s, state: Dictionary, site: Dictionary) -> bool:
 			var pos: Vector2 = home + toward.rotated((turn + (0.5 if tight else 0.0)) * TAU / 12) * distance / Terrain.GROUND
 			if Terrain.distance(pos, state.plan.apron) < site.radius + 95 or not Base.clear(pos, site.radius, others, 20 if tight else 60):
 				continue
-			if Base.obstructs(state.plan, pos, site.radius):
+			if Base.obstructs(state.plan, pos, site.radius) or Base.exposed_lot(s, state.plan, pos):
 				continue
 			if state.has("strategy") and not Strategy.safe({"sites": others}, site.kind, pos):
 				continue
@@ -475,7 +492,29 @@ static func _services(s, state: Dictionary) -> void:
 					break
 
 
+# Compare full minutes so a single delivery does not set the budget.
+# While the road is failing and the column is broken, replace fighting
+# strength before restarting research, trade and other optional work.
+static func _regroup(s, state: Dictionary) -> bool:
+	var plan: Dictionary = state.plan
+	if s.game.tick % 3600 == 1:
+		if s.per_minute < plan.get("income", 0):
+			plan.lean = s.game.tick + 120 * 60
+		plan.income = s.per_minute
+	if s.game.phase != "combat" or s.game.tick >= plan.get("lean", 0) or state.wave:
+		return false
+	if not state.failed and not state.danger and not plan.get("losses"):
+		return false
+	var ready := 0
+	for u in s.units:
+		if u.layer == "ground" and u.damage and not u.inside and not u.retreating and not u.refitting:
+			ready += 1
+	return ready < 4
+
+
 static func step(s, state: Dictionary) -> void:
+	Base.watch(s, state.plan)
+	var regroup := _regroup(s, state)
 	var by_kind := {}
 	var occupied := {}
 	var counts := {}
@@ -496,7 +535,20 @@ static func step(s, state: Dictionary) -> void:
 		counts[u.kind] = counts.get(u.kind, 0) + 1
 	if _recover(s, state, by_kind, occupied):
 		return
-	_build(s, state, by_kind, occupied)
+	_build(s, state, by_kind, occupied, regroup)
+	if regroup:
+		for factory in by_kind.get("factory", []):
+			if factory.working and factory.queue.size() < factory.stats.lines:
+				if factory.level == 3 and s.alloy >= Units.spec("siege").alloy:
+					s.train(factory.id, "siege")
+				else:
+					s.train(factory.id, "tank")
+				return
+		for barracks in by_kind.get("barracks", []):
+			if barracks.working and not barracks.queue:
+				s.train(barracks.id, "rocket")
+				return
+		return
 	_services(s, state)
 	# A captured refinery stops deliveries. The stockpile can still pay for troops.
 	if not by_kind.has("power") or not by_kind.has("factory"):

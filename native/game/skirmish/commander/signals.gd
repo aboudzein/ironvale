@@ -84,7 +84,7 @@ static func forward_site(s, state: Dictionary, site: Dictionary, target: Vector2
 	for distance in [reach - 80, reach - 430]:
 		for turn in [0.0, 0.4, -0.4, 0.8, -0.8, 1.2, -1.2]:
 			var p: Vector2 = target + back.rotated(turn) * distance / Terrain.GROUND
-			if s.intel.known(p) and Base.clear(p, site.radius, state.plan.sites) and not s.problem("bureau", p):
+			if s.intel.known(p) and not Base.exposed_lot(s, state.plan, p) and Base.clear(p, site.radius, state.plan.sites) and not s.problem("bureau", p):
 				return p
 	return site.pos
 
