@@ -79,9 +79,9 @@ static func _typed(value: Variant, key := "") -> Variant:
 
 static func _building_error(entry: Dictionary) -> String:
 	if not _identifier(entry.get("id")):
-		return "invalid building id"
+		return "building id needs 1–32 characters. Start with a–z, then use a–z, 0–9, _ or -"
 	if entry.get("model") not in Schema.MODELS:
-		return "model must name a built-in building"
+		return Schema.choice_error("model", entry.get("model"), Schema.MODELS)
 	if not entry.get("color") is String or entry.color.length() != 6 or not Color.html_is_valid(entry.color):
 		return "color must be six hexadecimal digits"
 	var rule := entry.duplicate()
@@ -121,7 +121,7 @@ static func parse(text: String) -> Dictionary:
 		return {"error": "invalid JSON nesting (maximum eight levels)"}
 	var json := JSON.new()
 	if json.parse(text) != OK:
-		return {"error": "invalid JSON on line %d" % json.get_error_line()}
+		return {"error": "invalid JSON near line %d" % maxi(1, json.get_error_line())}
 	if typeof(json.data) != TYPE_DICTIONARY:
 		return {"error": "expected a JSON object"}
 	var data: Dictionary = json.data

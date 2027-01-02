@@ -15,6 +15,7 @@ func _initialize() -> void:
 	_rules()
 	_manifests()
 	_hostile()
+	_messages()
 	_play()
 	_barrels()
 	_relief()
@@ -425,3 +426,22 @@ func _barrels() -> void:
 			and gun.stats.range == 368 and gun.applied == ["barrels", "loaders"]
 			and legacy.stats.range == 540, "One Long Barrels bonus through capture, upgrade and another project, none on API 1")
 	Buildings.use_packs(previous)
+
+
+func _messages() -> void:
+	for key in ["name", "short", "text", "id"]:
+		var entry := _entry("cannon")
+		entry[key] = "A".repeat(161)
+		var message: String = _parse([entry]).get("error", "")
+		var limit: int = {"name": 20, "short": 16, "text": 160, "id": 32}[key]
+		check(message.contains("building " + key) and message.contains(str(limit)), "Name the field and limit for " + key)
+	for key in ["model", "job", "weapon", "look"]:
+		var entry := _entry("cannon")
+		match key:
+			"model": entry.model = "bogus"
+			"job": entry.jobs.bogus = {}
+			_: entry.jobs.weapon[key] = "bogus"
+		var message: String = _parse([entry]).get("error", "")
+		var option: String = {"model": "airfield", "job": "recover", "weapon": "shell", "look": "cannon"}[key]
+		check(message.contains(key + " 'bogus'") and message.contains(option), "Suggest an allowed " + key)
+	check(Manifest.parse('{“api”: 2}').error.contains("near line 1"), "Point to the vicinity of malformed JSON")

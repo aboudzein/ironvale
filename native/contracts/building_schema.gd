@@ -96,6 +96,18 @@ static func _spots(items: Variant) -> bool:
 	return true
 
 
+# Put the bad word first. The Extensions panel has two lines per error.
+static func choice_error(field: String, value: Variant, options: Array) -> String:
+	var word: String = "'%s'" % value.left(24) if value is String else "(expected text)"
+	var choices := ""
+	for option: String in options:
+		if choices.length() + option.length() > 94:
+			choices += " … (see guide)"
+			break
+		choices += (" " if choices else "") + option
+	return "unknown %s %s. Try %s" % [field, word, choices]
+
+
 static func _special(key: String, value: Variant) -> bool:
 	match key:
 		"projects": return value is Array and value == PROJECTS
@@ -126,6 +138,14 @@ static func _parameters(job: String, params: Dictionary, headquarters: bool) -> 
 		var bounds: Variant = fields[field]
 		if bounds is String and bounds != "bool":
 			if not _special(bounds, value):
+				if key == "weapon":
+					var weapons := []
+					for weapon in LOOKS.values():
+						if weapon not in weapons:
+							weapons.append(weapon)
+					return choice_error(key, value, weapons)
+				if key == "look":
+					return choice_error(key, value, LOOKS.keys())
 				return "invalid %s.%s" % [job, key]
 			continue
 		if key == "prices" and (not value is Array or value.size() != 3):
@@ -156,7 +176,7 @@ static func _at(value: Variant, i: int) -> Variant:
 
 static func _weapon(w: Dictionary) -> String:
 	if LOOKS[w.look] != w.weapon:
-		return "weapon does not match look"
+		return "look '%s' needs weapon '%s', got '%s'" % [w.look, LOOKS[w.look], w.weapon]
 	var air: bool = w.weapon == "flak"
 	if air and w.get("aims") != ["air"]:
 		return "flak and skyguard must aim at air"
@@ -183,8 +203,10 @@ static func _jobs(s: Dictionary, packed: bool) -> String:
 	var stats := ["health", "power", "sight"]
 	var keys := {}
 	for job in jobs:
-		if not job is String or job == "building" or job not in LIMITS or not jobs[job] is Dictionary:
-			return "unknown or invalid job '%s'" % str(job).left(40)
+		if not job is String or job == "building" or job not in LIMITS:
+			return choice_error("job", job, LIMITS.keys().filter(func(k): return k not in ["building", "wall", "gate"]))
+		if not jobs[job] is Dictionary:
+			return "job '%s' needs an object of parameters" % job
 		var issue := _parameters(job, jobs[job], false)
 		if issue:
 			return issue
@@ -237,8 +259,10 @@ static func _jobs(s: Dictionary, packed: bool) -> String:
 
 
 static func error(s: Dictionary, packed := false) -> String:
-	if not label(s.get("name"), 20) or not label(s.get("text"), 160) or (s.has("short") and not label(s.short, 16)):
-		return "invalid name, short name or text"
+	const LABELS := {"name": 20, "short": 16, "text": 160}
+	for key in LABELS:
+		if (key != "short" or s.has(key)) and not label(s.get(key), LABELS[key]):
+			return "building %s needs 1–%d characters on one line, no brackets or outer spaces" % [key, LABELS[key]]
 	if s.get("tab") not in TABS or s.get("class") not in TABS or s.get("group", "production") not in GROUPS:
 		return "invalid tab, class or power group"
 	if s.get("site", "coast") not in ["shore", "deposit", "coast"] or s.get("hull", "ship") not in ["ship"]:
