@@ -14,6 +14,9 @@ var rush := false
 var covered := {}
 var known_units := {}
 var last_hit := {}
+var owners := {}
+var usage := {}
+var passing := {}
 
 
 # Hold style, seed, budget and the two opening inventories fixed.
@@ -258,6 +261,7 @@ func _initialize() -> void:
 		_distribution("TICKS", samples)
 		if sched:
 			_distribution("LESS_RUNQUEUE", cpu)
+	print("USAGE ", JSON.stringify(usage))
 	var timer = g.rival.commander
 	if timer.samples:
 		_distribution("DECISIONS_LESS_RUNQUEUE", timer.samples)
@@ -325,16 +329,90 @@ func _combat_log(g, stamp: String) -> void:
 			last_hit[e.id] = e.from
 			var source: String = known_units.get(e.from, "unknown")
 			var target: String = known_units.get(e.id, "unknown")
-			if source in Commander.GunLine.GUNS or source == "strategic" or target in ["hq", "gate", "wall"]:
+			if source in Commander.GunLine.GUNS or source == "strategic" or target in ["hq", "gate", "wall", "shipyard"]:
 				print(stamp, e.side, " damage ", e.amount, " to ", target, " #", e.id, " from ", source, " #", e.from)
 		elif e.type == "destroy" and e.kind == "frigate":
 			var source: int = last_hit.get(e.id, 0)
 			print(stamp, e.side, " frigate #", e.id, " sunk by ", known_units.get(source, "unknown"), " #", source)
 
 
+# Observer only. Record the first completion and first service separately,
+# including the starting inventory and weapons that are later sold.
+func _service(s, b: Dictionary) -> bool:
+	match b.kind:
+		"hq", "power", "reactor":
+			return b.stats.power < 0 and s.demand > 0
+		"district", "offshore":
+			return b.stats.income > 0
+		"yard":
+			return s.builders_used > 1 or (s.builders_used > 0 and s.rate > 1)
+		"radar":
+			return s.contacts().any(func(c): return not c.id)
+		"veil":
+			return s.buildings.any(func(t): return t.ready and t.id != b.id and Terrain.distance(t.pos, b.pos) <= b.stats.cover)
+		"depot":
+			for u in s.units:
+				if u.layer == "ground" and u.armor != "soldier" and u.mending and not u.moving and not u.refitting \
+						and Terrain.distance(u.pos, b.pos) <= Game.Mend.BAY_REACH \
+						and not s.units.any(func(t): return t.order.type == "mend" and t.order.target == u.id):
+					return true
+		"gate":
+			# Crossing the plane inside the gap is stricter than seeing
+			# a gate slide open as a squad passes alongside.
+			var axis := Vector2.from_angle(b.angle)
+			for u in s.units + s.trucks:
+				if u.get("inside", 0) or u.get("layer", "ground") != "ground":
+					continue
+				var now: Vector2 = (u.pos - b.pos) * Terrain.GROUND
+				var key := Vector2i(b.id, u.id)
+				var before: Vector2 = passing.get(key, now)
+				passing[key] = now
+				var cross: Variant = Geometry2D.segment_intersects_segment(before, now, -axis * 60, axis * 60)
+				if cross != null and before.dot(axis.orthogonal()) * now.dot(axis.orthogonal()) <= 0 and before != now:
+					print("PASS ", s.game.tick, " ", s.id, " ", u.kind, " #", u.id, " gate #", b.id)
+					return true
+	return false
+
+
+func _usage(g, stamp: String) -> void:
+	for s in g.sides:
+		var row: Dictionary = usage.get_or_add(s.id, {"finished": {}, "used": {}})
+		for b in s.buildings:
+			owners[b.id] = s.id
+			if b.ready:
+				row.finished.get_or_add(b.kind, stamp)
+			if b.working and b.kind not in row.used and _service(s, b):
+				row.used[b.kind] = stamp
+	for m in g.strategic.launches:
+		usage[m.side].used.get_or_add("silo", stamp)
+		owners[m.id] = m.side
+	for e in g.events:
+		var id: int = e.get("id", 0)
+		match e.type:
+			"built":
+				usage[e.side].finished.get_or_add(e.kind, stamp)
+				continue
+			"delivery": id = e.home
+			"trained": id = e.site
+			"entered": id = e.bunker
+			"intercepted": id = e.by
+			"trade":
+				usage[e.side].used.get_or_add("freight", stamp)
+				continue
+			"hit":
+				if known_units.get(id) == "wall":
+					usage[e.side].used.get_or_add("wall", stamp)
+				continue
+			"shot", "scan", "dome", "project", "shield": pass
+			_: continue
+		if owners.has(id):
+			usage[owners[id]].used.get_or_add(known_units[id], stamp)
+
+
 func _log(g, second: int) -> void:
 	var stamp := "%02d:%02d " % [floori(g.time / 60), int(g.time) % 60]
 	_combat_log(g, stamp)
+	_usage(g, stamp.strip_edges())
 	for e in g.events:
 		if e.type in ["fired", "scan", "impact", "dome", "intercepted", "meltdown"]:
 			print(stamp, e.side, " ", e.type, " ", e)
