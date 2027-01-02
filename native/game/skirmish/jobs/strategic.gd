@@ -109,14 +109,15 @@ static func check(s, id: int, job: String, pos: Vector2, ids := []) -> String:
 	if not b or not b.jobs.has(job):
 		return "Select your own %s" % {"silo": "Silo", "scan": "Satellite", "bastion": "Bastion"}[job]
 	if not b.working or b.spell.has("lock"):
-		return s.game.Power.reason(b, s)
+		return s.game.Power.reason(b, s, false)
 	if not Terrain.inside(pos):
 		return "Choose a point on the map"
 	if job == "silo":
 		if s.game.phase != "combat":
 			return "Wait for the ceasefire to end"
 		if b.clock:
-			return b.why if b.why else "Missile under construction"
+			var reason: String = s.game.Power.reason(b, s, false)
+			return reason if reason else "Missile under construction"
 		return ""
 	if b.ready_in:
 		return "Recharging for %d seconds" % ceili(b.ready_in / 60.0)
@@ -326,7 +327,7 @@ func _blast(g, id: int, owner: String, kind: String, pos: Vector2, reach: float,
 		if kind == "missile" or s.id == owner or s.sees(pos):
 			scar.seen.append(s.id)
 		# Neither radar nor the target index includes every possible victim.
-		# Passengers share the fate of their transport or garrison.
+		# A sinking craft takes its passengers down. Squads leave a fallen Bunker unharmed.
 		for t in s.buildings + s.units + s.trucks:
 			if t.hp <= 0 or t.get("inside", 0):
 				continue

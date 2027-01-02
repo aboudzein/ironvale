@@ -15,6 +15,7 @@ func _initialize() -> void:
 		_array_blast(owner)
 		_rim(owner)
 		_taken_clock(owner)
+		_crew_clock(owner)
 		_intel(owner)
 		_investigate(owner)
 	print("Strategic: %d passed, %d failed" % [passed, failed])
@@ -388,3 +389,17 @@ func _taken_clock(owner: String) -> void:
 	g.events.clear()
 	g.update(1)
 	check(not g.events.any(func(event): return event.type == "alert" and event.kind == "silo"), "No second start alert")
+
+
+func _crew_clock(owner: String) -> void:
+	var g := Game.new({"commander": false})
+	var s := g.side(owner)
+	g.structure(s, "reactor", AT + Vector2(500, 0))
+	var b := g.structure(s, "silo", AT)
+	g.refresh(s, true)
+	s.declare_war()
+	b.raising = 2
+	g.refresh(s)
+	g.update(Game.TICK)
+	check(b.clock == 17999 and b.why.contains("crew"), "Old Silo works while the upgrade waits")
+	check(s.fireable(b.id, AT) == "Missile under construction", "Explain why this Silo cannot fire")

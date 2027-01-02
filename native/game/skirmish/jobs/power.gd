@@ -88,12 +88,12 @@ static func refresh(game, side) -> void:
 	side.last_cuts = side.orders.cuts.duplicate()
 
 
-static func reason(b: Dictionary, side) -> String:
+static func reason(b: Dictionary, side, include_upgrade := true) -> String:
 	if b.spell.has("blackout"):
 		return "Blacked out by hackers"
 	if b.spell.has("lock"):
 		return "Locked by hackers"
-	if b.ready and b.raising and b not in side.active:
+	if include_upgrade and b.ready and b.raising and b not in side.active:
 		return "Waiting for a construction crew"
 	if not b.ready:
 		return "Under construction"
