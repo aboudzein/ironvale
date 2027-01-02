@@ -1,5 +1,6 @@
 extends SceneTree
 ## Headless, command-only sparring. See scripts/union-matches.sh.
+const Save = preload("res://game/skirmish/save.gd")
 const Signals = preload("res://game/skirmish/commander/signals.gd")
 const Veil = preload("res://game/skirmish/jobs/veil.gd")
 const Base = preload("res://game/skirmish/commander/base.gd")
@@ -74,6 +75,12 @@ class Timed:
 
 	func _init(brain) -> void:
 		ai = brain
+
+	func snapshot() -> Dictionary:
+		return ai.snapshot()
+
+	func restore(data: Dictionary) -> bool:
+		return ai.restore(data)
 
 	func next_attack() -> Dictionary:
 		return ai.next_attack()
@@ -233,6 +240,7 @@ func _initialize() -> void:
 		sched = FileAccess.open("/proc/thread-self/schedstat", FileAccess.READ)
 		if sched and "decisions" in args:
 			g.rival.commander.clock = _wait_us.bind(sched)
+	var opened := 0
 	for second in 2400:
 		if player == "rush":
 			_opening(g)
@@ -257,6 +265,15 @@ func _initialize() -> void:
 		g.events.clear()
 		if g.finished():
 			break
+		# Validate the serialized copy without replacing the match being timed.
+		if (second + 1) % 60 == 0:
+			var raw := Save.capture(g)
+			if raw.is_empty() or not Save.restore(bytes_to_var(var_to_bytes(raw)), func(_g, _s): return Commander.new()):
+				push_error("Cannot reopen the match at tick %d" % g.tick)
+				quit(1)
+				return
+			opened += 1
+	print("SAVES opened ", opened)
 	if timing:
 		_distribution("TICKS", samples)
 		if sched:

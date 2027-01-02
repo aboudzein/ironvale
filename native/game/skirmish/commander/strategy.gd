@@ -173,16 +173,18 @@ static func fit(state: Dictionary, kinds: Array, unread := false) -> void:
 	# On fourteen lots, the ninth conventional site is the style's
 	# production line. On twenty-two lots keep a second ore road.
 	for old in ["freight", "shield", "bunker", "gatling", "cannon", "cannon", "veil", "power", "power",
-			"yard", "depot", "flak", "skyguard", "skyguard", "coastal", "offshore", "bureau", "barracks", "shipyard"]:
+			"yard", "depot", "flak", "skyguard", "skyguard", "coastal", "offshore", "bureau", "barracks", "shipyard", "bastion", "district"]:
 		if kinds.size() <= state.limit:
 			break
-		if old == "power" and kinds.count(old) < 2:
+		if old in ["power", "district"] and kinds.count(old) < 2:
 			continue
 		# A full Medium base with a runway needs the Bastion lot for its dock.
 		if old == "shipyard" and "shipyard" in kinds and state.get("sea", {}).get("joint") and "bastion" in kinds:
 			kinds.erase("bastion")
 		elif old == "bureau" and (unread or (state.style == "shadow" and not kinds.has("airfield") and not kinds.has("shipyard"))):
-			kinds.erase("barracks")
+			# Skip the Bureau. The Barracks comes next and the Bastion
+			# or second District can give up the last lot for a runway.
+			continue
 		else:
 			kinds.erase(old)
 

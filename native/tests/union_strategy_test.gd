@@ -36,6 +36,7 @@ func _initialize() -> void:
 	_cover()
 	for size in ["medium", "large"]:
 		_build(size)
+	_lots()
 	print("Union strategy: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
 
@@ -669,3 +670,50 @@ func _ceasefire(args: PackedStringArray) -> void:
 					func(u): return Terrain.distance(u.pos, site.pos) < site.radius + u.radius).map(
 					func(u): return [u.kind, u.pos, u.moving]), " ", Industry._resite(s, st, site.duplicate()))
 	quit(1 if failed else 0)
+
+
+# Exercise the combinations of shore sites, air cover, strategy and
+# reports that may arrive in any order. A plan over the limit cannot load.
+func _lots() -> void:
+	for map in [preload("res://maps/highland-reach.json"), preload("res://maps/twin-lakes.json"), preload("res://maps/kestrel-sound.json")]:
+		Terrain.use_map(Terrain.decode(map.data))
+		for style in Commander.STYLES:
+			for size in Base.LIMIT:
+				var g := Game.new({"style": style, "rival_size": size, "seed": 13})
+				var ai: Commander = g.rival.commander
+				var pos: Vector2 = ai.state.plan.apron
+				if Terrain.coastal:
+					pos = Terrain.shore(g.find(g.rival.hq).pos).pos
+				for bits in 2048:
+					if bits & 240 and not Terrain.coastal:
+						continue
+					var st := ai.snapshot()
+					st.air = {}
+					if bits & 1:
+						st.air.field = pos
+					if bits & 2:
+						st.air.flak = true
+					if bits & 4:
+						st.air.skyguard = true
+					if bits & 8:
+						st.air.reinforce = true
+						st.air.protection = st.plan.apron
+					if Terrain.coastal:
+						st.sea = {}
+						if bits & 16:
+							st.sea.shipyard = pos
+						if bits & 32:
+							st.sea.coastal = pos
+						if bits & 64:
+							st.sea.offshore = pos
+						if bits & 128:
+							st.sea.joint = true
+					if bits & 256:
+						st.strategy = {"alarm": true}
+					if bits & 512:
+						st.get_or_add("strategy", {}).full = true
+					if bits & 1024:
+						st.report = 1
+					Base.modernize(st, ai._offensive(g))
+					_check(st.plan.sites.size() + st.plan.pending.size() <= st.limit,
+							"Too many lots on %s %s %s flags %d" % [Terrain.current.id, style, size, bits])
