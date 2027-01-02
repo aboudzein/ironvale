@@ -477,10 +477,11 @@ static func contact_path(g, u: Dictionary, target: Dictionary) -> Array:
 		var path := planner.route(u.pos, p)
 		if path:
 			return path
-	for turn in turns:
-		var path := planner.squeeze(u.pos, target.pos + direction.rotated(turn * PI / 6) * touch / Terrain.GROUND)
-		if path:
-			return path
+	if planner.tight(u.pos):
+		for turn in turns:
+			var path := planner.squeeze(u.pos, target.pos + direction.rotated(turn * PI / 6) * touch / Terrain.GROUND)
+			if path:
+				return path
 	return []
 
 

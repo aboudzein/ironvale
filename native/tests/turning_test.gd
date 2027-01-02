@@ -29,7 +29,7 @@ func _check(ok: bool, label: String) -> void:
 
 
 func _initialize() -> void:
-	for test: Callable in [_exits, _nudged, _gaps, _shut_base, _yards, _beside_rocks, _own_walls, _in_the_wall, _sealed, _airfield, _headquarters, _line, _spacing, _obstructed, _coast, _marks, _saved_line, _damaged, _rebuilt, _captured]:
+	for test: Callable in [_exits, _nudged, _gaps, _shut_base, _yards, _remembered, _beside_rocks, _own_walls, _in_the_wall, _sealed, _airfield, _headquarters, _line, _spacing, _obstructed, _coast, _marks, _saved_line, _damaged, _rebuilt, _captured]:
 		test.call()
 	print("Turning: %d passed, %d failed" % [_passed, _failed])
 	quit(1 if _failed else 0)
@@ -250,6 +250,40 @@ func _yards() -> void:
 			out += int(shown.away and g.player.move([tank.id], goal) == "" and g.planner("player", 40).valid_path(tank.pos, tank.path))
 			g.remove(tank)
 		_check(out == 8, "Yard %d: a tank gets out for %d of 8 turns" % [n, out])
+
+
+## Damaged units ask for a way to a depot five times a second, so the way out of a gap is
+## looked for once. Only a change outside can open or close it, and has to count at once.
+func _remembered() -> void:
+	var stage := _yard(Vector2(330, 340), Vector2(20, 31), 1, 0.5, 150)
+	var tank := stage.unit("player", "tank", 0, 0)
+	# It stands just outside the opening, so the ground inside is always the same.
+	var at := stage.middle + Vector2(362, 0) / Terrain.GROUND
+	var post := stage.put("player", "wall", 362 / Terrain.GROUND.x, 0)
+	_open(stage)
+	var g := stage.game
+	var goal := stage.middle + Vector2(1500, 0)
+	var routes := g.planner("player", 40)
+	var cells := routes.room(routes.land(tank.pos))
+	for i in 3:
+		if i > 0:
+			post = g.structure(g.player, "wall", at)
+			g.refresh(g.player, true)
+		_check(g.player.move([tank.id], goal) == "No road leads away from where they stand", "A tank drives through a post")
+		g.remove(post)
+		g.refresh(g.player, true)
+		_check(i == 2 or g.player.move([tank.id], goal) == "", "Nobody sees that the post is gone")
+	routes = g.planner("player", 40)
+	_check(routes.room(routes.land(tank.pos)) == cells, "The post takes ground from the yard")
+	var looks := [0]
+	for i in 5:
+		routes._regions.tight(routes._grid, routes.land(tank.pos), func(a: Vector2, b: Vector2) -> bool:
+			looks[0] += 1
+			return routes._visible(a, b))
+		if i == 0:
+			_check(looks[0] > 0, "Nobody has looked yet")
+			looks[0] = 0
+	_check(looks[0] == 0, "They look for the way out again and again")
 
 
 ## Many sites beside rocks, ore and water, on every map. Where any door of a building

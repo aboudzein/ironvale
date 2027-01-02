@@ -387,4 +387,4 @@ func _pockets() -> void:
 		var here := spot + Vector2.from_angle(TAU * i / 40) * 25
 		if planner.squeeze(here, box.find(box.player.hq).pos):
 			blocked = false
-	_check(blocked, "Forty trapped tanks find a way out of a closed ring")
+	_check(blocked and planner._regions._tight.size() == 1, "Forty trapped tanks share a single failed escape search")

@@ -15,6 +15,8 @@ var _roots := PackedInt32Array()
 var _width := 0
 var _largest := -1
 var _sizes := {}
+# Ground -> the tight places around it, as far as somebody has asked.
+var _tight := {}
 
 
 func _init(grid: AStarGrid2D) -> void:
@@ -152,23 +154,31 @@ func room(grid: AStarGrid2D, which: int) -> int:
 	return _sizes.get(which, 0)
 
 
+## Something moved on the exact ground. The grid may look the same even so.
+func forget() -> void:
+	_tight.clear()
+
+
 ## The tight places around a gap, each as a straight leg from one of its cells to a cell of
 ## other ground. The grid keeps five units more distance than a vehicle needs, so it can close
-## a gap that one still fits out of.
+## a gap that one still fits out of. The search takes a while, so its answer stays until the
+## ground changes.
 func tight(grid: AStarGrid2D, land: int, visible: Callable) -> Array:
 	if land == -1 or room(grid, land) >= GAP:
 		return []
-	var legs := []
-	var rim := _rim(land)
-	for cell: Vector2i in rim:
-		var seen := {}
-		rim[cell].sort()
-		for near: Array in rim[cell]:
-			var other := _component(near[1])
-			if not seen.has(other) and visible.call(grid.get_point_position(cell), grid.get_point_position(near[1])):
-				seen[other] = true
-				legs.append([cell, near[1]])
-	return legs
+	if not _tight.has(land):
+		var legs := []
+		var rim := _rim(land)
+		for cell: Vector2i in rim:
+			var seen := {}
+			rim[cell].sort()
+			for near: Array in rim[cell]:
+				var other := _component(near[1])
+				if not seen.has(other) and visible.call(grid.get_point_position(cell), grid.get_point_position(near[1])):
+					seen[other] = true
+					legs.append([cell, near[1]])
+		_tight[land] = legs
+	return _tight[land]
 
 
 # The cells of a gap that have other ground in reach, each with those cells and how far they are.
@@ -236,16 +246,16 @@ func passage(grid: AStarGrid2D, from: int, wanted: Callable, origin: Vector2, go
 				lands.push_front(before[lands[0]])
 			var legs := []
 			for i in range(1, lands.size()):
-				legs.append(_nearest(grid, lands[i - 1], lands[i], origin, goal, visible))
+				legs.append(_nearest(grid, lands[i - 1], lands[i], origin, goal))
 				origin = legs[-1][1]
 			return legs
 	return []
 
 
-func _nearest(grid: AStarGrid2D, from: int, to: int, origin: Vector2, goal: Vector2, visible: Callable) -> Array:
+func _nearest(grid: AStarGrid2D, from: int, to: int, origin: Vector2, goal: Vector2) -> Array:
 	var best := INF
 	var result := []
-	for leg: Array in tight(grid, from, visible):
+	for leg: Array in _tight[from]:
 		if _component(leg[1]) != to:
 			continue
 		var a := grid.get_point_position(leg[0])

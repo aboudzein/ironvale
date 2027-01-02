@@ -273,6 +273,9 @@ func set_obstacles(structures: Array, owner: String, ignore := 0, friendly_only 
 			var obstacle := Vector3(p.x, p.y, b.radius + _radius)
 			current[obstacle] = true
 			_obstacles.append(obstacle)
+	# A footprint can close a tight place without closing another cell.
+	if _regions and (current.size() != _cells.size() or not _cells.has_all(current.keys())):
+		_regions.forget()
 	for obstacle in _cells.keys():
 		if current.has(obstacle):
 			continue
