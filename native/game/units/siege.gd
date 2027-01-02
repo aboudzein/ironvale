@@ -7,5 +7,5 @@ const SPEC := {
 	"health": 360, "speed": 150.0, "range": 450.0, "sight": 580.0,
 	"damage": 92, "interval": 1.90, "splash": 120.0, "radius": 40.0, "members": 1,
 	"can": [],
-	"text": "Breaks buildings from afar. Weak against vehicles.",
+	"text": "Breaks buildings. Weak against vehicles.",
 }
