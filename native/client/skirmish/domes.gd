@@ -10,9 +10,15 @@ const HIGH := 0.56
 ## Half the width of a plate, for the same circle, as it lies on the flat map of the dome.
 const PLATE := 0.084
 const SIDES := 96
-const UPS := 0.95
+## Ticks. One with more than this left hasn't run out.
+const LAST := 6
 const OUTS := 0.8
 const HITS := 8
+## Nothing that drives or flies takes its shield further than this in one tick, in map
+## units. A longer step is a group that has lost somebody far from the others, and then the
+## shield glides over to its new middle. It is there after about a third of a second.
+const STEP := 16.0
+const GLIDES := 11.0
 const TINTS := {"player": [Color(0.20, 0.62, 1.0), Color(0.80, 0.96, 1.0)], "rival": [Color(1.0, 0.26, 0.10), Color(1.0, 0.86, 0.62)]}
 
 
@@ -24,9 +30,13 @@ class Dome:
 	var size := 1.0
 	var since := 0.0
 	var ends := INF
+	var left := 0
 	# Its last two places, for one that goes along with an army.
 	var before := Vector2.ZERO
 	var after := Vector2.ZERO
+	# How far it still is behind its new middle.
+	var lag := Vector2.ZERO
+	var seen := 0.0
 	var hits: Array[Vector4] = []
 	var next := 0
 
@@ -63,17 +73,28 @@ func present(list: Array, events: Array, clock: float) -> void:
 			dome = _raise(record, clock if fresh.has(record.id) else -INF)
 			_domes[record.id] = dome
 		if dome.after != record.pos:
-			dome.before = record.pos if Terrain.distance(dome.after, record.pos) > 90.0 else dome.after
+			dome.before = dome.after
+			if Terrain.distance(dome.after, record.pos) > STEP:
+				dome.before = record.pos
+				dome.lag = dome.pos - record.pos
 			dome.after = record.pos
 		elif ranks == null or ranks.ticked:
 			dome.before = dome.after
-		dome.pos = dome.before.lerp(dome.after, ranks.blend if ranks else 1.0)
+		dome.left = record.left
+		dome.lag *= exp(-GLIDES * maxf(0.0, clock - dome.seen))
+		dome.seen = clock
+		dome.pos = dome.before.lerp(dome.after, ranks.blend if ranks else 1.0) + dome.lag
 		dome.node.position = Camera.ground(dome.pos, 0.015)
 	for id: int in _domes.keys():
 		if not here.has(id):
-			_domes[id].ends = clock
-			_going.append(_domes[id])
+			var dome: Dome = _domes[id]
 			_domes.erase(id)
+			if dome.left > LAST:
+				# It still stands. The player has only lost sight of it.
+				dome.node.queue_free()
+				continue
+			dome.ends = clock
+			_going.append(dome)
 	for dome: Dome in _domes.values():
 		_tell(dome, clock)
 	for i in range(_going.size() - 1, -1, -1):
@@ -96,6 +117,7 @@ func _raise(record: Dictionary, since: float) -> Dome:
 	dome.since = since
 	dome.before = record.pos
 	dome.after = record.pos
+	dome.pos = record.pos
 	dome.size = record.radius / Camera.UNITS
 	dome.paint = ShaderMaterial.new()
 	dome.paint.shader = PAINT

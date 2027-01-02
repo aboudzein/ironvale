@@ -327,6 +327,12 @@ func _plates() -> void:
 	_check(_field.domes.find(id) == null and _field.domes.count() == 1, "It doesn't go out")
 	_play(1.0)
 	_check(_field.domes.count() == 0, "It never goes")
+	# One that only falls out of sight doesn't play its end.
+	_stage.shield("player", _stage.middle, 9.0, [], 6)
+	_play(0.5)
+	_stage.game.strategic.shields.clear()
+	_play(TICK * 2)
+	_check(_field.domes.count() == 0, "A shield that is out of sight goes out for everybody to see")
 	# One that comes into sight, or from a save, stands there.
 	_stage.shield("rival", _stage.middle, 5.0, [], 5)
 	_stage.game.events.clear()
@@ -380,6 +386,21 @@ func _march() -> void:
 		was[0] = dome.node.position)
 	_check(dome.node.position.distance_to(Camera.ground((units[0].pos + units[1].pos) * 0.5)) < 0.1, "The shield stays behind")
 	_check(step[0] < 0.08, "It jumps by %.2f m" % step[0])
+	# One of them far from the others is gone. The shield glides to those who are left.
+	var others := [_stage.unit("player", "tank", -300, 700), _stage.unit("player", "tank", 60, 700)]
+	_stage.game.index_field(_stage.game.player)
+	_stage.shield("player", others[0].pos.lerp(others[1].pos, 0.5), 10.0, others.map(func(unit: Dictionary) -> int: return unit.id), 9100)
+	_play(0.5)
+	dome = _field.domes.find(9100)
+	was[0] = dome.node.position
+	step[0] = 0.0
+	# Nothing can hurt it in there, so it leaves the match another way.
+	_stage.game.remove(others[1])
+	_play(0.4, func() -> void:
+		step[0] = maxf(step[0], dome.node.position.distance_to(was[0]))
+		was[0] = dome.node.position)
+	_check(step[0] > 0.05 and step[0] < 0.45, "It gets there in steps of %.2f m" % step[0])
+	_check(dome.node.position.distance_to(Camera.ground(others[0].pos)) < 0.1, "After 0.4 s it is still %.2f m away from who is left" % dome.node.position.distance_to(Camera.ground(others[0].pos)))
 
 
 # Scans ------------------------------------------------------------------------

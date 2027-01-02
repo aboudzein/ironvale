@@ -213,6 +213,18 @@ func scan() -> void:
 		g.index_field(g.player)]]
 
 
+## A shield of the Union that lies half in the fog. With army=0 its middle does too.
+func foggy() -> void:
+	_stage.put("player", "hq", 1300, 0)
+	_stage.put("rival", "hq", -1900, 900)
+	var far := 200.0 if _options.army == "1" else 560.0
+	_stage.unit("player", "scout", far, 0, {"sight": 420.0})
+	for i in 4:
+		_stage.unit("rival", "tank", -60 + (i % 2) * 260, -120 + (i / 2) * 220)
+	_stage.open(true)
+	_cues = [[0.2, func() -> void: _stage.shield("rival", _stage.middle, 12.0)]]
+
+
 ## The same attack against a shield over the west side of the base. With army=1 another
 ## one goes along with the attackers.
 func bastion() -> void:
