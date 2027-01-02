@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Buildings that nobody turns have to play exactly like those of f6f9346, before they
+# Buildings that nobody turns have to play exactly like those of 28f592c, before they
 # could. JOBS says how many matches run at a time.
 #
 # Three of these matches are expected to differ, because a unit used to be held in the gap
@@ -9,7 +9,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
-git archive f6f9346 native/game | tar -x -C "$scratch"
+git archive 28f592c native/game | tar -x -C "$scratch"
 mv "$scratch/native/game" "$scratch/released"
 find "$scratch/released" -name '*.gd' -exec sed -i.bak 's@res://game/@res://released/@g' {} +
 cp -R native/{contracts,game,maps} native/tests/fixtures scripts/replay-turning.gd "$scratch"
