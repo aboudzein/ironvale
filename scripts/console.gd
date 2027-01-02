@@ -9,9 +9,13 @@ extends SceneTree
 ##   scene    match, a real base under attack in the real battlefield, wires, the
 ##            same with hackers, a Lab and a Terminal on both sides, wings, the same
 ##            with an Airfield and anti-air, harbor, a base at Kestrel Sound with
-##            ships of every kind, or a scene of the stand-in: opening, base,
-##            blackout, poor, signals with hackers at work, air, sea
-##   later    1 adds the buildings and units planned after 0.12, stand-in only
+##            ships of every kind, doom, the same with strategic weapons on both
+##            sides, or a scene of the stand-in: opening, base, blackout, poor,
+##            signals with hackers at work, air, sea, arsenal
+##   later    1 gives the base some of every building, stand-in only
+##   clock    seconds until the own missile is ready, in doom. Theirs takes 20 longer
+##   aim      scan, fire_silo or protect, with `zero` as x,y of a pinned missile
+##   fire     1 launches a missile at the base, in doom
 ##   tab      city, military or defense      page    page of that tab
 ##   select   kind of the building or unit to select, `army` for every unit
 ##   placing  kind in hand                   menu    directives, economy, help, pause, won, survey
@@ -27,7 +31,7 @@ const StandIn = preload("res://tests/support/skirmish_stand_in.gd")
 const Terrain = preload("res://game/terrain.gd")
 const STEP := 1.0 / 30.0
 const MAP := "highland-reach"
-var _options := {"scene": "match", "later": "0", "tab": "city", "page": "1", "select": "", "placing": "", "menu": "", "hover": "", "frames": "150", "out": "user://console.png"}
+var _options := {"scene": "match", "later": "0", "tab": "city", "page": "1", "select": "", "placing": "", "menu": "", "hover": "", "frames": "150", "clock": "96", "aim": "", "zero": "", "fire": "0", "out": "user://console.png"}
 
 
 class Packs extends RefCounted:
@@ -50,7 +54,7 @@ func _shoot() -> void:
 	var field: Field
 	var camera := Camera.new()
 	camera.size = root.get_visible_rect().size
-	if _options.scene in ["match", "wires", "wings", "harbor"]:
+	if _options.scene in ["match", "wires", "wings", "harbor", "doom"]:
 		var stage := Stage.new(MAP, Vector2(2140, 1450)) if _options.scene != "harbor" else Stage.new("kestrel-sound", Vector2(5900, 1777))
 		_base(stage)
 		game = stage.game
@@ -58,6 +62,8 @@ func _shoot() -> void:
 			_wires(stage)
 		elif _options.scene == "wings":
 			_wings(stage)
+		elif _options.scene == "doom":
+			_doom(stage)
 		elif _options.scene == "harbor":
 			_harbor(stage)
 		camera.center = stage.middle if _options.scene != "harbor" else Terrain.shore(Vector2(6550, 1777)).pos
@@ -126,6 +132,9 @@ func _arrange(hud: Hud, orders: Commands, game) -> void:
 			if u.kind == _options.select:
 				orders.view.army = [u.id]
 	orders.view.selected = orders.view.sites + orders.view.army
+	orders.view.aim = _options.aim
+	if _options.zero != "":
+		orders.view.zero = Vector2(_options.zero.get_slice(",", 0).to_float(), _options.zero.get_slice(",", 1).to_float())
 	hud.menu = _options.menu
 	if hud.menu == "survey":
 		hud.survey.reset(hud.size)
@@ -224,6 +233,30 @@ func _wings(stage: Stage) -> void:
 	game.Pads.orphan(game, game.player, lost, home.pos)
 	game.player.mark(game.rival.buildings[1].id)
 	game.player.mark(game.rival.buildings[2].id)
+
+
+## The third tier on both sides, a clock on each, and if asked for a missile on its way
+## to the Housing while the own shield stands over the Command Center.
+func _doom(stage: Stage) -> void:
+	var game = stage.game
+	for row in [["power", 640, -60, 3], ["power", 650, 130, 3], ["lab", 480, 250, 2], ["district", 400, -330, 3], ["reactor", -720, 420, 2], ["satellite", -60, -470, 2],
+		["silo", 200, -560, 2], ["bastion", -330, -480, 1], ["interceptor", 60, 130, 2]]:
+		stage.put("player", row[0], row[1], row[2], row[3])
+	for row in [["lab", 6700, 120, 2], ["power", 7200, 200, 3], ["power", 7200, 20, 3], ["satellite", 6750, 500, 1], ["silo", 6950, 620, 3]]:
+		stage.put("rival", row[0], row[1], row[2], row[3])
+	stage.open(true)
+	var find := func(owner: String, kind: String) -> Dictionary:
+		return game.side(owner).buildings.filter(func(b): return b.kind == kind).back()
+	find.call("player", "silo").clock = int(_options.clock) * 60
+	find.call("rival", "silo").clock = (int(_options.clock) + 20) * 60
+	find.call("player", "interceptor").merge({"rounds": 2, "cooldown": 9.0}, true)
+	if _options.fire == "1":
+		var theirs: Dictionary = find.call("rival", "silo")
+		theirs.clock = 0
+		for refused in [game.rival.fire_silo(theirs.id, find.call("player", "district").pos), game.player.protect(find.call("player", "bastion").id, game.find(game.player.hq).pos),
+				game.player.scan(find.call("player", "satellite").id, game.find(game.rival.hq).pos)]:
+			if refused != "":
+				print("Doom: ", refused)
 
 
 ## A base in the middle of a war, with something of everything going on.

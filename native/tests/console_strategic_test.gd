@@ -275,6 +275,17 @@ func _in_the_air() -> void:
 	g.missile(g.player, g.of("silo", "rival").pos, 300)
 	await _settle()
 	_check(_says("Near their Vehicle Works"), "It names the nearest thing the player knows")
+	# The alert and the banner never say different things, whatever happens there.
+	g = _start()
+	var ground := Vector2(5200, 6900)
+	g.missile(g.rival, ground, 600)
+	hud.console.hear(g.events)
+	await _settle()
+	_check(hud.texts.filter(func(item): return item[0] == "On open ground").size() == 2, "Both should say that nothing stands there")
+	g.build(g.player, "district", 1, ground)
+	hud.console.stack.stir()
+	await _settle()
+	_check(hud.texts.filter(func(item): return item[0] == "On your Housing").size() == 2, "Both should notice what was built there")
 	_check(not _says("Missile Silo"), "The banner gives the enemy Silo away")
 
 

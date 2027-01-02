@@ -82,6 +82,9 @@ func _watch(c) -> void:
 		if b.owner == c.side.id and not b.get("breaches", []).is_empty() and c.game.find(b.id) and not notes.any(func(note): return note.kind == "breach" and note.id == b.id):
 			_add(c, {"type": "alert", "kind": "breach", "id": b.id, "pos": b.pos})
 	for note: Dictionary in notes.duplicate():
+		if note.kind == "fired":
+			# The same words as on the banner, also when something falls or is built there.
+			note.detail = Arsenal.whereabouts(c, note.pos)
 		if note.kind != "breach":
 			continue
 		var b: Dictionary = c.game.find(note.id)
@@ -333,6 +336,9 @@ func face(c) -> Array:
 			continue
 		if note.kind == "fuel":
 			list.append([note.key, minf(old, SLIDE), note.text, note.id])
+			continue
+		if note.kind == "fired":
+			list.append([note.key, minf(old, SLIDE), note.text, note.detail])
 			continue
 		var ruin := _ruin(c, note)
 		list.append([note.key, moving, ruin.get("id", 0), ruin.get("burn", 0) > 0, ruin and c.side.credits >= Rulebook.structures.price(ruin.kind)])
