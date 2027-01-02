@@ -166,13 +166,13 @@ func _waves() -> void:
 
 func _decks() -> void:
 	_begin()
-	# However often the mood changes, only what fades is left of the last one.
+	# However often the mood changes, only one piece is ever heard.
 	for i in 6:
 		_begin("skirmish", "combat")
 		_begin()
-	_check(music.decks.filter(func(d): return d.target > 0.0).size() == 1, "Two pieces play at once")
+		_check(music.decks.size() <= 1, "Two pieces play at once")
 	_wait(12.0)
-	_check(music.decks.size() == 1 and music.decks[0].gain == 1.0, "Old music never stops")
+	_check(music.decks.size() == 1 and music.decks[0].gain == 1.0, "The music never comes back")
 	# The pieces chosen so far used up part of a round. Count a whole one from its start.
 	_begin("skirmish", "combat")
 	music._order.clear()
@@ -180,12 +180,33 @@ func _decks() -> void:
 	_wait(12.0)
 	var heard := {}
 	for i in 4:
-		heard[music.decks[-1].title] = true
-		_wait(music.decks[-1].left - music.OVERLAP + 0.1)
-		_check(music.decks.size() == 2, "The next piece doesn't overlap the last")
-		_wait(music.OVERLAP + 0.2)
-		_check(music.decks.size() == 1 and music.decks[0].gain == 1.0, "The last piece doesn't make way")
+		var title: String = music.decks[0].title
+		heard[title] = true
+		_wait(music.decks[0].left - 0.5)
+		_check(music.decks.size() == 1 and music.decks[0].title == title and music.decks[0].gain < 0.3, "A piece doesn't fade before the next one")
+		_wait(0.5 + music.BREATH + 0.1)
+		_check(music.decks.size() == 1 and music.decks[0].title != title, "No other piece follows")
+		_wait(2.0)
+		_check(music.decks[0].gain == 1.0, "The next piece stays down")
 	_check(heard.size() == music._pieces.build.size(), "A piece came back before all were played")
+	# Out of the title and into a match, and on through a whole war.
+	music.on_event("menu", {"page": "title", "title": true})
+	_wait(5.0)
+	for step in [func(): _begin(), func(): _report("war"), func(): _fight(), func(): _report("victory")]:
+		var before: String = music.decks[0].title
+		step.call()
+		var gap := 0.0
+		var most := 0
+		for i in 90:
+			music._process(1.0 / 30.0)
+			most = maxi(most, music.decks.size())
+			gap += 1.0 / 30.0 if music.decks.is_empty() else 0.0
+		_check(most == 1, "Two pieces play at once after %s" % before)
+		_check(music.decks.size() == 1 and music.decks[0].title != before, "Nothing follows %s" % before)
+		_check(gap > 0.1 and gap < 0.5, "%.2f seconds of silence after %s" % [gap, before])
+		_wait(25.0)
+	_begin()
+	_wait(5.0)
 	# An alert is given room, and the music comes back.
 	_report("alert", {"kind": "air"})
 	_wait(0.3)
@@ -215,6 +236,11 @@ func _decks() -> void:
 	music.on_event("mute", {"muted": false})
 	_wait(1.0)
 	_check(deck.left < left, "M doesn't bring the music back")
+
+
+func _fight() -> void:
+	for i in 12:
+		_report("shot")
 
 
 ## A copy of the game may have only some of the files, or none.

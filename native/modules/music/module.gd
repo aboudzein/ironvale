@@ -10,12 +10,17 @@ const BOOK := "res://modules/music/tracks.json"
 const FOLDER := "res://modules/music/tracks/"
 ## How loud a mood plays with the volume all the way up, in dB. Every file is equally loud.
 const LEVELS := {"title": -3.0, "build": -10.0, "war": -5.0, "front": -7.0, "battle": -5.0, "victory": -3.0, "defeat": -4.0}
-## Seconds in which one mood gives way to the next, by the one that begins.
-const FADES := {"": 2.5, "title": 2.5, "build": 4.0, "war": 0.7, "front": 5.0, "battle": 1.4, "victory": 0.7, "defeat": 1.5}
+## The pieces have different tempos and keys, and two at once sound like a mistake. So one
+## leaves in this many seconds, by the mood that follows, then comes a breath, and then the
+## next one starts on its first beat.
+const LEAVE := {"title": 1.2, "build": 2.0, "war": 0.4, "front": 2.5, "battle": 0.7, "victory": 0.4, "defeat": 0.8}
+const BREATH := 0.2
+## The quieter moods come in softly.
+const ENTER := {"build": 1.2, "front": 1.2}
 ## These are played once, from their first note.
 const ONCE := ["war", "victory", "defeat"]
-## Two pieces of the same mood overlap this long.
-const OVERLAP := 4.0
+## Before another piece of the same mood, one fades out over its last seconds.
+const ENDING := 3.0
 ## What a fight is made of. Skirmish only reports these where the player can see them.
 const SEEN := {"shot": 1.0, "destroy": 2.0, "collapse": 4.0}
 ## And these are reported for both sides, so only the player's own count.
@@ -31,8 +36,12 @@ const GRAVE := ["silo", "fired", "intercepted", "impact", "meltdown"]
 const PAUSED := -6.0
 
 var mood := ""
-## What plays, newest last. Each is {player, title, once, level, gain, target, pace, left}.
+## What plays, never more than one. It is {player, title, once, level, gain, target, pace, left}.
 var decks: Array[Dictionary] = []
+## Another piece of this mood starts as soon as it is quiet.
+var _due := false
+var _quiet := 0.0
+var _played := ""
 var _pieces := {}
 var _sources := {}
 var _streams := {}
@@ -170,15 +179,22 @@ func _process(dt: float) -> void:
 	var next := _wanted()
 	if next != mood:
 		_change(next)
-	elif not decks.is_empty() and decks[-1].left <= OVERLAP:
+	elif not _due and not decks.is_empty() and decks[0].left <= ENDING:
 		if mood == "war":
-			_declared = false
-			_change(_wanted())
+			# It fades out by itself, and nobody should wait for the last of it.
+			if decks[0].left <= 2.5:
+				_declared = false
+				_change(_wanted())
+				_follow(minf(LEAVE[mood], 1.0))
 		elif mood not in ONCE and _pieces.get(mood, []).size() > 1:
-			_begin(mood, OVERLAP)
+			_follow(ENDING)
 	_hush = maxf(0.0, _hush - dt)
 	_ducking = move_toward(_ducking, DUCK if _hush > 0.0 else 0.0, dt * (60.0 if _hush > 0.0 else 9.0))
 	_turn(dt)
+	if _due and decks.is_empty():
+		_quiet += dt
+		if _quiet >= BREATH:
+			_begin(mood)
 
 
 func _change(next: String) -> void:
@@ -186,14 +202,20 @@ func _change(next: String) -> void:
 	if next == "war" and not _pieces.has("war"):
 		_declared = false
 		mood = "battle" if _heat >= FIGHT else "front"
-	_begin(mood, FADES[mood])
+	_follow(LEAVE[mood])
 
 
-## Start a piece of this mood and let everything else fade under it.
-func _begin(kind: String, seconds: float) -> void:
+## Let what plays go within these seconds. A piece of the mood comes after it.
+func _follow(seconds: float) -> void:
+	_due = true
+	_quiet = 0.0
 	for deck in decks:
 		deck.target = 0.0
 		deck.pace = 1.0 / seconds
+
+
+func _begin(kind: String) -> void:
+	_due = false
 	var piece := _pick(kind)
 	if piece.is_empty():
 		return
@@ -203,8 +225,9 @@ func _begin(kind: String, seconds: float) -> void:
 	var player := AudioStreamPlayer.new()
 	player.stream = stream
 	add_child(player)
-	decks.append({"player": player, "title": piece.title, "once": once, "level": LEVELS[kind], "gain": 1.0 if once else 0.0,
-		"target": 1.0, "pace": 1.0 / seconds, "left": stream.get_length()})
+	_played = piece.title
+	decks.append({"player": player, "title": piece.title, "once": once, "level": LEVELS[kind], "gain": 0.0 if ENTER.has(kind) else 1.0,
+		"target": 1.0, "pace": 1.0 / ENTER.get(kind, 1.0), "left": stream.get_length()})
 	if _hearing:
 		_loud(decks[-1])
 		player.play()
@@ -229,7 +252,7 @@ func _pick(kind: String) -> Dictionary:
 	if order.is_empty():
 		for i in list.size():
 			order.insert(_rng.randi_range(0, order.size()), i)
-		if list.size() > 1 and not decks.is_empty() and list[order[0]].title == decks[-1].title:
+		if list.size() > 1 and list[order[0]].title == _played:
 			order.push_back(order.pop_front())
 	return list[order.pop_front()]
 
@@ -248,7 +271,6 @@ func _turn(dt: float) -> void:
 
 
 func _loud(deck: Dictionary) -> void:
-	# Equal power, so that the middle of a change isn't a hole.
 	var level := sin(deck.gain * PI / 2.0) * _volume * _volume
 	deck.player.volume_db = linear_to_db(maxf(level, 0.00001)) + deck.level + _ducking + (PAUSED if _page != "" and not _title and _over == "" else 0.0)
 
