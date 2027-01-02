@@ -565,6 +565,10 @@ func _shore_service(owner: String) -> void:
 	g._observe()
 	foe.declare_war()
 	var ai := preload("res://game/skirmish/commander/commander.gd").new()
+	ai.state.limit = foe.size
+	ai._support(foe)
+	check(engineer.order.type != "capture", "A commander with a full base captures nothing")
+	ai.state.limit = foe.size + 1
 	ai._support(foe)
 	check(engineer.order.type == "capture" and engineer.order.target == yard.id, "Commander orders a capture from shore")
 	g.update(4)
