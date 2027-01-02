@@ -9,6 +9,7 @@ func _initialize() -> void:
 	_power_gap()
 	_outer_site()
 	_launch()
+	_old_report()
 	_cover()
 	for size in ["medium", "large"]:
 		_build(size)
@@ -121,6 +122,7 @@ func _launch() -> void:
 	g.structure(s, "reactor", home.pos)
 	var silo := g.structure(s, "silo", home.pos)
 	var station := g.structure(s, "satellite", home.pos)
+	var second := g.structure(s, "silo", home.pos)
 	g.refresh(s, true)
 	ai.state.strategy = {"full": true}
 	ai.state.goal = enemy.id
@@ -141,6 +143,8 @@ func _launch() -> void:
 			"Scan before announcing the exposed power and gun cluster")
 	if not report:
 		return
+	_check(second.clock > 0 and ai.state.strategy.strike.source == silo.id, "Prefer a ready Silo over a newer empty one")
+	_check(s.scans()[0].pos == report.pos, "Verify the proposed impact point before announcing it")
 	var bad := ai.snapshot()
 	bad.strategy.strike["in"] = 0
 	_check(not ai.restore(bad), "Reject a launch with no time left")
@@ -160,12 +164,39 @@ func _launch() -> void:
 	_check(not ai.next_attack(), "Hold the last missile against a covered HQ")
 	battery.rounds = 2
 	s.intel.remember(s, battery)
+	_check(not s.sees(battery.pos) and not Strategy._safe(s, enemy.pos, silo.stats.reach),
+			"Assume an unseen launcher has reloaded since the last sighting")
+	station.ready_in = 0
+	s.scan(station.id, enemy.pos)
 	Strategy.step(s, ai.state)
 	_check(ai.next_attack().get("target") == enemy.id, "Two rounds cannot stop a strategic missile")
 	battery.rounds = 3
 	s.intel.remember(s, battery)
 	Strategy.step(s, ai.state)
 	_check(not ai.next_attack(), "Abort the announcement when coverage returns")
+
+
+func _old_report() -> void:
+	var g := Game.new({"seed": 141, "style": "air"})
+	var s := g.rival
+	var ai: Commander = s.commander
+	var home: Vector2 = g.find(s.hq).pos
+	g.structure(s, "reactor", home)
+	g.structure(s, "satellite", home)
+	var silo := g.structure(s, "silo", home)
+	g.refresh(s, true)
+	g.player.declare_war()
+	silo.clock = 0
+	ai.state.strategy = {"full": true}
+	ai.state.goal = g.player.hq
+	var pos: Vector2 = g.find(g.player.hq).pos + Vector2(0, 740)
+	var plant := g.structure(g.player, "power", pos)
+	s.scouted.clear()
+	s.intel.remember(s, plant)
+	_check(not g.player.sell(plant.id) and s.scouted.has(plant.id), "A sale beyond sight leaves a stale report")
+	Strategy.step(s, ai.state)
+	_check(s.scans().size() == 1 and s.scans()[0].pos == pos and not s.scouted.has(plant.id) and not ai.next_attack(),
+			"Scan a distant plant before spending a missile on empty ground")
 
 
 func _cover() -> void:

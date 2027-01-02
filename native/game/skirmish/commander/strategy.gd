@@ -111,7 +111,7 @@ static func _safe(s, pos: Vector2, reach: float) -> bool:
 	var rounds := 0
 	for b in s.scouted.values():
 		if b.jobs.has("intercept") and b.working and Terrain.distance(b.pos, pos) <= b.stats.reach:
-			rounds += b.rounds
+			rounds += b.rounds if s.sees(b.pos) else b.stats.rounds
 	return rounds < 3
 
 
@@ -139,13 +139,11 @@ static func _aim(s, reach: float) -> Dictionary:
 
 # Refresh the actual approach shortly before departure. With no
 # coordinates for a hostile clock, search around the last known base.
-static func _scan(s, state: Dictionary, station: Dictionary, silo: Dictionary) -> void:
+static func _scan(s, state: Dictionary, station: Dictionary) -> void:
 	var data: Dictionary = state.strategy
 	var center: Vector2 = s.scouted.get(state.goal, {}).get("pos", state.objectives[0])
 	if data.has("strike"):
 		s.scan(station.id, data.strike.pos)
-	elif silo and not silo.clock:
-		s.scan(station.id, center)
 	elif state.get("countdown", 99) <= 5:
 		s.scan(station.id, state.aim)
 	elif announced(state):
@@ -181,16 +179,23 @@ static func step(s, state: Dictionary) -> void:
 		if not b.working:
 			continue
 		match b.kind:
-			"silo": silo = b
-			"satellite": station = b
+			"silo":
+				if data.has("strike"):
+					if b.id == data.strike.source:
+						silo = b
+				elif not silo or (silo.clock and not b.clock):
+					silo = b
+			"satellite":
+				if not b.ready_in and not station:
+					station = b
 			"interceptor":
 				if b.ration != hold:
 					s.ration(b.id, hold)
 			"bastion":
 				if s.orders.dome != "both":
 					s.orders.change("auto/dome/both")
-	if station and not station.ready_in:
-		_scan(s, state, station, silo)
+	if station and (data.has("strike") or not silo or silo.clock or announced(state)):
+		_scan(s, state, station)
 	if data.has("strike"):
 		var strike: Dictionary = data.strike
 		strike["in"] -= 1
@@ -205,5 +210,14 @@ static func step(s, state: Dictionary) -> void:
 	if not silo or silo.clock or announced(state):
 		return
 	var target := _aim(s, silo.stats.reach)
+	if station:
+		# Verify this particular sighting, even if it was far outside
+		# the base. A fresh scan can remove a sold site or reveal cover.
+		if not target:
+			_scan(s, state, station)
+			return
+		s.scan(station.id, target.pos)
+		if not s.scouted.has(target.id) or not _safe(s, target.pos, silo.stats.reach):
+			return
 	if target and not s.fireable(silo.id, target.pos):
 		data.strike = {"source": silo.id, "target": target.id, "pos": target.pos, "in": 20}
