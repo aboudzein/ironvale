@@ -19,4 +19,9 @@ static func see(game, record: Dictionary) -> bool:
 static func combat(game, event: Dictionary) -> bool:
 	if event.type == "shot":
 		return game.sees(event.from) or game.sees(event.to)
+	# A blast can reach a submerged ship even in water we can see. The
+	# shield that saved it must not mark its position with a ripple.
+	if event.type == "held" and event.side != game.player.id:
+		var target: Dictionary = game.find(event.id)
+		return game.sees(event.pos) and not target.is_empty() and game.shows(target)
 	return event.side == game.player.id or game.sees(event.pos)

@@ -195,6 +195,13 @@ func _secret() -> void:
 			field.marks._picture()
 			marks.append(ledger.rows.map(func(row: Dictionary) -> Array: return [row.what, row.at.round(), row.text]))
 		_check(field.armada.find(eyes.id) != null, "The player's own ship is missing")
+		if there:
+			var shield := stage.shield("rival", unit.pos, 5.0)
+			stage.game.Weapon.hit(stage.game, unit, 100, eyes.id, "player", true)
+			var hits := _play(stage, field, TICK)
+			_check(unit.hidden and hits.any(func(event): return event.type == "held" and event.id == unit.id),
+					"The shield must hold for a submerged submarine")
+			_check(field.domes.find(shield).next == 0, "A shield ripple gave away a submerged submarine")
 		field.free()
 	_check(seen[0] == seen[1], "A hidden submarine changes the picture")
 	for i in 3:
