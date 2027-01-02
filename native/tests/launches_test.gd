@@ -28,7 +28,7 @@ func _initialize() -> void:
 
 
 func _run() -> void:
-	for test: Callable in [_climb, _dive, _unseen, _met, _far, _shells, _salvo, _bombs, _plates, _held, _march, _lid, _whole, _clock, _secrets]:
+	for test: Callable in [_climb, _dive, _unseen, _met, _far, _shells, _salvo, _bombs, _plates, _held, _march, _lid, _whole, _clock, _secrets, _nowhere]:
 		test.call()
 		if _field:
 			_field.free()
@@ -282,6 +282,32 @@ func _secrets() -> void:
 	_check(battery.working and not _field.estate.find(battery.id).pose.has("rounds"), "The player can count the rounds of somebody else's battery")
 	for b: Dictionary in [projector, station]:
 		_check(_field.estate.find(b.id).pose.ready == 1.0, "The %s of the Union shows how far it is" % b.kind)
+
+
+## Events as the contract has them, for somebody who may not know the place, and then
+## another event in the same picture. Nobody may trip over the first and miss the second.
+func _nowhere() -> void:
+	_ground()
+	var hq: int = _stage.game.player.hq
+	_raise()
+	_play(0.1)
+	var sound = load("res://modules/sound/module.gd").new() if ResourceLoader.exists("res://modules/sound/module.gd") else null
+	var here := _stage.middle
+	for event: Dictionary in [{"type": "alert", "kind": "silo", "id": 4711, "left": 300}, {"type": "alert", "kind": "silo", "id": 4711, "left": 0}, {"type": "silo", "id": 4711, "left": 60},
+			{"type": "alert", "kind": "fired", "id": 4712, "pos": here}, {"type": "fired", "id": 4712, "to": here, "in": 12}, {"type": "impact", "pos": here, "by": "rival"},
+			{"type": "intercepted", "what": "missile", "pos": here, "from": here, "by": 4713}, {"type": "intercepted", "what": "bomb", "pos": here, "from": here, "by": 4713},
+			{"type": "dome", "id": 4714, "pos": here, "lasts": 12}, {"type": "held", "id": hq, "pos": here, "dome": 4714}, {"type": "scan", "id": 4715, "pos": here, "lasts": 20},
+			{"type": "meltdown", "id": 4716, "pos": here, "reach": 300}]:
+		var notes: int = _field.marks._notes.size()
+		var pings: int = _field.marks._pings.size()
+		event.side = "player"
+		_field.present(Marks.blank(), [event, {"type": "pickup", "side": "player", "pos": here, "amount": 250}], 0.0)
+		_check(_field.marks._notes.size() == notes + 1, "After %s the marks miss what comes next" % [event])
+		_check(_field.marks._pings.size() == pings + int(event.type == "alert" and event.has("pos")), "%s points to a place, or fails to" % [event])
+		if sound:
+			_check(sound._cue(event) is String, "%s has no answer in the sounds" % [event])
+	if sound:
+		sound.free()
 
 
 # Shields ----------------------------------------------------------------------

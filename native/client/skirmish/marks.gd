@@ -124,7 +124,8 @@ func present(view: Dictionary, events: Array, clock: float) -> void:
 		match event.type:
 			"hit": _hurt[event.id] = clock
 			"alert":
-				if event.side == "player":
+				# An alert has a place only if the player may know it. A hidden Silo has none.
+				if event.side == "player" and event.has("pos"):
 					_pings.append({"pos": event.pos, "kind": event.kind, "start": clock})
 			"delivery", "pickup":
 				if event.side == "player":
