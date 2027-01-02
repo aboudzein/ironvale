@@ -16,6 +16,17 @@ func _initialize() -> void:
 		_ranks(owner)
 		_air(owner)
 		_hackers(owner)
+		_shore_attack(owner)
+		_shore_service(owner)
+		_sealed_dock(owner)
+	var pack := {}
+	for kind in ["shipyard", "coastal"]:
+		var spec := Game.Buildings.spec(kind).duplicate(true)
+		spec.merge({"model": kind, "pack": "Port", "pack_version": "1.0.0"})
+		pack["port." + kind] = spec
+	var previous := Game.Buildings.use_packs(pack)
+	_shore_attack("rival", "port.")
+	Game.Buildings.use_packs(previous)
 	_priority()
 	_beach()
 	_blackout()
@@ -487,3 +498,106 @@ func _spotter() -> void:
 	g.refresh(s, true)
 	g.update(1)
 	check(ship.why == Game.Movement.SPOTTER and s.in_reach(ship.id) != hq.id, "Explain a lost spotter again")
+
+
+func _shore_attack(owner: String, prefix := "") -> void:
+	var g := _bay()
+	var s := g.side(owner)
+	var foe := g.enemy(owner)
+	var shore := Vector2(WEST.x if owner == "player" else EAST.x, 2920)
+	var land := Vector2.LEFT if owner == "player" else Vector2.RIGHT
+	var yard := g.structure(foe, prefix + "shipyard", shore, (-land).angle())
+	var infantry := g.structure(s, "barracks", shore + land * 720)
+	var battery := g.structure(foe, prefix + "coastal", shore + land * 85 - Vector2(0, 290))
+	var tank := g.spawn(s, "tank", shore + land * 240)
+	for team in g.sides:
+		g.refresh(team, true)
+	g._observe()
+	s.declare_war()
+	check(not s.attack([tank.id], yard.id) and not tank.moving, "Attack a Shipyard from within range")
+	g.update(1)
+	check(yard.hp < yard.max_hp, "Fire from dry ground")
+	check(not s.attack([tank.id], battery.id), "Attack a land battery at the water's edge")
+	g.update(2)
+	check(battery.hp < battery.max_hp, "Approach the land battery")
+	var post := shore + land * 175
+	check(not s.rally(infantry.id, shore + land * 450) and not s.train(infantry.id, "rifle"), "Train infantry near shore")
+	g.update(10)
+	var squad := s.units.filter(func(u): return u.kind == "rifle")
+	if not squad:
+		check(false, "Squad trained")
+		return
+	var rifle: Dictionary = squad.back()
+	check(not s.guard([rifle.id], post), "Guard the quay")
+	g.update(5)
+	check(g.events.any(func(e): return e.type == "hit" and e.id == yard.id and e.from == rifle.id),
+			"Guard fires at the Shipyard without a target order")
+	check(not s.attack([rifle.id, tank.id], yard.id), "Redirect both guards to the Shipyard")
+	g.update(2)
+	check([tank, rifle].all(func(u): return not Terrain.blocked(u.pos, u.radius) \
+			and Terrain.distance(u.pos, yard.pos) <= u.range and u.order.target == yard.id), "Fight from separate land positions")
+
+
+func _shore_service(owner: String) -> void:
+	var g := _bay()
+	var s := g.side(owner)
+	var foe := g.enemy(owner)
+	var shore := Vector2(WEST.x if owner == "player" else EAST.x, 2920)
+	var land := Vector2.LEFT if owner == "player" else Vector2.RIGHT
+	var yard := g.structure(s, "shipyard", shore, (-land).angle())
+	var medic := g.spawn(s, "engineer", shore + land * 410)
+	var boat := g.spawn(s, "boat", shore - land * 510)
+	for team in g.sides:
+		g.refresh(team, true)
+	yard.hp -= 10
+	boat.hp -= 20
+	check(not s.mend([medic.id], yard.id) and not s.repair(boat.id), "Approach either side of the slip")
+	g.update(7)
+	check(yard.hp == yard.max_hp and not Terrain.blocked(medic.pos, medic.radius)
+			and boat.hp == boat.max_hp and Terrain.afloat(boat.pos, boat.radius), "Repair the yard from land and the ship from water")
+	g.remove(boat)
+	g.remove(medic)
+	var engineer := g.spawn(foe, "engineer", shore + land * 380)
+	yard.hp = 500
+	for team in g.sides:
+		g.refresh(team, true)
+	g._observe()
+	foe.declare_war()
+	var ai := preload("res://game/skirmish/commander/commander.gd").new()
+	ai._support(foe)
+	check(engineer.order.type == "capture" and engineer.order.target == yard.id, "Commander orders a capture from shore")
+	g.update(4)
+	check(yard.owner == foe.id and not g.find(engineer.id), "Engineer reaches and captures the Shipyard")
+	var raider := g.spawn(s, "tank", shore + land * 440)
+	g.refresh(s, true)
+	g._observe()
+	check(not s.attack([raider.id], yard.id), "Attack a captured Shipyard")
+	g.update(3)
+	check(yard.hp < 500, "Approach the captured building from land")
+
+
+func _sealed_dock(owner: String) -> void:
+	var g := _bay()
+	var s := g.side(owner)
+	var foe := g.enemy(owner)
+	var shore := Vector2(WEST.x if owner == "player" else EAST.x, 2920)
+	var land := Vector2.LEFT if owner == "player" else Vector2.RIGHT
+	var yard := g.structure(foe, "shipyard", shore, (-land).angle())
+	for i in range(-8, 9):
+		g.structure(foe, "wall", shore + land * 416 + Vector2(0, i * 52) / Terrain.GROUND).hp = 1
+	for i in range(1, 8):
+		for signum in [-1, 1]:
+			g.structure(foe, "wall", shore + land * (i * 52) + Vector2(0, signum * 416) / Terrain.GROUND).hp = 1
+	var tank := g.spawn(s, "tank", shore + land * 870)
+	for team in g.sides:
+		g.refresh(team, true)
+	s.intel.remember(s, yard)
+	s.declare_war()
+	var issue := s.attack([tank.id], yard.id)
+	check(not issue and tank.breach and g.find(tank.breach).kind == "wall", "Pick a wall before closing on the Shipyard")
+	if issue:
+		return
+	var first: int = tank.breach
+	g.update(12)
+	check(not g.find(first) and not tank.breach and yard.hp < yard.max_hp and not Terrain.blocked(tank.pos, tank.radius),
+			"Open the wall and fire on the Shipyard from dry land")

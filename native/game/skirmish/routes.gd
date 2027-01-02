@@ -435,7 +435,18 @@ func _weights() -> void:
 					_grid.set_point_weight_scale(cell, _grid.get_point_weight_scale(cell) + b.hp / 120.0)
 
 
+# A sealed shore has no reachable firing point on the ordinary grid.
+# Find one on the assault grid, then inspect the unsmoothed weighted
+# path for the first section to destroy, just as for a land target.
+func breach_shore(origin: Vector2, goal: Vector2, reach: float) -> Dictionary:
+	if not _regions:
+		_regions = Regions.new(_grid)
+	var path := firing_path(origin, goal, reach)
+	return breach(origin, path.back(), reach) if path else {}
+
+
 func breach(origin: Vector2, goal: Vector2, reach: float) -> Dictionary:
+	_first = INVALID
 	if _soft.is_empty() or not _open(origin) or not _open(goal):
 		return {}
 	if not _grid:

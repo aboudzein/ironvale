@@ -53,7 +53,7 @@ static func order(g, side, ids: Array, type: String, pos: Vector2, target := 0, 
 		if not victim:
 			return "Scout an enemy target first"
 		pos = victim.pos
-		var planners := {"selected": selected, "destinations": {}} if side.ships or victim.armor == "ship" else {}
+		var planners := {"selected": selected, "destinations": {}} if Terrain.coastal or side.ships or victim.armor == "ship" else {}
 		for id in group:
 			var u: Dictionary = selected[id]
 			if not u.damage:
@@ -63,7 +63,7 @@ static func order(g, side, ids: Array, type: String, pos: Vector2, target := 0, 
 			routes[id] = assault(g, u, victim, planners, group.size() > 3)
 			if not routes[id]:
 				return "Out of reach from the water" if u.layer == "sea" else UNREACHABLE
-			if u.layer == "sea" or victim.armor == "ship":
+			if _needs_firing_position(u, victim):
 				planners.destinations[id] = routes[id].path.back() if routes[id].path else u.pos
 	elif type != "hold":
 		if not Terrain.inside(pos):
@@ -147,20 +147,34 @@ static func _footprint(target: Dictionary) -> int:
 	return 0
 
 
+# A dock straddles the waterline. Even its land-facing side cannot
+# be attacked by routing to its center. A small coastal site can also
+# stand closer to the water than a large attacker's clearance allows.
+static func _needs_firing_position(u: Dictionary, target: Dictionary) -> bool:
+	return u.layer == "sea" or target.get("armor") == "ship" or (Terrain.coastal and target.has("ready") \
+			and (target.has("dock") or (target.radius < u.radius and Terrain.blocked(target.pos, u.radius))))
+
+
 static func assault(g, u: Dictionary, target: Dictionary, planners := {}, grouped := false) -> Dictionary:
 	var reach: float = u.range - 2.0
-	if u.layer == "sea" or target.get("armor") == "ship":
-		return _coast(g, u, target, planners, reach)
 	var ignore := _footprint(target)
-	var planner: Routes = g.planner(u.owner, u.radius, ignore)
-	var path: Array = planner.formation(u.pos, target.pos, planners) if grouped else planner.route(u.pos, target.pos)
-	if not path.is_empty():
-		return {"path": Routes.approach(u.pos, path, target.pos, reach), "breach": 0}
+	var across := _needs_firing_position(u, target)
+	if across:
+		var plan := _coast(g, u, target, planners, reach)
+		if plan or u.layer == "sea" or not ignore:
+			return plan
+	else:
+		var planner: Routes = g.planner(u.owner, u.radius, ignore)
+		var path: Array = planner.formation(u.pos, target.pos, planners) if grouped else planner.route(u.pos, target.pos)
+		if not path.is_empty():
+			return {"path": Routes.approach(u.pos, path, target.pos, reach), "breach": 0}
 	# All units moving in this phase see the same structure health.
 	# Share the weighted grid until a shot or capture can change it.
 	var key := Vector2(u.radius, 0 if u.owner == "player" else 1)
 	if not planners.has(key) or planners[key]._focus != ignore:
 		planners[key] = g.assault_planner(u.owner, u.radius, ignore)
+	if across:
+		return planners[key].breach_shore(u.pos, target.pos, reach)
 	return planners[key].breach(u.pos, target.pos, reach)
 
 
@@ -260,7 +274,7 @@ static func _echo(g, side, id: int) -> bool:
 
 
 static func _adjust_coast(g, side, u: Dictionary, target: Dictionary, changed: bool) -> bool:
-	if u.layer != "sea" and target.get("armor") != "ship":
+	if u.breach or not _needs_firing_position(u, target):
 		return false
 	if u.moving:
 		return u.path.size() == 1 and Terrain.distance(u.destination, u.pos) <= u.speed * g.TICK and _taken(side, u, u.destination)
@@ -306,7 +320,7 @@ static func step(g, u: Dictionary, breaches: Dictionary) -> void:
 			u.why = "" if Terrain.distance(u.pos, g.find(target.id).pos) <= u.range else SPOTTER
 		elif invalid or _replan(g, u, target, changed) or _adjust_coast(g, side, u, target, changed):
 			var plan := assault(g, u, target, breaches)
-			if u.layer == "sea" or target.get("armor") == "ship":
+			if _needs_firing_position(u, target):
 				u.why = plan.get("why", "") if plan else ("Out of reach from the water" if u.layer == "sea" else WAITING)
 			u.order.pos = target.pos
 			u.breach = plan.get("breach", 0)
@@ -339,7 +353,7 @@ static func step(g, u: Dictionary, breaches: Dictionary) -> void:
 		side.field.moved(before, u.pos)
 		if u.path.is_empty():
 			follow(u, [])
-			if u.order.type == "attack" and (u.layer == "sea" or g.find(u.order.target).get("armor") == "ship") and Terrain.distance(u.pos, u.order.pos) > u.range:
+			if u.order.type == "attack" and not u.breach and _needs_firing_position(u, g.find(u.order.target)) and Terrain.distance(u.pos, u.order.pos) > u.range:
 				u.why = WAITING
 			if u.order.type == "patrol":
 				u.chasing = not u.chasing
