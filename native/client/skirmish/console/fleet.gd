@@ -31,7 +31,7 @@ static func keys(b: Dictionary) -> Array:
 
 static func face(c, b: Dictionary) -> Array:
 	var side = c.side
-	var list := [b.id, b.level, b.why, b.working, b.queue.hash(), side.alloy, side.crew_total - side.crew_used]
+	var list := [b.id, b.level, b.why, b.working, b.queue.hash(), side.alloy, side.crew_total - side.crew_used, hash(side.get("researched"))]
 	for kind in Rulebook.trained(b.kind):
 		list.append(side.credits >= Rulebook.units.spec(kind).price)
 	for id in b.dock:
