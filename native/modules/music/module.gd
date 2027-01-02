@@ -19,14 +19,15 @@ const OVERLAP := 4.0
 ## What a fight is made of. Skirmish only reports these where the player can see them.
 const SEEN := {"shot": 1.0, "destroy": 2.0, "collapse": 4.0}
 ## And these are reported for both sides, so only the player's own count.
-const OWN := {"truck_lost": 4.0, "shield": 1.0, "incoming": 1.0, "breach": 4.0}
+const OWN := {"truck_lost": 4.0, "shield": 1.0, "held": 1.0, "incoming": 1.0, "breach": 4.0, "impact": 8.0, "meltdown": 8.0}
 ## A few shots a second make a fight. It is over after this many quiet seconds, and not before.
 const FIGHT := 8.0
 const QUIET := 20.0
 const COOLING := 1.2
-## An alert turns the music down for a moment.
+## An alert turns the music down for a moment. So does everything about a missile.
 const DUCK := -9.0
-const DUCKED := 2.4
+const DUCKED := 3.0
+const GRAVE := ["silo", "fired", "intercepted", "impact", "meltdown"]
 const PAUSED := -6.0
 
 var mood := ""
@@ -101,6 +102,8 @@ func on_event(event: String, payload: Dictionary) -> void:
 func _hear(change: Dictionary) -> void:
 	var ours: bool = change.get("side", "player") == "player"
 	var weight: float = SEEN.get(change.type, 0.0)
+	if ours and change.type in GRAVE:
+		_hush = DUCKED
 	match change.type:
 		"war":
 			_war = true

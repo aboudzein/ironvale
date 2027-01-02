@@ -4,7 +4,8 @@ extends SceneTree
 const Modules = preload("res://kernel/modules.gd")
 const FREE := ["CC BY 4.0", "CC0"]
 ## Everything the Union does out of sight. Skirmish reports it, and no note may change.
-const PRIVATE := ["build", "built", "upgrade", "trained", "truck_lost", "shield", "breach", "strike", "alert", "power", "siphon", "project", "launched", "airborne"]
+const PRIVATE := ["build", "built", "upgrade", "trained", "truck_lost", "shield", "breach", "strike", "alert", "power", "siphon", "project", "launched", "airborne",
+	"silo", "fired", "intercepted", "impact", "meltdown", "held", "dome", "scan"]
 var passed := 0
 var failed := 0
 var modules := Modules.new()
@@ -190,6 +191,11 @@ func _decks() -> void:
 	_check(music._ducking == music.DUCK, "The music doesn't make room for a siren")
 	_wait(5.0)
 	_check(music._ducking == 0.0, "The music stays down after an alert")
+	for type in ["silo", "fired", "impact", "meltdown"]:
+		_report(type)
+		_wait(0.3)
+		_check(music._ducking == music.DUCK, "The music plays over a missile: %s" % type)
+		_wait(6.0)
 	# Each slider and M reach it.
 	var deck: Dictionary = music.decks[-1]
 	music._loud(deck)

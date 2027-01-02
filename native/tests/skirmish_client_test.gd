@@ -617,11 +617,14 @@ func _hidden_gun() -> void:
 	_check(g.events.any(func(e): return e.type == "collapse" and e.id == target.id), "The hidden Lab falls")
 	app._process(0.0)
 	_check("shot" not in listener.cues and "collapse" not in listener.cues, "A hidden battle should make no sound")
+	var music: Node = app.get_node_or_null("Module_music")
+	_check(not music or (music._war and music._heat == 0.0), "A hidden battle can be heard in the music")
 	var plant: Dictionary = g.player.buildings[1]
 	g.Weapon.hit(g, plant, plant.hp, gun.id)
 	g.Weapon.resolve(g)
 	app._process(0.0)
 	_check("collapse" in listener.cues, "The fall of our own plant should still be heard")
+	_check(not music or music._heat > 0.0, "The music misses the fall of our own plant")
 	# Unlike collapse, these events are addressed to each witness.
 	var unseen := stage.put("rival", "reactor", 1950, 0)
 	g.Weapon.hit(g, unseen, unseen.hp, gun.id)
