@@ -286,6 +286,8 @@ class Party extends RefCounted:
 
 	func protectable(projector: int, pos: Vector2, _ids := []) -> String:
 		var why := scannable(projector, pos)
+		if why == "" and Terrain.distance(pos, game.find(projector).pos) > game.find(projector).stats.away:
+			return "Out of projector range"
 		return why if why != "" or game.sees(pos) else "Scout the shield location first"
 
 	func scan(station: int, pos: Vector2) -> String: return _do(["scan", station, pos])

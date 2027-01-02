@@ -224,7 +224,10 @@ static func _strip(c, r: Rect2, row: Dictionary) -> void:
 		c.zone(button, "shelter")
 		room -= BUTTON.x + 6
 	h.area(Rect2(r.position, Vector2(r.size.x - (BUTTON.x + 10 if now.projector else 0.0), r.size.y)), "missile/%d" % row.id)
-	h.label(now.text, r.position.x + 17, r.get_center().y - 0.5, h.fitted(now.text, room, 17, 13, h.BODY), now.tint, -1, Sidebar.LEFT, h.BODY)
+	var px := 17
+	while px > 13 and Sidebar.span(now.text, px, h.BODY) > room:
+		px -= 1
+	h.label(now.text, r.position.x + 17, r.get_center().y - 0.5, px, now.tint, -1, Sidebar.LEFT, h.BODY)
 
 
 # --- What can still be done --------------------------------------------------------
@@ -235,7 +238,7 @@ static func _strip(c, r: Rect2, row: Dictionary) -> void:
 ## the way.
 static func answer(c, row: Dictionary) -> Dictionary:
 	var h = c.h
-	var reach: float = row.get("reach", Arsenal.scar())
+	var reach: float = row.reach
 	var near := func(u: Dictionary) -> bool: return u.owner == c.side.id and u.hp > 0 and Terrain.distance(u.pos, row.to) <= reach
 	var units: Array = c.game.units.filter(func(u): return not u.inside and near.call(u))
 	var struck: Array = c.side.caught(row.to, reach).map(func(id): return c.game.find(id)) + units
@@ -252,7 +255,7 @@ static func answer(c, row: Dictionary) -> Dictionary:
 	var rounds := ready(c, row)
 	if rounds >= Arsenal.COST:
 		return {"text": "Interceptors will stop it  ·  %d rounds" % rounds, "tint": h.GREEN, "projector": 0}
-	var projector := _projector(c, row, reach)
+	var projector := _projector(c, row, open)
 	if open.size() < struck.size():
 		return {"text": "Your shield covers a part of it", "tint": h.GOLD, "projector": projector}
 	if rounds > 0:
@@ -285,15 +288,18 @@ static func ready(c, row: Dictionary) -> int:
 	return 0
 
 
-## The first one that may do it now and whose shield still stands at the impact. One
-## that is wide enough for the whole circle goes before one that isn't.
-static func _projector(c, row: Dictionary, reach: float) -> int:
+## Whoever may do it now, whose shield still stands at the impact, and who covers most of
+## what is exposed. One that would only cover again what is covered already is no use.
+static func _projector(c, row: Dictionary, open: Array) -> int:
 	var found := 0
+	var most := 0
 	for b: Dictionary in c.mine:
-		if b.ready and b.jobs.has("bastion") and b.stats.lasts * 60 >= row.left and c.side.protectable(b.id, row.to) == "":
-			if b.stats.reach >= reach:
-				return b.id
-			found = found if found else b.id
+		if not b.ready or not b.jobs.has("bastion") or b.stats.lasts * 60 < row.left:
+			continue
+		var saved := open.filter(func(thing): return Terrain.distance(thing.pos, row.to) <= b.stats.reach).size()
+		if saved > most and c.side.protectable(b.id, row.to) == "":
+			found = b.id
+			most = saved
 	return found
 
 

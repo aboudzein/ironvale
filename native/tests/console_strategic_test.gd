@@ -26,6 +26,8 @@ func _run() -> void:
 	await _clocks()
 	await _secret()
 	await _in_the_air()
+	await _answers()
+	await _from_any_hand()
 	await _aiming()
 	await _blast()
 	await _cover()
@@ -39,10 +41,13 @@ func _run() -> void:
 	await _book()
 	await _dry_land()
 	await _real_rules()
+	await _kept_promises()
+	await _in_the_app()
 	_table(30)
 	hud.free()
 	Rulebook.structures = Rulebook.Buildings
 	Rulebook.units = Rulebook.Soldiers
+	_doubles()
 	print("Console strategic: %d passed, %d failed" % [_passed, _failed])
 	quit(1 if _failed else 0)
 
@@ -307,6 +312,190 @@ func _in_the_air() -> void:
 	await _settle()
 	_check(hud.texts.filter(func(item): return item[0] == "On your Housing").size() == 2, "Both should notice what was built there")
 	_check(not _says("Missile Silo"), "The banner gives the enemy Silo away")
+
+
+# --- What can still be done --------------------------------------------------------
+
+## A place with a building, a tank and the larger battery in reach.
+func _target(g) -> Vector2:
+	var to: Vector2 = g.of("hq").pos + Vector2(-200, 420)
+	g.spawn(g.player, "tank", to + Vector2(60, 0))
+	return to
+
+
+## What the strip under an incoming missile says, and whether it offers the shield. The
+## list is in the order of importance: what comes first is said even if the rest is true.
+func _answers() -> void:
+	var dome := func(g, at: Vector2, left: int) -> void:
+		g.domes.append({"id": g.of("bastion").id, "side": "player", "pos": at, "radius": 350.0, "left": left})
+	var states := {
+		"Your shield covers it": [false, func(g, to):
+			g.of("interceptor").rounds = 4
+			g.of("bastion").ready_in = 0
+			dome.call(g, to, 600)],
+		"Interceptors will stop it  ·  4 rounds": [false, func(g, _to):
+			g.of("interceptor").rounds = 4
+			g.of("bastion").ready_in = 0],
+		"Your shield covers a part of it": [true, func(g, to):
+			g.of("bastion").ready_in = 0
+			dome.call(g, to + Vector2(330, 0), 600)],
+		"Only 2 of 3 rounds ready": [true, func(g, _to): g.of("bastion").ready_in = 0],
+		"Your shield can cover it": [true, func(g, _to):
+			g.of("bastion").ready_in = 0
+			g.of("interceptor").rounds = 0],
+		"Nothing covers it. Move your units away.": [false, func(g, _to): g.of("interceptor").rounds = 0],
+	}
+	for height in HEIGHTS:
+		for text: String in states:
+			var g := _start(height)
+			var to := _target(g)
+			var row := g.missile(g.rival, to, 500)
+			states[text][1].call(g, to)
+			await _settle()
+			_check(hud.texts.any(func(item): return item[0] == text), "At %d it should say: %s. It says: %s" % [height, text, Doom.answer(hud.console, row).text])
+			var button := _region("shelter/%d" % row.id)
+			_check(button.has_area() == states[text][0], "PROTECT beside “%s” at %d is wrong" % [text, height])
+			if button.has_area():
+				_check(button.size.x >= 160 and button.size.y >= 36 and hud.hit(button.get_center()) == "shelter/%d" % row.id, "The button is too small at %d" % height)
+				_check(hud.console.shelter(row.id) == g.of("bastion").id and hud.console.still("shelter/%d" % row.id) != "block", "It should lead to the ready Projector")
+			else:
+				_check(hud.console.shelter(row.id) == 0 and hud.console.still("shelter/%d" % row.id) == "block", "Without a use there is no shield to spend")
+			_clean("%s at %d" % [text, height])
+			_whole("%s at %d" % [text, height])
+	# The same with what can go wrong on the way, without drawing each one.
+	var g := _start()
+	var c: Console = hud.console
+	var to := _target(g)
+	var row := g.missile(g.rival, to, 500)
+	var battery: Dictionary = g.of("interceptor")
+	var say := func() -> String: return Doom.answer(c, row).text
+	battery.rounds = 4
+	_check(say.call().begins_with("Interceptors"), "A full battery will stop it")
+	battery.working = false
+	_check(say.call().begins_with("Nothing covers it"), "A battery without power stops nothing")
+	battery.working = true
+	battery.spell = {"takeover": 4}
+	_check(say.call().begins_with("Nothing covers it"), "A battery in the hands of hackers stops nothing")
+	battery.spell = {}
+	battery.pos = to + Vector2(900, 0)
+	_check(say.call().begins_with("Nothing covers it"), "A battery out of reach stops nothing")
+	battery.pos = to
+	battery.rounds = 0
+	var array := g.build(g.player, "shield", 3, to + Vector2(-60, 0))
+	array.charge = 4
+	c.look()
+	_check(say.call().begins_with("Nothing covers it"), "A Shield Array can't hold a missile, so it is no cover")
+	g.structures.erase(array)
+	c.look()
+	# Two batteries add up, and what lands first takes its rounds first.
+	battery.rounds = 2
+	var second := g.build(g.player, "interceptor", 1, to + Vector2(200, 0))
+	second.rounds = 1
+	c.look()
+	_check(say.call() == "Interceptors will stop it  ·  3 rounds", "Batteries that reach the same missile add up")
+	var sooner := g.missile(g.rival, to + Vector2(50, 0), 300)
+	_check(Doom.answer(c, sooner).text.begins_with("Interceptors") and say.call().begins_with("Nothing covers it"), "Three rounds stop one missile, the one that lands first")
+	second.rounds = 3
+	_check(say.call() == "Only 2 of 3 rounds ready", "What the first one leaves is counted for the second")
+	battery.rounds = 0
+	second.rounds = 2
+	_check(Doom.answer(c, sooner).text == "Only 2 of 3 rounds ready" and say.call() == "Only 2 of 3 rounds ready", "Two rounds aren't spent on a missile, so they are there for both")
+	g.missiles.erase(sooner)
+	second.rounds = 0
+	# A shield has to stand until the end.
+	dome.call(g, to, 499)
+	_check(not say.call().begins_with("Your shield covers"), "A shield that ends before the impact covers nothing")
+	g.domes[0].left = 500
+	_check(say.call() == "Your shield covers it", "One that just lasts does")
+	g.domes[0].side = "rival"
+	_check(not say.call().begins_with("Your shield"), "An enemy shield is no help")
+	g.domes.clear()
+	g.of("bastion").ready_in = 0
+	g.of("bastion").stats.lasts = 8
+	_check(c.shelter(row.id) == 0, "A short shield isn't offered while it would end too early")
+	row.left = 480
+	_check(c.shelter(row.id) == g.of("bastion").id, "But as soon as it lasts")
+	# Only buildings there: nobody to move. Nothing there: nothing to fear.
+	g.of("bastion").ready_in = 600
+	g.units.clear()
+	_check(say.call() == "Nothing covers it.", "Without units there is nobody to move")
+	row.to = Vector2(5200, 6900)
+	_check(say.call() == "Nothing of yours stands there" and c.shelter(row.id) == 0, "An empty place needs no shield")
+	g.trucks[0].pos = row.to
+	_check(say.call().begins_with("Nothing covers it"), "A truck is something too")
+	# A larger circle, as a pack can have, takes in more.
+	g.trucks[0].pos = row.to + Vector2(450, 0)
+	_check(say.call() == "Nothing of yours stands there", "Out of a common circle")
+	row.reach = 520.0
+	_check(say.call().begins_with("Nothing covers it"), "But inside a wider one")
+	# A pack's wide missile and small shields: a second one over the same place is no use,
+	# and of several the one that saves most is offered.
+	g = _start()
+	c = hud.console
+	to = g.of("hq").pos
+	row = g.missile(g.rival, to, 600)
+	row.reach = 550.0
+	g.of("interceptor").rounds = 0
+	for b in g.structures.filter(func(b): return b.owner == "player" and b.jobs.has("intercept")):
+		b.rounds = 0
+	var small: Dictionary = g.of("bastion")
+	small.ready_in = 0
+	small.stats = small.stats.merged({"reach": 150}, true)
+	dome.call(g, to, 700)
+	g.domes[0].radius = 150.0
+	# `say` still asks about the match before.
+	_check(Doom.answer(c, row).text == "Your shield covers a part of it" and c.shelter(row.id) == 0, "A second small shield would cover nothing new")
+	g.domes.clear()
+	_check(c.shelter(row.id) == small.id, "Without the first one it is of use")
+	var wide := g.build(g.player, "bastion", 1, to + Vector2(-300, -700))
+	wide.ready_in = 0
+	c.look()
+	_check(c.shelter(row.id) == wide.id, "The one that saves most goes first")
+	dome.call(g, to, 700)
+	g.domes[0].radius = 150.0
+	_check(c.shelter(row.id) == wide.id, "And it still helps what the small one leaves open")
+	wide.ready_in = 600
+	_check(c.shelter(row.id) == 0, "But not while it recharges")
+	# The own missile asks for nothing.
+	g.missiles.clear()
+	var own := g.missile(g.player, FAR, 400)
+	await _settle()
+	_check(c.shelter(own.id) == 0 and hud.regions.all(func(region): return not region[1].begins_with("shelter/")), "Nobody shields the enemy")
+	# Many at once: the soonest keep their strips, and nothing leaves the window.
+	for height in [720, 900]:
+		g = _start(height)
+		to = _target(g)
+		for i in 9:
+			g.missile(g.rival, to + Vector2(i * 20, 0), 700 - i * 50)
+		await _settle()
+		_clean("Nine missiles at %d" % height)
+		_check(Doom.sky(hud.console).end.y <= height and _says("Only 2 of 3 rounds ready"), "Nine banners have to fit into %d" % height)
+
+
+## The most important click of a match works whatever is in hand, and leaves it there.
+func _from_any_hand() -> void:
+	for hand in [{}, {"placing": "cannon", "valid": true}, {"aim": "fire_silo", "zero": FAR, "sites": "silo"}, {"aim": "scan", "sites": "satellite"}, {"aim": "guard", "army": true}, {"army": true},
+			{"sites": "factory"}, {"targeting": true}, {"rallying": true, "sites": "factory"}, {"planning": true}, {"sites": "interceptor"}]:
+		for height in [720, 900]:
+			var g := _start(height)
+			var row := g.missile(g.rival, _target(g), 600)
+			g.of("bastion").ready_in = 0
+			for key in hand:
+				hud.view[key] = hand[key]
+			if hand.get("sites"):
+				hud.view.sites = [g.of(hand.sites).id]
+			if hand.get("army"):
+				hud.view.army = g.player_units()
+			await _settle()
+			var before := JSON.stringify(hud.view)
+			var key := "shelter/%d" % row.id
+			_check(hud.hit(_region(key).get_center()) == key, "No PROTECT with %s in hand at %d" % [hand, height])
+			_check(hud.console.still(key) == key and hud.console.shelter(row.id) == g.of("bastion").id and JSON.stringify(hud.view) == before, "The answer should not touch %s" % [hand])
+			_clean("An incoming missile with %s in hand at %d" % [hand, height])
+			hud.pointer = _region(key).get_center()
+			await _settle()
+			_check(_hint_texts().any(func(item): return "Put your shield" in item[0]), "The button explains itself")
+			hud.pointer = Vector2(-1, -1)
 
 
 # --- Aiming ------------------------------------------------------------------------
@@ -608,7 +797,6 @@ func _from_creators() -> void:
 		var spec: Dictionary = g.book.specs[row[0]].duplicate(true)
 		spec.merge({"name": row[2], "short": row[2], "pack": "Northern Works", "order": spec.order + 1}, true)
 		g.book.specs[row[1]] = spec
-	g.book.specs.pit.jobs.silo.reach = 520
 	g.book.specs.umbrella.jobs.bastion.away = 1750
 	var c := _open(g)
 	var built := {}
@@ -870,3 +1058,188 @@ func _real_rules() -> void:
 	_clean("A real Silo without money")
 	_whole("A real Silo without money")
 	Terrain.use_map(land)
+
+
+## Everything the strip promises, compared with what the rules then do. The last word
+## before the impact counts, and the first one where nothing changes on the way.
+func _kept_promises() -> void:
+	var land: Dictionary = Terrain.current
+	Terrain.use_map(Terrain.decode(load("res://tests/fixtures/bay.json").data))
+	var spot := WEST + Vector2(-620, -480)
+	var cases := {
+		"three rounds": ["Interceptors will stop it", func(_g, _c, put): put.call("interceptor", 300, 0)],
+		"two and one": ["Interceptors will stop it", func(_g, _c, put):
+			put.call("interceptor", 300, 0).merge({"rounds": 2, "cooldown": 20.0}, true)
+			put.call("interceptor", 60, 250).merge({"rounds": 1, "cooldown": 20.0}, true)],
+		"two rounds": ["Only 2 of 3 rounds ready", func(_g, _c, put): put.call("interceptor", 300, 0).merge({"rounds": 2, "cooldown": 20.0}, true)],
+		"a third round in time": ["Interceptors will stop it", func(_g, _c, put): put.call("interceptor", 300, 0).merge({"rounds": 2, "cooldown": 6.0}, true)],
+		"a third round too late": ["Only 2 of 3 rounds ready", func(_g, _c, put): put.call("interceptor", 300, 0).merge({"rounds": 2, "cooldown": 12.2}, true)],
+		"a battery that was switched off": ["Nothing covers it", func(g, _c, put): g.player.switch(put.call("interceptor", 300, 0).id)],
+		"a battery too far away": ["Nothing covers it", func(_g, _c, put): put.call("interceptor", 560, 0)],
+		"nothing": ["Nothing covers it", func(_g, _c, _put): pass],
+		"a click on PROTECT": ["Your shield covers it", func(g, c, put):
+			put.call("bastion", -900, 300)
+			g.refresh(g.player, true)
+			c.look()
+			var id: int = g.player.missiles()[0].id
+			_check(Doom.answer(c, g.player.missiles()[0]).text == "Your shield can cover it", "A ready Projector is an answer")
+			_check(g.player.protect(c.shelter(id), c.place_of("missile/%d" % id)) == "", "The rules should take what the button offers")
+			_check(c.shelter(id) == 0, "A second click must not spend a second shield")],
+		"a click beside two rounds": ["Your shield covers it", func(g, c, put):
+			put.call("interceptor", 300, 0).merge({"rounds": 2, "cooldown": 20.0}, true)
+			put.call("bastion", -900, 300)
+			put.call("bastion", -900, 500)
+			g.refresh(g.player, true)
+			c.look()
+			var id: int = g.player.missiles()[0].id
+			g.player.protect(c.shelter(id), c.place_of("missile/%d" % id))
+			_check(c.shelter(id) == 0 and g.player.domes().size() == 1, "The second Projector stays in reserve")],
+		"a shield over one side": ["Your shield covers a part of it", func(g, _c, put):
+			var b: Dictionary = put.call("bastion", -900, 300)
+			g.refresh(g.player, true)
+			_check(g.player.protect(b.id, spot + Vector2(340, 0)) == "", "No shield beside the place")],
+	}
+	for name: String in cases:
+		var g := _besieged()
+		var c := _open(g)
+		var put := func(kind: String, x: float, y: float) -> Dictionary: return g.structure(g.player, kind, spot + Vector2(x, y))
+		var silo: Dictionary = g.rival.buildings.filter(func(b): return b.kind == "silo")[0]
+		_check(g.rival.fire_silo(silo.id, spot) == "", "No missile for %s: %s" % [name, g.rival.fireable(silo.id, spot)])
+		cases[name][1].call(g, c, put)
+		g.refresh(g.player, true)
+		await _outcome(g, c, name, [cases[name][0]])
+	# Two at once and rounds for one of them.
+	var g := _besieged()
+	var c := _open(g)
+	var silos: Array = g.rival.buildings.filter(func(b): return b.kind == "silo")
+	g.structure(g.player, "interceptor", spot + Vector2(300, 0)).rounds = 3
+	g.refresh(g.player, true)
+	g.rival.fire_silo(silos[0].id, spot)
+	_tick(g, c, 0.5)
+	g.rival.fire_silo(silos[1].id, spot + Vector2(40, 0))
+	await _outcome(g, c, "two missiles", ["Interceptors will stop it", "Nothing covers it"])
+	# A shield from before the launch ends before the impact.
+	g = _besieged()
+	c = _open(g)
+	var early: Dictionary = g.structure(g.player, "bastion", spot + Vector2(-900, 300))
+	g.refresh(g.player, true)
+	_check(g.player.protect(early.id, spot) == "", "No early shield")
+	_tick(g, c, 2.0)
+	g.rival.fire_silo(g.rival.buildings.filter(func(b): return b.kind == "silo")[0].id, spot)
+	await _outcome(g, c, "a shield that came too early", ["Nothing covers it"])
+	Terrain.use_map(land)
+
+
+## The player's base on the small map, and two enemy Silos with a missile each.
+func _besieged() -> Skirmish:
+	var g := _arena()
+	var home: Vector2 = g.find(g.rival.hq).pos
+	for i in 4:
+		g.structure(g.rival, "power", home + Vector2(-600, -360 + i * 170))
+	for i in 2:
+		g.structure(g.rival, "silo", home + Vector2(200 + i * 300, 420)).clock = 0
+	for i in 3:
+		g.structure(g.player, "power", WEST + Vector2(-1250, -950 + i * 160))
+	g.refresh(g.rival, true)
+	g.refresh(g.player, true)
+	return g
+
+
+## Let every missile come down. Just before its last second, the strip has to say what
+## happens then: it is stopped, nothing is hurt, a part is, or all of it.
+func _outcome(g, c: Console, what: String, expected: Array) -> void:
+	c.look()
+	for text: String in expected:
+		var flying: Array = g.player.missiles()
+		if flying.is_empty():
+			_check(false, "%s: nothing left to answer" % what)
+			return
+		var row: Dictionary = flying[0]
+		while row.left > 63:
+			_tick(g, c, 1.0 / 60.0)
+			row = g.player.missiles().filter(func(each): return each.id == row.id)[0]
+		c.look()
+		var said: String = Doom.answer(c, row).text
+		_check(said.begins_with(text), "%s: it says “%s”, expected “%s”" % [what, said, text])
+		var struck: Array = g.player.caught(row.to, row.reach).map(func(id): return g.find(id))
+		_check(struck.size() >= 2, "%s: too little stands there to prove anything" % what)
+		var before := struck.map(func(b): return b.hp)
+		var landed := false
+		var stopped := false
+		while g.player.missiles().any(func(each): return each.id == row.id):
+			g.update(1.0 / 60.0)
+			landed = landed or g.events.any(func(event): return event.type == "impact" and event.pos == row.to)
+			stopped = stopped or g.events.any(func(event): return event.type == "intercepted" and event.what == "missile")
+			g.events.clear()
+		var hurt := 0
+		for i in struck.size():
+			hurt += int(struck[i].hp < before[i])
+		_check(stopped == text.begins_with("Interceptors") and landed != stopped, "%s: promised “%s”, and it was %s" % [what, said, "stopped" if stopped else "not stopped"])
+		if landed:
+			var whole := text.begins_with("Your shield covers it")
+			var part := text.begins_with("Your shield covers a part")
+			_check(hurt == 0 if whole else (hurt > 0 and hurt < struck.size() if part else hurt == struck.size()), "%s: promised “%s”, and %d of %d were hurt" % [what, said, hurt, struck.size()])
+
+
+# --- The app itself ----------------------------------------------------------------
+
+## The same banner on the real sidebar in the real app. Its parts can't be read there,
+## so this asks for the buttons, and the ears hear whether anything broke on the way.
+func _in_the_app() -> void:
+	var scratch := DirAccess.create_temp("ironvale_console_strategic")
+	var path := scratch.get_current_dir()
+	var app = load("res://app/main.tscn").instantiate()
+	app.maps = Maps.new("res://maps", path.path_join("maps"))
+	app.cities = load("res://app/city_store.gd").new(path.path_join("slots.iv"))
+	app.extensions = load("res://kernel/extensions.gd").new(path.path_join("empty"), path.path_join("packs"), path.path_join("prefs.json"))
+	root.add_child(app)
+	app.set_process(false)
+	app.hud.survey.change_mode("skirmish")
+	app._start(Mission.IDLE, true, true)
+	app.hud.menu = ""
+	var drawn := func() -> void:
+		for i in 14:
+			app._process(0.0)
+			await process_frame
+	await drawn.call()
+	var g = app.game
+	var side = g.player
+	_check(g is Skirmish and app.hud.canvas == load("res://client/skirmish/console/sheet.gd"), "This has to be the real match on the real canvas")
+	var home: Vector2 = g.find(side.hq).pos
+	var put := func(owner, kind: String, at: Vector2) -> Dictionary:
+		for i in 300:
+			var spot: Vector2 = at + Vector2.from_angle(i * 2.4) * (i * 9)
+			if Terrain.inside(spot) and not Terrain.blocked(spot, 100) and g.structures.all(func(b): return Terrain.distance(b.pos, spot) > b.radius + 130):
+				return g.structure(owner, kind, spot)
+		return {}
+	for i in 6:
+		put.call(side, "power", home)
+	var projector: Dictionary = put.call(side, "bastion", home)
+	var battery: Dictionary = put.call(side, "interceptor", home)
+	battery.merge({"rounds": 2, "cooldown": 20.0}, true)
+	for i in 4:
+		put.call(g.rival, "power", g.find(g.rival.hq).pos)
+	var silo: Dictionary = put.call(g.rival, "silo", g.find(g.rival.hq).pos)
+	g.refresh(side, true)
+	g.refresh(g.rival, true)
+	_check(side.declare_war() == "", "No war in the app")
+	silo.clock = 0
+	_check(g.rival.fire_silo(silo.id, home) == "", "No missile in the app: " + g.rival.fireable(silo.id, home))
+	await drawn.call()
+	var row: Dictionary = side.missiles()[0]
+	var find := func(key: String) -> Rect2:
+		for region in app.hud.regions:
+			if region[1] == key:
+				return region[0]
+		return Rect2()
+	_check(find.call("missile/%d" % row.id).has_area(), "The banner is missing in the app")
+	var key := "shelter/%d" % row.id
+	app.orders.choose("power")
+	await drawn.call()
+	_check(app.orders.view.placing == "power" and app.hud.hit(find.call(key).get_center()) == key, "PROTECT is missing in the app, or lies under something")
+	_check(app.hud.console.shelter(row.id) == projector.id, "And it should lead to the Projector")
+	_check(side.protect(app.hud.console.shelter(row.id), app.hud.console.place_of("missile/%d" % row.id)) == "", "The rules refuse what it offers")
+	await drawn.call()
+	_check(not find.call(key).has_area() and app.hud.console.shelter(row.id) == 0 and app.orders.view.placing == "power", "Once covered there is nothing left to press, and the card stays in hand")
+	app.free()
+	await process_frame

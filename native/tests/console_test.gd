@@ -17,6 +17,8 @@ const Maps = preload("res://kernel/maps.gd")
 const Terrain = preload("res://game/terrain.gd")
 const HEIGHTS := [720, 800, 900, 1080, 1200, 1440]
 const PAGES := ["directives", "economy", "help", "pause", "won", "lost"]
+const Ears = preload("res://tests/support/ears.gd")
+var _ears
 var _passed := 0
 var _failed := 0
 var hud: Probe
@@ -104,6 +106,7 @@ func _check(ok: bool, message: String) -> void:
 
 
 func _initialize() -> void:
+	_ears = Ears.listen(self)
 	_run.call_deferred()
 
 
@@ -165,6 +168,7 @@ func _run() -> void:
 	hud.free()
 	Rulebook.structures = Rulebook.Buildings
 	Rulebook.units = Rulebook.Soldiers
+	_doubles()
 	print("Console: %d passed, %d failed" % [_passed, _failed])
 	quit(1 if _failed else 0)
 
@@ -214,6 +218,14 @@ func _press(key: String) -> bool:
 	if not r.has_area() or hud.hit(r.get_center()) != key:
 		return false
 	return hud.console.act(key)
+
+
+## What stands in for the real screen has to be called like it, and nothing that
+## broke on the way may stay unnoticed.
+func _doubles() -> void:
+	var odd := Ears.differences(Canvas, preload("res://client/skirmish/console/sheet.gd")) + Ears.differences(Probe, Hud, ["_init", "note_label", "note_paragraph"])
+	_check(odd.is_empty(), "The tests draw on something else than the game: %s" % [odd])
+	_check(_ears.heard.is_empty(), _ears.report())
 
 
 # --- A map without a sea -----------------------------------------------------------
@@ -1772,6 +1784,9 @@ func _answer(g, it: Dictionary, key: String) -> String:
 ## dark, so that they can say what is missing.
 const HARMLESS := ["inspect", "cancel", "site", "pad", "hacker", "train", "op", "research", "block", "city", "military", "defense", "build", "dismiss"]
 const OFFERS := ["refit", "upgrade", "sell", "switch", "repair", "leave", "unload", "land", "recruit", "cancel_job", "halt", "rally", "scan", "fire_silo", "protect", "ration"]
+## Each of these belongs to one job. To ask about it anywhere else takes as long and
+## proves nothing.
+const DEEDS := {"scan": "scan", "fire_silo": "silo", "protect": "bastion", "ration": "intercept"}
 
 
 func _promise(kind: String, state: String) -> void:
@@ -1806,6 +1821,8 @@ func _promise(kind: String, state: String) -> void:
 			if key.get_slice("/", 0) not in HARMLESS:
 				_check(ask.call(key) == "", "%s, %s at %d offers %s, and the rules say: %s" % [kind, state, height, key, ask.call(key)])
 		for key in OFFERS:
+			if DEEDS.has(key) and not it.get("jobs", {}).has(DEEDS[key]):
+				continue
 			# A rally point can wait until the building stands.
 			if (key in ["refit", "land", "unload"]) == it.has("order") and not (key == "rally" and state == "site") and not keys.any(func(each): return each.get_slice("/", 0) == key):
 				_check(ask.call(key) != "", "%s, %s at %d could %s, and there is no button" % [kind, state, height, key])

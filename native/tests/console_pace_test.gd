@@ -55,6 +55,10 @@ class Canvas extends "res://client/skirmish/console/sheet.gd":
 		texts.append(["picture", r, texture, tint])
 
 
+const Ears = preload("res://tests/support/ears.gd")
+var _ears
+
+
 func _check(ok: bool, message: String) -> void:
 	if ok:
 		_passed += 1
@@ -64,6 +68,7 @@ func _check(ok: bool, message: String) -> void:
 
 
 func _initialize() -> void:
+	_ears = Ears.listen(self)
 	_run.call_deferred()
 
 
@@ -124,6 +129,9 @@ func _run() -> void:
 	hud.free()
 	Rulebook.structures = Rulebook.Buildings
 	Rulebook.units = Rulebook.Soldiers
+	var odd := Ears.differences(Canvas, preload("res://client/skirmish/console/sheet.gd"))
+	_check(odd.is_empty(), "The tests draw on something else than the game: %s" % [odd])
+	_check(_ears.heard.is_empty(), _ears.report())
 	print("Console pace: %d passed, %d failed" % [_passed, _failed])
 	quit(1 if _failed else 0)
 
