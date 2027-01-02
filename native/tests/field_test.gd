@@ -271,6 +271,15 @@ func _load() -> void:
 	_check(field.estate.wear.census().worn == 2, "The site and the burning gun should show at once")
 	_check(field.ranks.find(squad.id).alive == 3, "Half a squad should be three soldiers")
 	field.free()
+	# The save has a ruin but no live model to hand over to it.
+	var plant := stage.put("player", "reactor", 1000, 0)
+	stage.game.Weapon.hit(stage.game, plant, plant.hp, 0)
+	stage.game.Weapon.resolve(stage.game)
+	stage.game.events.clear()
+	field = _raise(stage)
+	_play(stage, field, TICK)
+	_check(field.estate.wear.buried(plant.id), "A fallen Reactor has a ruin on the first frame after loading")
+	field.free()
 
 
 func _people() -> void:

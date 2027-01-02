@@ -748,7 +748,7 @@ func _raise(record: Dictionary, level: int) -> Actor:
 	actor.turret = actor.node.get_node_or_null("Turret")
 	actor.sleeps = actor.turret != null and _file(actor) != null and _file(actor).has_method("muzzle")
 	actor.hangar = record.get("jobs", {}).has("pads")
-	actor.strategic = _file(actor) != null and (record.has("clock") or record.has("ration") or record.has("ready_in") or record.stats.has("blast"))
+	actor.strategic = _file(actor) != null and (record.has("clock") or record.has("ration") or record.has("ready_in") or record.get("stats", {}).has("blast"))
 	actor.lofty = actor.turret != null and Structures.stats(record.kind, level).get("aims", []) == ["air"] \
 			and _file(actor) != null and _file(actor).get_script_constant_map().has("REST")
 	if actor.lofty:
