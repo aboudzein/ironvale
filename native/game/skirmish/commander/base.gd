@@ -6,9 +6,9 @@ const GunLine = preload("gun_line.gd")
 const Strategy = preload("strategy.gd")
 const Rules = preload("res://game/rules.gd")
 const Units = preload("res://game/catalogs/units.gd")
-const Routes = preload("res://game/navigation.gd")
+const Routes = preload("ground.gd")
 const Terrain = preload("res://game/terrain.gd")
-const Produce = preload("../jobs/produce.gd")
+const Door = preload("../jobs/door.gd")
 const Buildings = preload("res://game/catalogs/structures.gd")
 const OPENING := ["hq", "power", "refinery", "barracks", "factory", "cannon", "gatling", "cannon"]
 const GROWTH := ["district", "refinery", "power", "yard", "bunker", "district",
@@ -281,8 +281,15 @@ static func advance(plan: Dictionary, budget := 16, rejected := []) -> void:
 		plan.best = 1e9
 
 
-# Production takes the first free rollout slot, so a reachable exit on
-# the far side of a factory is no help if its near side is a dead end.
+# A base is laid out so that the very first place with room in front of a factory already
+# leads to the apron. Units would find another door, but a good site doesn't need one.
+static func front_clear(sites: Array, b: Dictionary, apron: Vector2, radius: float) -> bool:
+	var routes := Routes.new(sites, radius)
+	var doors := Door.new(routes, b, radius)
+	return doors.open and not routes.route(doors.place(doors.open[0]), apron).is_empty()
+
+
+# Once it stands, its units take the first door that leads out, as in the match itself.
 static func rollout_clear(sites: Array, b: Dictionary, apron: Vector2, radius: float) -> bool:
 	var routes := Routes.new(sites, radius)
 	var exit := rollout(routes, b, radius)
@@ -290,13 +297,9 @@ static func rollout_clear(sites: Array, b: Dictionary, apron: Vector2, radius: f
 
 
 static func rollout(routes: Routes, b: Dictionary, radius: float) -> Vector2:
-	for i in 30:
-		var turn := ceili(i / 2.0) * (-1 if i % 2 else 1)
-		var angle := Produce.front(b) + turn * TAU / 30
-		var p: Vector2 = b.pos + Vector2.from_angle(angle) * (b.radius + radius + 27) / Terrain.GROUND
-		if routes._open(p):
-			return p
-	return Vector2.INF
+	var doors := Door.new(routes, b, radius)
+	var i := doors.first()
+	return doors.place(i) if i >= 0 else Vector2.INF
 
 
 static func opening(origin: Vector2, obstacles: Array) -> Dictionary:
@@ -316,7 +319,7 @@ static func opening(origin: Vector2, obstacles: Array) -> Dictionary:
 			if site.kind != kind or kind not in ["factory", "barracks"]:
 				break
 			var radius: float = Units.spec("siege" if kind == "factory" else "rifle").radius
-			if rollout_clear(plan.sites, site, apron, radius):
+			if front_clear(plan.sites, site, apron, radius):
 				break
 			rejected.append(site.pos)
 			plan.sites.pop_back()

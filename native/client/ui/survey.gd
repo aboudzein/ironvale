@@ -9,7 +9,7 @@ const Camera = preload("res://client/input/camera.gd")
 const Radar = preload("res://client/ui/radar.gd")
 const Ink = preload("res://client/world/ink.gd")
 const Heading = preload("res://client/world/heading.gd")
-const Produce = preload("res://game/skirmish/jobs/produce.gd")
+const Door = preload("res://game/skirmish/jobs/door.gd")
 ## Names worth knowing before the first shot. The map format has no room for them.
 const PLACES := {"kestrel-sound": {
 	"Kestrel Isle": Vector2(5130, 3790), "The Strand": Vector2(2360, 3800), "High Pass": Vector2(1010, 3960),
@@ -66,7 +66,7 @@ func update(size: Vector2, pointer: Vector2) -> void:
 		_turn = _before
 		# A numbered start draws the headquarters to itself, and the front looks from there.
 		if camera.field_rect().has_point(pointer) and minf(_held.distance_to(pointer), camera.to_screen(preview).distance_to(pointer)) >= MIDDLE:
-			_turn = _eighth(((camera.to_world(pointer) - preview) * Terrain.GROUND).angle() - Produce.FRONT)
+			_turn = _eighth(((camera.to_world(pointer) - preview) * Terrain.GROUND).angle() - Door.FRONT)
 	elif camera.field_rect().has_point(pointer):
 		preview = _location(pointer)
 	problem = Deployment.problem(preview, skirmish)
@@ -197,7 +197,7 @@ func draw(h) -> void:
 		var tag := "VALE COMMAND" if ready() else "YOUR OUTPOST"
 		var tag_x := clampf(home.x - 68, 6, field.end.x - 142)
 		var tag_y := home.y + 34 if home.y + 66 < field.end.y else home.y - 58
-		if ready() and skirmish and sin(Produce.FRONT + angle) > 0.3 and home.y > 64:
+		if ready() and skirmish and sin(Door.FRONT + angle) > 0.3 and home.y > 64:
 			# The arrow of the HQ points down. Leave it room.
 			tag_y = home.y - 58
 		h.box(Rect2(tag_x,tag_y,136,24), h.INK, h.CYAN, 3)
@@ -255,7 +255,7 @@ func draw(h) -> void:
 func _front(h, pos: Vector2, tint: Color) -> void:
 	if not skirmish:
 		return
-	var outline := Heading.arrow(camera, pos, Deployment.Catalog.CORE.hq.radius + 24.0, Produce.FRONT + angle, 0.34 / camera.zoom)
+	var outline := Heading.arrow(camera, pos, Deployment.Catalog.CORE.hq.radius + 24.0, Door.FRONT + angle, 0.34 / camera.zoom)
 	h.draw_colored_polygon(outline, tint)
 	outline.append(outline[0])
 	h.draw_polyline(outline, h.INK, 1.5, true)

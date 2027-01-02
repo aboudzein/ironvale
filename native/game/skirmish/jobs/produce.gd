@@ -1,4 +1,5 @@
 extends RefCounted
+const Door = preload("door.gd")
 const Harbor = preload("harbor.gd")
 const Pads = preload("pads.gd")
 const Units = preload("res://game/catalogs/units.gd")
@@ -7,8 +8,6 @@ const Rules = preload("res://game/rules.gd")
 const Routes = preload("../routes.gd")
 const Power = preload("power.gd")
 const QUEUE := 5
-## Where the front of every building looks at angle 0: to the south and a little to the west.
-const FRONT := PI * 0.5 + 0.47
 
 
 static func train(side, b: Dictionary, kind: String) -> String:
@@ -66,11 +65,6 @@ static func rally(b: Dictionary, pos: Vector2) -> String:
 	return ""
 
 
-## Where ground units come out first. Its model has its doors on that side.
-static func front(b: Dictionary) -> float:
-	return FRONT + b.get("angle", 0.0)
-
-
 static func rollout(g, side, b: Dictionary, kind: String) -> bool:
 	if b.jobs.has("pads"):
 		return Pads.roll(g, side, b, kind)
@@ -78,11 +72,11 @@ static func rollout(g, side, b: Dictionary, kind: String) -> bool:
 	var sea: bool = b.has("dock")
 	var planner: Routes = g.planner(side.id, radius, 0, sea)
 	var doors := []
-	for i in (9 if sea else 30):
-		var turn := ceili(i / 2.0) * (-1 if i % 2 else 1)
-		var angle: float = (b.angle if sea else front(b)) + turn * TAU / 30
-		var p: Vector2 = b.pos + Vector2.from_angle(angle) * (Harbor.SLIP if sea else b.radius + radius + 27) / Terrain.GROUND
-		if not planner._open(p) or (sea and not planner.open_sea(p)):
+	var ways: Door = null if sea else Door.new(planner, b, radius)
+	for i: int in range(9) if sea else ways.open:
+		var angle: float = b.angle + ceili(i / 2.0) * (-1 if i % 2 else 1) * TAU / 30 if sea else ways.bearing(i)
+		var p: Vector2 = b.pos + Vector2.from_angle(angle) * Harbor.SLIP / Terrain.GROUND if sea else ways.place(i)
+		if not (planner._open(p) and planner.open_sea(p) if sea else ways.leads(i)):
 			continue
 		if _occupied(g, p, radius, side if sea else null):
 			doors.append(p)

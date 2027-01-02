@@ -1,6 +1,7 @@
 extends RefCounted
 const Damage = preload("damage.gd")
 const Hack = preload("jobs/hack.gd")
+const Door = preload("jobs/door.gd")
 const Routes = preload("routes.gd")
 const Terrain = preload("res://game/terrain.gd")
 const Rules = preload("res://game/rules.gd")
@@ -87,6 +88,8 @@ static func order(g, side, ids: Array, type: String, pos: Vector2, target := 0, 
 			var land := group.filter(func(id): return selected[id].layer == "ground") if ships else group
 			routes.merge(_formation(g, side, selected, land, pos))
 		if routes.size() != group.size():
+			if group.any(func(id): return _shut_in(g, side, selected[id])):
+				return "No road leads away from where they stand"
 			return "No room for this formation. Try open ground."
 	for id in group:
 		var u: Dictionary = selected[id]
@@ -110,6 +113,25 @@ static func order(g, side, ids: Array, type: String, pos: Vector2, target := 0, 
 	return ""
 
 
+# Something has closed the gap around a unit, so no place will do.
+static func _shut_in(g, side, u: Dictionary) -> bool:
+	if u.layer != "ground":
+		return false
+	var planner: Routes = g.planner(side.id, u.radius)
+	var land := planner.land(u.pos)
+	return land == Door.NONE or planner.room(land) < Door.ROOM and planner.legs(u.pos, Door.ROOM).is_empty()
+
+
+# The unit may stand in a gap that the grid takes for closed and that it still fits out of.
+# `ways_out` keeps the way for as long as the order is worked out.
+static func _squeeze(planner: Routes, u: Dictionary, goal: Vector2, ways_out: Dictionary) -> Array:
+	if not ways_out.has(u.id):
+		ways_out[u.id] = planner.legs(u.pos, Door.ROOM)
+	var legs: Array = ways_out[u.id]
+	var rest: Array = planner.route(legs.back(), goal) if legs else []
+	return legs + rest if rest else []
+
+
 static func _formation(g, side, selected: Dictionary, group: Array, pos: Vector2, sea := false) -> Dictionary:
 	var spacing := 120 if sea else 100
 	var reserved := []
@@ -119,6 +141,7 @@ static func _formation(g, side, selected: Dictionary, group: Array, pos: Vector2
 	var routes := {}
 	var planners := {}
 	var guides := {}
+	var ways_out := {}
 	for ring in ceili(sqrt(float(group.size()))) + 3:
 		var count := maxi(1, 6 * ring)
 		for i in count:
@@ -130,6 +153,8 @@ static func _formation(g, side, selected: Dictionary, group: Array, pos: Vector2
 				planners[u.radius] = g.planner(side.id, u.radius, 0, sea)
 			var planner: Routes = planners[u.radius]
 			var path: Array = planner.formation(u.pos, p, guides) if group.size() > 3 else planner.route(u.pos, p)
+			if path.is_empty() and not sea:
+				path = _squeeze(planner, u, p, ways_out)
 			if path.is_empty():
 				continue
 			routes[u.id] = {"path": path}
@@ -454,9 +479,15 @@ static func contact_path(g, u: Dictionary, target: Dictionary) -> Array:
 		return [u.pos]
 	var planner: Routes = g.planner(u.owner, u.radius)
 	var direction: Vector2 = ((u.pos - target.pos) * Terrain.GROUND).normalized()
-	for turn in [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6]:
+	var turns := [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6]
+	var ways_out := {}
+	for turn in turns:
 		var p: Vector2 = target.pos + direction.rotated(turn * PI / 6) * touch / Terrain.GROUND
 		var path := planner.route(u.pos, p)
+		if path:
+			return path
+	for turn in turns:
+		var path := _squeeze(planner, u, target.pos + direction.rotated(turn * PI / 6) * touch / Terrain.GROUND, ways_out)
 		if path:
 			return path
 	return []

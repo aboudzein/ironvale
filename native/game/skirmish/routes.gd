@@ -566,6 +566,25 @@ func same_bank(origin: Vector2, foot: Vector2, starts: Dictionary) -> bool:
 	return _regions.connected(_grid, starts[origin], cell)
 
 
+# The ground around a place, by the component of the grid it belongs to. -1 if no cell is
+# in reach. Every order begins at such a cell, so that is where nobody gets away from.
+func land(p: Vector2) -> int:
+	var cell := super._anchor(p)
+	return _regions.component(_grid, cell) if cell != INVALID else -1
+
+
+func room(which: int) -> int:
+	return _regions.room(_grid, which)
+
+
+# The way out of a gap that the grid takes for closed. See regions.gd.
+func legs(p: Vector2, enough: int) -> Array[Vector2]:
+	var cell := super._anchor(p)
+	if cell == INVALID or _regions.room(_grid, _regions.component(_grid, cell)) >= enough:
+		return []
+	return _regions.way_out(_grid, p, cell, enough, _visible)
+
+
 func open_sea(pos: Vector2) -> bool:
 	if not _open(pos):
 		return false

@@ -7,8 +7,8 @@ const Commander = preload("res://game/skirmish/commander/commander.gd")
 const Base = preload("res://game/skirmish/commander/base.gd")
 const Game = preload("res://game/skirmish/skirmish.gd")
 const Pads = preload("res://game/skirmish/jobs/pads.gd")
-const Produce = preload("res://game/skirmish/jobs/produce.gd")
-const Routes = preload("res://game/navigation.gd")
+const Door = preload("res://game/skirmish/jobs/door.gd")
+const Routes = preload("res://game/skirmish/commander/ground.gd")
 const Save = preload("res://game/skirmish/save.gd")
 const Stage = preload("res://tests/support/stage.gd")
 const Terrain = preload("res://game/terrain.gd")
@@ -28,7 +28,7 @@ func _check(ok: bool, label: String) -> void:
 
 
 func _initialize() -> void:
-	for test: Callable in [_exits, _nudged, _airfield, _headquarters, _line, _spacing, _obstructed, _coast, _marks, _saved_line, _damaged, _rebuilt, _captured]:
+	for test: Callable in [_exits, _nudged, _gaps, _beside_rocks, _own_walls, _sealed, _airfield, _headquarters, _line, _spacing, _obstructed, _coast, _marks, _saved_line, _damaged, _rebuilt, _captured]:
 		test.call()
 	print("Turning: %d passed, %d failed" % [_passed, _failed])
 	quit(1 if _failed else 0)
@@ -87,7 +87,7 @@ func _exits() -> void:
 			if made.is_empty():
 				continue
 			var way := _bearing(b.pos, made.pos)
-			_check(absf(angle_difference(way, Produce.FRONT + b.angle)) < 0.001, "A %s turned by %d sends its %s out at %.2f" % [kind, i - 3, unit, way])
+			_check(absf(angle_difference(way, Door.FRONT + b.angle)) < 0.001, "A %s turned by %d sends its %s out at %.2f" % [kind, i - 3, unit, way])
 			_check(absf(angle_difference(made.angle, way)) < 0.001, "The %s should look away from the door" % unit)
 			_check(planned.is_equal_approx(made.pos), "The planner expects another door")
 			if b.angle == 0.0:
@@ -100,7 +100,7 @@ func _exits() -> void:
 func _nudged() -> void:
 	var stage := _base()
 	var b := stage.put("player", "factory", 0, 0, 2, {"angle": PI})
-	var front: Vector2 = Vector2.from_angle(Produce.front(b)) * (b.radius + 67) / Terrain.GROUND
+	var front: Vector2 = Vector2.from_angle(Door.front(b)) * (b.radius + 67) / Terrain.GROUND
 	var guard := stage.unit("player", "tank", front.x, front.y)
 	guard.order = {"type": "guard", "target": 0, "pos": guard.pos}
 	b.queue = ["tank"]
@@ -108,7 +108,7 @@ func _nudged() -> void:
 	_open(stage)
 	stage.game.update(0.5)
 	var made: Dictionary = stage.game.units.back()
-	_check(made.id != guard.id and absf(angle_difference(_bearing(b.pos, made.pos), Produce.front(b))) < 1.2, "A blocked door leads to the far side")
+	_check(made.id != guard.id and absf(angle_difference(_bearing(b.pos, made.pos), Door.front(b))) < 1.2, "A blocked door leads to the far side")
 	# The headquarters sends Vanguard out the same way.
 	var hq := stage.game.find(stage.game.player.hq)
 	hq.angle = -EIGHTH
@@ -116,7 +116,163 @@ func _nudged() -> void:
 	stage.game.player.recovery = 1
 	stage.game.update(0.1)
 	var vanguard := stage.game.find(stage.game.player.vanguard)
-	_check(vanguard and absf(angle_difference(_bearing(hq.pos, vanguard.pos), Produce.FRONT - EIGHTH)) < 0.01, "Vanguard comes back at another door of a turned HQ")
+	_check(vanguard and absf(angle_difference(_bearing(hq.pos, vanguard.pos), Door.FRONT - EIGHTH)) < 0.01, "Vanguard comes back at another door of a turned HQ")
+
+
+## Between a boulder and ore there is a gap in front of two of the eight ways. Whoever comes
+## out takes a door that leads away, and the preview and the planner know which.
+func _gaps() -> void:
+	var turned_away := []
+	for i in 8:
+		var stage := Stage.new("highland-reach", Vector2(3946.708, 4346.082))
+		stage.put("player", "hq", -1500, 0)
+		stage.unit("player", "vanguard", -1500, 260)
+		stage.put("rival", "hq", 5260, 1550)
+		stage.unit("rival", "vanguard", 4900, 1550)
+		for k in 3:
+			stage.put("player", "power", -1500 - k * 200, 400, 3)
+		stage.put("player", "district", -1500, -400, 3)
+		var angle := (i - 3) * EIGHTH
+		var shown: Dictionary = stage.game.player.exits("factory", [stage.middle], angle)[0]
+		var b := stage.put("player", "factory", 0, 0, 2, {"angle": angle, "queue": ["tank"], "progress": [0.999]})
+		_open(stage)
+		var g := stage.game
+		var planned := Base.rollout(Routes.new(g.structures, 40), b, 40)
+		g.update(0.5)
+		var tank: Dictionary = g.units.back()
+		_check(tank.kind == "tank" and tank.pos.is_equal_approx(shown.pos) and planned.is_equal_approx(tank.pos), "Turned by %d, the tank uses another door than the arrow showed or the planner expects" % [(i - 3) * 45])
+		_check(shown.away and g.player.exits("factory", [b.pos], angle)[0] == shown, "The finished building shows another door than the one in hand")
+		_check(shown.front == (absf(angle_difference(_bearing(b.pos, tank.pos), Door.front(b))) < 0.001), "Turned by %d, is that the front?" % [(i - 3) * 45])
+		if not shown.front:
+			turned_away.append((i - 3) * 45)
+		var home: Vector2 = g.find(g.player.hq).pos + Vector2(300, 260)
+		_check(g.player.move([tank.id], home) == "", "Turned by %d, the tank gets no order" % [(i - 3) * 45])
+		# Even on a leg that the grid doesn't know.
+		var again := _reload(g)
+		_check(again and again.find(tank.id).path == tank.path, "The way out is lost in a save")
+		g.update(25)
+		_check(Terrain.distance(tank.pos, home) < 120, "Turned by %d, the tank never comes home" % [(i - 3) * 45])
+	# At -135 the gap is closed and at -90 the ore leaves no room at all. At 180 a tank just
+	# fits between the boulder and the hall, which used to be as good as closed.
+	_check(turned_away == [-135, -90], "The front is no use to these: %s" % [turned_away])
+
+
+## Many sites beside rocks, ore and water, on every map. Where any door of a building
+## leads away, the one that is used does, at every turn. So it is for a lost Vanguard.
+func _beside_rocks() -> void:
+	for map: String in ["highland-reach", "kestrel-sound", "twin-lakes"]:
+		Terrain.use_map(Terrain.decode(load("res://maps/%s.json" % map).data))
+		var g := Game.new({"commander": false}, Vector2(-1, -1))
+		var goal: Vector2 = g.find(g.player.vanguard).pos
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 9
+		var tried := 0
+		var moved := 0
+		var lost := []
+		var scout := g.spawn(g.player, "scout", goal + Vector2(0, 200))
+		g.refresh(g.player, true)
+		while tried < 90:
+			var p := Vector2(rng.randf(), rng.randf()) * Terrain.WORLD
+			if Terrain.blocked(p, 94) or not Terrain.blocked(p, 204) or g.structures.any(func(b): return Terrain.distance(b.pos, p) < 102 + b.radius):
+				continue
+			tried += 1
+			var b := g.structure(g.player, "factory", p)
+			g.refresh(g.player, true)
+			var routes := g.planner("player", 40)
+			for i in 8:
+				b.angle = (i - 3) * EIGHTH
+				var doors := Door.new(routes, b, 40)
+				var i_first := doors.first()
+				moved += int(i_first > 0)
+				if i_first < 0 or not doors.away():
+					_check(routes.road(doors.open.map(doors.place), [goal]).is_empty(), "%s: no way out at %s, and there is one" % [map, p.round()])
+					continue
+				# Order somebody who stands there to drive to the other end of the land.
+				scout.pos = doors.place(i_first)
+				if g.player.move([scout.id], goal) != "" or not routes.valid_path(scout.pos, scout.path):
+					lost.append([p.round(), (i - 3) * 45])
+			g.remove(b)
+		_check(lost.is_empty(), "%s: a tank can't leave from %s" % [map, lost.slice(0, 4)])
+		_check(moved > 0, map + ": none of these sites needed another door")
+	Terrain.use_map(Terrain.decode(load("res://maps/highland-reach.json").data))
+	var Deployment := preload("res://game/deployment.gd")
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 4
+	var tried := 0
+	while tried < 25:
+		var p := Vector2(rng.randf(), rng.randf()) * Terrain.WORLD
+		if Deployment.problem(p, true) != "" or not Terrain.blocked(p, 232):
+			continue
+		tried += 1
+		for turn: float in [0.0, 2 * EIGHTH, PI, -3 * EIGHTH]:
+			var g := Game.new({"seed": 1, "turn": turn, "commander": false}, p)
+			var first := g.find(g.player.vanguard)
+			g.remove(first)
+			g.player.recovery = 1
+			g.update(0.1)
+			var v := g.find(g.player.vanguard)
+			_check(v and g.player.move([v.id], first.pos) == "", "A new Vanguard is shut in beside the HQ at %s, turned by %d" % [p.round(), rad_to_deg(turn)])
+
+
+## In a base behind its own walls the front stays the front, whether the gate is open to
+## its owner or shut, and a gap inside the walls is still a gap.
+func _own_walls() -> void:
+	for shut in [false, true]:
+		for turn: float in [0.0, 3 * EIGHTH]:
+			var stage := Stage.new("highland-reach", OPEN)
+			stage.put("player", "hq", 0, -120)
+			for i in 2:
+				stage.put("player", "power", -250 + i * 500, -250, 3)
+			stage.put("player", "district", 300, 60, 3)
+			var ring := [Vector2(-520, -430), Vector2(520, -430), Vector2(520, 430), Vector2(-520, 430)]
+			for i in 4:
+				stage.wall("player", ring[i], ring[(i + 1) % 4], 1, 8 if i == 2 else -1)
+			var b := stage.put("player", "factory", -80, 250, 2, {"angle": turn, "queue": ["tank"], "progress": [0.999]})
+			_open(stage)
+			var g := stage.game
+			var gate: Dictionary = g.player.forts.filter(func(f): return f.kind == "gate")[0]
+			if shut:
+				_check(g.player.switch(gate.id) == "", "Shut the gate")
+			var routes := g.planner("player", 40)
+			var outside := stage.middle + Vector2(0, 700)
+			_check(routes.road([stage.middle + Vector2(300, 250)], [outside]).is_empty() == shut, "The gate decides whether the base hangs together with the land")
+			g.update(0.5)
+			var tank: Dictionary = g.units.back()
+			_check(tank.kind == "tank" and absf(angle_difference(_bearing(b.pos, tank.pos), Door.front(b))) < 0.001, "Walls keep a tank from its front door, with the gate %s" % ("shut" if shut else "open"))
+			_check((g.player.move([tank.id], outside) == "") != shut, "It can leave through an open gate only")
+
+
+## If no door leads away, a unit comes out all the same, as it always did, and the game
+## says why it can't go anywhere.
+func _sealed() -> void:
+	var stage := Stage.new("highland-reach", OPEN)
+	stage.put("player", "hq", 2600, 0)
+	stage.put("player", "district", 2600, 900, 3)
+	for i in 4:
+		stage.put("player", "power", 2900, i * 160, 3)
+	stage.unit("player", "vanguard", 2600, -300)
+	var b := stage.put("player", "factory", 0, 0, 2, {"queue": ["tank"], "progress": [0.999]})
+	var ring := [Vector2(-320, -260), Vector2(320, -260), Vector2(320, 260), Vector2(-320, 260)]
+	for i in 4:
+		stage.wall("player", ring[i], ring[(i + 1) % 4])
+	_open(stage)
+	var g := stage.game
+	g.update(0.5)
+	var tank: Dictionary = g.units.back()
+	_check(tank.kind == "tank" and absf(angle_difference(_bearing(b.pos, tank.pos), Door.FRONT)) < 0.001, "A walled-in hall stops working")
+	_check(not g.player.exits("factory", [b.pos], 0.0)[0].away, "Nothing warns that no road leads away")
+	_check(g.player.move([tank.id], stage.middle + Vector2(1500, 0)) == "No road leads away from where they stand", "A tank that is shut in gets another excuse")
+	_check(g.player.move([g.player.vanguard], stage.middle) == "No room for this formation. Try open ground.", "A free one hears about the place, not about itself")
+	# What the player hasn't found can't show in a preview.
+	stage = _base()
+	_open(stage)
+	stage.explore("player")
+	var at := stage.middle + Vector2(0, 2600)
+	var plain: Array = stage.game.player.exits("factory", [at], 0.0)
+	var front := Door.new(stage.game.planner("player", 40), {"pos": at, "angle": 0.0, "radius": 94.0}, 40).place(0)
+	stage.game.structure(stage.game.rival, "power", front)
+	stage.game.refresh(stage.game.rival, true)
+	_check(not stage.game.sees(front) and stage.game.player.exits("factory", [at], 0.0) == plain and plain[0].front, "The arrow tells of a building in the fog")
 
 
 ## Pads, hangar and runway go round with the building, and aircraft find them.
@@ -414,4 +570,4 @@ func _captured() -> void:
 	_check(stage.game.player.train(b.id, "scout") == "", "Use it")
 	stage.game.update(20)
 	var made: Dictionary = stage.game.player.units.back()
-	_check(made.kind == "scout" and absf(angle_difference(_bearing(b.pos, made.pos), Produce.FRONT + 2 * EIGHTH)) < 0.01, "It sends ours out at its front")
+	_check(made.kind == "scout" and absf(angle_difference(_bearing(b.pos, made.pos), Door.FRONT + 2 * EIGHTH)) < 0.01, "It sends ours out at its front")

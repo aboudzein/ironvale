@@ -41,6 +41,7 @@ func _run() -> void:
 	_guns()
 	_plans()
 	_ways_out()
+	_detours()
 	_rows()
 	_harbor()
 	_remembered_beach()
@@ -343,6 +344,12 @@ func _arrows() -> Array:
 	return _ledger.rows.filter(func(row: Dictionary) -> bool: return row.what == "fill" and row.key is Array and row.key[0] is StringName and row.key[0] == &"way out")
 
 
+## The colour of the last arrow, which its edge has in full.
+func _arrow_tint() -> Color:
+	var edges := _ledger.rows.filter(func(row: Dictionary) -> bool: return row.what == "line" and row.key is Array and row.key[0] is StringName and row.key[0] == &"way out" and row.tint != Marks.DARK)
+	return Color(edges.back().tint, 1.0) if edges else Color.BLACK
+
+
 ## An arrow on the ground shows where units come out, in hand, as a mark for later and
 ## when the finished building is selected. Nothing else has one.
 func _ways_out() -> void:
@@ -379,6 +386,44 @@ func _ways_out() -> void:
 	stage.game.player.orders.plans.append({"kind": "barracks", "pos": stage.middle + Vector2(-400, 0), "angle": PI / 2.0})
 	_picture(field)
 	_check(_arrows().size() == 1, "A marked Barracks has no arrow")
+	field.free()
+
+
+## Where the front opens to a gap, the arrow is amber, stands at the door that will be used
+## and says so beside the price.
+func _detours() -> void:
+	const SAYS := "Front blocked. Units leave at the arrow"
+	var stage := Stage.new("highland-reach", Vector2(3946.708, 4346.082))
+	_light(stage)
+	stage.open()
+	var field := _raise(stage)
+	_play(stage, field, TICK * 2)
+	var at := stage.middle
+	for angle: float in [0.0, -3.0 * PI / 4.0]:
+		_picture(field, [], 0, {"placing": "factory", "pointer": at, "angle": angle, "valid": true})
+		var exit: Dictionary = stage.game.player.exits("factory", [at], angle)[0]
+		_check(exit.front == (angle == 0.0) and _arrows().size() == 1 and _arrows()[0].at.distance_to(field._camera.to_screen(exit.pos)) < 16.0, "The arrow isn't at the door that will be used at %.2f" % angle)
+		_check(_arrow_tint().is_equal_approx(Marks.GREEN if exit.front else Marks.AMBER) and _ledger.says(SAYS) != exit.front, "A blocked front looks like an open one")
+		_check(_ledger.says("Vehicle Works") and _ledger.says("1000"), "The price is gone")
+	var row := [at, at + Vector2(500, 0)]
+	_picture(field, [], 0, {"placing": "factory", "pointer": row[1], "angle": -3.0 * PI / 4.0, "valid": true, "laying": "line", "row": row, "row_cost": 2000})
+	_check(_arrows().size() == 2 and _ledger.says("1 of 2: " + SAYS), "A line says nothing about the blocked one")
+	var hall := stage.put("player", "factory", 0, 0, 1, {"angle": -3.0 * PI / 4.0})
+	stage.game.refresh(stage.game.player, true)
+	_play(stage, field, TICK * 2)
+	_picture(field, [hall.id])
+	_check(_arrows().size() == 1 and _arrow_tint().is_equal_approx(Marks.AMBER), "The finished one has forgotten it")
+	field.free()
+	stage = Stage.new("highland-reach", OPEN)
+	_light(stage)
+	hall = stage.put("player", "barracks", 20, 20)
+	for i in 4:
+		stage.wall("player", Vector2(-280, -230).rotated(i * PI / 2.0), Vector2(280, -230).rotated(i * PI / 2.0))
+	stage.open()
+	field = _raise(stage)
+	_play(stage, field, TICK * 2)
+	_picture(field, [hall.id])
+	_check(_arrows().size() == 1 and _ledger.says("No road leads away from here"), "A walled-in Barracks doesn't say that nobody gets away")
 	field.free()
 
 

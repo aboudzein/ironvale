@@ -16,6 +16,10 @@ const Mend = preload("jobs/mend.gd")
 const Garrison = preload("jobs/garrison.gd")
 const Gate = preload("jobs/gate.gd")
 const Produce = preload("jobs/produce.gd")
+const Door = preload("jobs/door.gd")
+const Routes = preload("routes.gd")
+const Buildings = preload("res://game/catalogs/structures.gd")
+const Units = preload("res://game/catalogs/units.gd")
 const Builders = preload("jobs/builders.gd")
 const Radar = preload("jobs/radar.gd")
 const Wall = preload("jobs/wall.gd")
@@ -168,6 +172,26 @@ func relocate(site: int, pos: Vector2) -> String:
 
 func place_line(kind: String, points: Array, angle := 0.0) -> String:
 	return Builders.place_line(game, self, kind, points, angle)
+
+
+## Where ground units will come out of each of these buildings, as far as the player can
+## know. They may already stand or still be in hand. An empty answer means that nobody
+## comes out at all. `front` is false if they have to use another door, and `away` if even
+## that one opens to ground that is cut off.
+func exits(kind: String, points: Array, angle: float) -> Array:
+	var jobs: Dictionary = Buildings.spec(kind).jobs
+	var planned := []
+	for p: Vector2 in points:
+		if not buildings.any(func(b): return b.pos == p):
+			planned.append({"id": -1, "owner": id, "jobs": {}, "fort": false, "radius": Buildings.spec(kind).radius, "slots": [p]})
+	var radius := 0.0
+	for unit in jobs.produce.units:
+		radius = maxf(radius, Units.spec(unit).radius)
+	var land: Routes = game.charted_land(radius, planned)
+	return points.map(func(p: Vector2) -> Dictionary:
+		var doors := Door.new(land, {"pos": p, "angle": angle, "radius": Buildings.spec(kind).radius}, radius)
+		var i := doors.first()
+		return {} if i == Door.NONE else {"bearing": doors.bearing(i), "pos": doors.place(i), "front": i == 0, "away": doors.away()})
 
 
 func wall_line(start: Vector2, end: Vector2) -> Array:

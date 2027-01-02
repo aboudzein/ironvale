@@ -68,6 +68,7 @@ var _planners := {}
 var _channel: Routes
 var _charted := []
 var _chart_revision := -1
+var _lands := {}
 var _assaults := {}
 var _bank := 0.0
 var _next_id := 1
@@ -120,6 +121,19 @@ func charted_sea() -> Routes:
 		_charted = known
 		_channel.set_obstacles(player.buildings + player.scouted.values(), player.id)
 	return _channel
+
+
+## The land around what the player has built and found, with `planned` sites as if they
+## stood. A preview must not tell of anything else.
+func charted_land(radius: float, planned := []) -> Routes:
+	if not _lands.has(radius):
+		_lands[radius] = {"routes": Routes.new([], radius), "key": []}
+		_lands[radius].routes.prepare()
+	var key := [layout_revision, player.scouted.keys(), planned]
+	if _lands[radius].key != key:
+		_lands[radius].key = key
+		_lands[radius].routes.set_obstacles(player.buildings + player.scouted.values() + planned, player.id)
+	return _lands[radius].routes
 
 
 func assault_planner(owner: String, radius: float, ignore: int) -> Routes:

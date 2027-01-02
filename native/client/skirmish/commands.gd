@@ -13,7 +13,7 @@ const Hack = preload("res://game/skirmish/jobs/hack.gd")
 const Wall = preload("res://game/skirmish/jobs/wall.gd")
 const Harbor = preload("res://game/skirmish/jobs/harbor.gd")
 const Builders = preload("res://game/skirmish/jobs/builders.gd")
-const Produce = preload("res://game/skirmish/jobs/produce.gd")
+const Door = preload("res://game/skirmish/jobs/door.gd")
 const ROUTE_ISSUES := [Movement.UNREACHABLE, "Out of reach from the water"]
 const CONFIRM_MS := 600
 ## A building turns as far as the camera does with one press.
@@ -660,7 +660,7 @@ func _pointed(pos: Vector2) -> float:
 		if camera.to_screen(pos).distance_to(camera.to_screen(p)) < middle:
 			return view.turn
 	view.toward = pos
-	return _eighth(((pos - view.pointer) * Terrain.GROUND).angle() - Produce.FRONT)
+	return _eighth(((pos - view.pointer) * Terrain.GROUND).angle() - Door.FRONT)
 
 
 ## Where the last building of the line stands. A short drag is a click.

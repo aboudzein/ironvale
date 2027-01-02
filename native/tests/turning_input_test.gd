@@ -7,7 +7,7 @@ const Camera = preload("res://client/input/camera.gd")
 const Commands = preload("res://client/skirmish/commands.gd")
 const Controls = preload("res://client/input/controls.gd")
 const Game = preload("res://game/skirmish/skirmish.gd")
-const Produce = preload("res://game/skirmish/jobs/produce.gd")
+const Door = preload("res://game/skirmish/jobs/door.gd")
 const Survey = preload("res://client/ui/survey.gd")
 const Terrain = preload("res://game/terrain.gd")
 const EIGHTH := PI / 4.0
@@ -66,7 +66,7 @@ func action(key: String) -> void:
 func _initialize() -> void:
 	Terrain.use_map(Terrain.decode(preload("res://maps/highland-reach.json").data))
 	home = Terrain.START[0]
-	for test: Callable in [_keys, _stays, _drags, _steady, _cancels, _views, _lines, _gaps, _poor, _marks, _walls, _fixed, _site_map, _older_modes, _drawn_in]:
+	for test: Callable in [_keys, _stays, _drags, _steady, _cancels, _views, _lines, _gaps, _poor, _marks, _walls, _fixed, _site_map, _older_modes, _drawn_in, _over_everything]:
 		test.call()
 	print("Turning input: %d passed, %d failed" % [_passed, _failed])
 	quit(1 if _failed else 0)
@@ -138,7 +138,7 @@ func _spot(x := 0.0, y := 0.0) -> Vector2:
 
 
 func _front(angle: float) -> Vector2:
-	return Vector2.from_angle(Produce.FRONT + angle)
+	return Vector2.from_angle(Door.FRONT + angle)
 
 
 func _keys() -> void:
@@ -536,5 +536,57 @@ func _drawn_in() -> void:
 		orders.track(rig + beside + Vector2(4, 3))
 		_check(orders.view.pointer == rig and orders.view.angle == EIGHTH and orders.view.toward == Vector2(-1, -1), "A click beside a deposit turns the rig")
 		controls.reset()
+	Terrain.use_map(Terrain.decode(preload("res://maps/highland-reach.json").data))
+	home = Terrain.START[0]
+
+
+## A line may be dragged across water, rock, ore and supply crates. What it shows is what is
+## built and paid for, and nothing stands on any of them.
+func _over_everything() -> void:
+	var met := {"water": 0, "rock": 0, "ore": 0, "crate": 0, "built": 0}
+	for map: String in ["highland-reach", "kestrel-sound", "twin-lakes"]:
+		Terrain.use_map(Terrain.decode(load("res://maps/%s.json" % map).data))
+		home = Terrain.START[0]
+		var goals: Array = Terrain.ORE.slice(0, 4) + Terrain.SUPPLIES.slice(0, 4)
+		for i in 10:
+			goals.append(Terrain.WORLD * Vector2(0.1 + 0.08 * i, 0.5 if i % 2 else 0.35))
+		for goal: Vector2 in goals:
+			for kind: String in ["power", "cannon"]:
+				_begin()
+				side.intel._remembered.fill(side.intel.MEMORY)
+				side.intel.coverage.fill(side.intel.MEMORY)
+				var way := Vector2.from_angle(goals.find(goal) * 0.7) * 520 / Terrain.GROUND
+				camera.center = goal
+				camera.advance(1.0, Vector2(1600, 900), Vector2.ZERO)
+				orders.choose(kind)
+				var from := (goal - way).clamp(Vector2.ZERO, Terrain.WORLD)
+				orders.hold_on("line", from)
+				orders.track((goal + way).clamp(Vector2.ZERO, Terrain.WORLD))
+				var v := orders.view
+				var radius: float = Buildings.spec(kind).radius
+				var shown: Array = v.row.filter(func(p): return p not in v.blocked)
+				for p: Vector2 in v.row:
+					var reason := ""
+					if Terrain.water(p):
+						reason = "water"
+					elif Terrain.ORE.any(func(q): return Terrain.distance(p, q) < radius + 20):
+						reason = "ore"
+					elif Terrain.SUPPLIES.any(func(q): return Terrain.distance(p, q) < radius + 40):
+						reason = "crate"
+					elif Terrain.blocked(p, radius):
+						reason = "rock"
+					if reason:
+						met[reason] += 1
+						_check(p in v.blocked, "%s: a %s on %s at %s" % [map, kind, reason, p.round()])
+				var bank: int = side.credits
+				var count: int = side.buildings.size()
+				var issue: String = v.issue
+				orders.click((goal + way).clamp(Vector2.ZERO, Terrain.WORLD), true)
+				var built: Array = side.buildings.slice(count).map(func(b): return b.pos)
+				# The Union may have something there that the player has never seen.
+				shown = shown.filter(func(p): return p in built or not (game.rival.buildings + game.rival.units).any(func(u): return Terrain.distance(u.pos, p) < u.radius + radius + 8 and not side.shows(u)))
+				_check(built == (shown if issue == "" else []) and side.credits == bank - built.size() * Buildings.price(kind), "%s: %d of %d are built near %s: %s" % [map, built.size(), shown.size(), goal.round(), issue])
+				met.built += built.size()
+	_check(met.values().min() > 5, "The lines have met too little: %s" % [met])
 	Terrain.use_map(Terrain.decode(preload("res://maps/highland-reach.json").data))
 	home = Terrain.START[0]

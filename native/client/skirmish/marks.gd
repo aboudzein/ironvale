@@ -42,7 +42,7 @@ const Ink = preload("res://client/world/ink.gd")
 const Library = preload("res://client/models/library.gd")
 const Ships = preload("res://client/models/ships.gd")
 const Omens = preload("omens.gd")
-const Produce = preload("res://game/skirmish/jobs/produce.gd")
+const Door = preload("res://game/skirmish/jobs/door.gd")
 const Structures = preload("res://game/catalogs/structures.gd")
 const Terrain = preload("res://game/terrain.gd")
 const Units = preload("res://game/catalogs/units.gd")
@@ -106,6 +106,9 @@ var _window := Rect2()
 var _tops := {}
 # Sites with a crew.
 var _crewed := []
+# The ways out of what has been asked about, for as long as nothing around them changes.
+var _ways := {}
+var _surroundings := []
 # Aircraft that are running out of fuel: where their dial goes, and the ticks left.
 var _dials: Array[Array] = []
 # The answers to "can this be hacked", for one hacker and one operation.
@@ -286,17 +289,38 @@ func _ring(pos: Vector2, radius: float, tint: Color, fill := 0.0, dashes := fals
 	_brush.draw_set_transform_matrix(Transform2D.IDENTITY)
 
 
-## Only on what sends somebody out on the ground. Aircraft have their own way, and ships
-## a slip.
-static func _sends_out(jobs: Dictionary) -> bool:
-	return jobs.has("produce") and not jobs.has("pads") and not jobs.has("dock")
+## Where units will come out of these buildings, as the rules answer for what the player
+## knows. They are asked again when a building moves, turns or changes its surroundings.
+func _exits(kind: String, spots: Array, angle: float) -> Array:
+	var now := [_game.layout_revision, _game.scouted.keys()]
+	if now != _surroundings or _ways.size() > 64:
+		_surroundings = now
+		_ways.clear()
+	var key := [kind, spots, angle]
+	if not _ways.has(key):
+		_ways[key] = _game.player.exits(kind, spots.duplicate(), angle)
+	return _ways[key]
 
 
-## Where units come out, as an arrow on the ground.
-func _way_out(pos: Vector2, radius: float, angle: float, tint: Color, fill := 0.9) -> void:
+## What there is to say about a way out that isn't the front.
+static func _detour(exit: Dictionary) -> String:
+	if exit.is_empty():
+		return "Nobody can get out here"
+	if not exit.away:
+		return "No road leads away from here"
+	return "" if exit.front else "Front blocked. Units leave at the arrow"
+
+
+## The way out as an arrow on the ground, in amber where it isn't the front.
+func _way_out(pos: Vector2, radius: float, exit: Dictionary, tint: Color, fill := 0.9) -> void:
+	if exit:
+		_arrow(pos, radius, exit.bearing, tint if exit.front and exit.away or tint == RED else AMBER, fill)
+
+
+func _arrow(pos: Vector2, radius: float, bearing: float, tint: Color, fill := 0.9) -> void:
 	var middle := _camera.to_screen(pos)
-	_brush.figure([&"way out", radius, angle, fill, _camera.zoom, _camera.yaw], middle, tint, func() -> void:
-		var outline := Heading.arrow(_camera, pos, radius, Produce.FRONT + angle)
+	_brush.figure([&"way out", radius, bearing, fill, _camera.zoom, _camera.yaw], middle, tint, func() -> void:
+		var outline := Heading.arrow(_camera, pos, radius, bearing)
 		for i in outline.size():
 			outline[i] -= middle
 		_brush.draw_colored_polygon(outline, Color(Brush.INK, fill))
@@ -393,8 +417,11 @@ func _choices() -> void:
 		if single:
 			_reach(record)
 		_brackets(record, CYAN if record.owner == "player" else RED, true)
-		if record.owner == "player" and _sends_out(record.get("jobs", {})):
-			_way_out(record.pos, record.radius, record.angle, CYAN, 0.35)
+		if record.owner == "player" and Door.sends(record.get("jobs", {})):
+			var exit: Dictionary = _exits(record.kind, [record.pos], record.angle)[0]
+			_way_out(record.pos, record.radius, exit, CYAN, 0.35)
+			if single and (exit.is_empty() or not exit.away):
+				_plate(_camera.to_screen(record.pos) + Vector2(0, record.radius * Terrain.ASPECT * _camera.zoom + 22), _detour(exit), AMBER)
 		if record.has("rally") and record.owner == "player" and record.rally != NOWHERE:
 			_rally(record)
 	var hover := _record(_view.hover)
@@ -605,8 +632,8 @@ func _blueprints() -> void:
 			var gone: bool = _view.planning and _view.placing == "" and Terrain.distance(_view.pointer, plan.pos) <= spec.radius
 			var tint := RED if gone else CYAN
 			_ring(plan.pos, spec.radius, tint, 0.10, true)
-			if _sends_out(spec.jobs):
-				_way_out(plan.pos, spec.radius, plan.angle, tint, 0.35)
+			if Door.sends(spec.jobs):
+				_way_out(plan.pos, spec.radius, _exits(plan.kind, [plan.pos], plan.angle)[0], tint, 0.35)
 			var title: String = "REMOVE" if gone else spec.name.to_upper()
 			var room: bool = FONT.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 40 < spec.radius * 2.0 * _camera.zoom
 			_plate(at, "%d   %s" % [i + 1, title] if room or gone else str(i + 1), tint)
@@ -1099,26 +1126,39 @@ func _placement() -> void:
 	var title: String = spec.name
 	if row:
 		var blocked: Array = _view.get("blocked", [])
+		var stands := row.filter(func(at: Vector2) -> bool: return at not in blocked)
+		var ways := _exits(_view.placing, stands, _view.angle) if Door.sends(spec.jobs) else []
+		var detours := ways.map(_detour).filter(func(text: String) -> bool: return text != "")
 		for at: Vector2 in row:
 			_ring(at, spec.radius + 5, RED if at in blocked else tint)
-			if _sends_out(spec.jobs):
-				_way_out(at, spec.radius + 5, _view.angle, RED if at in blocked else tint)
+			if ways and at in stands:
+				_way_out(at, spec.radius + 5, ways[stands.find(at)], tint)
+		if ways and pos in stands:
+			foot = _below(foot, pos, spec, ways[stands.find(pos)])
+		if detours and _view.valid:
+			_plate(foot + Vector2(0, 54 if blocked else 27), "%d of %d: %s" % [detours.size(), ways.size(), detours[0]], AMBER)
 		title = "%d × %s" % [row.size() - blocked.size() if blocked.size() < row.size() else row.size(), spec.name]
 		price = _view.row_cost
-		_price(_below(foot, pos, spec), title, price)
+		_price(foot, title, price)
 		if not _view.valid:
-			_plate(_below(foot, pos, spec) + Vector2(0, 27), _view.issue if _view.issue != "" else "Can't build here", RED, 16)
+			_plate(foot + Vector2(0, 27), _view.issue if _view.issue != "" else "Can't build here", RED, 16)
 		elif blocked:
-			_plate(_below(foot, pos, spec) + Vector2(0, 27), "%d of %d don't fit" % [blocked.size(), row.size()], AMBER)
+			_plate(foot + Vector2(0, 27), "%d of %d don't fit" % [blocked.size(), row.size()], AMBER)
 		return
 	if not fort:
 		_ring(pos, spec.radius + 5, tint)
 		var toward: Vector2 = _view.get("toward", NOWHERE)
 		if toward != NOWHERE:
 			_path(_camera.to_screen(pos), _camera.to_screen(toward), tint, 0.8)
-		if toward != NOWHERE or _sends_out(spec.jobs):
-			_way_out(pos, spec.radius + 5, _view.angle, tint)
-			foot = _below(foot, pos, spec)
+		if Door.sends(spec.jobs):
+			var exit: Dictionary = _exits(_view.placing, [pos], _view.angle)[0]
+			_way_out(pos, spec.radius + 5, exit, tint)
+			foot = _below(foot, pos, spec, exit)
+			if _view.valid and _detour(exit) != "":
+				_plate(foot + Vector2(0, 27), _detour(exit), AMBER)
+		elif toward != NOWHERE:
+			_arrow(pos, spec.radius + 5, Door.FRONT + _view.angle, tint)
+			foot = _below(foot, pos, spec, {"bearing": Door.FRONT + _view.angle})
 	elif _view.placing == "wall":
 		var count: int = Ghost.line(_game, _view).size()
 		title = "%d section%s" % [count, "" if count == 1 else "s"]
@@ -1139,11 +1179,11 @@ func _placement() -> void:
 
 
 ## The price stands below the building, and below its arrow if that points down.
-func _below(foot: Vector2, pos: Vector2, spec: Dictionary) -> Vector2:
-	if not _sends_out(spec.jobs) and _view.get("toward", NOWHERE) == NOWHERE:
+func _below(foot: Vector2, pos: Vector2, spec: Dictionary, exit: Dictionary) -> Vector2:
+	if exit.is_empty():
 		return foot
-	var tip := _camera.to_screen(pos + Vector2.from_angle(Produce.FRONT + _view.angle) * (spec.radius + 5 + Heading.FAR) / Terrain.GROUND)
-	return Vector2(foot.x, maxf(foot.y, tip.y + 20.0)) if absf(tip.x - foot.x) < 100.0 else foot
+	var tip := _camera.to_screen(pos + Vector2.from_angle(exit.bearing) * (spec.radius + 5 + Heading.FAR) / Terrain.GROUND)
+	return Vector2(foot.x, maxf(foot.y, tip.y + 20.0)) if absf(tip.x - foot.x) < 125.0 else foot
 
 
 func _price(at: Vector2, title: String, price: int) -> void:

@@ -8,6 +8,7 @@ var _split := false
 var _roots := PackedInt32Array()
 var _width := 0
 var _largest := -1
+var _sizes := {}
 
 
 func _init(grid: AStarGrid2D) -> void:
@@ -122,14 +123,56 @@ func extent(grid: AStarGrid2D, cells: Array) -> Rect2i:
 
 
 func largest(grid: AStarGrid2D, cell: Vector2i) -> bool:
+	return widest(grid) == _component(cell)
+
+
+## The component with the most cells, and how many cells any of them has.
+func widest(grid: AStarGrid2D) -> int:
 	_refresh(grid)
 	if _largest == -1:
-		var sizes := {}
+		_sizes.clear()
 		for row: PackedInt32Array in _runs:
 			for i in range(0, row.size(), 2):
 				var root := _root(row[i])
-				sizes[root] = sizes.get(root, 0) + row[i + 1] - row[i]
-		for root in sizes:
-			if _largest == -1 or sizes[root] > sizes[_largest]:
+				_sizes[root] = _sizes.get(root, 0) + row[i + 1] - row[i]
+		for root in _sizes:
+			if _largest == -1 or _sizes[root] > _sizes[_largest]:
 				_largest = root
-	return _component(cell) == _largest
+	return _largest
+
+
+func room(grid: AStarGrid2D, which: int) -> int:
+	widest(grid)
+	return _sizes.get(which, 0)
+
+
+## Short straight legs that lead out of a gap, from `origin` beside its cell `first` to ground
+## with `enough` cells. The grid keeps five units more distance than a vehicle needs, so it
+## can close a gap that one still fits through. Empty if nobody fits through either.
+func way_out(grid: AStarGrid2D, origin: Vector2, first: Vector2i, enough: int, visible: Callable) -> Array[Vector2]:
+	var queue := [first]
+	var previous := {first: first}
+	var cursor := 0
+	while cursor < queue.size() and cursor < 48:
+		var cell: Vector2i = queue[cursor]
+		var start := origin if cursor == 0 else grid.get_point_position(cell)
+		var land := component(grid, cell)
+		cursor += 1
+		for reach in [1, 2, 3, 4]:
+			for y in range(cell.y - reach, cell.y + reach + 1):
+				for x in range(cell.x - reach, cell.x + reach + 1):
+					var next := Vector2i(x, y)
+					if maxi(absi(x - cell.x), absi(y - cell.y)) != reach or previous.has(next) or not grid.is_in_boundsv(next) or grid.is_point_solid(next):
+						continue
+					var other := component(grid, next)
+					if other == land and reach > 1 or not visible.call(start, grid.get_point_position(next)):
+						continue
+					previous[next] = cell
+					if room(grid, other) >= enough:
+						var legs: Array[Vector2] = []
+						while next != first:
+							legs.push_front(grid.get_point_position(next))
+							next = previous[next]
+						return legs
+					queue.append(next)
+	return []

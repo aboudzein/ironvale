@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 # Buildings that nobody turns have to play exactly like those of f6f9346, before they
 # could. JOBS says how many matches run at a time.
+#
+# Three of these matches are expected to differ, because a unit used to be held in the gap
+# beside its door: twin-lakes with seed 2, late.iv of 0.13 and 0.14, and wings.iv of 0.13
+# to 0.15. No other match may.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 scratch="$(mktemp -d)"

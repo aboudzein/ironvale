@@ -2,7 +2,7 @@ extends RefCounted
 ## The gap belongs on a road the column can already use. Build the
 ## gate before either flank so there is a way through at every stage.
 const Terrain = preload("res://game/terrain.gd")
-const Routes = preload("res://game/navigation.gd")
+const Routes = preload("ground.gd")
 const Wall = preload("../jobs/wall.gd")
 const Base = preload("base.gd")
 const RADIUS := 30.0
