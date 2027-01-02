@@ -35,6 +35,7 @@ func _run() -> void:
 	await _explained()
 	await _packed()
 	await _from_creators()
+	await _another_shield()
 	await _book()
 	await _dry_land()
 	await _real_rules()
@@ -647,6 +648,27 @@ func _from_creators() -> void:
 		await _drawn()
 		_check(_region("build/" + kind).has_area(), "No card for " + kind)
 		_clean("The card of %s" % kind)
+
+
+## A pack can make a shield smaller than a missile's blast. After the first
+## click another shield of the same size at the same place would save nobody.
+func _another_shield() -> void:
+	var g := _start()
+	var c: Console = hud.console
+	var hq: Vector2 = g.of("hq").pos
+	var spare := g.of("bastion")
+	spare.ready_in = 0
+	spare.stats.reach = 150
+	g.of("interceptor").rounds = 0
+	g.build(g.player, "power", 1, hq + Vector2(330, 0))
+	var missile := g.missile(g.rival, hq, 500)
+	missile.reach = 550
+	await _settle()
+	_check(c.shelter(missile.id) == spare.id, "Even a small shield can save the HQ")
+	g.domes.append({"id": 20003, "side": g.player.id, "pos": hq, "radius": 150.0, "left": 700})
+	_check(c.shelter(missile.id) == 0, "An identical second shield cannot protect anything new")
+	spare.stats.reach = 550
+	_check(c.shelter(missile.id) == spare.id, "A wider shield can still save the Power Plant")
 
 
 # --- The manual --------------------------------------------------------------------
