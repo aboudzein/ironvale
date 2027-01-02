@@ -10,7 +10,7 @@ Both clients share the [Twin Lakes asset directory](../native/assets/). The inte
 
 ## Music
 
-The [music module](../native/modules/music/) plays pieces that were mixed for Ironvale from the tracks below. All of these may be changed, shared as files and sold, as long as their authors are named. The game does that under **Sound → Credits**. [tracks.json](../native/modules/music/tracks.json) is the list the game and the mixer read, with the address and checksum of every source file.
+The [music module](../native/modules/music/) plays pieces that were mixed for Ironvale from the tracks below, and one that was written for it. All of these sources may be changed, shared as files and sold, as long as their authors are named. The game does that under **Sound → Credits**. [tracks.json](../native/modules/music/tracks.json) is the list the game and the mixer read, with the address of every source and its checksum or commit.
 
 | Piece | Plays | Made from | What was changed |
 | --- | --- | --- | --- |
@@ -19,6 +19,7 @@ The [music module](../native/modules/music/) plays pieces that were mixed for Ir
 | **Assembly Line**, [assembly-line.ogg](../native/modules/music/tracks/assembly-line.ogg) | Before the war | Cephalopod | Shortened and made to loop. Steam press and anvils added. |
 | **Smokestacks**, [smokestacks.ogg](../native/modules/music/tracks/smokestacks.ogg) | Before the war | Long Time Coming | Cut, rearranged and made to loop. Steam press and anvils added. |
 | **Heavy Industry**, [heavy-industry.ogg](../native/modules/music/tracks/heavy-industry.ogg) | Before the war | Crusade - Heavy Industry | The second half, made to loop. Steam press added. |
+| **While It's Quiet**, [while-its-quiet.ogg](../native/modules/music/tracks/while-its-quiet.ogg) | Before the war | Written for Ironvale. VSCO 2 Community Edition, Karoryfer x Bigcat Cello, Hadzi-Fia, Black And Green Guitars, Big Rusty Drums | Recorded single notes play it. The hammers, the steam press, the far booms and the guitar amplifier are worked out in code. |
 | **Ceasefire Over**, [ceasefire-over.ogg](../native/modules/music/tracks/ceasefire-over.ogg) | War is declared | Militaire Electronic, Machine Takeover, Speech Commands v0.02, test set | Snare line and guitars cut and joined. Many voices put together into a crowd. Boots, anvils and a boom added. |
 | **Column Forward**, [column-forward.ogg](../native/modules/music/tracks/column-forward.ogg) | At war, nobody in sight | Militaire Electronic, Speech Commands v0.02, test set | Cut, rearranged and made to loop. Boots, anvils, steam press and marching voices added. |
 | **Steel Takes the Valley**, [steel-takes-the-valley.ogg](../native/modules/music/tracks/steel-takes-the-valley.ogg) | A fight | Machine Takeover, Militaire Electronic, Speech Commands v0.02, test set | Cut and made to loop, with the snare line of the second track in the tempo of the first. Boots, anvils, booms and marching voices added. |
@@ -42,8 +43,15 @@ The [music module](../native/modules/music/) plays pieces that were mixed for Ir
 | [Machine Takeover](https://www.teknoaxe.com/Link_Code_3.php?q=1385&genre=Metal) | TeknoAXE (teknoaxe.com) | 2018 | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | [Holding the Line](https://www.teknoaxe.com/Link_Code_3.php?q=1663&genre=Metal) | TeknoAXE (teknoaxe.com) | 2020 | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | [Speech Commands v0.02, test set](https://huggingface.co/datasets/google/speech_commands) | Pete Warden, Google (tensorflow.org) | 2018 | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| [VSCO 2 Community Edition](https://github.com/sgossner/VSCO-2-CE) | Versilian Studios (versilian-studios.com) | 2016 | [CC0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| [Karoryfer x Bigcat Cello](https://github.com/sfzinstruments/karoryfer-bigcat.cello) | Karoryfer Samples (karoryfer.com) | 2019 | [CC0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| [Hadzi-Fia, legato vocal](https://github.com/sfzinstruments/legato_vocal_tutorial) | Karoryfer Samples (karoryfer.com) | 2025 | [CC0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| [Black And Green Guitars](https://github.com/sfzinstruments/karoryfer.black-and-green-guitars) | Karoryfer Samples (karoryfer.com) | 2022 | [CC0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| [Big Rusty Drums](https://github.com/sfzinstruments/karoryfer.big-rusty-drums) | Karoryfer Samples (karoryfer.com) | 2023 | [CC0](https://creativecommons.org/publicdomain/zero/1.0/) |
 
-The marching boots, anvils, steam press, engines and booms are worked out in [mix.py](../native/modules/music/mix.py) from sines and noise. The voices that count the step, call “go” and call “yes” are several dozen speakers of the Speech Commands recordings, put together. No music generator was used, and every source is older than those.
+The marching boots, anvils, steam press, engines and booms are worked out in [mix.py](../native/modules/music/mix.py) from sines and noise. The voices that count the step, call “go” and call “yes” are several dozen speakers of the Speech Commands recordings, put together. No music generator was used. Every track in the list is older than those, and the CC0 recordings are single notes that people played and sang.
+
+**While It's Quiet** has no other music in it. It was written note by note in a project of its own, so mix.py can't render it.
 
 To change a piece, edit its recipe in mix.py and run it with an empty folder for the downloads:
 
@@ -51,7 +59,7 @@ To change a piece, edit its recipe in mix.py and run it with an empty folder for
 uv run --no-project --with numpy,scipy,pedalboard,pyloudnorm native/modules/music/mix.py ~/ironvale-music title
 ```
 
-Without a name it mixes all of them. It cuts on the bar, sets every piece to the same loudness, and reads each finished file back to check its length, its peaks and the seam of its loop. A new source needs an entry in tracks.json with a license that lets others share, change and sell it, and its author then appears in the credits by itself.
+Without a name it mixes all of its pieces. It cuts on the bar, sets every piece to the same loudness, and reads each finished file back to check its length, its peaks and the seam of its loop. A new source needs an entry in tracks.json with a license that lets others share, change and sell it, and its author then appears in the credits by itself.
 
 ## river-pass.webp (original prototype, archived)
 

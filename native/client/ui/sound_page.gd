@@ -40,12 +40,24 @@ static func _slider(h, at: Vector2, key: String, title: String) -> void:
 		h.area(slot, "volume/%s/%d" % [key, i+1])
 
 
+## The tracks that were mixed each get a line, because their license asks for it. Single
+## recorded notes are free of that, and the pieces they play share one sentence.
 static func credits(h) -> void:
 	var lines := []
+	var written := []
+	var players := []
 	for source: Node in h.get_tree().get_nodes_in_group("ironvale_music"):
-		lines.append_array(source.credits())
+		for line: Dictionary in source.credits():
+			if line.license != "CC0":
+				lines.append(line)
+				continue
+			for title: String in line.get("pieces", []):
+				if "“%s”" % title not in written:
+					written.append("“%s”" % title)
+			if line.author not in players:
+				players.append(line.author)
 	var rows := ceili(lines.size() / 2.0)
-	var extent := Vector2(840, 320 + rows * 62)
+	var extent := Vector2(840, 320 + rows * 62 + (58 if written else 0))
 	var p: Vector2 = ((h.size - extent) / 2).round()
 	h.panel(Rect2(p, extent))
 	h.label("FIELD COMMAND   /   AUDIO", p.x+32, p.y+35, 17, h.CYAN)
@@ -56,6 +68,14 @@ static func credits(h) -> void:
 		h.label(lines[i].title, at.x, at.y, h.fitted(lines[i].title, 376, 22), h.GOLD)
 		h.label("%s    •    %s    •    %s" % [lines[i].author, lines[i].site, lines[i].license], at.x, at.y+24, 16, h.MUTED, 380, HORIZONTAL_ALIGNMENT_LEFT, h.BODY)
 	var y := p.y + 184 + rows * 62
+	if written:
+		h.paragraph("%s %s written for Ironvale. Notes recorded by %s play %s, and everybody may use them (CC0)." % [_list(written),
+			"were" if written.size() > 1 else "was", _list(players), "them" if written.size() > 1 else "it"], p.x+32, y-2, 776, 2, h.WHITE, 18)
+		y += 58
 	h.label("CC BY 4.0 is the Creative Commons Attribution license: creativecommons.org/licenses/by/4.0", p.x+32, y+10, 16, h.MUTED, 776, HORIZONTAL_ALIGNMENT_LEFT, h.BODY)
 	h.line(Vector2(p.x+32, y+36), Vector2(p.x+808, y+36), h.EDGE)
 	h.button("back", Rect2(p.x+32, y+58, 200, 54), "BACK", true, 22)
+
+
+static func _list(names: Array) -> String:
+	return names[0] if names.size() == 1 else "%s and %s" % [", ".join(names.slice(0, -1)), names[-1]]

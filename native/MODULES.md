@@ -60,7 +60,7 @@ Preparation sends `build`, `upgrade`, `sell`, `pickup` and `capture` (lookout `s
 
 ## Music and map markers
 
-The [music module](modules/music/module.gd) follows the match with these events alone. It joins the `ironvale_music` group, which puts its slider on the **Sound** page, and its `credits()` returns an array of dictionaries with `title`, `author`, `site` and `license` for the page behind it.
+The [music module](modules/music/module.gd) follows the match with these events alone. It joins the `ironvale_music` group, which puts its slider on the **Sound** page, and its `credits()` returns an array of dictionaries with `title`, `author`, `site`, `license` and the `pieces` it is heard in for the page behind it.
 
 To add off-screen shortcuts, join the `ironvale_markers` group in `_ready()` and provide `map_markers(state: Dictionary) -> Array`. Each redraw provides `hq` and `tank` world positions and a `hostiles` array of visible enemy positions. Return dictionaries containing a world `pos`, a short `label` or the `armor` icon, and an optional Godot `Color` in `color`. Ironvale handles clipping, overlap, clicks and camera motion. See the [threat module](modules/threats/module.gd).
 

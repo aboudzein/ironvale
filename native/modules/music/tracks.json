@@ -47,6 +47,19 @@
 			"changes": "The second half, made to loop. Steam press added."
 		},
 		{
+			"file": "while-its-quiet",
+			"title": "While It's Quiet",
+			"mood": "build",
+			"sources": [
+				"vsco",
+				"cello",
+				"singer",
+				"guitars",
+				"drums"
+			],
+			"changes": "Written for Ironvale. Recorded single notes play it. The hammers, the steam press, the far booms and the guitar amplifier are worked out in code."
+		},
+		{
 			"file": "ceasefire-over",
 			"title": "Ceasefire Over",
 			"mood": "war",
@@ -258,6 +271,51 @@
 			"file": "http://download.tensorflow.org/data/speech_commands_test_set_v0.02.tar.gz",
 			"year": "2018",
 			"sha256": "cc2a00c1147c2254e9be3fa0f779d8c17421dc349b86366567a8edfa9acd51df"
+		},
+		"vsco": {
+			"title": "VSCO 2 Community Edition",
+			"author": "Versilian Studios",
+			"site": "versilian-studios.com",
+			"license": "CC0",
+			"page": "https://github.com/sgossner/VSCO-2-CE",
+			"commit": "52ceb8232052f43e60090dbdccc6eff7d0252ac2",
+			"year": "2016"
+		},
+		"cello": {
+			"title": "Karoryfer x Bigcat Cello",
+			"author": "Karoryfer Samples",
+			"site": "karoryfer.com",
+			"license": "CC0",
+			"page": "https://github.com/sfzinstruments/karoryfer-bigcat.cello",
+			"commit": "6fd75fbfc1dbb3109bf26220ba1adea46188a18b",
+			"year": "2019"
+		},
+		"singer": {
+			"title": "Hadzi-Fia, legato vocal",
+			"author": "Karoryfer Samples",
+			"site": "karoryfer.com",
+			"license": "CC0",
+			"page": "https://github.com/sfzinstruments/legato_vocal_tutorial",
+			"commit": "fac6461ee4c7f498b23246eced644616fa58d2ec",
+			"year": "2025"
+		},
+		"guitars": {
+			"title": "Black And Green Guitars",
+			"author": "Karoryfer Samples",
+			"site": "karoryfer.com",
+			"license": "CC0",
+			"page": "https://github.com/sfzinstruments/karoryfer.black-and-green-guitars",
+			"commit": "b3b3249d37dc977a1a297bd2dc053e6d9b6b805c",
+			"year": "2022"
+		},
+		"drums": {
+			"title": "Big Rusty Drums",
+			"author": "Karoryfer Samples",
+			"site": "karoryfer.com",
+			"license": "CC0",
+			"page": "https://github.com/sfzinstruments/karoryfer.big-rusty-drums",
+			"commit": "f07ce00df34a46b6b08375be56fe116cf15782bc",
+			"year": "2023"
 		}
 	}
 }

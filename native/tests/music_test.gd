@@ -75,7 +75,8 @@ func _files() -> void:
 	for key: String in book.sources:
 		var source: Dictionary = book.sources[key]
 		_check(source.license in FREE, "%s may not be shared and sold" % source.title)
-		for field in ["title", "author", "site", "page", "file", "sha256"]:
+		# A track is one file with a checksum, a set of recorded notes a commit.
+		for field in ["title", "author", "site", "page"] + (["commit"] if source.has("commit") else ["file", "sha256"]):
 			_check(not str(source.get(field, "")).is_empty(), "%s has no %s" % [key, field])
 	for file in DirAccess.get_files_at(music.FOLDER):
 		_check(file.trim_suffix(".import") in listed, "%s is not in tracks.json" % file)
@@ -180,7 +181,7 @@ func _decks() -> void:
 	_begin()
 	_wait(12.0)
 	var heard := {}
-	for i in 4:
+	for i in music._pieces.build.size():
 		var title: String = music.decks[0].title
 		heard[title] = true
 		_wait(music.decks[0].left - 0.5)

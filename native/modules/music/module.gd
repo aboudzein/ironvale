@@ -83,18 +83,19 @@ func _exit_tree() -> void:
 				ResourceLoader.load_threaded_get(_path(piece))
 
 
-## One line for every track the music was made from, for the page with the credits.
+## One line for every recording the music was made from and the pieces it is heard in, for
+## the page with the credits.
 func credits() -> Array:
 	var used := {}
 	for list: Array in _pieces.values():
 		for piece: Dictionary in list:
 			for key: String in piece.sources:
-				used[key] = true
+				used.get_or_add(key, []).append(piece.title)
 	var lines := []
 	for key: String in _sources:
 		if used.has(key):
 			var item: Dictionary = _sources[key]
-			lines.append({"title": item.title, "author": item.author, "site": item.site, "license": item.license})
+			lines.append({"title": item.title, "author": item.author, "site": item.site, "license": item.license, "pieces": used[key]})
 	return lines
 
 
