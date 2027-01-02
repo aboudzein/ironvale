@@ -69,7 +69,7 @@ Each building has three levels. An upgrade adds a job, a bigger number or both, 
 | Coastal Battery | 900 | Radar Station, a shore nearby | Ships and rigs up to 900 units away, and nothing else. Hears submarines from level 2. Level 3 has a second barrel |
 | Interceptor Battery | 1,500 | Research Lab | Bombs, rockets, mortar shells and missiles that would land near it. Has three, four or five rounds |
 
-Rifles are good against soldiers and poor against armor. Rockets and shells are the other way round. Siege shells do one and a half times their damage to buildings. Soldiers in a Bunker get a little more range and walk out if it falls.
+Rifles are good against soldiers and poor against armor. Rockets and shells are the other way round. Siege vehicles do two and a half times their damage to buildings, Heavy Mortars and Frigates one and a half times. Soldiers in a Bunker get a little more range and walk out if it falls.
 
 ## How a base works
 
