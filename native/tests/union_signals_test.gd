@@ -31,6 +31,7 @@ func _initialize() -> void:
 	_twin_lakes()
 	_forward_bureau()
 	_covered()
+	_one_building()
 	_wounded()
 	_coast()
 	_strait()
@@ -466,6 +467,39 @@ func _covered() -> void:
 		_check(state.has("report") and g.find(u.id) and state.settled == u.id, "Read a building on the edge of a covered base")
 		_check(Signals.valid(state) and not Signals.valid({"settled": "x"}) and not Signals.valid({"tried": 0.5}),
 				"Keep the choice of building in a save")
+
+
+# Only one outlying building is within reach. Its owner switches it
+# off for three seconds, then needs fifteen seconds to react again.
+func _one_building() -> void:
+	var g := Game.new({"style": "shadow", "commander": false})
+	var s := g.rival
+	var hq := g.find(g.player.hq)
+	var pos: Vector2 = hq.pos.lerp(g.find(s.hq).pos, 0.5)
+	var house := g.structure(g.player, "district", pos)
+	var u := g.spawn(s, "operator", pos + Vector2.RIGHT * 200)
+	g.refresh(g.player, true)
+	g.refresh(s, true)
+	s.scouted.clear()
+	Fog.remember(s, hq)
+	Fog.remember(s, house)
+	var state := {"style": "shadow", "offensive": true, "goal": hq.id, "target": hq.id, "wave": [], "settled": u.id}
+	var h: Dictionary = s.hackers[0]
+	Signals.step(s, state)
+	_check(h.target == house.id and state.get("retry_hack") == g.tick + 300, "One fast retry with only one building in reach")
+	g.player.switch(house.id)
+	g.update(3)
+	g.player.switch(house.id)
+	g.update(2)
+	Signals.step(s, state)
+	_check(h.target == house.id and state.get("retry_hack") == g.tick + 1200, "Resume the usual interval after one retry")
+	g.update(9)
+	Signals.step(s, state)
+	_check(h.state == "connected" and h.held < 600 and state.has("report"), "Use a brief reading before the next switch")
+	s.unhack(h.id)
+	g.update(61)
+	Signals.step(s, state)
+	_check(h.target == house.id and state.retry_hack == g.tick + 5400, "Space out further attempts once we have read the building")
 
 
 # Two minutes on foot, shot at the far end, and two minutes back.

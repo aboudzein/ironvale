@@ -106,14 +106,18 @@ static func forward_site(s, state: Dictionary, site: Dictionary, target: Vector2
 		for i in 32:
 			var turn := ceili(i * 0.5) * (1 if i % 2 else -1) * TAU / 32
 			var p: Vector2 = target + back.rotated(turn) * distance / Terrain.GROUND
-			if s.intel.known(p) and not danger.any(func(gun): return Terrain.distance(gun.pos, p) < maxf(330, gun.stats.range) + 100) \
-					and _vacant(s, state, site, p):
+			if _vacant(s, state, site, p, danger):
 				return p
 	return site.pos
 
 
-static func _vacant(s, state: Dictionary, site: Dictionary, p: Vector2) -> bool:
-	return s.intel.known(p) and not Base.exposed_lot(s, state.plan, p, "bureau") \
+static func _vacant(s, state: Dictionary, site: Dictionary, p: Vector2, danger := []) -> bool:
+	if not s.intel.known(p):
+		return false
+	for gun in danger:
+		if Terrain.distance(gun.pos, p) < maxf(330, gun.stats.range) + 100:
+			return false
+	return not Base.exposed_lot(s, state.plan, p, "bureau") \
 			and Base.clear(p, site.radius, state.plan.sites) and not s.problem("bureau", p)
 
 
@@ -224,10 +228,18 @@ static func _settle(s, state: Dictionary, u: Dictionary) -> bool:
 			var p: Vector2 = b.pos + Vector2.from_angle(i * TAU / 12) * (u.hack_reach - 35) / Terrain.GROUND
 			if Terrain.blocked(p, u.radius):
 				continue
-			var guns := danger.filter(func(gun): return Terrain.distance(gun.pos, p) < maxf(330, gun.stats.range) + 100).size()
-			spots.append([guns, roundi(Terrain.distance(u.pos, p)), b.id, i, p])
-	spots.sort_custom(func(a, b): return a.slice(0, 4) < b.slice(0, 4))
-	for spot in spots.slice(0, 6):
+			var guns := 0
+			for gun in danger:
+				if Terrain.distance(gun.pos, p) < maxf(330, gun.stats.range) + 100:
+					guns += 1
+			# Keep just the six approaches we can try, with stable ties.
+			var spot := [guns, roundi(Terrain.distance(u.pos, p)), b.id, i, p]
+			var at := spots.bsearch(spot)
+			if at < 6:
+				spots.insert(at, spot)
+				if spots.size() > 6:
+					spots.pop_back()
+	for spot in spots:
 		if s.move([u.id], spot[4]) == "":
 			break
 	return false
@@ -306,21 +318,33 @@ static func _support(s, state: Dictionary, h: Dictionary, target: Dictionary) ->
 # of a base go on to the next one after each try. Its owner can switch
 # off one building at once, but not all of them.
 static func _read_any(s, state: Dictionary, h: Dictionary) -> bool:
-	var doors: Array = s.scouted.values().filter(func(b): return b.working and not s.hackable(h.id, "investigate", b.id))
+	var settled: bool = h.unit and state.get("settled") == h.unit
+	var doors := []
+	for b in s.scouted.values():
+		if b.working and not s.hackable(h.id, "investigate", b.id):
+			doors.append(b.id)
+			if not settled:
+				break
 	if not doors:
 		return false
-	var door: Dictionary = doors[0]
-	var settled: bool = h.unit and state.get("settled") == h.unit
+	var door: int = doors[0]
 	if settled:
-		doors.sort_custom(func(a, b): return a.id < b.id)
-		door = doors[0]
-		for b in doors:
-			if b.id > state.get("tried", 0):
-				door = b
-				break
-		state.tried = door.id
-	s.hack(h.id, "investigate", door.id)
-	state.retry_hack = s.game.tick + (300 if settled and doors.size() > 1 and Base.unread(state) else 1200)
+		doors.sort()
+		var next := doors.bsearch(state.get("tried", 0), false)
+		door = doors[next % doors.size()]
+	if s.hack(h.id, "investigate", door):
+		return false
+	# One quick retry can beat a switch even with only one building
+	# in range. Leave about as long as a full investigation and its rest
+	# between further attempts at the edge of the base.
+	var delay := 1200
+	if settled:
+		if state.has("report"):
+			delay = 5400
+		elif not state.has("tried"):
+			delay = 300
+		state.tried = door
+	state.retry_hack = s.game.tick + delay
 	return true
 
 
@@ -347,7 +371,8 @@ static func step(s, state: Dictionary) -> void:
 			var intel: Dictionary = s.reading(h.id)
 			if intel:
 				state.surplus = intel.supply - intel.demand
-			if h.held >= 600:
+			# On the edge of a guarded base even a brief reading counts.
+			if h.held >= 600 or (intel and state.get("settled") == h.unit and Base.unread(state)):
 				state.report = now
 		if h.op:
 			if h.trace >= 0.85 or (h.op == "investigate" and (close or h.held >= 1200)) \
@@ -365,6 +390,7 @@ static func step(s, state: Dictionary) -> void:
 			if Terrain.distance(u.pos, objective.pos) > u.hack_reach:
 				if state.get("settled") != u.id and not _approach(s, state, u, objective) and Base.unread(state):
 					state.settled = u.id
+					state.erase("tried")
 					state.next_move = now
 				if state.get("settled") != u.id or not _settle(s, state, u):
 					continue
