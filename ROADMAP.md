@@ -4,7 +4,7 @@ The player commands a base that keeps working while they scout, plan and fight. 
 
 ## From 12 buildings to 32
 
-Skirmish grows from 12 placeable buildings to 32 over five releases. Each release adds a way to attack and its answer at the same time. Both sides get every building.
+Skirmish grew from 12 placeable buildings to 32 over five releases. Each release added a way to attack and its answer at the same time. Both sides got every building.
 
 | Release | What the player gets |
 | --- | --- |
@@ -12,7 +12,7 @@ Skirmish grows from 12 placeable buildings to 32 over five releases. Each releas
 | **0.12 · Hackers** · done | A Signals Bureau whose hackers investigate, steal, black out, lock and take over. A Veil Tower that hides your base. A Research Lab and a Freight Terminal. The Union uses all of them |
 | **0.13 · Air** · done | An Airfield with drones, jets and Gunships. Flak Batteries, Skyguard missiles and a flak vehicle that can keep up with your tanks. An airstrike flown by your own jets, and a rival that flies as well |
 | **0.14 · Sea** · done | Kestrel Sound, a map with a sea. A Shipyard with Patrol Boats, Landing Craft, submarines and Missile Frigates, a Coastal Battery and an Offshore Rig. A rival that hunts rigs, shells coasts and lands behind your base |
-| **0.15 · Strategic weapons** | A Fusion Reactor, a Satellite Station, a Missile Silo and the two buildings that stop it. Extensions can add buildings with any of the jobs above |
+| **0.15 · Strategic weapons** · done | A Fusion Reactor, a Satellite Station, a Missile Silo and the two buildings that stop it, an Interceptor Battery and a Bastion Projector. Extensions can add buildings with the jobs of the game's own |
 
 From 0.14 on, Ironvale is free to play, change and share, but not to sell. Your extensions are yours. Versions up to 0.13.0 stay under the MIT license.
 
@@ -41,7 +41,8 @@ A release is finished when two computer commanders play full matches with it on 
 - [x] Research upgrades for the whole army and trade alloy by road.
 - [x] [Fly](README.md#fight-in-the-air) drones, jets and Gunships from pads that arm and repair them, and shoot theirs down.
 - [x] [Sail](README.md#fight-at-sea) on maps with a sea: land troops, hide submarines, shell coasts and pump oil.
-- [x] Give [standing orders](README.md#standing-orders) for army targets, building levels, repairs, rebuilding, retreat, reserves, hackers, trade, research, aircraft and ships.
+- [x] Race for [a missile](README.md#strategic-weapons) whose clock both sides can see, shoot it down or sit it out under a shield, and scan any place from orbit.
+- [x] Give [standing orders](README.md#standing-orders) for army targets, building levels, repairs, rebuilding, retreat, reserves, hackers, trade, research, aircraft, ships, scans and shields.
 - [x] Save and load at any moment, and open Skirmish games from every version since 0.10.
 
 **No Rush and Classic**
@@ -56,5 +57,5 @@ A release is finished when two computer commanders play full matches with it on 
 
 - [x] Choose a site on Twin Lakes, Highland Reach or Kestrel Sound, or load [local maps](MAPS.md) from JSON.
 - [x] Mix saved games from all modes in five slots.
-- [x] Add weapons with [JSON packs](native/EXTENSIONS.md) and behavior with trusted modules, and run without either.
+- [x] Add buildings and weapons with [JSON packs](native/EXTENSIONS.md) and behavior with trusted modules, and run without either.
 - [x] Run on Linux and Apple silicon from a clean build.

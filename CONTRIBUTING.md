@@ -4,7 +4,7 @@ Start with [desktop setup and controls](README.md#play-on-desktop). A useful bug
 
 ## Choose a home for your feature
 
-Use a [JSON pack or trusted source module](native/EXTENSIONS.md) for removable features. The [architecture guide](ARCHITECTURE.md) covers the game rules, client, extension kernel and launch sequence. Keep presentation out of the simulation. Put tests alongside the relevant suite under `native/tests/`.
+Use a [JSON pack or trusted source module](native/EXTENSIONS.md) for removable features. If your building only needs jobs the game already has, a pack is enough. The [architecture guide](ARCHITECTURE.md) covers the game rules, client, extension kernel and launch sequence. Keep presentation out of the simulation. Put tests alongside the relevant suite under `native/tests/`.
 
 ## Test a change
 
@@ -42,7 +42,7 @@ Treat each column as a separate workload. The headless timings exclude rendering
 A Skirmish building is two files with the same name. Nothing else changes. The card, its hint, the selection panel, standing orders, saves and the Union's paint all come from them. The Union's commander only builds what its [growth plan](native/game/skirmish/commander/base.gd) lists, so add the name there if the rival should use it.
 
 1. **Write the rules** in [native/game/structures](native/game/structures/). The [Engineering Yard](native/game/structures/yard.gd) is a short one to copy. `price` sets the build time too, at 30 credits of work a second. `needs` lists the buildings that must stand first. `adds` is one line of text for each level. `jobs` says what it does, with one number or a list of three, one for each level.
-2. **Pick its jobs.** `power`, `income`, `crew`, `truck`, `produce`, `builders`, `mend`, `garrison`, `weapon`, `shield`, `radar`, `recover`, `hack`, `research`, `veil`, `trade`, `wall` and `gate` are ready to use, and a building can have several. Each is a small file in [native/game/skirmish/jobs](native/game/skirmish/jobs/). A building that does something new needs a new job there.
+2. **Pick its jobs.** `power`, `income`, `crew`, `truck`, `produce`, `builders`, `mend`, `garrison`, `weapon`, `shield`, `radar`, `recover`, `hack`, `research`, `veil`, `trade`, `pads`, `dock`, `rig`, `scan`, `silo`, `bastion`, `intercept`, `wall` and `gate` are ready to use, and a building can have several. Most are a small file in [native/game/skirmish/jobs](native/game/skirmish/jobs/). The [building schema](native/contracts/building_schema.gd) lists the parameters of each job and how large they may be. A building that does something new needs a new job there and its limits in the schema.
 3. **Build the model** in [native/client/models/structures](native/client/models/structures/). `parts(level, team)` returns its meshes and `animate(model, time, state)` moves them. The result must depend only on `time` and `state`, so that a paused or loaded game shows the same picture. The model library paints the Union's version.
 4. **Look at it** with the gallery below, then run `scripts/test-native.sh`. The [catalog suite](native/tests/skirmish_catalogs_test.gd) checks the rules file and the [library suite](native/tests/library_test.gd) checks the model. The [last step](native/tests/skirmish_addition_test.gd) of the script adds a building to a copy of the game in just this way and plays with it.
 

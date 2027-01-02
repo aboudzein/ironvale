@@ -1,10 +1,10 @@
 # Ironvale
 
-[Play on desktop](#play-on-desktop) · [Skirmish](#play-a-skirmish) · [Buildings](#what-you-can-build) · [How a base works](#how-a-base-works) · [Hackers](#hack-and-be-hacked) · [Aircraft](#fight-in-the-air) · [Ships](#fight-at-sea) · [Standing orders](#standing-orders) · [Wave modes](#no-rush-and-classic) · [Controls](#controls) · [Maps](MAPS.md) · [Roadmap](ROADMAP.md) · [Make an extension](native/EXTENSIONS.md) · [Architecture](ARCHITECTURE.md) · [Contribute](CONTRIBUTING.md)
+[Play on desktop](#play-on-desktop) · [Skirmish](#play-a-skirmish) · [Buildings](#what-you-can-build) · [How a base works](#how-a-base-works) · [Hackers](#hack-and-be-hacked) · [Aircraft](#fight-in-the-air) · [Ships](#fight-at-sea) · [Strategic weapons](#strategic-weapons) · [Standing orders](#standing-orders) · [Wave modes](#no-rush-and-classic) · [Controls](#controls) · [Maps](MAPS.md) · [Roadmap](ROADMAP.md) · [Make an extension](native/EXTENSIONS.md) · [Architecture](ARCHITECTURE.md) · [Contribute](CONTRIBUTING.md)
 
 ![A Vale Command base in Skirmish, with its sidebar, jets on the pads of an Airfield and guns against tanks and aircraft](.github/skirmish.jpg)
 
-Ironvale is a 3D real-time strategy game built in Godot, with its source open to read, change and share. Build a base, wall it in, run it with standing orders, hack your rival, bomb them from the air, land behind their lines and destroy the Cinder Union before it destroys you. It runs offline on Linux and Apple silicon Macs.
+Ironvale is a 3D real-time strategy game built in Godot, with its source open to read, change and share. Build a base from 32 kinds of buildings, run it with standing orders, hack your rival, bomb them from the air, land behind their lines and destroy the Cinder Union before its missile is ready. It runs offline on Linux and Apple silicon Macs.
 
 To start, choose **New Game → Skirmish → Start with Outpost**. You get a headquarters, a power plant, a refinery with its truck, two guns and your command tank, Vanguard. Nobody attacks until you declare war.
 
@@ -35,6 +35,7 @@ Each building has three levels. An upgrade adds a job, a bigger number or both, 
 | Engineering Yard | 1,000 | Refinery | One more construction crew, up to three. Rebuilds what you lose |
 | Repair Depot | 800 | Vehicle Works | Repairs 2, 4 or 6 vehicles at once. At level 3 it also repairs buildings nearby |
 | Freight Terminal | 800 | Radar Station | Sells 10 alloy for 120 credits or buys 10 for 160. The goods go by road to the edge of the map |
+| Fusion Reactor | 2,000 | Research Lab | 400 power, up to 700. Explodes when it is destroyed |
 | Offshore Rig | 1,200 | Shipyard, a deposit in the sea | 400, 520 or 660 credits a minute, without a truck |
 
 | Military | Credits | Needs | What it does |
@@ -46,6 +47,9 @@ Each building has three levels. An upgrade adds a job, a bigger number or both, 
 | Research Lab | 2,200 | Radar Station, Vehicle Works | One project for each level, for the whole army |
 | Airfield | 1,400 | Radar Station, Vehicle Works | Two, four or six pads for drones, jets and Gunships |
 | Shipyard | 1,400 | Radar Station, Vehicle Works, a shore | Patrol Boats and Landing Craft, then submarines, then Missile Frigates. Repairs ships at its quay |
+| Satellite Station | 2,000 | Research Lab | Shows any place you choose for 20 seconds, every 90 seconds, then every 60. At level 3 it shows the whole map for 10 seconds |
+| Missile Silo | 5,000 | Satellite Station | Builds a missile in 5 minutes, then in 4, then in 3. It can hit any place on the map |
+| Bastion Projector | 3,000 | Research Lab | Nothing of yours in its circle takes damage for 12, 15 or 18 seconds. Recharges for 4 minutes |
 
 | Defense | Credits | Needs | Use it against |
 | --- | ---: | --- | --- |
@@ -63,6 +67,7 @@ Each building has three levels. An upgrade adds a job, a bigger number or both, 
 | Veil Tower | 800 | Radar Station | Enemy radar and hackers. It hides what stands in its circle from radar, and breaking in there takes twice as long |
 | Skyguard Battery | 900 | Radar Station | Single aircraft from far away. Has four, six or eight missiles and then reloads for 10 seconds |
 | Coastal Battery | 900 | Radar Station, a shore nearby | Ships and rigs up to 900 units away, and nothing else. Hears submarines from level 2. Level 3 has a second barrel |
+| Interceptor Battery | 1,500 | Research Lab | Bombs, rockets, mortar shells and missiles that would land near it. Has three, four or five rounds |
 
 Rifles are good against soldiers and poor against armor. Rockets and shells are the other way round. Siege shells do one and a half times their damage to buildings. Soldiers in a Bunker get a little more range and walk out if it falls.
 
@@ -138,11 +143,25 @@ Build an **Airfield** and train aircraft there. They fly straight over walls, hi
 
 You don't need a single ship to win there. In our tests, matches on Kestrel Sound were won by land alone and by sea.
 
+## Strategic weapons
+
+![A missile has just hit a base. The headquarters still stands in a field of glowing cracks](.github/missile.jpg)
+
+Five buildings decide a war that lasts. All of them need a **Research Lab**, and the Missile Silo needs a Satellite Station too. To use one, select it, press `Enter` and click a place.
+
+- **Everybody sees the clock.** A Missile Silo only works during war and with power. Its clock is on both screens from the start, but not the place where it stands. Find the Silo in time and its missile is lost with it. The first missile is included in the price. Each later one costs 1,500 credits and 12 alloy.
+- **Nobody fires by accident.** The first click sets a mark, and a second one on the mark launches. Standing orders never fire a missile.
+- **You have 12 seconds.** From launch on, both sides see where the missile will land. It deals 3,000 damage in the middle and 600 at the edge, 350 units away. That flattens guns and power plants and cripples a factory. A headquarters at full health survives one.
+- **Three rounds stop it and two don't.** An Interceptor Battery also spends a round on each volley of rockets, mortar shell or load of bombs that would land within 500 units. **Save 3** keeps three back for a missile. Batteries in reach of the same missile add their rounds together.
+- **A shield stops everything.** Put the circle of a Bastion Projector over your base when a missile comes. Or select a group and press `Enter`, and the shield goes with them past the enemy's guns.
+- **Mind your Reactors.** One Fusion Reactor does the work of seven Power Plants. When it is destroyed, it damages everything within 300 units and can set off the next one. The game warns you if your headquarters is that close. You can sell a Reactor safely.
+- **They do all of this too.** When the Union has a Silo, you hear about it. Then find it, build Interceptors, or keep a Projector ready.
+
 ## Standing orders
 
 Press **O** and the base looks after itself while you fight.
 
-![The first page of the standing orders, with army targets, building levels, rules and the order of power cuts. A second page is for aircraft, hackers and trade](.github/standing-orders.jpg)
+![The first page of the standing orders, with army targets, building levels, rules and the order of power cuts. A second page is for aircraft, hackers, trade, scans and shields](.github/standing-orders.jpg)
 
 - **Army targets.** Set how many of each unit you want. Losses are replaced until you have them again.
 - **Building levels.** Choose the level each kind of building should reach.
@@ -154,6 +173,7 @@ Press **O** and the base looks after itself while you fight.
 - **Trade and research.** Keep alloy between two numbers, and list the projects you want in order.
 - **Aircraft.** Keep a drone over a place you choose. Jets bomb the buildings you have marked, two at a time, and as many as you like stay home for an airstrike.
 - **Ships and rigs.** On a map with a sea, set how many of each ship and how many rigs you want. Damaged ships go to the Shipyard by themselves.
+- **Scans and shields.** A Satellite Station can watch the rival's headquarters or look ahead of your attacks. A Bastion Projector can cover your headquarters when a missile comes, or your army when it comes under fire.
 
 **Industry**, **Army** and **Defense** fill in sensible targets with one click. The top of the page says what happens next and why something is waiting. Automatic orders cost the same as your own and use the same crews.
 
@@ -200,7 +220,7 @@ For an offline package, install the matching Godot 4.8 export templates. On a Ma
 
 To reduce scenery and shadow detail, launch with `-- --detail=low`. For example, run `ironvale -- --detail=low` on Linux or `open -a Ironvale --args -- --detail=low` on macOS. The game selects this setting automatically on non-Arc Intel graphics and the llvmpipe software renderer. Use `-- --detail=high` to force full detail. Both settings use the same map and game rules.
 
-Ironvale draws 60 pictures a second while you play, 30 in menus and 15 behind other windows, so a laptop stays cool and quiet. On a faster screen, start it with `--max-fps 120`: `ironvale --max-fps 120` on Linux or `open -a Ironvale --args --max-fps 120` on macOS.
+Ironvale draws 60 pictures a second while you play, 30 in menus and 15 behind other windows, so a laptop stays cool and quiet. On a faster screen, click **Cool / 60 FPS** on the title screen or in the pause menu to play at the full rate of your display. **Camera Shake** beside it turns off the trembling of the biggest explosions. The game remembers both.
 
 ## Controls
 
@@ -221,6 +241,7 @@ These work in every mode unless the table says otherwise. Press **H** in the gam
 | Upgrade | `U` upgrades the selected buildings or refits the selected unit. |
 | Hack | With a Signals Bureau or a Field Operator selected, `1`–`7` pick an operation and `8` leaves. Then click a target. `Shift` keeps the operation for the next free hacker. Skirmish only. |
 | Look inside | `I` moves close to the selection and back. |
+| Scan, launch, protect | `Enter`, then click. A missile needs a second click on its mark. With units selected, `Enter` puts a shield over them. Skirmish only. |
 | War | `Space` declares war, then sends two armed jets where you click. In No Rush and Classic it starts the next wave and calls one airstrike in each. |
 | Alerts | Click one to go there, or press `Backspace` for the newest. Skirmish only. |
 | Standing orders · ledger · mark sites | `O` · `C` · `L` |
@@ -229,9 +250,11 @@ These work in every mode unless the table says otherwise. Press **H** in the gam
 
 ## Make an extension
 
-Press **E → Open Folder**. Copy the whole [harbor](examples/harbor/) folder there. Select **Rescan**, then **Apply & Restart** and confirm. Find the Watchtower under Defense. From the title screen, choose **Extensions → Rescan → Done** and start a new game. Edit its cost or range in `extension.json` and rescan to try your own balance.
+You can add buildings of your own with a text editor. A pack is one JSON file that gives a building its price, its looks and any of the jobs in this game, from healing squads to launching missiles. The [guide](native/EXTENSIONS.md) takes you from an empty folder to a Field Hospital in your base.
 
-Player packs provide weapons and field tips using validated JSON. Trusted GDScript modules can add custom behavior from the source project. See the [extension guide](native/EXTENSIONS.md) for the API, examples and safety boundaries. The game also runs with every optional feature removed.
+To try a finished one, choose **Extensions → Open Folder** on the title screen and copy the whole [relief](examples/relief/) folder there. Then choose **Rescan → Done** and start a Skirmish. The Field Hospital is under City and needs a Barracks. Change its price or reach in `extension.json`, rescan and start again.
+
+Packs hold data and never run code. A save remembers which packs it needs and tells you if one is missing. Your packs are yours, and you may sell them. For behavior that no job covers, trusted GDScript modules can be added to the source project.
 
 To add a building to the game itself, write one rules file and one model file. See [Contributing](CONTRIBUTING.md#add-a-building).
 
