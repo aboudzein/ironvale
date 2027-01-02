@@ -679,7 +679,11 @@ func _muster(s, target: Dictionary, ready: int, escorts: int, remaining: int) ->
 		# A crew shortage can cap the column as the last line finishes.
 		var full: bool = s.crew_total - s.crew_used < 3 and guns >= 4 and state.limit > 8 \
 				and g.time >= 720 and not s.builders_used
-		var push := Strategy.finish(s, state) and (ready >= 2 or ready + escorts >= 3)
+		# A scratch can change the objective, but it takes a battery
+		# to finish a guarded base. Save pairs for the last sliver.
+		var push: bool = target.kind == "hq" and Strategy.finish(s, state) and (
+				ready >= 6 or (target.hp * 2 < target.max_hp and (ready >= 4 or (ready >= 2 and ready + escorts >= 5)))
+				or (target.hp * 8 < target.max_hp and ready >= 2))
 		if guns < state.need and not full and not push:
 			return false
 		if state.limit == 8 and not state.sortie and g.time < 1200 and (s.crew_total == s.crew_used or

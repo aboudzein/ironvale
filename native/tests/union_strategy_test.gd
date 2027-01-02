@@ -416,6 +416,13 @@ func _finish() -> void:
 	g.tick += 60
 	ai._field(g, s)
 	_check(not st.reason.begins_with("Recall"), "Leave home once the approach is clear")
+	home.hp = home.max_hp
+	enemy.hp = home.hp - 1
+	s.intel.remember(s, enemy)
+	st.need = 10
+	ai._muster(s, s.scouted[enemy.id], 3, 0, Commander.NOTICE)
+	_check(Strategy.finish(s, st) and not st.has("countdown"), "A scratch changes the target without dispatching three unsupported guns")
+	home.hp = 4000
 	enemy.hp = 3000
 	_check(not Strategy.finish(s, st), "Do not read unseen damage at the enemy base")
 	s.intel.remember(s, enemy)
