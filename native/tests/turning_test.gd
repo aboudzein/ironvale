@@ -29,7 +29,7 @@ func _check(ok: bool, label: String) -> void:
 
 
 func _initialize() -> void:
-	for test: Callable in [_exits, _nudged, _gaps, _shut_base, _yards, _remembered, _beside_rocks, _own_walls, _in_the_wall, _sealed, _airfield, _headquarters, _line, _spacing, _obstructed, _coast, _marks, _saved_line, _damaged, _rebuilt, _captured]:
+	for test: Callable in [_exits, _nudged, _gaps, _shut_base, _yards, _remembered, _beside_rocks, _own_walls, _in_the_wall, _sealed, _answers, _airfield, _headquarters, _line, _spacing, _obstructed, _coast, _marks, _saved_line, _damaged, _rebuilt, _captured]:
 		test.call()
 	print("Turning: %d passed, %d failed" % [_passed, _failed])
 	quit(1 if _failed else 0)
@@ -436,6 +436,32 @@ func _sealed() -> void:
 	stage.game.structure(stage.game.rival, "power", front)
 	stage.game.refresh(stage.game.rival, true)
 	_check(not stage.game.sees(front) and stage.game.player.exits("factory", [at], 0.0) == plain and plain[0].front, "The arrow tells of a building in the fog")
+
+
+## On Kestrel Isle there is no way off for a tank, but plenty of room to drive. Whoever gets
+## an order there hears about the road only if that is what is missing.
+func _answers() -> void:
+	var stage := Stage.new("kestrel-sound", Vector2(5130, 3790))
+	var home: Vector2 = Terrain.START[0] - stage.middle
+	stage.put("player", "hq", home.x, home.y)
+	stage.put("rival", "hq", home.x + 2500, home.y)
+	stage.unit("rival", "vanguard", home.x + 2500, home.y + 300)
+	var ids := []
+	var isle := stage.game.planner("player", 40)
+	for k in range(0, 6000, 20):
+		var p := Vector2.from_angle(k * 2.4) * sqrt(k) * 6
+		if ids.size() < 24 and isle._open(stage.middle + p):
+			ids.append(stage.unit("player", "tank", p.x, p.y).id)
+	_open(stage)
+	var g := stage.game
+	var routes := g.planner("player", 40)
+	var middle: Vector2 = g.find(ids[0]).pos + Vector2(60, 0)
+	_check(ids.size() == 24 and routes.room(routes.land(middle)) < Routes.Regions.GAP, "They don't stand on the isle")
+	var place := "No room for this formation. Try open ground."
+	_check(g.player.move([ids[0]], middle) == "", "One tank drives about on the isle")
+	_check(g.player.move(ids, middle) == place, "24 tanks have no room in the middle, but: %s" % g.player.move(ids, middle))
+	_check(g.player.move([ids[0]], stage.middle + Vector2(0, 900)) == place, "A tank that is sent into the sea hears of a road")
+	_check(g.player.move([ids[0]], g.find(g.player.hq).pos + Vector2(300, 300)) == "No road leads away from where they stand", "A tank that is sent home hears of the place")
 
 
 ## Pads, hangar and runway go round with the building, and aircraft find them.

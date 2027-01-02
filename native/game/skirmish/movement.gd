@@ -87,7 +87,7 @@ static func order(g, side, ids: Array, type: String, pos: Vector2, target := 0, 
 			var land := group.filter(func(id): return selected[id].layer == "ground") if ships else group
 			routes.merge(_formation(g, side, selected, land, pos))
 		if routes.size() != group.size():
-			if group.any(func(id): return _shut_in(g, side, selected[id])):
+			if group.any(func(id): return _shut_in(g, side, selected[id], pos)):
 				return "No road leads away from where they stand"
 			return "No room for this formation. Try open ground."
 	for id in group:
@@ -112,9 +112,14 @@ static func order(g, side, ids: Array, type: String, pos: Vector2, target := 0, 
 	return ""
 
 
-# Something has closed the gap around a unit, so no place will do.
-static func _shut_in(g, side, u: Dictionary) -> bool:
-	return u.layer == "ground" and g.planner(side.id, u.radius).far(u.pos) < Routes.Regions.GAP
+# There would be room at that place, but something has closed the gap around this unit.
+static func _shut_in(g, side, u: Dictionary, pos: Vector2) -> bool:
+	if u.layer != "ground":
+		return false
+	var planner: Routes = g.planner(side.id, u.radius)
+	var here := planner.land(u.pos)
+	var there := planner.land(pos) if planner._open(pos) else -1
+	return there not in [-1, here] and planner.room(here) < Routes.Regions.GAP and not planner.squeeze(u.pos, pos)
 
 
 static func _formation(g, side, selected: Dictionary, group: Array, pos: Vector2, sea := false) -> Dictionary:
