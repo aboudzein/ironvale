@@ -92,10 +92,19 @@ func handle(event: InputEvent, app) -> void:
 		app.camera.drag(-event.delta * 24)
 
 
+# Unlike a field drag, these gestures have no camera motion to consume
+# the release. Drop capture even if the pointer comes back to the pin.
+func _missile_drag(at: Vector2) -> bool:
+	return (_pressed == "fire_silo" or (_pressed == "minimap" and _aim == "fire_silo")) \
+			and _origin.distance_to(at) >= DRAG_DISTANCE
+
+
 func _motion(event: InputEventMouseMotion, app) -> void:
 	if not _button or app.hud.menu != "":
 		return
-	if _wall:
+	if _missile_drag(event.position):
+		reset()
+	elif _wall:
 		_wall.track(app.camera.to_world(event.position) if app.hud.hit(event.position) == "" else Vector2(-1, -1))
 	elif _pressed == "minimap" and not _aim:
 		app.camera.focus(app.map_point(event.position))
@@ -181,6 +190,9 @@ func _click(event: InputEventMouseButton, app) -> void:
 				if active and key == "minimap" and not _aim:
 					app.camera.focus(app.map_point(at))
 	elif button == _button:
+		if _missile_drag(at):
+			reset()
+			return
 		if _wall:
 			if active and key == "" and app.camera.field_rect().has_point(at):
 				_wall.click(app.camera.to_world(at), _append or event.shift_pressed)

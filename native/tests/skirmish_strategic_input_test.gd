@@ -21,6 +21,7 @@ func _initialize() -> void:
 		_aim("scan", "satellite", on_map)
 		_aim("protect", "bastion", on_map)
 		_missile(on_map)
+	_drag()
 	_cancel()
 	_group()
 	_alerts()
@@ -134,6 +135,26 @@ func _missile(on_map: bool) -> void:
 		_click(confirm)
 		_check(s.missiles().back().to == target and not orders.aiming(), "Click to confirm the pinned point")
 	_check(s.missiles().size() == 3, "One missile per confirmation")
+
+
+func _drag() -> void:
+	for key in ["minimap", "fire_silo"]:
+		for motion in [true, false]:
+			_ready_silo()
+			_press(KEY_ENTER)
+			var pin := _mini(CENTER)
+			_click(pin)
+			orders._confirm_after = 0
+			var end := pin if key == "minimap" else BUTTON
+			var away := end + Vector2(16, 0)
+			_button(end if motion else away, true)
+			if motion:
+				var move := InputEventMouseMotion.new()
+				move.position = away
+				controls.handle(move, self)
+			_button(end, false)
+			_check(not game.player.missiles() and orders.view.zero == map_point(pin),
+					"A drag ending on %s cannot launch a missile (motion %s)" % [key, motion])
 
 
 func _cancel() -> void:
