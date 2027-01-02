@@ -145,7 +145,7 @@ You don't need a single ship to win there. In our tests, matches on Kestrel Soun
 
 ## Strategic weapons
 
-![A missile has just hit a base. The headquarters still stands in a field of glowing cracks](.github/missile.jpg)
+![A warning counts down the last seven seconds before a missile lands. A shield covers the headquarters, and both sides' next missiles have a clock](.github/warning.jpg)
 
 Five buildings decide a war that lasts. All of them need a **Research Lab**, and the Missile Silo needs a Satellite Station too. To use one, select it, press `Enter` and click a place.
 
@@ -156,6 +156,8 @@ Five buildings decide a war that lasts. All of them need a **Research Lab**, and
 - **A shield stops everything.** When a missile comes and a Bastion Projector is ready, **Protect** on the warning puts its shield over the place with one click. Or select a group and press `Enter`, and the shield goes with them past the enemy's guns.
 - **Mind your Reactors.** One Fusion Reactor does the work of seven Power Plants. When it is destroyed, it damages everything within 300 units and can set off the next one. The game warns you if your headquarters is that close. You can sell a Reactor safely.
 - **They do all of this too.** When the Union has a Silo, you hear about it. Then find it, build Interceptors, or keep a Projector ready.
+
+![A missile has just hit a base. Two power plants burn and the headquarters still stands beside a field of glowing cracks](.github/missile.jpg)
 
 ## Standing orders
 
