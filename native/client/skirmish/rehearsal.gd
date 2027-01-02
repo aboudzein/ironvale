@@ -339,7 +339,7 @@ func _tracks() -> void:
 
 
 func _flash() -> void:
-	for model: Node3D in [Library.structure("power"), Library.structure("gate"), Library.unit("tank")]:
+	for model: Node3D in [Library.structure("gate"), Library.unit("tank")]:
 		Flash.sample(_put(model))
 
 

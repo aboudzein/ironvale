@@ -183,10 +183,10 @@ func tell(what: int, value: Vector4) -> void:
 	_table.dirty = true
 
 
-## How much brighter than the others it is, where 0 is no difference. It lies beside the
-## twist, and telling that puts it out. So say it again on each frame that needs it.
-func light(more: float) -> void:
-	_table.cells[_line * TEXELS + 6].y = more
+## How brightly it is lit, from 0 to 1. It lies beside the twist, and telling that puts it
+## out. So say it again on each frame that needs it.
+func light(glow: float) -> void:
+	_table.cells[_line * TEXELS + 6].y = glow
 	_table.dirty = true
 
 

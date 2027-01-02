@@ -17,6 +17,7 @@ extends MeshInstance3D
 ## knows nothing of the table, such as the ghost of a building to be placed.
 const Forge = preload("res://client/models/forge.gd")
 const Coat = preload("res://client/models/coat.gd")
+const Light = preload("res://client/models/light.gd")
 const Table = preload("res://client/models/table.gd")
 ## Parts that somebody turns without going through Library.animate.
 const WATCHED: Array[StringName] = [&"Turret"]
@@ -26,6 +27,9 @@ const PARTS := 32
 const EACH := 5
 const SPAN := PARTS * EACH
 const SPECK := 0.001
+## The number of a building's line has a light behind its point, which goes up to here. From
+## a half on it would be the next line.
+const GLOW := 0.45
 ## How far past the baked pose an arm, a roof or a crane may reach, in metres.
 const REACH := 0.45
 const MOVES := """uniform sampler2D table : filter_nearest, repeat_disable;
@@ -245,7 +249,7 @@ static func paint() -> ShaderMaterial:
 		var stock := Coat.stock()
 		_paint = stock.duplicate()
 		_paint.shader = Shader.new()
-		_paint.shader.code = stock.shader.code.replace("void vertex() {", MOVES) \
+		_paint.shader.code = Light.lit(stock.shader.code.replace("void vertex() {", MOVES), "fract(max(line, 0.0)) / %s" % GLOW) \
 			.replace("site = VERTEX;", "site = vec3(0.0, home, 0.0);").replace("up = NORMAL.y;", "up = lean;")
 		_paint.set_meta(&"enamel", true)
 		RenderingServer.frame_pre_draw.connect(_catch_up)
@@ -361,6 +365,11 @@ func stands(part: Node3D) -> Transform3D:
 	var at := _line * SPAN + i * EACH
 	var move := Transform3D(Projection(_table.cells[at], _table.cells[at + 1], _table.cells[at + 2], _table.cells[at + 3]))
 	return transform * move * _homes[i].affine_inverse()
+
+
+## How brightly the building is lit, from 0 to 1.
+func light(glow: float) -> void:
+	set_instance_shader_parameter(&"line", _line + glow * GLOW)
 
 
 ## Something turned a part. Look again before the next picture.

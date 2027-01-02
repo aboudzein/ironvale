@@ -8,20 +8,22 @@ extends Node3D
 ##   herd.enter(stall)          show it
 ##   herd.move(stall)           its poses or motion changed
 ##   herd.leave(stall)          out of view or gone
-##   herd.light(stall, 1.0)     brighter than the others, and back again with 0.0
+##   herd.light(stall, 1.0)     a light passes over it, and is gone again with 0.0
 ##   herd.finish(clock)         once a frame
 ##
 ## Vehicles pose their tracks, wheels and guns with per-instance uniforms, which
 ## a MultiMesh cannot hold. Their shader is rewritten once to read the same four
 ## numbers from the instance data instead. A shader that asks for INSTANCE_CUSTOM
-## by itself gets them as they are.
+## by itself gets them as they are. In everything else that is painted, the fourth
+## number is how brightly it is lit.
+const Light = preload("res://client/models/light.gd")
 const FIRST := 32
-## How many times as bright as usual a row is at its brightest.
-const BRIGHT := 2.0
 
 static var _shaders := {}
 var _pens := {}
 var _coats := {}
+# Those of them that want to know the time.
+var _timed: Array[ShaderMaterial] = []
 var _touched := {}
 
 
@@ -31,7 +33,9 @@ class Pen:
 	var rows: MultiMesh
 	var room := 0
 	var used := 0
+	# Its rows have numbers, and the fourth of them is the light.
 	var moving := false
+	var painted := false
 	# Who owns each row, and which of their poses it shows.
 	var stalls: Array[Stall] = []
 	var parts := PackedInt32Array()
@@ -84,18 +88,18 @@ func enter(stall: Stall) -> void:
 		pen.used += 1
 		_touched[pen] = true
 	move(stall)
-	if stall.glow > 0.0:
-		_show(stall)
 
 
 func move(stall: Stall) -> void:
 	var slots := stall.slots
 	var poses := stall.poses
+	var told := stall.motion
+	told.a = stall.glow
 	for i in slots.size():
 		var pen := stall.pens[i]
 		pen.rows.set_instance_transform(slots[i], poses[i])
 		if pen.moving:
-			pen.rows.set_instance_custom_data(slots[i], stall.motion)
+			pen.rows.set_instance_custom_data(slots[i], told if pen.painted else stall.motion)
 
 
 ## The quick way for something with two rows that only moved on, like an aircraft and
@@ -113,30 +117,17 @@ func shift(stall: Stall, pose: Transform3D) -> void:
 	stall.pens[0].rows.set_instance_transform(stall.slots[0], pose)
 
 
-## All copies of a mesh share its material. What sets one of them apart for a moment is the
-## colour of its rows, which multiplies the paint. In view or not, it keeps its light until
-## it is told otherwise.
+## In view or not, it stays as bright as this until it is told otherwise.
 func light(stall: Stall, glow: float) -> void:
 	if stall.glow == glow:
 		return
 	stall.glow = glow
 	if stall.inside:
-		_show(stall)
+		for i in stall.slots.size():
+			_write(stall.pens[i], stall.slots[i])
 
 
-func _show(stall: Stall) -> void:
-	for i in stall.slots.size():
-		_paint(stall.pens[i], stall.slots[i], stall.glow)
-
-
-## Alpha says what is a lamp and what is steel, so it stays as it is.
-func _paint(pen: Pen, row: int, glow: float) -> void:
-	var much := 1.0 + (BRIGHT - 1.0) * glow
-	pen.rows.set_instance_color(row, Color(much, much, much, 1.0))
-
-
-## The last row moves into the gap. The same thing may own several rows of a pen. Rows that
-## nobody has are never lit.
+## The last row moves into the gap. The same thing may own several rows of a pen.
 func leave(stall: Stall) -> void:
 	if not stall.inside:
 		return
@@ -145,12 +136,8 @@ func leave(stall: Stall) -> void:
 		var pen := stall.pens[i]
 		var gap := stall.slots[i]
 		var last := pen.used - 1
-		if stall.glow > 0.0:
-			_paint(pen, gap, 0.0)
 		if gap != last:
 			var other := pen.stalls[last]
-			if other.glow > 0.0:
-				_paint(pen, last, 0.0)
 			var part := pen.parts[last]
 			pen.stalls[gap] = other
 			pen.parts[gap] = part
@@ -166,17 +153,19 @@ func _write(pen: Pen, row: int) -> void:
 	var stall := pen.stalls[row]
 	pen.rows.set_instance_transform(row, stall.poses[pen.parts[row]])
 	if pen.moving:
-		pen.rows.set_instance_custom_data(row, stall.motion)
-	if stall.glow > 0.0:
-		_paint(pen, row, stall.glow)
+		var told := stall.motion
+		if pen.painted:
+			told.a = stall.glow
+		pen.rows.set_instance_custom_data(row, told)
 
 
 # Changing the size clears a MultiMesh, so write every row again.
 func _grow(pen: Pen) -> void:
 	pen.room = maxi(FIRST, pen.room * 2)
 	pen.rows.instance_count = pen.room
-	for i in pen.room:
-		_paint(pen, i, 0.0)
+	if pen.moving:
+		for i in pen.room:
+			pen.rows.set_instance_color(i, Color.WHITE)
 	for i in pen.used:
 		_write(pen, i)
 
@@ -186,7 +175,7 @@ func finish(clock: float) -> void:
 		pen.node.visible = pen.used > 0
 		pen.rows.visible_instance_count = pen.used
 	_touched.clear()
-	for paint: ShaderMaterial in _coats.values():
+	for paint in _timed:
 		paint.set_shader_parameter(&"clock", clock)
 
 
@@ -196,11 +185,14 @@ func _fence(mesh: Mesh, shadow: bool) -> Pen:
 	var herd := MultiMesh.new()
 	herd.transform_format = MultiMesh.TRANSFORM_3D
 	var paint := mesh.surface_get_material(0) as ShaderMaterial
-	var moving := paint != null and (paint.shader.code.contains("instance uniform float travel") or paint.shader.code.contains("INSTANCE_CUSTOM"))
+	var code := paint.shader.code if paint else ""
+	pen.painted = code.contains("COLOR") and not code.contains("INSTANCE_CUSTOM")
+	var moving := pen.painted or code.contains("INSTANCE_CUSTOM")
 	pen.moving = moving
 	herd.use_custom_data = moving
-	# The renderer multiplies by the colour of a row, and it starts out black.
-	herd.use_colors = true
+	# The compatibility renderer multiplies by the instance colour once there is
+	# any instance data, and it starts out black.
+	herd.use_colors = moving
 	herd.mesh = mesh
 	# Everything listed is in view already, and growing bounds cost a full pass.
 	var all := AABB(Vector3(-100, -5, -100), Vector3(400, 30, 400))
@@ -222,6 +214,8 @@ func _shared(paint: ShaderMaterial) -> ShaderMaterial:
 		var copy := paint.duplicate() as ShaderMaterial
 		copy.shader = _translate(paint.shader)
 		_coats[paint] = copy
+		if copy.shader.code.contains("uniform float clock"):
+			_timed.append(copy)
 	return _coats[paint]
 
 
@@ -231,6 +225,8 @@ static func _translate(source: Shader) -> Shader:
 		for row: Array in [["travel", "INSTANCE_CUSTOM.x"], ["recoil", "INSTANCE_CUSTOM.y"], ["pace", "INSTANCE_CUSTOM.z"]]:
 			code = code.replace("instance uniform float %s = 0.0;" % row[0], "#define %s %s" % row)
 		code = code.replace("instance uniform float clock = 0.0;", "uniform float clock = 0.0;")
+		if not source.code.contains("INSTANCE_CUSTOM"):
+			code = Light.lit(code, "INSTANCE_CUSTOM.w")
 		var shader := Shader.new()
 		shader.code = code
 		_shaders[source] = shader

@@ -20,24 +20,31 @@ var _failed := 0
 var _ledger := Ledger.new()
 
 
-## Writes down how brightly each row is lit. Without a display nobody keeps its colour.
+## Writes down how brightly each row is lit. Without a display nobody keeps its numbers.
 class Book extends "res://client/skirmish/herd.gd":
 	var lit := {}
 
-	func _paint(pen: Pen, row: int, glow: float) -> void:
-		super(pen, row, glow)
+	func _note(pen: Pen, row: int) -> void:
 		if not lit.has(pen):
 			lit[pen] = {}
-		lit[pen][row] = glow
+		lit[pen][row] = pen.stalls[row].glow
 
-	## Does every row have the light of whoever stands in it, and no other one any?
+	func move(stall: Stall) -> void:
+		super(stall)
+		for i in stall.slots.size():
+			_note(stall.pens[i], stall.slots[i])
+
+	func _write(pen: Pen, row: int) -> void:
+		super(pen, row)
+		_note(pen, row)
+
+	## Does every row have the light of whoever stands in it?
 	func right() -> bool:
 		for pen: Pen in _pens.values():
-			for row in pen.room:
-				var due := pen.stalls[row].glow if row < pen.used else 0.0
-				if lit[pen][row] != due:
+			for row in pen.used:
+				if lit[pen][row] != pen.stalls[row].glow:
 					return false
-				if DisplayServer.get_name() != "headless" and absf(pen.rows.get_instance_color(row).g - 1.0 - due * (BRIGHT - 1.0)) > 0.01:
+				if pen.painted and DisplayServer.get_name() != "headless" and absf(pen.rows.get_instance_custom_data(row).a - pen.stalls[row].glow) > 0.01:
 					return false
 		return true
 
@@ -228,9 +235,14 @@ func _glow(field: Field, record: Dictionary) -> float:
 		return actor.stall.glow
 	if layer == field.ranks and not hall and actor.squad:
 		var figures = actor.node.get_child(0)
-		return figures._table.cells[figures._line * figures.TEXELS + 6].y / (Book.BRIGHT - 1.0)
+		return figures._table.cells[figures._line * figures.TEXELS + 6].y
 	if actor.get("node") == null:
 		return 0.0
+	var whole: Node = actor.node.get_meta(&"whole") if actor.node.has_meta(&"whole") else null
+	if whole:
+		var line: float = whole.get_instance_shader_parameter(&"line")
+		_check(int(line + 0.5) == whole._line, "A lit %s reads the line of another building" % record.kind)
+		return fposmod(line, 1.0) / whole.GLOW
 	return actor.node.find_children("*", "MeshInstance3D", true, false).map(func(part: MeshInstance3D) -> float:
 		var coat := part.material_overlay as ShaderMaterial
 		while coat and coat.render_priority != 3:
@@ -244,7 +256,7 @@ func _lights_up(field: Field, record: Dictionary) -> bool:
 	field.flash.present(game, [], 9.0)
 	var dark := _glow(field, record) == 0.0
 	field.flash.present(game, [record.id], 0.0)
-	var bright := is_equal_approx(_glow(field, record), 1.0)
+	var bright := absf(_glow(field, record) - 1.0) < 0.001
 	field.flash.present(game, [record.id], Flash.LASTS * 0.5)
 	var half := _glow(field, record)
 	field.flash.present(game, [record.id], Flash.LASTS)
@@ -493,8 +505,8 @@ func _rows_of_light() -> void:
 	field.free()
 
 
-## The coat of light over a building leaves what a hacker has put there alone. A Tank in its
-## rig and a building site get one as well.
+## A building lights up in its own paint. What can't, as a hurt wall or a Tank in its rig, gets
+## a coat of light, and that leaves alone what a hacker has put there.
 func _coats() -> void:
 	var stage := Stage.new("highland-reach", OPEN)
 	var plant := stage.put("player", "power", 0, 0)
@@ -507,19 +519,23 @@ func _coats() -> void:
 	_play(stage, field, TICK * 2)
 	for record: Dictionary in [plant, site, fixed, hurt]:
 		_check(_lights_up(field, record), "A %s doesn't flash" % record.kind)
-	var whole: MeshInstance3D = field.estate.find(plant.id).node.get_node("Whole")
-	_check(whole.material_overlay == null, "A coat stays on the building")
-	var mask := Grip._coat(Grip.MASK, true, 1)
-	var edge := Grip._coat(Grip.EDGE, true, 2)
-	mask.next_pass = edge
-	whole.material_overlay = mask
-	_check(_lights_up(field, plant) and whole.material_overlay == mask and mask.next_pass == edge and edge.next_pass == null, "The flash disturbs what a hacker does to a building")
-	# The hacker comes in that very moment.
-	whole.material_overlay = null
-	field.flash.present(stage.game, [plant.id], 0.0)
-	whole.material_overlay = mask
+	field.flash.present(stage.game, [plant.id, hurt.id], 0.0)
+	_check(field.estate.find(plant.id).node.get_node("Whole").material_overlay == null, "A Power Plant is drawn twice while it flashes")
+	var part: MeshInstance3D = Flash._walls(field.estate.find(hurt.id).node)[0]
+	_check(part.material_overlay != null, "A hurt wall has no coat of light")
 	field.flash.present(stage.game, [], 0.0)
-	_check(whole.material_overlay == mask and edge.next_pass == null, "The end of the flash takes the hacker's outline away")
+	_check(part.material_overlay == null, "A coat stays on the wall")
+	var mask := Grip._coat(Grip.MASK, false, 1)
+	var edge := Grip._coat(Grip.EDGE, false, 2)
+	mask.next_pass = edge
+	part.material_overlay = mask
+	_check(_lights_up(field, hurt) and part.material_overlay == mask and mask.next_pass == edge and edge.next_pass == null, "The flash disturbs what a hacker does to a building")
+	# The hacker comes in that very moment.
+	part.material_overlay = null
+	field.flash.present(stage.game, [hurt.id], 0.0)
+	part.material_overlay = mask
+	field.flash.present(stage.game, [], 0.0)
+	_check(part.material_overlay == mask and edge.next_pass == null, "The end of the flash takes the hacker's outline away")
 	field.free()
 
 

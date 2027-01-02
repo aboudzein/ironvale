@@ -1,33 +1,34 @@
 extends RefCounted
-## Whatever was just selected lights up for a moment, on the model itself. It is bright at
-## once and has faded a third of a second later. After that marks.gd says who is selected.
+## A light passes over whatever was just selected, on the model itself. It is there at once
+## and has faded a third of a second later. After that marks.gd says who is selected.
 ##
 ## Nothing flashes while the selection stays as it is, and what was selected before the
 ## first picture of a match doesn't flash either. The seconds are the player's own and not
 ## the game's, so it works in a pause as well.
 ##
-## Vehicles, ships, aircraft and sound walls are rows that herd.gd lights. A squad has a
-## number for it in company.gd. Buildings, and whatever stands as a model of its own, get a
-## coat of light over their paint.
+## Vehicles, ships, aircraft and sound walls are rows that herd.gd lights, a squad has a
+## number for it in company.gd, and a building in whole.gd. What is left are parts with a
+## material for all of their kind: a gun on its mount, a gate, a hurt wall, a vehicle in its
+## refit rig. Those get a coat of light over their paint.
 const Armada = preload("armada.gd")
 const Coat = preload("res://client/models/coat.gd")
 const Grip = preload("grip.gd")
 const Herd = preload("herd.gd")
-const Whole = preload("res://client/models/whole.gd")
 const COAT = preload("flash.gdshader")
-const LASTS := 0.35
+const LASTS := 0.3
 const PARTS: Array[NodePath] = [^"Body", ^"Turret", ^"Gear"]
 
 
 class Lit:
 	var record: Dictionary
 	var age := 0.0
-	# What was lit for it: rows and their herd, a squad, or coats on parts of a model.
+	# What was lit for it: rows and their herd, a squad or a joined building, and a coat on
+	# parts of a model.
 	var herd: Herd
 	var stall: Herd.Stall
-	var squad: Node
+	var body: Node
 	var model: Node3D
-	var coats := {}
+	var coat: ShaderMaterial
 	var clad: Array[MeshInstance3D] = []
 
 
@@ -99,6 +100,9 @@ func _shine(lit: Lit, glow_: float) -> bool:
 		if hall.stall and hall.stall.inside:
 			_row(lit, _field.estate.herd, hall.stall, glow_)
 		else:
+			if hall.node.has_meta(&"whole"):
+				lit.body = hall.node.get_meta(&"whole")
+				lit.body.light(glow_)
 			_coat(lit, hall.node, _walls(hall.node) if lit.model != hall.node else [], glow_)
 		return true
 	var layer = _field.wing if record.has("height") else (_field.armada if Armada.sails(record) else _field.ranks)
@@ -109,8 +113,8 @@ func _shine(lit: Lit, glow_: float) -> bool:
 		_row(lit, layer.herd, actor.stall, glow_)
 	if layer == _field.ranks and actor.node:
 		if actor.squad:
-			lit.squad = actor.node.get_child(0)
-			lit.squad.light(glow_ * (Herd.BRIGHT - 1.0))
+			lit.body = actor.node.get_child(0)
+			lit.body.light(glow_)
 		else:
 			_coat(lit, actor.node, _hull(actor.node) if lit.model != actor.node else [], glow_)
 	return true
@@ -128,20 +132,18 @@ func _row(lit: Lit, herd: Herd, stall: Herd.Stall, glow_: float) -> void:
 func _put_out(lit: Lit) -> void:
 	if lit.stall:
 		lit.herd.light(lit.stall, 0.0)
-	if is_instance_valid(lit.squad):
-		lit.squad.light(0.0)
+	if is_instance_valid(lit.body):
+		lit.body.light(0.0)
 	for part in lit.clad:
 		if is_instance_valid(part):
-			_strip(part, lit.coats.values())
+			_strip(part, lit.coat)
 
 
 # A coat of light --------------------------------------------------------------
 
-## Joined buildings need a coat that reads the table, see whole.gd.
-static func coat(joined: bool) -> ShaderMaterial:
-	var paint := Whole.follower(COAT) if joined else ShaderMaterial.new()
-	if not joined:
-		paint.shader = COAT
+static func coat() -> ShaderMaterial:
+	var paint := ShaderMaterial.new()
+	paint.shader = COAT
 	paint.render_priority = 3
 	return paint
 
@@ -149,21 +151,22 @@ static func coat(joined: bool) -> ShaderMaterial:
 func _coat(lit: Lit, model: Node3D, parts: Array, glow_: float) -> void:
 	lit.model = model
 	for part: MeshInstance3D in parts:
-		var joined := part.name == &"Whole"
-		if not lit.coats.has(joined):
-			lit.coats[joined] = coat(joined)
-			# A building site is only as tall as its walls are by now.
+		if lit.coat == null:
+			lit.coat = coat()
+			# A wall that is being built is only as tall as it is by now.
 			var works: Variant = part.get_instance_shader_parameter(&"works")
 			if works is Vector4 and works.z == Coat.NEW and part.material_override:
-				lit.coats[joined].set_shader_parameter(&"top", works.x)
-		wear(part, lit.coats[joined])
+				lit.coat.set_shader_parameter(&"top", works.x)
+		wear(part, lit.coat)
 		lit.clad.append(part)
-	for paint: ShaderMaterial in lit.coats.values():
-		paint.set_shader_parameter(&"glow", glow_)
+	if lit.coat:
+		lit.coat.set_shader_parameter(&"glow", glow_)
 
 
+## What is painted and not joined.
 static func _walls(model: Node3D) -> Array:
-	return model.find_children("*", "MeshInstance3D", true, false).filter(Grip._solid)
+	return model.find_children("*", "MeshInstance3D", true, false).filter(func(part: MeshInstance3D) -> bool:
+		return part.name != &"Whole" and Grip._solid(part))
 
 
 ## A vehicle in its refit rig. The mark that is taken off it lights up, not the new one.
@@ -174,7 +177,7 @@ static func _hull(model: Node3D) -> Array:
 ## The same on a building or a vehicle, for rehearsal.gd.
 static func sample(model: Node3D) -> void:
 	for part: MeshInstance3D in _walls(model) + _hull(model):
-		wear(part, coat(part.name == &"Whole"))
+		wear(part, coat())
 
 
 ## Over the paint, and after whatever a hacker has laid there.
@@ -189,12 +192,12 @@ static func wear(part: MeshInstance3D, paint: ShaderMaterial) -> void:
 		last.next_pass = paint
 
 
-static func _strip(part: MeshInstance3D, coats: Array) -> void:
+static func _strip(part: MeshInstance3D, paint: ShaderMaterial) -> void:
 	var last := part.material_overlay
-	if last in coats:
+	if last == paint:
 		part.material_overlay = null
 		return
 	while last:
-		if last.next_pass in coats:
+		if last.next_pass == paint:
 			last.next_pass = null
 		last = last.next_pass

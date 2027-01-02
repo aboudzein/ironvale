@@ -1,10 +1,10 @@
 shader_type spatial;
 render_mode unshaded, blend_add, depth_draw_never, shadows_disabled, skip_vertex_transform;
-// Light on a building that was just selected, see flash.gd. It adds the building's own paint
-// once more, and a little white, so that walls, roofs and stripes stay what they are.
-// Concrete is nearly white already and gets less of it.
+// Light on a part that was just selected and can't be lit in its own paint, see flash.gd. It
+// adds what the paint gains, as well as that can be known from outside.
+#include "res://client/models/light.gdshaderinc"
 uniform float glow = 0.0;
-// Above this there is no building yet, in metres.
+// Above this there is no wall yet, in metres.
 uniform float top = 1000.0;
 varying float tall;
 varying float up;
@@ -21,6 +21,6 @@ void fragment() {
 	if (tall > top) {
 		discard;
 	}
-	float pale = dot(COLOR.rgb, vec3(0.30, 0.59, 0.11));
-	ALBEDO = mix(COLOR.rgb, vec3(1.0), 0.15) * (1.0 - 0.72 * pale) * mix(0.45, 0.70, clamp(up, 0.0, 1.0)) * glow;
+	// A roof has more sun than a wall.
+	ALBEDO = (brightened(COLOR.rgb, glow) - COLOR.rgb) * mix(0.55, 0.95, clamp(up, 0.0, 1.0));
 }
