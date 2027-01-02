@@ -84,7 +84,7 @@ func _init(options := {}, site := Rules.IDLE, restoring := false) -> void:
 	if site == Rules.IDLE and not config.outpost:
 		site = Terrain.current.starts[0] if Terrain.current.starts else Terrain.START[0]
 	config.outpost = site == Rules.IDLE
-	deployment_error = Start.setup(self, site)
+	deployment_error = Start.setup(self, site, config.get("turn", 0.0))
 	if deployment_error == "":
 		for s in sides:
 			refresh(s, true)

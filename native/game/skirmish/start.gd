@@ -16,7 +16,9 @@ static func funds() -> int:
 	return Rules.OUTPOST.reduce(func(sum: int, kind: String) -> int: return sum + Buildings.price(kind), Rules.CREDITS)
 
 
-static func setup(g, site: Vector2) -> String:
+## `turn` is the angle of a headquarters on a site of the player's choice. The outpost
+## stands the way its map was drawn.
+static func setup(g, site: Vector2, turn := 0.0) -> String:
 	var escort := Terrain.TANK_START
 	if site == Rules.IDLE:
 		for i in Rules.OUTPOST.size():
@@ -25,7 +27,7 @@ static func setup(g, site: Vector2) -> String:
 		var error := Deployment.problem(site, true)
 		if error != "":
 			return error
-		g.structure(g.player, "hq", site)
+		g.structure(g.player, "hq", site, turn)
 		escort = Deployment.escort(site)
 		g.player.credits = funds()
 	var home: Vector2 = g.structures[0].pos
