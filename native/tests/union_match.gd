@@ -329,7 +329,7 @@ func _combat_log(g, stamp: String) -> void:
 			last_hit[e.id] = e.from
 			var source: String = known_units.get(e.from, "unknown")
 			var target: String = known_units.get(e.id, "unknown")
-			if source in Commander.GunLine.GUNS or source == "strategic" or target in ["hq", "gate", "wall", "shipyard"]:
+			if source in Commander.GunLine.GUNS or source in ["strategic", "coastal"] or target in ["hq", "gate", "wall", "shipyard"]:
 				print(stamp, e.side, " damage ", e.amount, " to ", target, " #", e.id, " from ", source, " #", e.from)
 		elif e.type == "destroy" and e.kind == "frigate":
 			var source: int = last_hit.get(e.id, 0)
@@ -435,7 +435,8 @@ func _log(g, second: int) -> void:
 		elif e.type == "project":
 			print(stamp, e.side, " researched ", e.project)
 		elif e.type in ["airborne", "landed", "build", "sell", "built", "trained", "entered", "refitted", "taken", "collapse", "destroy", "blocked", "truck_lost", "war"]:
-			print(stamp, e.side, " ", e.type, " ", e.get("kind", ""), " #", e.get("id", 0), " L", e.get("level", 1))
+			var lot := " at " + str(e.pos) if e.type in ["build", "sell", "built", "collapse"] and e.has("pos") else ""
+			print(stamp, e.side, " ", e.type, " ", e.get("kind", ""), " #", e.get("id", 0), " L", e.get("level", 1), lot)
 	for s in g.sides:
 		if not s.commander:
 			continue
