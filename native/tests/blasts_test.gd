@@ -37,6 +37,7 @@ func _run() -> void:
 	_sources()
 	_falls()
 	await _spread()
+	_build_during_blast()
 	await _hurry()
 	_jolt()
 	_aftermath()
@@ -372,6 +373,32 @@ func _spread() -> void:
 	field.free()
 	Burns.clear()
 	await process_frame
+
+
+# The wave can take several frames to bring the last building down. A site the
+# player buys in the meantime must show up as soon as the order is accepted.
+func _build_during_blast() -> void:
+	var stage := Stage.new("highland-reach", HERE)
+	var home := stage.put("player", "hq", -740, 0)
+	stage.put("rival", "hq", 4000, 2000)
+	for i in 8:
+		var spot := Vector2.from_angle(i * 2.4) * 100.0 * sqrt(i + 0.5) / Terrain.GROUND
+		stage.put("player", "district", spot.x, spot.y)
+	stage.open(true)
+	var game := stage.game
+	var field := _raise(game, HERE)
+	var view := Field.Marks.blank()
+	field.present(view, [], 0.0)
+	game.strategic._blast(game, 1000, "rival", "missile", HERE, 350.0, 3000.0, 2500.0)
+	game.Weapon.resolve(game)
+	field.present(view, game.events, 0.0)
+	game.events.clear()
+	_check(field.estate._waits and game.player.place("power", home.pos + Vector2(285, 0)) == "", "Build while the wave travels")
+	var site: Dictionary = game.player.buildings.back()
+	field.present(view, game.events, 0.0)
+	_check(site.kind == "power" and field.estate.find(site.id) != null, "The new Power Plant must appear on its first frame")
+	field.free()
+	Burns.clear()
 
 
 # The curtain may open before everything was drawn once. While a missile flies the rest is

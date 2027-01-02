@@ -333,6 +333,7 @@ func present(events: Array, clock: float, dt: float) -> void:
 	surveyed = false
 	visited = 0
 	moved = 0
+	var placed := false
 	for event: Dictionary in events:
 		if event.type == "shot":
 			var gun := shooter(event.id)
@@ -347,6 +348,8 @@ func present(events: Array, clock: float, dt: float) -> void:
 			# Sold buildings are struck and carted off in a cloud of their own dust.
 			var size: float = _actors[event.id].record.radius / Camera.UNITS
 			wear.air.burst("dust", Camera.ground(event.pos, 0.08), clock, clampf(size * 0.8, 0.35, 0.9), event.id)
+		elif event.type == "build" and event.side == _game.player.id:
+			placed = true
 		elif event.type == "built" and _actors.has(event.id):
 			_actors[event.id].stale = true
 		elif event.type == "intercepted" and event.side == "player" and _actors.has(event.by):
@@ -369,7 +372,10 @@ func present(events: Array, clock: float, dt: float) -> void:
 	var uncovered: bool = _game.intel.revision != _revision
 	_revision = _game.intel.revision
 	var full: bool = _camera.zoom >= CLOSE or _camera.inspecting
-	if (_rubble > 0 or _waits) and _game.scouted.size() <= _known:
+	if placed:
+		# A new site must be visible even while the wave is crossing the base.
+		_recount(clock, dt)
+	elif (_rubble > 0 or _waits) and _game.scouted.size() <= _known:
 		# Something is coming down. Counting who is left can wait a frame.
 		_restless = true
 	elif _restless or _game.layout_revision != _layout or _game.structures.size() != _standing or (uncovered and _uncovered()):
