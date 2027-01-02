@@ -1676,6 +1676,45 @@ func _arena() -> Skirmish:
 	return g
 
 
+## To lay out a whole match takes a quarter of a second, and there are more than a
+## thousand questions. So the ground is swept after each of them and used again. Only the
+## headquarters and Vanguard, which can't be taken away, get a new one every time.
+var _arenas := {}
+
+
+func _swept(which: String) -> Skirmish:
+	if not _arenas.has(which):
+		var g := _arena()
+		var side = g.player
+		_arenas[which] = [g, {}, side.credits, side.alloy]
+		for each: Dictionary in g.structures + g.units + g.trucks:
+			_arenas[which][1][each.id] = true
+	var kept: Array = _arenas[which]
+	var g: Skirmish = kept[0]
+	for each: Dictionary in g.structures + g.units + g.trucks:
+		if not kept[1].has(each.id):
+			# Passengers and trucks go along with what they belong to.
+			if not g.find(each.id).is_empty():
+				g.remove(each)
+		else:
+			each.hp = each.max_hp
+			if each.has("garrison"):
+				each.garrison.clear()
+	for side in g.sides:
+		side.projects.clear()
+		side.hackers.clear()
+		side.scouted.clear()
+	g.player.orders.marks.clear()
+	g.player.credits = kept[2]
+	g.player.alloy = kept[3]
+	g.ruins.clear()
+	g.shots.clear()
+	g.events.clear()
+	g.refresh(g.rival, true)
+	g.refresh(g.player, true)
+	return g
+
+
 func _arrange(g, kind: String, state: String) -> Dictionary:
 	var side = g.player
 	if Rulebook.Buildings.spec(kind).is_empty():
@@ -1791,15 +1830,13 @@ const DEEDS := {"scan": "scan", "fire_silo": "silo", "protect": "bastion", "rati
 
 func _promise(kind: String, state: String) -> void:
 	# The rules don't know how high a window is, so each of them is asked once.
-	var g := _arena()
-	var rules := _arena()
+	var alone: bool = kind in ["hq", "vanguard"]
+	var g := _arena() if alone else _swept("stage")
 	var it := _arrange(g, kind, state)
 	var answers := {}
 	var ask := func(key: String) -> String:
 		if not answers.has(key):
-			# There is only one of these, and construction crews are few.
-			var alone: bool = kind in ["hq", "vanguard"] or state in ["raising", "site", "busy"]
-			var ground: Skirmish = _arena() if alone else rules
+			var ground := _arena() if alone else _swept("rules")
 			answers[key] = _answer(ground, _arrange(ground, kind, state), key)
 		return answers[key]
 	for height in [720, 900, 1200]:
