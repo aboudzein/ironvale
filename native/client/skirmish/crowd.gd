@@ -11,6 +11,7 @@ const Arsenal = preload("res://client/models/arsenal.gd")
 const Camera = preload("res://client/input/camera.gd")
 const Detail = preload("res://client/terrain/detail.gd")
 const Folk = preload("folk.gd")
+const Library = preload("res://client/models/library.gd")
 const Pool = preload("res://client/world/wear/pool.gd")
 const Terrain = preload("res://game/terrain.gd")
 const WALKER = preload("walker.gdshader")
@@ -175,7 +176,7 @@ static func _pick(id: int, salt: int) -> float:
 ## A spot on the apron of a building. Zero is in front of its doors.
 static func _apron(record: Dictionary, turn: float, out := 1.06) -> Vector2:
 	var reach: float = record.radius * out
-	var angle: float = turn + Arsenal.YAW - record.angle
+	var angle: float = turn + Arsenal.YAW - Library.turned(record.kind, record.angle)
 	return record.pos + Vector2(sin(angle), cos(angle)) * reach / Terrain.GROUND
 
 

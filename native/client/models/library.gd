@@ -49,11 +49,19 @@ static func knows(kind: String) -> bool:
 ## there. Walls and gates follow their line, and what its file calls SHORE looks out to
 ## sea along its +X, wherever the coast runs.
 static func heading(kind: String, angle: float) -> float:
+	return -angle if _follows(kind) else Arsenal.YAW - angle
+
+
+## How far the player has turned it, and the yard and the people around it as well. The
+## angle of what follows a line or the shore is no turn.
+static func turned(kind: String, angle: float) -> float:
+	return 0.0 if _follows(kind) else angle
+
+
+static func _follows(kind: String) -> bool:
 	kind = sprites.get(kind, kind)
 	var file := _file(STRUCTURES, kind)
-	if kind in ROWS or (file and file.get_script_constant_map().has("SHORE")):
-		return -angle
-	return Arsenal.YAW - angle
+	return kind in ROWS or (file and file.get_script_constant_map().has("SHORE"))
 
 
 ## The same for the model itself. The parts of the original thirteen are turned to the

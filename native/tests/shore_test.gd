@@ -51,8 +51,10 @@ func _turned() -> void:
 			[Vector3(Shipyard.AFLOAT, 0, 0), Harbor.slip(pos, coast[1]), "launch"]]:
 			_check((stands * place[0]).distance_to(Camera.ground(place[1])) < 0.002, "The %s lies elsewhere on a coast that looks %.2f" % [place[2], coast[1]])
 	for kind in ["airfield", "flak", "coastal", "offshore", "power"]:
-		_check(Library.heading(kind, 1.3) == Arsenal.YAW, "The %s turns with an angle it has no use for" % kind)
+		_check(Library.heading(kind, 0.0) == Arsenal.YAW and Library.heading(kind, 1.3) == Arsenal.YAW - 1.3, "The %s doesn't turn with its angle" % kind)
+		_check(Library.turned(kind, 1.3) == 1.3, "The yard of the %s stays behind" % kind)
 	_check(Library.heading("wall", 1.3) == -1.3, "A wall leaves its line")
+	_check(Library.turned("shipyard", 1.3) == 0.0 and Library.turned("wall", 1.3) == 0.0, "A coast or a line is taken for a turn of the player")
 
 
 ## Nothing of it stands outside the circles that were checked for it.

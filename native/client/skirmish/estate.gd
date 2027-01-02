@@ -1149,10 +1149,10 @@ func _survey() -> void:
 		if actor == null:
 			# The slab outlives the building. Just short of whole, it carries no equipment.
 			var ruin: Dictionary = _ruined[id]
-			lots.append({"id": id, "turn": ruin.get("angle", 0.0), "pos": ruin.pos, "radius": ruin.radius, "kind": ruin.kind, "style": ruin.style,
+			lots.append({"id": id, "turn": Library.turned(ruin.kind, ruin.get("angle", 0.0)), "pos": ruin.pos, "radius": ruin.radius, "kind": ruin.kind, "style": ruin.style,
 				"paved": minf(0.99, ruin.eighths / 8.0), "guns": guns(ruin.kind)})
 			continue
-		var lot := {"id": id, "turn": actor.record.get("angle", 0.0), "pos": actor.record.pos, "radius": actor.record.radius, "kind": actor.kind, "style": actor.style,
+		var lot := {"id": id, "turn": Library.turned(actor.kind, actor.record.get("angle", 0.0)), "pos": actor.record.pos, "radius": actor.record.radius, "kind": actor.kind, "style": actor.style,
 			"paved": actor.paved / 8.0, "guns": guns(actor.kind), "doors": drives(actor.kind)}
 		if actor.fort or site == "shore":
 			lot.bare = true
