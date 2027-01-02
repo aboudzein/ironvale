@@ -1,6 +1,7 @@
 extends Node
 ## Composition root. A new battle takes a snapshot of each enabled pack.
 const CityStore = preload("res://app/city_store.gd")
+const Loudness = preload("res://app/loudness.gd")
 const Extensions = preload("res://kernel/extensions.gd")
 const Maps = preload("res://kernel/maps.gd")
 const Modules = preload("res://kernel/modules.gd")
@@ -28,6 +29,7 @@ const AWAY := 15
 
 @export var opening_map: String
 var cities := CityStore.new()
+var loudness := Loudness.new()
 var extensions := Extensions.new()
 var maps := Maps.new()
 var _live_map: Dictionary
@@ -49,6 +51,7 @@ var _playing := Engine.max_fps
 var display_path := "user://display.json"
 var _refresh := 60
 var _check_screen_at := 0
+var _told: Array = []
 
 
 func _ready() -> void:
@@ -58,6 +61,10 @@ func _ready() -> void:
 		push_warning(error)
 	add_child(hud)
 	hud.sound_available = get_tree().has_group("ironvale_audio")
+	hud.music_available = get_tree().has_group("ironvale_music")
+	loudness.restore()
+	hud.volumes = loudness.volumes
+	modules.dispatch("volume", hud.volumes)
 	_main_menu()
 
 
@@ -122,7 +129,7 @@ func _activate(next) -> void:
 	hud.save_error = ""
 	controls.reset()
 	_pages.clear()
-	modules.dispatch("start", {"mode": game.mode, "wave": 1 if game is Skirmish else game.wave})
+	modules.dispatch("start", {"mode": game.mode, "wave": 1 if game is Skirmish else game.wave, "phase": game.phase})
 
 
 func _exit_tree() -> void:
@@ -160,6 +167,14 @@ func _notification(what: int) -> void:
 			orders.disarm()
 		if hud.menu == "" and game.phase == "combat":
 			_open("pause")
+
+
+# A module can't see the screen. The title and a pause are all it may want to know of it.
+func _tell_menu() -> void:
+	var now := [hud.menu, hud.at_title]
+	if now != _told:
+		_told = now
+		modules.dispatch("menu", {"page": hud.menu, "title": hud.at_title})
 
 
 # The title owns a single preview viewport across all its menus. The field
@@ -243,6 +258,7 @@ func _process(dt: float) -> void:
 	Engine.max_fps = _pace()
 	var size := get_viewport().get_visible_rect().size
 	hud.size = size
+	_tell_menu()
 	if hud.at_title:
 		_prepare(dt)
 	# Preview owns the terrain binding while the current mission is suspended.
@@ -450,7 +466,7 @@ func action(key: String) -> void:
 					orders.plan_mode()
 				else:
 					orders.rally_mode()
-		"pause", "restart", "help", "extensions", "survey": _open(key)
+		"pause", "restart", "help", "extensions", "survey", "audio", "credits": _open(key)
 		"map_prev", "map_next":
 			var choices := _survey_maps()
 			if not choices.is_empty():
@@ -538,6 +554,9 @@ func action(key: String) -> void:
 				var issue: String = game.directives.change(key)
 				if not issue.is_empty():
 					_notify(issue, true)
+			elif key.begins_with("volume/") and hud.menu == "audio":
+				loudness.set_step(key.get_slice("/", 1), key.get_slice("/", 2).to_int())
+				modules.dispatch("volume", hud.volumes)
 			elif key.begins_with("train/"):
 				orders.produce(key.trim_prefix("train/"))
 			elif key.begins_with("build/"):

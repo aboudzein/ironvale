@@ -3,6 +3,7 @@ extends RefCounted
 const GameMenu = preload("res://client/ui/game_menu.gd")
 const Standing = preload("res://client/ui/standing_panel.gd")
 const Ledger = preload("res://client/ui/ledger.gd")
+const SoundPage = preload("res://client/ui/sound_page.gd")
 const PAGE_SIZE := 3
 const SELECT_HINT := "Left-click to select or click empty ground to deselect. Drag a box to select a group. Shift-click toggles one member. Right-click to move."
 const CONFIRMATIONS := {
@@ -26,6 +27,8 @@ static func draw(h) -> void:
 		"directives": Standing.draw(h)
 		"economy": Ledger.draw(h)
 		"extensions": _extensions(h)
+		"audio": SoundPage.draw(h)
+		"credits": SoundPage.credits(h)
 		"help":
 			if h.game.no_rush:
 				_city_manual(h)

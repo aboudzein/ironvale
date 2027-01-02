@@ -6,6 +6,7 @@ const Maps = preload("res://kernel/maps.gd")
 const Store = preload("res://app/city_store.gd")
 const Main = preload("res://app/main.tscn")
 const Extensions = preload("res://kernel/extensions.gd")
+const Loudness = preload("res://app/loudness.gd")
 const ThreatReadout = preload("res://client/world/threat_readout.gd")
 const Terrain = preload("res://game/terrain.gd")
 const Camera = preload("res://client/input/camera.gd")
@@ -202,6 +203,7 @@ func _run() -> void:
 	app.maps = Maps.new("res://maps", path.path_join("maps"))
 	app.cities = Store.new(path.path_join("test-city.iv"))
 	app.extensions = Extensions.new("res://extensions", path.path_join("packs"), path.path_join("prefs.json"))
+	app.loudness = Loudness.new(path.path_join("sound.json"))
 	root.add_child(app)
 	await process_frame
 	await process_frame
@@ -219,6 +221,7 @@ func _run() -> void:
 	_check(not hud.regions.any(func(region): return region[1] == "restart"), "Title packs offered to restart a backdrop")
 	_key(KEY_ESCAPE)
 	await _drawn()
+	await _sound_page(path.path_join("sound.json"))
 	_click_action("survey")
 	await _drawn()
 	_check(hud.menu == "survey" and Terrain.current.id == "highland-reach", "New Game should offer the large battlefield")
@@ -380,9 +383,59 @@ func _run() -> void:
 	await _standing_orders()
 	await _session()
 	app.free()
-	_check(not has_group("ironvale_audio") and not has_group("ironvale_markers"), "Left module nodes attached")
+	_check(not has_group("ironvale_audio") and not has_group("ironvale_music") and not has_group("ironvale_markers"), "Left module nodes attached")
 	print("Ironvale client: %d passed, %d failed" % [_passes, _failures])
 	quit(1 if _failures else 0)
+
+
+## What a module is told of the screen and the sliders.
+class Ear extends Node:
+	var heard := []
+
+	func on_event(event: String, payload: Dictionary) -> void:
+		if event in ["menu", "volume", "mute"]:
+			heard.append([event, payload])
+
+
+func _sound_page(file: String) -> void:
+	var hud = app.hud
+	var ear := Ear.new()
+	app.modules._instances.append(ear)
+	_check(hud.music_available == ResourceLoader.exists("res://modules/music/module.gd"), "The music slider does not match the build")
+	_click_action("audio")
+	await _drawn()
+	_check(hud.menu == "audio" and ear.heard.any(func(h): return h == ["menu", {"page": "audio", "title": true}]), "Modules are not told about the open page")
+	for row: Array in [["music", hud.music_available], ["effects", hud.sound_available]]:
+		var key := "volume/%s/3" % row[0]
+		_check(hud.regions.any(func(region): return region[1] == key) == row[1], "A slider for %s needs something to play them" % row[0])
+		if not row[1]:
+			continue
+		_click_action(key)
+		await _drawn()
+		_check(is_equal_approx(hud.volumes[row[0]], 0.3) and ear.heard[-1][0] == "volume" and ear.heard[-1][1] == hud.volumes, "A step sets the volume of the %s" % row[0])
+		_click_action("volume/%s/2" % row[0])
+		await _drawn()
+		_check(is_equal_approx(hud.volumes[row[0]], 0.2), "Minus takes one step")
+		var again := Loudness.new(file)
+		again.restore()
+		_check(is_equal_approx(again.volumes[row[0]], 0.2), "The %s are as loud as ever after a restart" % row[0])
+	if hud.music_available:
+		_click_action("credits")
+		await _drawn()
+		_check(hud.menu == "credits", "The musicians are not named")
+		_key(KEY_ESCAPE)
+		await _drawn()
+	_key(KEY_ESCAPE)
+	await _drawn()
+	_check(hud.menu == "title" and ear.heard[-1] == ["menu", {"page": "title", "title": true}], "The sound page does not lead back")
+	app.modules._instances.erase(ear)
+	ear.free()
+	var broken := FileAccess.open(file, FileAccess.WRITE)
+	broken.store_string('{"music": "loud", "effects": 7, "horn": 1}')
+	broken.close()
+	var fresh := Loudness.new(file)
+	fresh.restore()
+	_check(fresh.volumes == {"music": 0.8, "effects": 1.0}, "A damaged file must not change more than it can")
 
 
 func _session() -> void:

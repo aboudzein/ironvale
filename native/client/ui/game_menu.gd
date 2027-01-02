@@ -22,7 +22,7 @@ static func title(h) -> void:
 	var motto := str(ProjectSettings.get_setting("application/config/description", ""))
 	h.label(motto, x, y+272, 21, Color("c9cfcd"), -1, HORIZONTAL_ALIGNMENT_LEFT, h.BODY)
 
-	var items := [["survey", "NEW GAME"], ["load", "LOAD GAME"], ["extensions", "EXTENSIONS"], ["quit", "QUIT"]]
+	var items := [["survey", "NEW GAME"], ["load", "LOAD GAME"], ["extensions", "EXTENSIONS"], ["audio", "SOUND"], ["quit", "QUIT"]]
 	if h.has_save:
 		items.push_front(["continue", "CONTINUE"])
 	var top := y + 322.0
@@ -75,7 +75,7 @@ static func pause(h) -> void:
 	h.button("back", Rect2(p+Vector2(32,124), Vector2(526,58)), "RESUME", true, 26)
 	_buttons(h, p+Vector2(32,194), 54, 23, [["save", "SAVE GAME"], ["load", "LOAD GAME"]])
 	h.line(p+Vector2(32,269), p+Vector2(558,269), h.EDGE)
-	var reference := [["help", "FIELD MANUAL"], ["extensions", "EXTENSIONS"]]
+	var reference := [["help", "FIELD MANUAL"], ["extensions", "EXTENSIONS"], ["audio", "SOUND"]]
 	if h.console or h.game.no_rush:
 		reference.insert(1, ["economy", "CITY LEDGER"])
 	_buttons(h, p+Vector2(32,290), 46, 19, reference)

@@ -234,10 +234,12 @@ The optional `on_event` callback receives the event name and a copy of the paylo
 
 | Hook | Data |
 | --- | --- |
-| `on_event("start", payload)` | Reset mission state here. Read `mode` for `skirmish`, `no_rush` or `classic`. Older modules can still read `wave`, which stays at 1 throughout Skirmish. |
+| `on_event("start", payload)` | Reset mission state here. Read `mode` for `skirmish`, `no_rush` or `classic`. Older modules can still read `wave`, which stays at 1 throughout Skirmish. `phase` is `prep`, or `combat` when a saved game opens during a war or a wave. |
 | `on_event("combat", payload)` | A chronological `events` array, before and during combat. Each event is a dictionary with a `type`. Skirmish and the wave modes send different events, listed below. |
 | `on_event("cue", payload)` | An interface cue named `select` or `error`. |
+| `on_event("menu", payload)` | The page on the screen changed. `page` is its name, and empty while the game runs. `title` is true on the title screen and on the pages over it. |
 | `on_event("mute", payload)` | A `muted` boolean. The [sound module](modules/sound/module.gd) joins the `ironvale_audio` group to expose the mute control. |
+| `on_event("volume", payload)` | How loud the player wants `music` and `effects`, from 0 to 1. Sent before the first `start` and on every change. |
 
 ### Events in Skirmish
 

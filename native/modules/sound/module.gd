@@ -13,6 +13,7 @@ var _clips := {}
 var _voices: Array[AudioStreamPlayer] = []
 var _next := 0
 var _muted := false
+var _volume := 1.0
 var _last := {}
 
 
@@ -347,7 +348,7 @@ func _tune(notes: Array, loud: float) -> AudioStreamWAV:
 
 
 func _play(key: String, gain := -6.0) -> void:
-	if _muted or AudioServer.get_driver_name() == "Dummy":
+	if _muted or _volume <= 0.0 or AudioServer.get_driver_name() == "Dummy":
 		return
 	var now := Time.get_ticks_msec()
 	# Six bombs are one jet, and a battery of Flak is not a drum roll.
@@ -360,7 +361,7 @@ func _play(key: String, gain := -6.0) -> void:
 	var voice := _voices[_next]
 	_next = (_next + 1) % VOICES
 	voice.stream = _clips[key]
-	voice.volume_db = gain
+	voice.volume_db = gain + linear_to_db(_volume * _volume)
 	voice.play()
 
 
@@ -379,6 +380,7 @@ func on_event(event: String, payload: Dictionary) -> void:
 			for voice in _voices:
 				voice.stop()
 			_last.clear()
+		"volume": _volume = clampf(payload.get("effects", 1.0), 0.0, 1.0)
 		"cue": _play(payload.name, -12.0)
 		"combat":
 			# Both sides are told about a trace. It is good news only for the one who

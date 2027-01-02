@@ -133,7 +133,8 @@ extends RefCounted
 ## rival_size/<size>              New Game: hud.survey.change_size(size). The new game
 ##                                takes hud.survey.rival_size
 ## survey, help, pause            As in the wave modes, and so are the keys of the
-## extensions, mute, back         pages they open
+## extensions, mute, audio,       pages they open
+## back
 ## save, load, restart
 ## frame_rate                     Toggle Cool (60 fps) or Smooth (display rate)
 ## camera_shake                   Toggle camera shake from missile and reactor blasts
