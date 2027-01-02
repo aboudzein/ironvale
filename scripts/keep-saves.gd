@@ -2,9 +2,10 @@ extends SceneTree
 ## Writes Skirmish saves with the game it runs on, for later versions to open.
 ## Run it once on each released commit and keep the files:
 ##
-##   godot --headless --path native --script "$PWD/scripts/keep-saves.gd" -- "$PWD/native/tests/fixtures/skirmish-014"
+##   godot --headless --path native --script "$PWD/scripts/keep-saves.gd" -- "$PWD/native/tests/fixtures/skirmish-015"
 ##
-## The releases suite opens every save in every such folder.
+## The releases suite opens every save in every such folder. Names after the folder keep
+## only those, which helps while a scene is being written.
 const Commander = preload("res://game/skirmish/commander/commander.gd")
 const Fog = preload("res://game/skirmish/fog.gd")
 const Game = preload("res://game/skirmish/skirmish.gd")
@@ -12,20 +13,23 @@ const Store = preload("res://app/city_store.gd")
 const Terrain = preload("res://game/terrain.gd")
 const Weapon = preload("res://game/skirmish/jobs/weapon.gd")
 var _folder := ""
+var _only := []
 
 
 func _initialize() -> void:
 	_folder = OS.get_cmdline_user_args()[0]
+	_only = Array(OS.get_cmdline_user_args().slice(1))
 	DirAccess.make_dir_recursive_absolute(_folder)
 	_map("highland-reach")
-	_keep("ceasefire", _ceasefire())
-	_keep("jobs", _jobs())
-	_keep("signals", _signals())
-	_keep("wings", _wings())
+	_keep("ceasefire", _ceasefire)
+	_keep("jobs", _jobs)
+	_keep("signals", _signals)
+	_keep("wings", _wings)
+	_keep("arms", _arms)
 	_map("twin-lakes")
-	_keep("late", _late())
+	_keep("late", _late)
 	_map("kestrel-sound")
-	_keep("fleet", _fleet())
+	_keep("fleet", _fleet)
 	quit()
 
 
@@ -33,7 +37,10 @@ func _map(id: String) -> void:
 	Terrain.use_map(Terrain.decode(load("res://maps/%s.json" % id).data))
 
 
-func _keep(name: String, game: Game) -> void:
+func _keep(name: String, scene: Callable) -> void:
+	if _only and name not in _only:
+		return
+	var game: Game = scene.call()
 	var store := Store.new(_folder.path_join(name + ".iv"))
 	var ok: bool = store.save(game)
 	var copy = store.resume_match({}, load("res://kernel/maps.gd").new(), 0, func(_g, _s): return Commander.new())
@@ -306,6 +313,71 @@ func _fleet() -> Game:
 	print("  ", ", ".join(states))
 	print("  boarding %d, dock %s, slip %s, burning %s, second shot in %d, shots %s" % [g.units.filter(func(u): return u.order.type == "board").size(),
 		yards[s.id].dock, yards[s.id].queue, g.ruins.map(func(r): return r.get("burn", 0)), guns[s.id].get("second", 0), g.shots.map(func(shot): return shot.weapon)])
+	return g
+
+
+## The strategic weapons of both sides: a missile each in the air, one that has just been
+## shot down and the rounds for the next on their way up, ground that is burnt and a Reactor
+## that went with it, clocks that run, a scan, a shield over a base and one on the move.
+func _arms() -> Game:
+	var g := Game.new({"seed": 41, "rival_size": "large", "style": "armor"})
+	var s := g.player
+	var v := g.rival
+	var mind = v.commander
+	v.commander = null
+	var tier := {}
+	for side in g.sides:
+		_supply(g, side)
+		for kind in ["power", "power", "power", "power", "district", "district", "district", "radar", "barracks", "factory", "lab"]:
+			_raise(side, kind, {"power": 3, "district": 3, "factory": 2}.get(kind, 1))
+		tier[side.id] = {}
+		for kind in ["reactor", "satellite", "silo", "bastion", "interceptor"]:
+			tier[side.id][kind] = _raise(side, kind, 3 if kind == "silo" else 1)
+	var spare := _raise(v, "silo", 3)
+	for pair in [[s, v], [v, s]]:
+		for b in pair[1].buildings:
+			if b.id not in pair[0].scouted:
+				Fog.remember(pair[0], b)
+	s.orders.change("auto/scan/attack")
+	s.orders.change("auto/dome/both")
+	s.declare_war()
+	var say := func(what: String, error: String) -> void:
+		if error:
+			print("  no %s: %s" % [what, error])
+	var wait := func(b: Dictionary) -> void:
+		for i in 400:
+			if not b.clock:
+				break
+			g.update(1.0)
+	# The first missile finds their Reactor while their Interceptors are switched off.
+	v.switch(tier.rival.interceptor.id)
+	wait.call(tier.player.silo)
+	say.call("first missile", s.fire_silo(tier.player.silo.id, tier.rival.reactor.pos))
+	g.update(13.0)
+	v.switch(tier.rival.interceptor.id)
+	for b in [tier.player.silo, tier.rival.silo, spare]:
+		wait.call(b)
+	say.call("their missile", v.fire_silo(spare.id, tier.player.interceptor.pos))
+	g.update(6.0)
+	say.call("second missile", s.fire_silo(tier.player.silo.id, g.find(v.hq).pos))
+	g.update(1.0)
+	say.call("their second missile", v.fire_silo(tier.rival.silo.id, g.find(s.hq).pos))
+	var meadow: Vector2 = g.find(v.hq).pos + Vector2(700, 300)
+	var tanks := range(4).map(func(_i): return g.spawn(v, "tank", _clear(g, meadow)).id)
+	g.refresh(v, true)
+	say.call("column", v.move(tanks, meadow + Vector2(500, 0)))
+	g.update(1.0)
+	say.call("scan", s.scan(tier.player.satellite.id, g.find(v.hq).pos))
+	say.call("moving shield", v.protect(tier.rival.bastion.id, g.find(tanks[0]).pos, tanks))
+	g.update(3.0)
+	say.call("shield", s.protect(tier.player.bastion.id, g.find(s.hq).pos))
+	s.ration(tier.player.interceptor.id, true)
+	g.update(0.6)
+	v.commander = mind
+	print("  in the air %s, clocks %s, rounds %d and %.1f s, scans %d, shields %d, burnt %s" % [
+		g.strategic.launches.map(func(m): return [m.side, m.left]), s.countdowns().map(func(row): return [row.side, row.left]),
+		tier.player.interceptor.rounds, tier.player.interceptor.cooldown, g.strategic.sweeps.size(), g.strategic.shields.size(),
+		g.strategic.scars.map(func(scar): return scar.kind)])
 	return g
 
 
