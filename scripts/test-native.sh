@@ -273,12 +273,18 @@ play() {
   mv "$scratch/results/$name.part" "$scratch/results/$name"
 }
 
+# Only one worker gets an entry. Bash makes the file itself, or fails if it is there.
+# The mkdir of Ubuntu 26.04 lets two through that come at the same moment.
+take() {
+  (set -o noclobber && : > "$scratch/taken/$1") 2>/dev/null
+}
+
 # Takes the next entry that nobody has until none is left.
 work() {
   local name
   trap 'if [[ -n $child ]]; then kill "$child" 2>/dev/null; fi; exit 1' TERM
   for name in "$@"; do
-    if mkdir "$scratch/taken/$name" 2>/dev/null; then play "$name"; fi
+    if take "$name"; then play "$name"; fi
   done
 }
 
