@@ -142,6 +142,7 @@ const Scope = preload("res://client/skirmish/console/scope.gd")
 const Stock = preload("res://client/skirmish/console/stock.gd")
 const Cards = preload("res://client/skirmish/console/cards.gd")
 const Stack = preload("res://client/skirmish/console/stack.gd")
+const Doom = preload("res://client/skirmish/console/doom.gd")
 const Board = preload("res://client/skirmish/console/board.gd")
 const Lines = preload("res://client/skirmish/console/lines.gd")
 const Alerts = preload("res://client/skirmish/console/alerts.gd")
@@ -769,6 +770,7 @@ func draw() -> void:
 	stack.present()
 	if h.menu != "":
 		Pages.draw(self)
+		Doom.paused(self)
 
 
 ## Draw everything again in the next frame.

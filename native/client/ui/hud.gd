@@ -241,6 +241,8 @@ func _draw() -> void:
 		pointer = aim
 		area(Rect2(size.x-WIDTH,0,WIDTH,55), "block")
 		survey.draw(self)
+		if console:
+			Console.Doom.paused(console)
 		return
 	var slot: Rect2 = places.map
 	var fit := slot.size / Terrain.WORLD

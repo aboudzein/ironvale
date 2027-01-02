@@ -168,3 +168,47 @@ static func flights(c) -> void:
 			c.h.draw_rect(r.grow(1.5), Color(each[2], 0.35 + 0.65 * beat), false, 3.0)
 			c.h.label("%d" % ceili(now.left / 60.0), r.position.x, r.get_center().y - 3, 46, each[2].lightened(0.25 * beat), r.size.x - 14, Sidebar.RIGHT, Sidebar.figures())
 			c.h.meter(Rect2(r.position.x + 57, r.end.y - 9, r.size.x - 150, 3), 1.0 - now.left / AIR, each[2]))
+
+
+## A page pauses the match and takes all clicks. Keep the times along its top
+## edge, grouped by side so a long row of our own never hides an incoming missile.
+static func paused(c) -> void:
+	var h = c.h
+	if h.menu in ["won", "lost"]:
+		return
+	var groups := []
+	for air in [true, false]:
+		var list: Array = c.side.missiles() if air else c.side.countdowns()
+		for mine in [false, true]:
+			var times := []
+			for row: Dictionary in list:
+				if (row.side == c.side.id) == mine:
+					times.append(row)
+			if times.is_empty():
+				continue
+			times.sort_custom(func(a, b): return a.left < b.left)
+			var words := []
+			for row: Dictionary in times:
+				var time := Arsenal.clock(row.left) if row.left else "READY"
+				words.append(time if air or not row.left or row.runs else time + " STOPPED")
+			var title := "YOUR MISSILE" if mine else "THEIR MISSILE"
+			if air:
+				title += " LANDS IN" if times.size() == 1 else "S LAND IN"
+			elif times.size() > 1:
+				title += "S"
+			groups.append([title, words, h.CYAN if mine else h.RED])
+	if groups.is_empty():
+		return
+	var width: float = h.size.x - (h.WIDTH if h.menu == "survey" else 0)
+	h.draw_rect(Rect2(0, 0, width, 22), h.INK)
+	if h.menu == "survey":
+		h.area(Rect2(0, 0, width, 22), "block")
+	var cell := width / groups.size()
+	for i in groups.size():
+		var words: Array = groups[i][1]
+		var text: String = groups[i][0] + " " + " · ".join(words)
+		var count := words.size()
+		while words.size() > 1 and Sidebar.span(text, 14) > cell - 16:
+			words.pop_back()
+			text = "%s  %s  +%d" % [groups[i][0], " · ".join(words), count - words.size()]
+		h.label(text, i * cell, 10, h.fitted(text, cell - 16, 17), groups[i][2], cell, Sidebar.CENTER)

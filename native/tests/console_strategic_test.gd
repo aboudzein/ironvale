@@ -147,7 +147,7 @@ func _cards(height: int) -> void:
 # --- Clocks ------------------------------------------------------------------------
 
 func _clocks() -> void:
-	for height in [720, 900, 1440]:
+	for height in HEIGHTS:
 		var g := _start(height)
 		var c: Console = hud.console
 		await _settle()
@@ -185,9 +185,17 @@ func _clocks() -> void:
 		await _settle()
 		_check(_says("20 s") and not _says("is ready in"), "A clock that stands still isn't urgent")
 		_check(_plate("countdown/%d" % g.of("silo").id).position.y > _plate("countdown/%d" % g.of("silo", "rival").id).position.y, "A clock that runs comes before one that doesn't")
-		hud.menu = "pause"
-		await _drawn()
-		_check(not _says("THEIR MISSILE"), "A page covers the clocks")
+		g.missile(g.rival, FAR, 540)
+		g.missile(g.player, FAR, 180)
+		hud.survey.reset(hud.size)
+		for page in ["pause", "directives", "economy", "help", "restart", "exit", "leave", "extensions", "save", "load", "overwrite", "restore", "survey"]:
+			hud.menu = page
+			await _drawn()
+			_check(_says("THEIR MISSILE") and _says("3:20") and _says("20 s") and _says("THEIR MISSILE LANDS IN 9 s") and _says("YOUR MISSILE LANDS IN 3 s"),
+					"Both sides' clocks and flights stay visible on %s at %d" % [page, height])
+			_check(_keys().all(func(key): return key.get_slice("/", 0) not in ["silo", "missile"]), "No jump through a menu")
+			_check(hud.texts.filter(func(item): return "MISSILE" in item[0] and item[1].position.y < 24).all(func(item):
+				return hud.texts.all(func(other): return other == item or not other[1].intersects(item[1]))), "The clocks cover text on " + page)
 		hud.menu = ""
 	# Seven Silos don't fill the field.
 	var g := _start(720)
@@ -612,7 +620,7 @@ func _pages(height: int) -> void:
 			_check(_says(Manual.title(i)) and "back" in _keys() and hud.texts.size() > 20, "Chapter %d is empty at %d" % [i + 1, height])
 			_check(hud.texts.all(func(item): return not "{" in item[0]), "A number is missing in chapter %d" % (i + 1))
 			var panel := Rect2((hud.size.x - 1450) / 2, (hud.size.y - minf(hud.size.y - 20, 760)) / 2, 1450, minf(hud.size.y - 20, 760))
-			_check(hud.texts.all(func(item): return panel.grow(-8).encloses(item[1])), "Chapter %d in %s at %d leaves its page: %s" % [i + 1, scene, height, hud.texts.filter(func(item): return not panel.grow(-8).encloses(item[1])).map(func(item): return item[0])])
+			_check(hud.texts.all(func(item): return panel.grow(-8).encloses(item[1]) or ("MISSILE" in item[0] and item[1].end.y <= 22)), "Chapter %d in %s at %d leaves its page: %s" % [i + 1, scene, height, hud.texts.filter(func(item): return not panel.grow(-8).encloses(item[1])).map(func(item): return item[0])])
 			# Topics must not run into the one below or into the buttons.
 			for button in hud.regions.filter(func(region): return region[1] == "back"):
 				_check(hud.texts.all(func(item): return item[0] == "BACK" or not button[0].grow(4).intersects(item[1])), "Text runs into the buttons")

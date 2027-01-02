@@ -91,7 +91,7 @@ static func slots(h) -> void:
 	var extent := Vector2(880, 756)
 	var p: Vector2 = ((h.size - extent) / 2).round()
 	h.panel(Rect2(p, extent))
-	h.label("SAVE GAME" if saving else "LOAD GAME", p.x+32, p.y+47, 46)
+	h.label("SAVE GAME" if saving else "LOAD GAME", p.x+32, maxf(p.y+47, 48), 46)
 	# Continue can land here with the same explanation already in the row.
 	var in_slot: bool = not saving and h.slots.any(func(entry): return entry.get("pack_issue") == h.save_error)
 	if h.save_error.is_empty() or in_slot:
