@@ -880,7 +880,7 @@ func _run(clock: float) -> void:
 			fresh.at = at
 			fresh.yaw = -((shot.to - shot.pos) * Terrain.GROUND as Vector2).angle()
 			fresh.trail = foam(at, fresh.yaw, clock, 0.035, 0.035, true, 1.9)
-			fresh.trail.tint = Color("f4fbfd")
+			fresh.trail.tint = Color("f4fbfd88")
 			_runners.insert(next, fresh)
 		var runner := _runners[next]
 		if at.distance_to(runner.at) > 0.001:

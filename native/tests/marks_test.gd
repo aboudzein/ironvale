@@ -416,6 +416,10 @@ func _fleet() -> void:
 		_check(not _ledger.badge(field.marks._above(own), 60.0, "investigate"), "A hidden submarine says that it is seen"))
 	_with(field, own, {"hidden": false}, func() -> void:
 		_check(_ledger.badge(field.marks._above(own), 60.0, "investigate"), "A submarine doesn't say that it is seen"))
+	var line := func(ship: Dictionary) -> bool: return _ledger.rows.any(func(row: Dictionary) -> bool: return row.key is Array and row.key[0] is StringName and row.key[0] == &"hull" and row.at.distance_to(field._camera.to_screen(ship.pos)) < 40.0)
+	_with(field, own, {"hidden": true}, func() -> void: _check(line.call(own), "A submarine under water has no outline for its owner"))
+	_with(field, own, {"hidden": false}, func() -> void: _check(not line.call(own), "A submarine on the surface keeps the outline of one under water"))
+	_with(field, foe, {"hidden": true}, func() -> void: _check(not line.call(foe), "The outline gives away an enemy submarine"))
 	var without := []
 	_with(field, foe, {"hidden": true}, func() -> void: without.append(_ledger.rows.size()))
 	_picture(field, [foe.id], foe.id)

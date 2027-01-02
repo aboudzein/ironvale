@@ -91,6 +91,7 @@ class Vessel:
 	var crest = null
 	var boil = null
 	var due := 0.0
+	var foams := 0.0
 	var fumes: Array[Dictionary] = []
 	var burns := 0
 	var smoked := Vector3.INF
@@ -372,9 +373,12 @@ func _foam(ship: Vessel, clock: float) -> void:
 	var ahead: Vector3 = Basis(Vector3.UP, ship.yaw + ship.turn * REACH * 0.5).x * ship.speed * REACH
 	if ship.crest == null:
 		ship.crest = fire.foam(bow, ship.yaw, clock, 0.02, 0.30 * fast, false, 1.5)
+		ship.foams = clock
 		ship.boil = fire.foam(stern, ship.yaw, clock, HIPS.get(ship.kind, 0.08), 0.05, true, 3.6)
-	ship.crest.tint.a = clampf(0.45 + fast * 0.45, 0.0, 1.0)
-	ship.boil.tint.a = clampf(0.35 + fast * 0.45, 0.0, 0.9)
+	# It begins thin, or a wake would start with a straight edge.
+	var full := clampf((clock - ship.foams) / 1.2, 0.12, 1.0)
+	ship.crest.tint.a = clampf(0.45 + fast * 0.45, 0.0, 1.0) * full
+	ship.boil.tint.a = clampf(0.35 + fast * 0.45, 0.0, 0.9) * full
 	fire.link(ship.crest, bow, ahead, ship.yaw, ship.turn, clock, REACH)
 	fire.link(ship.boil, stern, ahead, ship.yaw, ship.turn, clock, REACH)
 

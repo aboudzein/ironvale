@@ -55,6 +55,8 @@ const VIOLET := Color("b39bff")
 const LIME := Color("c8f56a")
 ## What listens under water, and ships that come near.
 const SEA := Color("5fb4ff")
+const DEEP := Color("8fd0ffb8")
+const DEEP_EDGE := Color("0a2438")
 const TINTS := {"move": CYAN, "attack": RED, "guard": GREEN, "mend": GREEN, "repair": GREEN, "capture": GOLD, "enter": GOLD, "rally": GOLD, "hold": CYAN,
 	"patrol": CYAN, "home": GREEN, "strike": RED, "mark": RED, "board": GOLD, "unload": GOLD}
 const FORTS := ["wall", "gate"]
@@ -592,6 +594,8 @@ func _standing() -> void:
 			_building(record)
 	for record: Dictionary in _game.units:
 		if not record.inside and Eyes.see(_game, record):
+			if record.owner == "player" and record.get("hidden", false):
+				_hull(record)
 			_mobile(record)
 	for record: Dictionary in _game.trucks:
 		if Terrain.inside(record.pos) and Eyes.see(_game, record):
@@ -681,6 +685,25 @@ static func _trouble(record: Dictionary, crewed: Array) -> String:
 	if not record.powered:
 		return "power"
 	return "blocked" if record.why != "" else ""
+
+
+## Dark water swallows a dark hull. Its owner, and nobody else, sees where it lies.
+func _hull(record: Dictionary) -> void:
+	var ship = _field.armada.find(record.id)
+	if ship == null or not _window.has_point(_sight * ship.spot):
+		return
+	var file := Ships.file(record.kind)
+	var half := Vector2(file.LENGTH, file.BEAM) * Camera.UNITS * 0.5
+	var at := _camera.to_screen(ship.spot, Armada.WATER)
+	_brush.figure([&"hull", record.kind, snappedf(ship.yaw, 0.02), _camera.zoom, _camera.yaw], at, DEEP, func() -> void:
+		var line := PackedVector2Array()
+		for i in 29:
+			# Blunt at the bow and slim at the stern.
+			var way := Vector2.from_angle(TAU * i / 28.0)
+			var point := Vector2(way.x * half.x, way.y * half.y * (1.0 if way.x > 0.0 else 1.0 - 0.45 * way.x * way.x))
+			line.append(_camera.to_screen(ship.spot + point.rotated(-ship.yaw) / Terrain.GROUND, Armada.WATER) - at)
+		_brush.draw_polyline(line, Color(DEEP_EDGE, 0.55), 4.5, true)
+		_brush.draw_polyline(line, Brush.INK, 1.6, true))
 
 
 func _mobile(record: Dictionary) -> void:
