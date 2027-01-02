@@ -45,11 +45,13 @@ const Installation = preload("res://client/world/installation.gd")
 const Library = preload("res://client/models/library.gd")
 const Ruin = preload("res://client/world/wear/ruin.gd")
 const Scans = preload("scans.gd")
+const Shelf = preload("shelf.gd")
 const Ships = preload("res://client/models/ships.gd")
 const Tracks = preload("tracks.gd")
 const Veil = preload("veil.gd")
 const Wear = preload("res://client/world/wear/wear.gd")
 const Wing = preload("wing.gd")
+const Structures = preload("res://game/catalogs/structures.gd")
 const Wire = preload("wire.gd")
 const Workshop = preload("res://client/world/workshop.gd")
 ## What a match shows within its first seconds: the outpost, the truck, and the first
@@ -73,6 +75,10 @@ static var done := EARLY.size() + LATE.size() if blind else 0
 static var _met := {}
 # What is still to be shown of this map: one stage for every shader.
 var _scenes: Array[Node3D] = []
+# The menus have made every building model there is.
+static var _stocked := false
+var _shelf: Shelf
+var _workshop: Wear
 var _stage: Node3D
 var _flat: Node2D
 var _pointer := Vector2.INF
@@ -82,6 +88,11 @@ var _still := 0.0
 ## Is anything left, or anything that a match can't start without?
 static func needed(early := false) -> bool:
 	return done < EARLY.size() + (0 if early else LATE.size())
+
+
+## Is there anything to do in the menus? After the steps come the building models.
+static func wanted() -> bool:
+	return needed() or not blind and not _stocked
 
 
 ## How many steps are left to do, with those for the map.
@@ -166,9 +177,24 @@ func step(early := false) -> bool:
 func idle(dt: float, pointer: Vector2) -> void:
 	_still = _still + minf(dt, 0.1) if pointer == _pointer else 0.0
 	_pointer = pointer
-	if _still >= RESTS and (needed() or _stage):
+	if _still < RESTS:
+		return
+	if needed() or _stage:
 		step()
 		_still = RESTS - APART
+	elif not blind:
+		_stock(dt)
+
+
+## The models of all buildings, which a match would make while somebody plays it.
+func _stock(dt: float) -> void:
+	if _shelf == null:
+		_shelf = Shelf.new()
+		_shelf.fill(Structures.ids(), true)
+		_workshop = Wear.new()
+		add_child(_workshop)
+	_shelf.work(_workshop, dt)
+	_stocked = _shelf.left() == 0
 
 
 func _clear() -> void:

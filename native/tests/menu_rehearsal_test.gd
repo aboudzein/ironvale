@@ -1,6 +1,8 @@
 extends "res://tests/skirmish_client_test.gd"
 ## Count real rehearsal steps in the app, including the handover to a match.
 const Rehearsal = preload("res://client/skirmish/rehearsal.gd")
+const Shelf = preload("res://client/skirmish/shelf.gd")
+const Structures = preload("res://game/catalogs/structures.gd")
 
 
 func _run() -> void:
@@ -72,6 +74,7 @@ func _run() -> void:
 	await _drawn()
 	_rest(4 * Rehearsal.LATE.size() + 12)
 	_check(not Rehearsal.needed() and not app._preparation, "Free the last preview after the final step")
+	_stock()
 	await _press("survey")
 	_rest(12)
 	_check(not app._preparation, "Do not rehearse again")
@@ -81,6 +84,29 @@ func _run() -> void:
 	app.free()
 	print("Menu rehearsal: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
+
+
+## After the steps, the quiet moments of the menus go into the building models. Here all
+## but three are made already, or this would take as long as it does for a player.
+func _stock() -> void:
+	var all := Shelf.new()
+	Shelf._done.clear()
+	all.fill(Structures.ids(), true)
+	for job: Array in all._jobs.slice(6):
+		Shelf._done[Shelf._key(job)] = true
+	Rehearsal.blind = false
+	for i in 8:
+		app.hud.pointer = Vector2(i, 0)
+		app._process(0.1)
+	_check(Shelf._done.size() == all.left() - 6, "Models are made while the pointer moves")
+	_rest(12)
+	var kit: Array = all._jobs[0]
+	_check(Shelf._done.size() == all.left() and Shelf._done.has(Shelf._key(kit)), "%d models are left after a quiet second" % (all.left() - Shelf._done.size()))
+	_check(not Rehearsal.wanted() and not app._preparation, "The preview stays after the last model")
+	var match_ := Shelf.new()
+	match_.fill(Structures.ids(), true)
+	_check(match_.left() == 0, "A match makes %d of them again" % match_.left())
+	Rehearsal.blind = true
 
 
 func _rest(frames: int) -> void:

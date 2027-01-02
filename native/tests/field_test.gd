@@ -1263,6 +1263,7 @@ func _packs() -> void:
 ## Models are made in the order in which a match can need them: what can be built at once,
 ## then what follows from it, and the third tier and the Union's rare ones last.
 func _order() -> void:
+	Shelf._done.clear()
 	var shelf := Shelf.new()
 	shelf.fill(Structures.ids(), true)
 	_check(shelf.left() == Structures.ids().size() * 12, "%d halves on the shelf" % shelf.left())
@@ -1288,47 +1289,87 @@ func _order() -> void:
 	_check(not shelf._jobs.any(func(job: Array) -> bool: return job[0] in ["shipyard", "coastal", "offshore"]), "Harbors are made for a map without a coast")
 
 
-## One half in four frames at most, none in a frame that is long already, and a pause after
-## one that took its time. In a hurry only the distance counts.
+## Cheap ones fill every frame up to the budget. Dear ones come alone, four frames apart at
+## least, none in a frame that is long already, and with a pause after one that took its
+## time. In between it makes up its mind, and sticks to it.
 func _pace() -> void:
-	# Ten seconds at sixty pictures, each half taking so many milliseconds.
-	var run := func(shelf: Shelf, cost: float, long: Array, hurry := false) -> Array:
+	# So many frames, where each half takes what `cost` says for that frame. What was made,
+	# as [frame, seconds].
+	var run := func(shelf: Shelf, frames: int, cost: Callable, long := [], hurry := false) -> Array:
 		var made := []
-		for i in 600:
-			if not shelf.next(0.05 if i in long else 1.0 / 60.0, hurry).is_empty():
-				made.append(i)
-				shelf.spent(cost)
+		for i in frames:
+			var used := 0.0
+			var job := shelf.next(0.05 if i in long else 1.0 / 60.0, hurry)
+			while not job.is_empty():
+				used += cost.call(i)
+				shelf.spent(cost.call(i))
+				made.append([i, cost.call(i)])
+				job = shelf.more(used)
 		return made
+	var full := func() -> Shelf:
+		Shelf._done.clear()
+		var shelf := Shelf.new()
+		shelf.fill(Structures.ids(), true)
+		return shelf
 	var gap := func(made: Array) -> int:
 		var least := 1000
 		for i in range(1, made.size()):
-			least = mini(least, made[i] - made[i - 1])
+			least = mini(least, made[i][0] - made[i - 1][0])
 		return least
-	var shelf := Shelf.new()
-	shelf.fill(Structures.ids(), true)
-	var quick: Array = run.call(shelf, 0.004, [])
-	_check(gap.call(quick) == Shelf.APART and quick.size() == 150, "%d halves in ten seconds, as close as %d frames" % [quick.size(), gap.call(quick)])
-	shelf.fill(Structures.ids(), true)
-	var slow: Array = run.call(shelf, 0.05, [])
-	_check(gap.call(slow) >= 12 and slow.size() > 40, "Halves of 50 ms come every %d frames, %d of them" % [gap.call(slow), slow.size()])
+	# A quick computer: done in a few seconds, with no frame far over the budget.
+	var shelf: Shelf = full.call()
+	var made: Array = run.call(shelf, 240, func(_i: int) -> float: return 0.006)
+	var most := {}
+	for row: Array in made:
+		most[row[0]] = most.get(row[0], 0.0) + row[1]
+	_check(shelf.left() == 0 and shelf.quick and most.values().max() <= Shelf.BUDGET + 0.004, "After four seconds %d halves are left, with up to %.0f ms in a frame" % [shelf.left(), most.values().max() * 1000.0])
+	# A slow one finds out within a second, and then spaces them.
+	shelf = full.call()
+	run.call(shelf, 30, func(_i: int) -> float: return 0.05)
+	_check(not shelf.quick, "Halves of 50 ms still count as cheap after half a second")
+	made = run.call(shelf, 600, func(_i: int) -> float: return 0.05)
+	_check(not shelf.quick and gap.call(made) >= 12 and made.size() > 40, "Halves of 50 ms come every %d frames, %d of them" % [gap.call(made), made.size()])
 	var long := range(200, 500, 5)
-	shelf.fill(Structures.ids(), true)
-	var made: Array = run.call(shelf, 0.004, long)
-	_check(not made.any(func(i: int) -> bool: return i in long) and made.size() > 80, "%d halves, some of them in a frame that is long already" % made.size())
-	shelf.fill(Structures.ids(), true)
-	var hurried: Array = run.call(shelf, 0.05, long, true)
-	_check(hurried.size() == 150 and gap.call(hurried) == Shelf.APART, "%d halves in a hurry" % hurried.size())
+	made = run.call(shelf, 600, func(_i: int) -> float: return 0.05, long)
+	_check(not made.any(func(row: Array) -> bool: return row[0] in long), "One was made in a frame that is long already")
+	made = run.call(shelf, 200, func(_i: int) -> float: return 0.05, long, true)
+	_check(gap.call(made) == Shelf.APART, "In a hurry they come every %d frames" % gap.call(made))
+	# Something heavy for two seconds: it gives way, tries again, and gets there.
+	shelf = full.call()
+	var turns := [0, true]
+	made = run.call(shelf, 900, func(i: int) -> float:
+		if shelf.quick != turns[1]:
+			turns[0] += 1
+			turns[1] = shelf.quick
+		return 0.045 if i > 30 and i < 150 else 0.005)
+	_check(shelf.left() == 0 and turns[0] == 2, "After something heavy %d halves are left, and it has changed its mind %d times" % [shelf.left(), turns[0]])
+	# Right on the edge it can't go back and forth for ever.
+	shelf = full.call()
+	turns = [0, true]
+	for round_ in 20:
+		for i in 300:
+			var job := shelf.next(1.0 / 60.0)
+			while not job.is_empty():
+				shelf._jobs.append(job)
+				shelf.spent(0.0235 if shelf.quick else 0.019)
+				job = shelf.more(1.0)
+			if shelf.quick != turns[1]:
+				turns[0] += 1
+				turns[1] = shelf.quick
+	_check(turns[0] <= 5, "It changes its mind %d times in a hundred seconds" % turns[0])
 	# A machine that is always slow gets there as well.
-	shelf.fill(Structures.ids(), true)
-	for i in 2000:
+	shelf = full.call()
+	for i in 4000:
 		if not shelf.next(0.05).is_empty():
-			shelf.spent(0.02)
+			shelf.spent(0.06)
 	_check(shelf.left() == 0, "%d halves are never made at twenty pictures a second" % shelf.left())
+	Shelf._done.clear()
 
 
 ## In a match: nothing that stands there is made again, and what somebody needs is made on
 ## the spot and loses its turn. A Silo's clock lets the rest hurry.
 func _demand() -> void:
+	Shelf._done.clear()
 	var stage := Stage.new("highland-reach", OPEN)
 	stage.put("player", "hq", 0, 0)
 	stage.put("rival", "hq", 6000, 3000)
@@ -1348,7 +1389,14 @@ func _demand() -> void:
 	_check(before > 300, "Only %d halves are left behind the curtain" % before)
 	while field.warm():
 		pass
+	shelf.quick = false
+	shelf._tries = Shelf.PATIENCE.size()
 	for i in 40:
 		_play(stage, field, TICK)
-	_check(before - shelf.left() <= 10, "%d halves in 40 frames" % (before - shelf.left()))
+	var made := before - shelf.left()
+	_check(made > 0 and made <= 10, "%d halves in 40 frames" % made)
+	field.free()
+	# The next match goes on where this one stopped.
+	field = _raise(stage)
+	_check(field.estate._shelf.left() <= before - made, "The next match makes some of them again")
 	field.free()

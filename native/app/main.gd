@@ -180,7 +180,7 @@ func _tell_menu() -> void:
 # The title owns a single preview viewport across all its menus. The field
 # inherits the completed steps when it takes over at deployment.
 func _prepare(dt: float) -> void:
-	if not Rehearsal.needed():
+	if not Rehearsal.wanted():
 		_end_preparation()
 		return
 	if controls._button or Input.get_mouse_button_mask() or (_picker and _picker.visible):
