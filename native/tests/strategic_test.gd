@@ -11,6 +11,7 @@ func _initialize() -> void:
 		_rounds(owner)
 		_shield(owner)
 		_collateral(owner)
+		_overlap(owner)
 		_intel(owner)
 		_investigate(owner)
 	print("Strategic: %d passed, %d failed" % [passed, failed])
@@ -284,3 +285,36 @@ func _investigate(owner: String) -> void:
 		check(s.sees(b.pos) and report.cooldown == b.cooldown and report.get("rounds") == b.get("rounds")
 				and report.get("ready_in") == b.get("ready_in") and report.get("ration") == b.get("ration"),
 				"Direct sight replaces the report for " + b.kind)
+
+
+func _overlap(owner: String) -> void:
+	var g := Game.new({"commander": false})
+	var s := g.side(owner)
+	var foe := g.enemy(owner)
+	# Clip spans on the left and right edges, with survivors still
+	# watching some of the same ground after both blasts.
+	for x in [120, Terrain.WORLD.x - 120]:
+		var pos := Vector2(x, 2500)
+		var sign_x := 1 if x == 120 else -1
+		g.spawn(s, "scout", pos + Vector2(650 * sign_x, 0))
+		for i in 24:
+			var p := pos + Vector2(i * 7 * sign_x, i * 3)
+			if i % 4:
+				g.spawn(s, "tank", p)
+			else:
+				g.structure(s, "power", p)
+	g.refresh(s, true)
+	var before: PackedByteArray = s.intel.coverage.duplicate()
+	var slow := preload("res://game/recon.gd").new()
+	slow.restore(s.intel.explored())
+	for x in [120, Terrain.WORLD.x - 120]:
+		g.strategic._blast(g, foe.hq, foe.id, "missile", Vector2(x, 2500), 350, 3000, 600)
+	Weapon.resolve(g)
+	for eye: Vector3 in s.intel._stations.values():
+		slow._change(Vector2(eye.x, eye.y), eye.z)
+	for i in s.intel.mobiles.size():
+		slow._change(s.intel._positions[i], s.intel._radii[i])
+	check(s.intel._observers == slow._observers and s.intel.coverage == slow.coverage and s.intel.explored() == slow.explored(), "Blast survivors match individual sight circles")
+	for i in s.intel.changed_cells:
+		before[i] = s.intel.coverage[i]
+	check(before == slow.coverage, "Incremental map after simultaneous losses")

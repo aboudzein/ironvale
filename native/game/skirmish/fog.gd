@@ -60,10 +60,11 @@ func reset(side, samples := PackedVector2Array()) -> void:
 	for i in side.outposts:
 		var p: Vector2 = Terrain.CAMPS[i]
 		stations[-1 - i] = Vector3(p.x, p.y, POST_RADIUS)
+	var gone: Array[Vector3] = []
 	for id in _stations:
 		var old: Vector3 = _stations[id]
 		if not stations.has(id):
-			_change(Vector2.ZERO, -1, Vector2(old.x, old.y), old.z)
+			gone.append(old)
 	for id in stations:
 		var next: Vector3 = stations[id]
 		var old: Vector3 = _stations.get(id, Vector3(0, 0, -1))
@@ -88,11 +89,60 @@ func reset(side, samples := PackedVector2Array()) -> void:
 		positions.append(p)
 		radii.append(u.sight)
 	for j in previous.values():
-		_change(Vector2.ZERO, -1, _positions[j], _radii[j])
+		gone.append(Vector3(_positions[j].x, _positions[j].y, _radii[j]))
+	if gone.size() >= 12:
+		_finish_changes()
+		_withdraw(gone)
+	else:
+		for observer in gone:
+			_change(Vector2.ZERO, -1, Vector2(observer.x, observer.y), observer.z)
+		_finish_changes()
 	_positions = positions
 	_radii = radii
-	_finish_changes()
 	revision += 1
+
+
+# When a blast wipes out a formation, its overlapping sight circles
+# might cover the same cell a hundred times. Count span endpoints and
+# subtract all departing observers in one pass over the affected rows.
+func _withdraw(gone: Array[Vector3]) -> void:
+	var delta := PackedInt32Array()
+	delta.resize(_observers.size() + 1)
+	var lo := PackedInt32Array()
+	var hi := PackedInt32Array()
+	lo.resize(height)
+	lo.fill(_observers.size())
+	hi.resize(height)
+	for eye: Vector3 in gone:
+		var mid := Vector2(eye.x, eye.y) / CELL - Vector2(0.5, 0.5)
+		var r := eye.z / CELL
+		for y in range(maxi(0, ceili(mid.y - r * Terrain.ASPECT)), mini(height, floori(mid.y + r * Terrain.ASPECT) + 1)):
+			var dy := (y - mid.y) / Terrain.ASPECT
+			var half := sqrt(maxf(0, r * r - dy * dy))
+			var left := y * width + maxi(0, ceili(mid.x - half))
+			var right := y * width + mini(width, floori(mid.x + half) + 1)
+			if right <= left:
+				continue
+			delta[left] += 1
+			if right < (y + 1) * width:
+				delta[right] -= 1
+			lo[y] = mini(lo[y], left)
+			hi[y] = maxi(hi[y], right)
+	for y in height:
+		var count := 0
+		for i in range(lo[y], hi[y]):
+			count += delta[i]
+			if not count:
+				continue
+			_observers[i] -= count
+			if not _observers[i]:
+				_charted[i] = MEMORY
+				if _world.is_empty() or not _world[i]:
+					# Counted until now, this cell cannot also have changed
+					# during the earlier handoff between surviving observers.
+					if not full_refresh:
+						changed_cells.append(i)
+					coverage[i] = MEMORY
 
 
 func advance() -> void:
