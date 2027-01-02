@@ -323,6 +323,7 @@ func _run() -> void:
 	await _press("leave_ok")
 	_check(app.hud.at_title, "Leave results for title")
 	_hidden_gun()
+	_hidden_losses()
 	app.free()
 	print("Skirmish client: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
@@ -663,3 +664,29 @@ func _hidden_gun() -> void:
 	_check(shield.next == 1 and listener.held == [visible.pos], "Only the visible hit rings on the shield")
 	app.modules._instances.erase(listener)
 	listener.free()
+
+
+# A missile can sink a submarine in visible water before the player ever
+# learns of it. Its record is gone by the time the modules hear the events.
+func _hidden_losses() -> void:
+	const Stage = preload("res://tests/support/stage.gd")
+	var stage := Stage.new("kestrel-sound", Vector2(9300, 3800))
+	stage.put("player", "hq", -5600, -2400)
+	stage.put("rival", "hq", -5600, 2400)
+	stage.unit("player", "frigate", -260, 0)
+	var hidden := stage.unit("rival", "submarine", 60, 40)
+	var seen := stage.unit("rival", "submarine", 160, 0, {"hidden": false, "shown": 360})
+	var own := stage.unit("player", "submarine", 0, -100)
+	stage.open()
+	var g := stage.game
+	app._activate(g)
+	_check(g.sees(hidden.pos) and not g.shows(hidden) and g.shows(seen) and own.hidden, "Only one enemy submarine is known")
+	g.strategic._blast(g, 1000, "player", "missile", stage.middle + Vector2(100, 0), 350, 3000, 600)
+	Weapon.resolve(g)
+	var news := g.events.filter(func(e): return e.type in ["hit", "destroy"])
+	_check(news.filter(func(e): return e.id == hidden.id).size() == 2 and g.find(hidden.id).is_empty(), "A submerged ship was sunk")
+	var heard := news.filter(app._in_sight)
+	_check(heard.all(func(e): return e.id != hidden.id), "A hidden submarine gave its position to modules when it sank")
+	for ship in [own, seen]:
+		_check(heard.filter(func(e): return e.id == ship.id).map(func(e): return e.type) == ["hit", "destroy"],
+				"Keep the hit and loss of a known submarine")

@@ -22,7 +22,11 @@ static func hit(g, target: Dictionary, damage: int, source: int, fired_by := "",
 		return
 	var dealt := mini(damage, target.hp)
 	target.hp -= dealt
-	g.event(s, "hit", {"id": target.id, "amount": dealt, "from": source, "pos": target.pos})
+	# A dead ship is gone from the index when the client receives these events.
+	var damage_event := {"id": target.id, "amount": dealt, "from": source, "pos": target.pos}
+	if target.get("hidden", false):
+		damage_event.hidden = true
+	g.event(s, "hit", damage_event)
 	if target.hp == 0:
 		var source_record: Dictionary = g.find(source)
 		if not fired_by and source_record:
@@ -280,6 +284,8 @@ static func resolve(g) -> void:
 			if record.layer == "sea":
 				data.layer = "sea"
 				data.why = "sunk"
+				if record.get("hidden", false):
+					data.hidden = true
 				data.angle = record.angle
 				if record.has("aboard"):
 					data.aboard = record.aboard.map(func(id): return g.find(id).kind)

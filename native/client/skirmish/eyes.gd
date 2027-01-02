@@ -24,4 +24,4 @@ static func combat(game, event: Dictionary) -> bool:
 	if event.type == "held" and event.side != game.player.id:
 		var target: Dictionary = game.find(event.id)
 		return game.sees(event.pos) and not target.is_empty() and game.shows(target)
-	return event.side == game.player.id or game.sees(event.pos)
+	return event.side == game.player.id or (not event.get("hidden", false) and game.sees(event.pos))
