@@ -44,6 +44,7 @@ var view := {
 	"from": Rules.IDLE, "laying": "", "toward": Rules.IDLE, "wall": [], "wall_cost": 0, "row": [], "row_cost": 0, "blocked": [],
 	"angle": 0.0, "turn": 0.0, "hint": "", "intent": "", "issue": "",
 	"aim": "", "zero": Rules.IDLE, "patrol": Rules.IDLE, "hack": {}, "targeting": false, "planning": false, "rallying": false,
+	"reach": false,
 }
 ## Extra room between the buildings of a line, for each kind. It outlasts the match.
 static var gaps := {}
@@ -1051,6 +1052,7 @@ func track(pos: Vector2, map_size := Vector2.ZERO) -> void:
 	view.hint = ""
 	view.intent = ""
 	view.issue = ""
+	view.reach = Input.is_key_pressed(KEY_ALT)
 	view.angle = view.turn if Builders.turns(view.placing) else 0.0
 	view.valid = false
 	view.site_issue = ""

@@ -27,6 +27,7 @@ extends Node2D
 ##              "mark" while buildings are marked for jets
 ##              "scan", "protect" or "fire_silo" while the selected building is aimed
 ##   zero       the place a missile would hit once it is confirmed, or (-1, -1)
+##   reach      the player wants to see how far the selected unit shoots
 const Aloft = preload("sky.gd")
 const Armada = preload("armada.gd")
 const Arsenal = preload("res://client/models/arsenal.gd")
@@ -61,6 +62,8 @@ const VIOLET := Color("b39bff")
 const LIME := Color("c8f56a")
 ## What listens under water, and ships that come near.
 const SEA := Color("5fb4ff")
+## How clear the edge of what a selection can reach is.
+const EDGE := 0.55
 const DEEP := Color("8fd0ffb8")
 const DEEP_EDGE := Color("0a2438")
 const TINTS := {"move": CYAN, "attack": RED, "guard": GREEN, "mend": GREEN, "repair": GREEN, "capture": GOLD, "enter": GOLD, "rally": GOLD, "hold": CYAN,
@@ -120,7 +123,7 @@ var _turn := 0
 static func blank() -> Dictionary:
 	return {"selected": [], "hover": 0, "pointer": NOWHERE, "marquee": Rect2(), "placing": "", "angle": 0.0,
 		"from": NOWHERE, "laying": "", "toward": NOWHERE, "row": [], "row_cost": 0, "blocked": [], "valid": false, "issue": "", "targeting": false, "planning": false, "rallying": false,
-		"intent": "", "hint": "", "aim": "", "patrol": NOWHERE, "zero": NOWHERE}
+		"intent": "", "hint": "", "aim": "", "patrol": NOWHERE, "zero": NOWHERE, "reach": false}
 
 
 func setup(game, camera: Camera, field) -> void:
@@ -273,6 +276,21 @@ func _on_field(at: Vector2, margin := 60.0) -> bool:
 
 # Ground marks -----------------------------------------------------------------
 
+## A selection lasts for minutes, so what it can reach is only a breath of color on the
+## ground with a thin edge. The clear line is for a place that is being chosen.
+func _range(pos: Vector2, radius: float, tint: Color, dashes := false) -> void:
+	if radius <= 0.0:
+		return
+	var r := radius * _camera.zoom
+	_brush.draw_set_transform(_camera.to_screen(pos), 0, Vector2(1, Terrain.ASPECT))
+	_brush.draw_circle(Vector2.ZERO, r, Color(tint, 0.03 if dashes else 0.05))
+	if dashes:
+		_brush.figure([r, &"range"], Vector2.ZERO, Color(tint, EDGE), _dashes.bind(r, 1.2, false))
+	else:
+		_brush.draw_circle(Vector2.ZERO, r, Color(tint, EDGE), false, 1.2, true)
+	_brush.draw_set_transform_matrix(Transform2D.IDENTITY)
+
+
 func _ring(pos: Vector2, radius: float, tint: Color, fill := 0.0, dashes := false) -> void:
 	if radius <= 0.0:
 		return
@@ -333,13 +351,14 @@ func _arrow(pos: Vector2, radius: float, bearing: float, tint: Color, fill := 0.
 		_brush.draw_polyline(outline, Brush.INK, 1.8, true))
 
 
-func _dashes(r: float) -> void:
+func _dashes(r: float, wide := 2.0, rim := true) -> void:
 	# Keep the dashes the same length on screen at any zoom.
 	var count := clampi(roundi(r * TAU / 26.0), 12, 220)
 	for i in count:
 		var start := TAU * i / count
-		_brush.draw_arc(Vector2.ZERO, r, start, start + TAU / count * 0.58, 5, DARK, 4.5, true)
-		_brush.draw_arc(Vector2.ZERO, r, start, start + TAU / count * 0.58, 5, Brush.INK, 2.0, true)
+		if rim:
+			_brush.draw_arc(Vector2.ZERO, r, start, start + TAU / count * 0.58, 5, DARK, 4.5, true)
+		_brush.draw_arc(Vector2.ZERO, r, start, start + TAU / count * 0.58, 5, Brush.INK, wide, true)
 
 
 ## Four corners around a footprint, turned like the building itself.
@@ -433,13 +452,16 @@ func _choices() -> void:
 		_brackets(hover, Color(CYAN if hover.owner == "player" else RED, 0.85), false)
 
 
-## What the one selected thing can reach: fire, repairs, sight, cover or the haul.
+## What the one selected thing can reach: fire, repairs, sight, cover or the haul. A gun
+## stands where it stands, so its range is always there. A unit drives on, and its range
+## only matters when somebody is about to attack or asks for it with Alt.
 func _reach(record: Dictionary) -> void:
 	var at := _spot(record)
 	if record.has("order"):
-		_ring(at, record.get("range", 0.0), _sky(record), 0.05)
-		_ring(at, record.get("hack_reach", 0.0), CYAN, 0.0, true)
-		_ring(at, record.get("sonar", 0.0), SEA, 0.05, true)
+		if _view.get("reach", false) or "attack" in [_view.get("intent", ""), _view.get("aim", "")]:
+			_range(at, record.get("range", 0.0), _sky(record))
+		_range(at, record.get("hack_reach", 0.0), CYAN, true)
+		_range(at, record.get("sonar", 0.0), SEA, true)
 		return
 	if record.has("rig"):
 		return
@@ -447,22 +469,21 @@ func _reach(record: Dictionary) -> void:
 	var live: bool = record.working
 	_omens.reach(record)
 	if stats.get("reach", 0) > 0 and not ["hack", "silo", "bastion", "intercept"].any(func(job: String) -> bool: return record.jobs.has(job)):
-		_ring(at, stats.reach, GREEN, 0.05, true)
+		_range(at, stats.reach, GREEN, true)
 	if stats.get("cover", 0) > 0:
-		_ring(at, stats.cover, VIOLET if live else RED, 0.05, true)
+		_range(at, stats.cover, VIOLET if live else RED, true)
 	if record.jobs.has("hack"):
-		_ring(at, stats.reach, CYAN if live else RED, 0.0, true)
+		_range(at, stats.reach, CYAN if live else RED, true)
 	if stats.get("range", 0) > 0:
-		var wide: bool = record.jobs.has("radar")
-		_ring(at, stats.range, _sky(stats) if live else RED, 0.0 if wide else 0.06, wide or record.jobs.has("shield"))
-	_ring(at, stats.get("sonar", 0.0), SEA if live else RED, 0.05, true)
+		_range(at, stats.range, _sky(stats) if live else RED, record.jobs.has("radar") or record.jobs.has("shield"))
+	_range(at, stats.get("sonar", 0.0), SEA if live else RED, true)
 	if stats.get("minimum", 0) > 0:
-		_ring(at, stats.minimum, RED, 0.05)
+		_range(at, stats.minimum, RED)
 	if record.jobs.has("garrison") and not record.garrison.is_empty():
 		var far := 0.0
 		for id: int in record.garrison:
 			far = maxf(far, _game.find(id).get("range", 0.0))
-		_ring(at, far + stats.get("bonus", 50), CYAN, 0.06)
+		_range(at, far + stats.get("bonus", 50), CYAN)
 	var truck: Dictionary = _game.find(record.get("truck", 0))
 	if not truck.is_empty() and truck.kind != "freight" and Terrain.inside(truck.dock):
 		var start := _camera.to_screen(truck.dock)

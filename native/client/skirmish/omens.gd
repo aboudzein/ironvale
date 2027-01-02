@@ -163,11 +163,11 @@ func _victims(pos: Vector2, reach: float) -> void:
 func reach(record: Dictionary) -> void:
 	var stats: Dictionary = record.stats
 	if record.jobs.has("bastion"):
-		_marks._ring(record.pos, stats.away, CYAN if record.working else RED, 0.0, true)
+		_marks._range(record.pos, stats.away, CYAN if record.working else RED, true)
 	if record.jobs.has("intercept"):
-		_marks._ring(record.pos, stats.reach, CYAN if record.working else RED, 0.06)
+		_marks._range(record.pos, stats.reach, CYAN if record.working else RED)
 	if stats.get("blast", 0) > 0:
-		_marks._ring(record.pos, stats.blast_reach, RED, 0.06)
+		_marks._range(record.pos, stats.blast_reach, RED)
 
 
 ## The same for one that is about to be placed, with what it would take along or guard.

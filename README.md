@@ -241,7 +241,7 @@ These work in every mode unless the table says otherwise. Press **H** in the gam
 | Turn a building | With a card in hand, `[` and `]` turn it by 45°. Or hold the left button and drag to point its front at the pointer. It stays that way for the next building. An arrow shows where units come out. It is amber when the front is blocked and they have to use another side. Before you deploy, the same turns your headquarters on the map. Skirmish only. |
 | Lay a line | Hold `Shift` and drag. One crew builds the whole line, and you pay for it up front. `Alt` + `Z` and `Alt` + `X` change the gap for that kind of building. Skirmish only. |
 | Draw a wall | Pick **Wall** and drag. Place a **Gate** on a finished stretch. Skirmish only. |
-| Select | Click, or drag a box. `Shift` adds and removes. `T` selects Vanguard and `G` the army. In Skirmish, double-click picks every unit of that kind in view. |
+| Select | Click, or drag a box. `Shift` adds and removes. `T` selects Vanguard and `G` the army. In Skirmish, double-click picks every unit of that kind in view. Point at an enemy or hold `Alt` to see how far a selected unit shoots. |
 | Groups | `Ctrl` + `1`–`9` saves the selection and `Alt` + the number recalls it. Press it twice to go there. Skirmish only. |
 | Move and attack | Right-click ground, a target or the minimap. |
 | Fight along the way | `V`, then click. Skirmish only. |

@@ -39,6 +39,7 @@ func _run() -> void:
 	for owner: String in ["player", "rival"]:
 		_aircraft(owner)
 	_guns()
+	_ranges()
 	_plans()
 	_ways_out()
 	_detours()
@@ -316,6 +317,28 @@ func _guns() -> void:
 	field.free()
 
 
+## A selected unit has no wide circle around it. It comes when the player points at a
+## target or holds Alt.
+func _ranges() -> void:
+	var stage := Stage.new("highland-reach", OPEN)
+	var tank := stage.unit("player", "tank", 0, 0)
+	var foe := stage.unit("rival", "tank", 200, 80)
+	stage.open()
+	var field := _raise(stage)
+	_play(stage, field, TICK)
+	var wide: float = tank.range * field._camera.zoom
+	var shown := func() -> bool: return _ledger.rows.any(func(row: Dictionary) -> bool: return row.what == "circle" and absf(row.box.size.x * 0.5 - wide) < 2.0)
+	_picture(field, [tank.id])
+	_check(not shown.call(), "A selected Tank has a wide circle around it all the time")
+	_picture(field, [tank.id], foe.id, {"intent": "attack", "pointer": foe.pos})
+	_check(shown.call(), "Pointing at an enemy doesn't show how far the Tank shoots")
+	_picture(field, [tank.id], 0, {"intent": "move"})
+	_check(not shown.call(), "Pointing at the ground shows how far the Tank shoots")
+	_picture(field, [tank.id], 0, {"reach": true})
+	_check(shown.call(), "Holding Alt doesn't show how far the Tank shoots")
+	field.free()
+
+
 ## Points and targets for aircraft while they are being chosen.
 func _plans() -> void:
 	var stage := Stage.new("highland-reach", OPEN)
@@ -531,7 +554,7 @@ func _fleet() -> void:
 	for record: Dictionary in [craft, boat, own]:
 		_picture(field, [record.id])
 		_check(_ledger.has(field._camera.to_screen(record.pos), 90.0, Marks.CYAN, "line"), "A selected %s has no corners" % record.kind)
-	var rings := func(tint: Color) -> Array: return _ledger.rows.filter(func(row: Dictionary) -> bool: return row.key is float and Color(row.tint, 1.0).is_equal_approx(tint))
+	var rings := func(tint: Color) -> Array: return _ledger.rows.filter(func(row: Dictionary) -> bool: return row.key is Array and row.key[-1] is StringName and row.key[-1] == &"range" and Color(row.tint, 1.0).is_equal_approx(tint))
 	_picture(field, [boat.id])
 	_check(not rings.call(Marks.SEA).is_empty(), "A Patrol Boat doesn't show how far it hears")
 	_picture(field, [battery.id])
@@ -690,9 +713,9 @@ func _omens() -> void:
 	_picture(field, [made.silo.id])
 	_check(ring.call(made.silo.pos, 350.0, Marks.GREEN) == 0.0 and ring.call(made.silo.pos, 350.0, Marks.RED) == 0.0, "A Silo draws the circle of its missile around itself")
 	_picture(field, [made.interceptor.id])
-	_check(ring.call(made.interceptor.pos, 500.0, Marks.CYAN) > 0.9, "A battery doesn't show how far it reaches")
+	_check(ring.call(made.interceptor.pos, 500.0, Marks.CYAN) > 0.5, "A battery doesn't show how far it reaches")
 	_picture(field, [made.reactor.id])
-	_check(ring.call(made.reactor.pos, 300.0, Marks.RED) > 0.9, "A reactor doesn't show what it would take along")
+	_check(ring.call(made.reactor.pos, 300.0, Marks.RED) > 0.5, "A reactor doesn't show what it would take along")
 	for row: Array in [[stage.middle + Vector2(250, 0), true], [stage.middle + Vector2(0, 900), false]]:
 		_picture(field, [], 0, {"placing": "reactor", "pointer": row[0], "valid": true})
 		_check(ring.call(row[0], 300.0, Marks.RED) > 0.9, "A reactor in hand shows no blast")
