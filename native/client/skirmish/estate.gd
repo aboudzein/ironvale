@@ -776,7 +776,7 @@ func _raise(record: Dictionary, level: int) -> Actor:
 		actor.pitch = actor.rest
 	if actor.turret:
 		actor.mount = actor.turret.position
-		actor.turret.rotation.y = Arsenal.YAW - 0.9
+		actor.turret.rotation.y = Arsenal.REST
 		actor.aim = actor.turret.rotation.y
 	add_child(actor.node)
 	return actor
@@ -799,7 +799,7 @@ func _point(actor: Actor, age: float, clock: float, dt: float) -> void:
 	var record := actor.record
 	if not actor.live or not record.working:
 		return
-	var home := Arsenal.YAW - 0.9 if not is_finite(actor.bearing) else actor.bearing - actor.node.rotation.y
+	var home := Arsenal.REST if not is_finite(actor.bearing) else actor.bearing - actor.node.rotation.y
 	if age > 3.0 and record.raising == 0:
 		home += sin(clock * 0.23 + actor.id * 1.7) * 0.42 * smoothstep(3.0, 6.0, age)
 	actor.aim = lerp_angle(actor.aim, home, 1.0 - exp(-(24.0 if age < 0.5 else 2.2) * dt))

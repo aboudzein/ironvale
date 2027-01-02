@@ -341,7 +341,28 @@ func _ghosts() -> void:
 	view.placing = ""
 	field.present(view, [], TICK)
 	_check(field._ghost._models.is_empty(), "The ghost stayed after the card was put back")
+	# What is in hand faces the way it will stand, body and barrel.
+	for kind: String in Structures.ids():
+		if kind in ["wall", "gate"]:
+			continue
+		var b := stage.put("player", kind, 0, 480)
+		field.present(Marks.blank(), [], TICK)
+		var built: Node3D = field.estate._actors[b.id].node
+		view.merge({"placing": kind, "from": Vector2(-1, -1), "pointer": b.pos, "angle": b.angle}, true)
+		field._ghost.present(view)
+		var drawn: Node3D = field._ghost._models[0].get_node_or_null("Whole")
+		_check(drawn == null or drawn.material_override.get_shader_parameter(&"table") != null, kind + " in hand is drawn without its moving parts")
+		for part: String in ["Body", "Turret", "Cradle", "Pod", "Frame", "Barrel0"]:
+			if built.has_node(part) and field._ghost._models[0].has_node(part):
+				var off: float = rad_to_deg(_facing(built, part).angle_to(_facing(field._ghost._models[0], part)))
+				_check(absf(off) < 0.5, "%s: the %s in hand is turned by %.0f degrees" % [kind, part.to_lower(), off])
+		stage.game.remove(b)
+		field.present(Marks.blank(), [], TICK)
 	field.free()
+
+
+func _facing(model: Node3D, part: String) -> Vector3:
+	return (model.global_basis * model.get_node(part).basis).x * Vector3(1, 0, 1)
 
 
 ## Two squads take cover, fire from inside, and come out again.

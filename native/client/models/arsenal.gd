@@ -11,6 +11,8 @@ const Works = preload("res://client/models/works.gd")
 const Quarters = preload("res://client/models/quarters.gd")
 const Vehicle = preload("res://client/models/vehicles.gd")
 const YAW := -0.47
+## Where a gun's barrel rests until it has a target.
+const REST := YAW - 0.9
 const UP := Vector3.UP
 const ZERO := Vector3.ZERO
 static var _cache := {}

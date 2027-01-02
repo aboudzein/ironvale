@@ -2,10 +2,12 @@ extends Node3D
 ## The building under the pointer before it is paid for: one model, or a whole
 ## line of wall sections. marks.gd adds the range, the price and the reason a
 ## spot is refused.
+const Arsenal = preload("res://client/models/arsenal.gd")
 const Camera = preload("res://client/input/camera.gd")
 const Library = preload("res://client/models/library.gd")
 const Structures = preload("res://game/catalogs/structures.gd")
 const Terrain = preload("res://game/terrain.gd")
+const Whole = preload("res://client/models/whole.gd")
 const PAINT = preload("ghost.gdshader")
 const FORTS := ["wall", "gate"]
 var _game
@@ -19,8 +21,8 @@ func setup(game, grounds) -> void:
 	_game = game
 	_grounds = grounds
 	for pair: Array in [[Color("ff5a48"), Color("4a100c")], [Color("4dffb6"), Color("0b4a46")]]:
-		var paint := ShaderMaterial.new()
-		paint.shader = PAINT
+		# Follows a barrel that was turned after the model was made.
+		var paint := Whole.follower(PAINT)
 		paint.set_shader_parameter("tint", pair[0])
 		paint.set_shader_parameter("dusk", pair[1])
 		_paints.append(paint)
@@ -72,6 +74,10 @@ func _stand(kind: String, spots: Array, angle: float, valid: bool) -> void:
 		_kind = kind
 	while _models.size() < spots.size():
 		var model := Library.structure(kind)
+		# The tank in a Repair Depot has a turret too, and the Depot turns that itself.
+		if Structures.spec(kind)["class"] == "defense" and model.has_node("Turret"):
+			model.get_node("Turret").rotation.y = Arsenal.REST
+			Library.animate(model, 0.0, {}) # Barrels of their own come along.
 		_models.append(model)
 		add_child(model)
 	for i in spots.size():
@@ -79,7 +85,8 @@ func _stand(kind: String, spots: Array, angle: float, valid: bool) -> void:
 		model.position = Camera.ground(spots[i], 0.04)
 		if kind in FORTS:
 			_join(model, spots, i, angle)
-		else:
+		elif model.has_meta("file"):
+			# The original thirteen are turned part by part already, as in estate.gd.
 			model.rotation.y = Library.heading(kind, angle)
 		if not model.has_meta("valid") or model.get_meta("valid") != valid:
 			model.set_meta("valid", valid)
