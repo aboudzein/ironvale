@@ -19,6 +19,7 @@ func _initialize() -> void:
 		_shore_attack(owner)
 		_shore_service(owner)
 		_sealed_dock(owner)
+		_splash(owner)
 	var pack := {}
 	for kind in ["shipyard", "coastal"]:
 		var spec := Game.Buildings.spec(kind).duplicate(true)
@@ -601,3 +602,27 @@ func _sealed_dock(owner: String) -> void:
 	g.update(12)
 	check(not g.find(first) and not tank.breach and yard.hp < yard.max_hp and not Terrain.blocked(tank.pos, tank.radius),
 			"Open the wall and fire on the Shipyard from dry land")
+
+
+func _splash(owner: String) -> void:
+	var g := _bay()
+	var s := g.side(owner)
+	var foe := g.enemy(owner)
+	var target := g.spawn(foe, "boat", P)
+	var other := g.spawn(foe, "boat", P + Vector2(0, 56))
+	g.refresh(foe, true)
+	for kind in ["frigate", "missile", "barrage", "mortar"]:
+		var ship: bool = kind == "frigate"
+		var gun := g.spawn(s, kind, P + Vector2(300, 0)) if ship else g.structure(s, kind, P - Vector2(420, 0))
+		var stats: Dictionary = gun if ship else gun.stats
+		Weapon._fire(g, gun, target, stats, ship)
+		var shot: Dictionary = g.shots.front()
+		check(shot.flight > 0 and target.hp == target.max_hp, "Flight before impact for " + kind)
+		Weapon._impact(g, shot)
+		var fraction := 0.5 if ship else 0.7
+		check(target.max_hp - target.hp == Weapon.Damage.amount(stats.weapon, "ship", stats.damage)
+				and other.max_hp - other.hp == Weapon.Damage.amount(stats.weapon, "ship", stats.damage * fraction),
+				"Direct and splash damage for " + kind)
+		target.hp = target.max_hp
+		other.hp = other.max_hp
+		g.shots.clear()

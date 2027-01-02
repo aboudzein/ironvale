@@ -45,10 +45,11 @@ static func _impact(g, shot: Dictionary) -> void:
 			if t.hp > 0 and Terrain.distance(shot.to, t.pos) <= shot.splash + t.radius:
 				hit(g, t, Damage.amount("bomb", t.armor, shot.damage), shot.id, shot.side)
 		return
+	var splash := 0.5 if shot.get("structure_kind") == "frigate" else 0.7
 	for t in foe.field.candidates(shot.to, shot.splash):
 		if t.id == shot.id or t.hp <= 0 or Terrain.distance(shot.to, t.pos) > shot.splash:
 			continue
-		var scale := 1.0 if t.id == shot.target else 0.7
+		var scale := 1.0 if t.id == shot.target else splash
 		hit(g, t, Damage.amount(shot.weapon, t.armor, shot.damage * scale), shot.id, shot.side)
 
 
