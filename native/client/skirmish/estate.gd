@@ -21,6 +21,7 @@ const Eyes = preload("eyes.gd")
 const Herd = preload("herd.gd")
 const Intake = preload("res://client/models/intake.gd")
 const Library = preload("res://client/models/library.gd")
+const Shelf = preload("shelf.gd")
 const Structures = preload("res://game/catalogs/structures.gd")
 const Terrain = preload("res://game/terrain.gd")
 const Tidings = preload("tidings.gd")
@@ -172,8 +173,8 @@ var _camera: Camera
 var _actors := {}
 # Depots at work, with the kind of the vehicle in their bays.
 var _serving := {}
-# Models a building may need later, as [kind, level, style].
-var _shelf := []
+# Models a building may need later.
+var _shelf := Shelf.new()
 # Ruins in sight, by the id of the building that stood there.
 var _ruined := {}
 var _frame := 0
@@ -214,25 +215,29 @@ func setup(game, camera: Camera) -> void:
 	_camera = camera
 	add_child(wear)
 	add_child(herd)
-	for level in [1, 2, 3]:
-		for style in ["vale", "cinder"]:
-			for kind: String in Structures.ids():
-				_shelf.append([kind, level, style])
+	_shelf.fill(Structures.ids(), Terrain.coastal)
+	var there := {}
 	for record: Dictionary in game.structures:
 		var kit := [record.kind, maxi(1, record.level), record.style]
-		if kit in _shelf:
-			_shelf.erase(kit)
+		if not there.has(kit):
+			there[kit] = true
+			_shelf.made(kit[0], kit[1], kit[2])
 			wear.prepare(kit[0], kit[1], kit[2], record.radius)
 
 
-## Build one model of those a match can need, and say whether more are left. Each
-## takes 20 to 60 milliseconds, so call it behind a menu or while the map loads.
-## Without it, each new kind costs that once, when it first appears.
-func warm() -> bool:
-	if not _shelf.is_empty():
-		var next: Array = _shelf.pop_front()
-		wear.prepare(next[0], next[1], next[2], Structures.spec(next[0]).radius)
-	return not _shelf.is_empty()
+## Make the next half of a building model that a match can need, if this is a good moment,
+## and say whether more are left. Call it once a frame, with the time the last one took.
+## Without it, each new kind costs up to 60 milliseconds when it first appears.
+func warm(passed: float, hurry := false) -> bool:
+	var next := _shelf.next(passed, hurry)
+	if not next.is_empty():
+		var start := Time.get_ticks_usec()
+		if next[3] == Shelf.MODEL:
+			Library.structure(next[0], next[1], next[2]).free()
+		else:
+			wear.prepare(next[0], next[1], next[2], Structures.spec(next[0]).radius)
+		_shelf.spent((Time.get_ticks_usec() - start) / 1e6)
+	return _shelf.left() > 0
 
 
 func find(id: int) -> Actor:
@@ -742,6 +747,7 @@ func _raise(record: Dictionary, level: int) -> Actor:
 		_possess(actor)
 	actor.visited = _clock
 	actor.node = Library.structure(record.kind, level, record.style)
+	_shelf.needed(record.kind, level, record.style)
 	actor.node.position = Camera.ground(record.pos)
 	if actor.fort:
 		actor.node.rotation.y = -record.angle

@@ -105,7 +105,7 @@ var _resting := []
 var _calm := 0.0
 var _waited := 0.0
 var _curtain: Curtain
-# Building models that no match has needed yet are still to be made.
+# Building models that no match has needed yet are still to be made, see shelf.gd.
 var _shelf := false
 
 
@@ -191,7 +191,7 @@ func model_for_pick(id: Variant) -> Node3D:
 ## a frame after setup(), whatever kind of game it is. Until it returns false the field
 ## covers itself and shows how far it is, and present() does nothing. So hold the game.
 ## It takes about three seconds, or as long as the first things of a match need. The rest
-## of the building models follow one by one while the match is running.
+## of the building models follow bit by bit while the match is running, see shelf.gd.
 func warm() -> bool:
 	if _curtain == null:
 		_curtain = Curtain.new()
@@ -233,8 +233,8 @@ func warm() -> bool:
 
 
 ## What a match shows later on is rehearsed in moments when nothing moves on the screen,
-## one thing at a time. Each may hold up a single picture.
-func _wait_for_calm(view: Dictionary, events: Array) -> void:
+## one thing at a time. Each may hold up a single picture. True if this was such a moment.
+func _wait_for_calm(view: Dictionary, events: Array) -> bool:
 	var resting := [_camera.center, _camera.zoom, _camera.yaw, view.pointer, view.selected.size(), view.placing]
 	var fighting: bool = events.any(func(event: Dictionary) -> bool:
 		return event.type in ["shot", "hit", "destroy", "collapse"] and Eyes.combat(_game, event))
@@ -245,11 +245,12 @@ func _wait_for_calm(view: Dictionary, events: Array) -> void:
 	# missile. By then everything has been drawn once, calm or not. It flies for twelve seconds.
 	var hurry: bool = (not tidings.clocks.is_empty() and _waited >= HURRIES) or (not tidings.missiles.is_empty() and _waited >= HURRIED)
 	if not hurry and (_calm < CALM or _waited < SPACED):
-		return
+		return false
 	_waited = 0.0
 	if not _rehearsal.step():
 		_rehearsal.free()
 		_rehearsal = null
+	return true
 
 
 ## Covers the battlefield while it is being prepared. The sidebar lies over it.
@@ -335,16 +336,16 @@ func _reveal(on: bool) -> void:
 func present(view: Dictionary, events: Array, dt: float) -> void:
 	if _curtain and _curtain.working:
 		return
-	if _rehearsal and _curtain == null:
-		_wait_for_calm(view, events)
+	var rehearsed: bool = _rehearsal != null and _curtain == null and _wait_for_calm(view, events)
 	if _planning:
 		_planning = false
 		_survey_land.free()
 		_survey_land = null
 		_survey_revision = -1
 		_reveal(true)
-	if _shelf:
-		_shelf = estate.warm()
+	# One thing at a time: never both in one picture.
+	if _shelf and not rehearsed:
+		_shelf = estate.warm(get_process_delta_time(), not tidings.clocks.is_empty())
 	if _game.phase in ["won", "lost"]:
 		# Results stop the mission on the last shot. Let the headquarters burn
 		# and come down behind them.

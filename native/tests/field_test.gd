@@ -9,6 +9,7 @@ const Field = preload("res://client/skirmish/field.gd")
 const Freighter = preload("res://client/models/freighter.gd")
 const Marks = preload("res://client/skirmish/marks.gd")
 const Match = preload("res://tests/skirmish_match_test.gd")
+const Shelf = preload("res://client/skirmish/shelf.gd")
 const Skirmish = preload("res://game/skirmish/skirmish.gd")
 const Stage = preload("res://tests/support/stage.gd")
 const Structures = preload("res://game/catalogs/structures.gd")
@@ -33,7 +34,7 @@ func _initialize() -> void:
 
 
 func _run() -> void:
-	for test: Callable in [_smooth, _rollout, _pause, _between_ticks, _fog, _capture, _walls, _losses, _cancel, _load, _people, _ghosts, _bunker, _quiet, _awake, _next_frame, _view, _wires, _secrets, _breaches, _operators, _finder, _outlines, _marks, _signs, _veils, _freight, _docks, _labs, _signals, _battle, _match, _yards, _packs]:
+	for test: Callable in [_smooth, _rollout, _pause, _between_ticks, _fog, _capture, _walls, _losses, _cancel, _load, _people, _ghosts, _bunker, _quiet, _awake, _next_frame, _view, _wires, _secrets, _breaches, _operators, _finder, _outlines, _marks, _signs, _veils, _freight, _docks, _labs, _signals, _battle, _match, _yards, _packs, _order, _pace, _demand]:
 		await test.call()
 		await process_frame
 	print("Field: %d passed, %d failed" % [_passed, _failed])
@@ -1236,3 +1237,97 @@ func _packs() -> void:
 	_check(field.launches.count() == 1 and field.launches._missiles.values()[0].tail.y > 0.5, "The missile of a pack's Silo doesn't rise")
 	field.free()
 	Structures.use_packs(before)
+
+
+## Models are made in the order in which a match can need them: what can be built at once,
+## then what follows from it, and the third tier and the Union's rare ones last.
+func _order() -> void:
+	var shelf := Shelf.new()
+	shelf.fill(Structures.ids(), true)
+	_check(shelf.left() == Structures.ids().size() * 12, "%d halves on the shelf" % shelf.left())
+	var at := {}
+	var halves := {}
+	for i in shelf.left():
+		var job: Array = shelf._jobs[i]
+		at[[job[0], job[1], job[2]]] = i
+		if job[3] == Shelf.WEAR:
+			_check(halves.has([job[0], job[1], job[2]]) and i == halves[[job[0], job[1], job[2]]] + 1, "The fires of %s come without its model" % [job])
+		else:
+			halves[[job[0], job[1], job[2]]] = i
+	for kind: String in Structures.ids():
+		for need: String in Structures.spec(kind).get("needs", []):
+			_check(at[[need, 1, "vale"]] < at[[kind, 1, "vale"]], "A %s is made before the %s it needs" % [kind, need])
+		_check(at[[kind, 1, "vale"]] < at[[kind, 2, "vale"]] and at[[kind, 2, "vale"]] < at[[kind, 3, "vale"]] and at[[kind, 1, "vale"]] < at[[kind, 1, "cinder"]], "The %s is made in the wrong order" % kind)
+	var early: int = ["power", "refinery", "barracks", "cannon", "gatling", "district"].map(func(kind: String) -> int: return at[[kind, 1, "vale"]]).max()
+	_check(early < 30, "What can be built at once takes until half %d" % early)
+	var third := ["reactor", "satellite", "silo", "bastion", "interceptor"]
+	for kind: String in third:
+		_check(at[[kind, 1, "vale"]] > at[["lab", 1, "cinder"]] and at[[kind, 3, "cinder"]] > shelf.left() * 0.9, "A %s is made too early" % kind)
+	shelf.fill(Structures.ids(), false)
+	_check(not shelf._jobs.any(func(job: Array) -> bool: return job[0] in ["shipyard", "coastal", "offshore"]), "Harbors are made for a map without a coast")
+
+
+## One half in four frames at most, none in a frame that is long already, and a pause after
+## one that took its time. In a hurry only the distance counts.
+func _pace() -> void:
+	# Ten seconds at sixty pictures, each half taking so many milliseconds.
+	var run := func(shelf: Shelf, cost: float, long: Array, hurry := false) -> Array:
+		var made := []
+		for i in 600:
+			if not shelf.next(0.05 if i in long else 1.0 / 60.0, hurry).is_empty():
+				made.append(i)
+				shelf.spent(cost)
+		return made
+	var gap := func(made: Array) -> int:
+		var least := 1000
+		for i in range(1, made.size()):
+			least = mini(least, made[i] - made[i - 1])
+		return least
+	var shelf := Shelf.new()
+	shelf.fill(Structures.ids(), true)
+	var quick: Array = run.call(shelf, 0.004, [])
+	_check(gap.call(quick) == Shelf.APART and quick.size() == 150, "%d halves in ten seconds, as close as %d frames" % [quick.size(), gap.call(quick)])
+	shelf.fill(Structures.ids(), true)
+	var slow: Array = run.call(shelf, 0.05, [])
+	_check(gap.call(slow) >= 12 and slow.size() > 40, "Halves of 50 ms come every %d frames, %d of them" % [gap.call(slow), slow.size()])
+	var long := range(200, 500, 5)
+	shelf.fill(Structures.ids(), true)
+	var made: Array = run.call(shelf, 0.004, long)
+	_check(not made.any(func(i: int) -> bool: return i in long) and made.size() > 80, "%d halves, some of them in a frame that is long already" % made.size())
+	shelf.fill(Structures.ids(), true)
+	var hurried: Array = run.call(shelf, 0.05, long, true)
+	_check(hurried.size() == 150 and gap.call(hurried) == Shelf.APART, "%d halves in a hurry" % hurried.size())
+	# A machine that is always slow gets there as well.
+	shelf.fill(Structures.ids(), true)
+	for i in 2000:
+		if not shelf.next(0.05).is_empty():
+			shelf.spent(0.02)
+	_check(shelf.left() == 0, "%d halves are never made at twenty pictures a second" % shelf.left())
+
+
+## In a match: nothing that stands there is made again, and what somebody needs is made on
+## the spot and loses its turn. A Silo's clock lets the rest hurry.
+func _demand() -> void:
+	var stage := Stage.new("highland-reach", OPEN)
+	stage.put("player", "hq", 0, 0)
+	stage.put("rival", "hq", 6000, 3000)
+	stage.put("player", "power", 400, 0, 2)
+	stage.open(true)
+	var field := _raise(stage)
+	var shelf: Shelf = field.estate._shelf
+	var waits := func(kind: String, level: int) -> Array: return shelf._jobs.filter(func(job: Array) -> bool: return job[0] == kind and job[1] == level and job[2] == "vale")
+	_check(waits.call("power", 2).is_empty() and waits.call("power", 1).size() == 2, "What stands on the map is made once more")
+	_play(stage, field, TICK * 2)
+	stage.put("player", "lab", -400, 0)
+	_play(stage, field, TICK * 2)
+	_check(field.estate.actors().any(func(actor) -> bool: return actor.kind == "lab" and actor.node != null), "A Lab has to wait for its turn")
+	_check(waits.call("lab", 1).size() == 1 and shelf._jobs[0] == ["lab", 1, "vale", Shelf.WEAR], "A Lab that stands already still has its turn")
+	# Nothing is made before the curtain is up, and then at the pace of the shelf.
+	var before := shelf.left()
+	_check(before > 300, "Only %d halves are left behind the curtain" % before)
+	while field.warm():
+		pass
+	for i in 40:
+		_play(stage, field, TICK)
+	_check(before - shelf.left() <= 10, "%d halves in 40 frames" % (before - shelf.left()))
+	field.free()
