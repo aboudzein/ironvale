@@ -87,7 +87,7 @@ static func problem(g, side, kind: String, pos: Vector2, angle: float, replace: 
 	return ""
 
 
-static func place(g, side, kind: String, points: Array, angle: float) -> String:
+static func place(g, side, kind: String, points: Array, angle: float, retire := 0) -> String:
 	if points.is_empty():
 		return "Choose an empty section"
 	var replace := []
@@ -102,6 +102,10 @@ static func place(g, side, kind: String, points: Array, angle: float) -> String:
 	var cost := Buildings.price(kind) * points.size()
 	if side.credits < cost:
 		return "Insufficient credits"
+	if retire:
+		var reason: String = side.sell(retire)
+		if reason:
+			return reason
 	for old in replace:
 		g.remove(old)
 	side.credits -= cost

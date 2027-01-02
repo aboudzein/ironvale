@@ -157,6 +157,15 @@ func place(kind: String, pos: Vector2, angle := 0.0) -> String:
 	return Builders.place(game, self, kind, [pos], angle)
 
 
+# A full base can trade the old lot for a new one. Commit the sale
+# only once the construction crew has checked the ground under fog.
+func relocate(site: int, pos: Vector2) -> String:
+	var b := _building(site)
+	if not b or b.fort or site == hq:
+		return "Choose a building to replace"
+	return Builders.place(game, self, b.kind, [pos], b.angle, site)
+
+
 func wall_line(start: Vector2, end: Vector2) -> Array:
 	return Wall.line(self, start, end)
 
