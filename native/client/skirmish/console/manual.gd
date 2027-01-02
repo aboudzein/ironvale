@@ -7,7 +7,7 @@ const Rulebook = preload("res://client/skirmish/console/rulebook.gd")
 const Cards = preload("res://client/skirmish/console/cards.gd")
 const Arsenal = preload("res://client/skirmish/console/arsenal.gd")
 const COLUMNS := 3
-const ROWS := 16
+const ROWS := 17
 ## Who or what stands beside a topic. A missile is drawn as on its clock.
 const ART := {
 	"WIN AND LOSE": "hq", "MONEY": "refinery", "POWER": "power", "CREW AND BUILDERS": "yard", "SCOUT": "vanguard", "AN ARMY": "factory", "GUNS": "gatling", "WAR": "tank", "PLACE A BUILDING": "barracks",
@@ -22,7 +22,7 @@ const PICTURE := Vector2(84, 62)
 const CHAPTERS := [
 	["FIRST STEPS", [
 		["WIN AND LOSE", "Destroy their Command Center, the HQ, and keep yours standing. Both sides build in peace until you declare war, so take your time."],
-		["PLACE A BUILDING", "Click a card or press its number, then click ground you have scouted. A dark card says what it still needs. Point at anything to read what it does."],
+		["PLACE A BUILDING", "Click a card or press its number, then click ground you have scouted. Hold and drag to turn it, or press [ and ]. An arrow shows where its units come out."],
 		["MONEY", "A Refinery sends a truck to known ore and pays when the truck is back. Two of them close to ore are a good start."],
 		["POWER", "Almost every building draws power. When demand passes supply, something goes dark. Add a Power Plant before the bar under your credits is full."],
 		["CREW AND BUILDERS", "Every unit needs crew, and Housing provides it. The HQ has one construction crew. Each Engineering Yard adds another, up to three."],
@@ -32,7 +32,7 @@ const CHAPTERS := [
 		["WAR", "Press Space when you are ready. Then lead your army to the red diamond on the radar. Standing orders (O) can look after the base meanwhile."],
 	]],
 	["YOUR BASE", [
-		["CARDS", "Military and Defense have groups, such as guns against aircraft. [ and ] go through all of them. Hold Shift to place several, press Esc to stop. A puzzle piece marks what came with a pack."],
+		["CARDS", "A dark card says what it still needs. With nothing in hand, [ and ] go through the groups. Hold Shift to place several, or drag with it to lay a line of them. Esc puts the card back. A puzzle piece means it is from a pack."],
 		["UPGRADES", "Select a building and press U for the next of its three levels. Green numbers on the panel show what that adds. It keeps working meanwhile."],
 		["POWER CUTS", "When power runs short, whole groups go dark, one after the other. Standing orders decide which goes first. You can also switch off what you don’t need."],
 		["INCOME", "Short, safe roads to ore earn the most. Housing pays taxes. Trucks bring alloy as well, and the better units cost it. C opens the ledger."],
@@ -40,7 +40,7 @@ const CHAPTERS := [
 		["WALLS AND GATES", "Drag to build a wall, then place a gate on it. A gate opens for your own units. Hackers can hold one open for everybody."],
 		["SHIELDS AND VEILS", "A Shield Array absorbs hits on buildings near it, one for each charge, but no missile from a Silo. A Veil Tower hides what is around it from radar and satellites."],
 		["STANDING ORDERS", "O opens them. Say how many of each unit you want, how far to upgrade and what to keep in the bank. The base does the rest, in peace and in war."],
-		["MARKED SITES", "Press L and click where you want buildings later. Standing orders build them one by one, as soon as there is money and a free crew."],
+		["MARKED SITES", "Press L and click where you want buildings later, or drag with Shift for a line. Standing orders build them one by one, as soon as there is money and a free crew."],
 	]],
 	["YOUR ARMY", [
 		["SELECT", "Click a unit or drag a box. Shift adds and removes. Double-click for every unit of that kind in view. G selects all of them, Tab steps through them."],
@@ -91,7 +91,7 @@ const CHAPTERS := [
 const KEYS := [
 	["CAMERA", [["W A S D", "Move, like the arrow keys"], ["+ −", "Zoom, like the wheel"], ["Q R", "Turn"], ["Home", "Go to your HQ"], ["Backspace", "Go to the newest alert"], ["I", "Look up close, and back"]]],
 	["SELECT", [["T", "Vanguard"], ["G", "Every unit"], ["Tab", "The next unit"], ["B", "The next building that trains units"], ["Ctrl 1–9", "Keep as a group"], ["Alt 1–9", "Bring a group back"], ["Esc", "Clear, or go back"]]],
-	["BUILD", [["1–9", "Press a card"], ["[ ]", "Other cards. Shift 1–7 opens a group"], ["Shift", "Place several"], ["U", "Upgrade, or refit a vehicle"], ["L", "Mark sites for later"]]],
+	["BUILD", [["1–9", "Press a card. Shift 1–7 opens a group"], ["[ ]", "Turn the building in hand, or other cards"], ["Shift", "Place several, or drag to lay a line"], ["Alt Z X", "Wider or closer together in that line"], ["U", "Upgrade, or refit a vehicle"], ["L", "Mark sites for later"]]],
 	["ORDERS", [["V", "Fight along the way, then guard"], ["X", "Hold"], ["J", "Go into a Bunker{sea}"], ["K", "Repair"], ["Y", "Capture"], ["Z", "Patrol between two places"], [",", "Fly home and stay"], [".", "Mark for jets"], ["Enter", "Scan, launch or protect"]]],
 	["GAME", [["Space", "Declare war, then airstrike"], ["O", "Standing orders"], ["C", "Ledger"], ["F", "Speed"], ["P", "Pause, save, load and settings"], ["N", "New game"], ["E", "Extensions"], ["M", "Sound"], ["H", "This manual"], ["F11", "Full screen"]]],
 ]

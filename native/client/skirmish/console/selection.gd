@@ -16,6 +16,7 @@ const Wing = preload("res://client/skirmish/console/wing.gd")
 const Fleet = preload("res://client/skirmish/console/fleet.gd")
 const Arsenal = preload("res://client/skirmish/console/arsenal.gd")
 const Keys = preload("res://client/skirmish/console/keys.gd")
+const Builders = preload("res://game/skirmish/jobs/builders.gd")
 const HEAD := Bezel.HEAD
 const SIDE := 8.0
 const QUEUE := 5
@@ -556,7 +557,7 @@ static func waiting(b: Dictionary) -> String:
 static func _site(c, r: Rect2, b: Dictionary) -> void:
 	var h = c.h
 	var m := Bezel.measure(r)
-	# Cancelling any section stops the entire unfinished part of a wall.
+	# Cancelling any of them stops the entire unfinished part of a wall or a line.
 	var job := [b.id]
 	if c.side.get("projects"):
 		for line: Array in c.side.projects:
@@ -590,7 +591,9 @@ static func _site(c, r: Rect2, b: Dictionary) -> void:
 		note = "%s for the line" % Rulebook.seconds(seconds)
 	h.label(note, x, bar.get_center().y-0.5, 14, h.WHITE, w-10, Sidebar.RIGHT, h.BODY)
 	y += m.gauge + m.gap + 2
-	var label := "CANCEL %d SECTIONS" % job.size() if job.size() > 1 else "CANCEL SITE"
+	var label := "CANCEL SITE"
+	if job.size() > 1:
+		label = "CANCEL %d %s" % [job.size(), "SECTIONS" if b.kind == "wall" else "SITES"]
 	Bezel.command(c, "halt", Rect2(x, y, w, m.row), label, "", back, false)
 	if m.short:
 		return
@@ -778,6 +781,13 @@ static func _blueprint(c, r: Rect2, kind: String) -> void:
 			issue = "Insufficient credits"
 	# Before anything is refused, the panel says where it belongs.
 	var site: Array = SITES.get(rules.get("site", ""), [])
+	var hint := "Drag along the line you want closed" if rules.jobs.has("wall") else "Click to place. Hold Shift for more."
+	var more := ""
+	var keys := "ESC CANCELS"
+	if Builders.turns(kind):
+		hint = "Click to place. Hold and drag to turn it."
+		more = "Hold Shift for more, and drag for a line." if Builders.lines_up(kind) else "Hold Shift for more."
+		keys = "[  ]  TURN IT    •    ESC CANCELS"
 	if issue != "":
 		h.label(Sidebar.cut(issue, w, 15, h.BODY), x, y+5, 15, h.RED, w, Sidebar.CENTER, h.BODY)
 	elif _near_blast(c, kind):
@@ -789,21 +799,30 @@ static func _blueprint(c, r: Rect2, kind: String) -> void:
 		h.label(site[0], x, y+5, 15, h.WHITE, w, Sidebar.CENTER, h.BODY)
 	elif strained:
 		h.label("Short of power. Something will go dark.", x, y+5, 14, h.GOLD, w, Sidebar.CENTER, h.BODY)
-	elif m.stage == 0:
+	elif m.stage == 0 and more == "":
 		h.label(Sidebar.cut(rules.text, w, 14, h.BODY), x, y+5, 14, h.WHITE, w, Sidebar.CENTER, h.BODY)
+	elif m.stage == 0:
+		# The card has said what it does. Here is what to do with it.
+		h.label(hint, x, y+5, 14, h.WHITE, w, Sidebar.CENTER, h.BODY)
+		hint = more
+		more = ""
 	else:
 		h.label("Ready to build", x, y+5, 14, h.GREEN, w, Sidebar.CENTER, h.BODY)
 	if m.short:
 		return
-	var hint := "Drag along the line you want closed" if rules.jobs.has("wall") else "Click to place. Hold Shift for more."
 	if site and not h.view.valid:
-		var more: String = site[1]
+		more = site[1]
 		if rules.site == "deposit":
 			var known := _berths(c, kind)
 			more = "Scout the sea to find one" if known == 0 else "%d free deposit%s in sight so far" % [known, "" if known == 1 else "s"]
 		hint = more if issue in ["", site[0]] else site[0]
-	h.label(hint, x, y+27, 13, h.MUTED, w, Sidebar.CENTER, h.BODY)
-	h.label("ESC CANCELS", x, r.end.y-12, 12, Sidebar.QUIET, w, Sidebar.CENTER)
+		more = ""
+	# The second line only where it has room above the keys.
+	var room: bool = more != "" and y + 52 < r.end.y - 18
+	h.label(hint, x, y + (25 if room else 27), 13, h.MUTED, w, Sidebar.CENTER, h.BODY)
+	if room:
+		h.label(more, x, y+41, 13, h.MUTED, w, Sidebar.CENTER, h.BODY)
+	h.label(keys, x, r.end.y-12, 12, Sidebar.QUIET, w, Sidebar.CENTER)
 
 
 ## Free deposits that the player knows of, for whatever stands on one.

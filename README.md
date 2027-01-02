@@ -80,7 +80,7 @@ Rifles are good against soldiers and poor against armor. Rockets and shells are 
 - **Power can run out.** When demand is higher than supply, buildings switch off in an order you choose. By default, guns go last. Lose a plant and the base goes dark until you replace it.
 - **Damage stays until you repair it.** A full repair costs half the price. Repair Depots, Engineer Squads and the slow headquarters crew all do the work. Soldiers beside a Barracks recover for free.
 - **You can seal the base.** Attackers then have to break a wall. Gates open for your units only.
-- **Ruins remember what stood there.** With an Engineering Yard, one click rebuilds a lost building in the same spot.
+- **Ruins remember what stood there.** With an Engineering Yard, one click rebuilds a lost building in the same spot, facing the same way.
 - **Vanguard comes back.** If you lose it, headquarters builds a new one for free in a minute. It collects supply crates and captures lookouts.
 
 - **Research lasts.** Each level of a Lab offers two projects, and you pick one. A second Lab can take the other. What you have finished stays, even if the Lab falls.
@@ -171,7 +171,7 @@ Press **O** and the base looks after itself while you fight.
 - **Building levels.** Choose the level each kind of building should reach.
 - **Rules.** Rebuild losses, repair damage and fill Bunkers. Units below 40% health go home for repairs and then return to their post. You can move that limit or switch it off.
 - **Reserves.** Automatic spending leaves alone the credits and alloy you hold back. Replacing a lost ore truck is the one exception.
-- **Marked sites.** Press **L** to mark where future buildings go. Crews start on them when the money arrives.
+- **Marked sites.** Press **L** to mark where future buildings go. Drag with `Shift` to mark a whole line. Crews start on them when the money arrives.
 - **What goes dark first.** Put the groups in the order you can do without them.
 - **Hackers.** Keep one watching the rival and one on defense, cut their power when your attack arrives, and siphon when your bank runs low.
 - **Trade and research.** Keep alloy between two numbers, and list the projects you want in order.
@@ -233,7 +233,9 @@ These work in every mode unless the table says otherwise. Press **H** in the gam
 | Action | Control |
 | --- | --- |
 | Look around | `WASD`, arrow keys, a screen edge, middle-drag or a trackpad. Scroll or pinch to zoom. `Q` and `R` turn the view. `Home` returns to headquarters. |
-| Build | Click a card or press its number, then click scouted ground. Hold `Shift` to repeat. `[` and `]` go through the groups of cards. In Skirmish, `Shift` + `1`–`7` opens one: City, Train, Support, Ground, Air, Sea or Protect. `Esc` or right-click cancels. |
+| Build | Click a card or press its number, then click scouted ground. Hold `Shift` to repeat. With nothing in hand, `[` and `]` go through the groups of cards. In Skirmish, `Shift` + `1`–`7` opens one: City, Train, Support, Ground, Air, Sea or Protect. `Esc` or right-click cancels. |
+| Turn a building | With a card in hand, `[` and `]` turn it by 45°. Or hold the left button and drag to point its front at the pointer. It stays that way for the next building. An arrow shows where units come out. Before you deploy, the same turns your headquarters on the map. Skirmish only. |
+| Lay a line | Hold `Shift` and drag. One crew builds the whole line, and you pay for it up front. `Alt` + `Z` and `Alt` + `X` change the gap for that kind of building. Skirmish only. |
 | Draw a wall | Pick **Wall** and drag. Place a **Gate** on a finished stretch. Skirmish only. |
 | Select | Click, or drag a box. `Shift` adds and removes. `T` selects Vanguard and `G` the army. In Skirmish, double-click picks every unit of that kind in view. |
 | Groups | `Ctrl` + `1`–`9` saves the selection and `Alt` + the number recalls it. Press it twice to go there. Skirmish only. |
