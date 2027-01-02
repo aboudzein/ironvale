@@ -6,6 +6,15 @@ const Maps = preload("res://kernel/maps.gd")
 const Save = preload("res://game/skirmish/save.gd")
 const Store = preload("res://app/city_store.gd")
 const FIXTURES := "res://tests/fixtures/"
+## What each release left behind, so that none of it can go missing unnoticed.
+const KEPT := {
+	"010": ["ceasefire", "war"],
+	"011": ["ceasefire", "jobs", "late"],
+	"012": ["ceasefire", "jobs", "late", "signals"],
+	"013": ["ceasefire", "jobs", "late", "signals", "wings"],
+	"014": ["ceasefire", "fleet", "jobs", "late", "signals", "wings"],
+	"015": ["arms", "ceasefire", "fleet", "jobs", "late", "signals", "wings"],
+}
 var _passed := 0
 var _failed := 0
 
@@ -22,11 +31,13 @@ func _initialize() -> void:
 	var scratch := DirAccess.create_temp("ironvale_releases")
 	var folder := scratch.get_current_dir()
 	for release in DirAccess.get_directories_at(FIXTURES):
-		if not release.begins_with("skirmish-"):
-			continue
-		for file in DirAccess.get_files_at(FIXTURES + release):
-			if file.ends_with(".iv"):
-				_open(release + "/" + file, folder)
+		if release.begins_with("skirmish-"):
+			_check(KEPT.has(release.trim_prefix("skirmish-")), release + " is not in the list")
+	for release: String in KEPT:
+		var files := Array(DirAccess.get_files_at(FIXTURES + "skirmish-" + release)).filter(func(f): return f.ends_with(".iv"))
+		_check(files == KEPT[release].map(func(f): return f + ".iv"), "skirmish-%s has other saves than the list" % release)
+		for file in files:
+			_open("skirmish-%s/%s" % [release, file], folder)
 	print("Released saves: %d passed, %d failed" % [_passed, _failed])
 	quit(1 if _failed else 0)
 
@@ -38,7 +49,8 @@ func _open(name: String, folder: String) -> void:
 	var data: Dictionary = store._read(copy)
 	var entry: Dictionary = store.list_slots()[0]
 	_check(entry.valid and entry.mode == "Skirmish", name + " is not listed")
-	var game = store.resume_match({}, Maps.new("res://maps", folder.path_join("maps")), 0, func(_g, _s): return Commander.new())
+	var maps := Maps.new("res://maps", folder.path_join("maps"))
+	var game = store.resume_match({}, maps, 0, func(_g, _s): return Commander.new())
 	_check(game != null, "%s does not open: %s" % [name, store.message])
 	if game == null:
 		return
@@ -50,8 +62,8 @@ func _open(name: String, folder: String) -> void:
 		game.update(1.0)
 	_check(game.finished() or store.save(game), name + " cannot be saved again")
 	if not game.finished():
-		var again = Save.restore(Save.capture(game), func(_g, _s): return Commander.new())
-		_check(again != null and again.tick == game.tick, name + " does not open a second time")
+		var again = store.resume_match({}, maps, 0, func(_g, _s): return Commander.new())
+		_check(again != null and Save.capture(again) == Save.capture(game), name + " does not open a second time")
 
 
 func _same(name: String, game, data: Dictionary) -> void:
