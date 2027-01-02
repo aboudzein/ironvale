@@ -301,6 +301,9 @@ func _process(dt: float) -> void:
 # credited to the player must not announce a hidden battle through sound.
 func _in_sight(event: Dictionary) -> bool:
 	match event.type:
+		# Each witness gets a separate record, even for a public impact.
+		"silo", "fired", "impact", "meltdown", "intercepted", "dome", "scan":
+			return event.side == game.player.id
 		"trained", "launched", "surfaced", "boarded", "ashore", "landed":
 			if event.side == game.player.id:
 				return true
