@@ -84,7 +84,7 @@ func _check_requirements() -> void:
 	pack.enabled = true
 	_check(Extensions.missing_pack(data, {}, [pack]).contains("meteor.heavy"), "Missing building unnamed")
 	data.packs["meteor.heavy"].version = "1.0.0"
-	_check(Extensions.missing_pack(data, pack.structures).contains("Meteor v1.0.0. You have v2.0.1"), "Wrong version unnamed")
+	_check(Extensions.missing_pack(data, pack.structures).contains("Meteor v1.0.0. You have v2.0.1. Install v1.0.0 to load this save."), "Wrong version unnamed")
 	for bad in [null, [], {"meteor.heavy": null}, {123: {}}, {"meteor.heavy": {"name": [], "version": "1.0.0"}}]:
 		_check(Extensions.missing_pack({"packs": bad}, {}).contains("damaged"), "Bad requirements accepted")
 
@@ -242,6 +242,7 @@ func _initialize() -> void:
 	_check_bundled(root)
 	_check_links(root)
 	_check_files(root)
+	_check_misplaced(root)
 	_check_modules(root)
 	print("Extensions: %d passed, %d failed" % [_passed, _failed])
 	quit(1 if _failed > 0 else 0)
@@ -285,3 +286,15 @@ func _check_files(root: String) -> void:
 		redirected.discover()
 		_check(redirected.packs.is_empty() and redirected.errors.size() == 1, "Followed linked extension root")
 		DirAccess.remove_absolute(linked)
+
+
+func _check_misplaced(root: String) -> void:
+	var local := root.path_join("misplaced")
+	var safe := JSON.stringify(_valid_data())
+	_write(local.path_join("hidden/extension.json.txt"), safe)
+	_write(local.path_join("nested/relief/extension.json"), safe)
+	var registry := Extensions.new(root.path_join("empty"), local, root.path_join("unused.json"))
+	registry.discover()
+	_check(not registry.packs and registry.errors.size() == 2, "Misplaced manifests must stay disabled")
+	_check(registry.errors[0].contains("found extension.json.txt, remove .txt"), "Explain hidden suffix")
+	_check(registry.errors[1].contains("relief/extension.json, move extension.json up one folder"), "Explain extra directory")

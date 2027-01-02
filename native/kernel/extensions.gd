@@ -78,6 +78,20 @@ static func _utf8(bytes: PackedByteArray) -> bool:
 	return left == 0
 
 
+# Look one level down only to explain a misplaced file. Never read it or
+# follow a link outside the pack.
+static func _missing(source: DirAccess) -> String:
+	if not source.is_link(FILE_NAME + ".txt") and source.file_exists(FILE_NAME + ".txt"):
+		return "found extension.json.txt, remove .txt"
+	for child in source.get_directories():
+		if child.contains("\\") or child.is_absolute_path() or source.is_link(child):
+			continue
+		var inner := DirAccess.open(source.get_current_dir().path_join(child))
+		if inner and not inner.is_link(FILE_NAME) and inner.file_exists(FILE_NAME):
+			return "found %s/extension.json, move extension.json up one folder" % child.left(40)
+	return "missing extension.json"
+
+
 func _scan(root: String, origin: String, seen: Dictionary) -> void:
 	if not DirAccess.dir_exists_absolute(root):
 		return
@@ -104,11 +118,11 @@ func _scan(root: String, origin: String, seen: Dictionary) -> void:
 			continue
 		var manifest := path.path_join(FILE_NAME)
 		if not FileAccess.file_exists(manifest):
-			errors.append(label + " — missing extension.json")
+			errors.append(label + " — " + _missing(source))
 			continue
 		var file := FileAccess.open(manifest, FileAccess.READ)
 		if file == null:
-			errors.append(label + " — missing extension.json")
+			errors.append(label + " — cannot read extension.json")
 			continue
 		if file.get_length() > Manifest.MAX_BYTES:
 			errors.append(label + " — manifest exceeds 64 KiB")
@@ -210,7 +224,7 @@ static func missing_pack(data: Dictionary, extras: Dictionary, installed: Array 
 		if version.is_empty():
 			return "Install %s and rescan Extensions to load this save." % label
 		if version != need.version:
-			return "This save needs %s. You have v%s." % [label, version]
+			return "This save needs %s. You have v%s. Install v%s to load this save." % [label, version, need.version]
 		if not enabled:
 			return "Enable %s in Extensions to load this save." % label
 		return "Reinstall %s. It lacks %s." % [label, kind]
