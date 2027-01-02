@@ -142,8 +142,11 @@ func _run() -> void:
 	await _press("map_start")
 	var site: Vector2 = app.hud.survey.site
 	var rival: Vector2 = app.hud.survey.rival_hq
+	_key(KEY_BRACKETRIGHT)
+	_key(KEY_BRACKETRIGHT)
 	await _press("deploy")
 	var g = app.game
+	_check(g.find(g.player.hq).angle == PI / 2.0 and app.orders.view.turn == PI / 2.0, "The HQ stands as on the site map, and so will what comes next")
 	_check(g is Game and g.find(g.player.hq).pos == site and g.find(g.rival.hq).pos == rival, "Deploy previewed bases")
 	_check(g.config.rival_size == "small" and g.rival.commander.state.limit == 8, "Survey size reaches commander")
 	_curtain()
@@ -153,6 +156,9 @@ func _run() -> void:
 	await _press("new")
 	g = app.game
 	_check(g.config.seed != seed_value and g.config.rival_size == "small" and g.find(g.player.hq).pos == site, "Fresh restart at the same site")
+	_check(g.find(g.player.hq).angle == PI / 2.0, "And the same way round")
+	await _turned_slot()
+	g = app.game
 	_key(KEY_N)
 	await _drawn()
 	await _press("rival_size/large")
@@ -161,6 +167,7 @@ func _run() -> void:
 	rival = app.hud.survey.rival_hq
 	await _press("outpost")
 	g = app.game
+	_check(g.find(g.player.hq).angle == 0.0 and app.orders.view.turn == 0.0, "A new site map begins without a turn")
 	_check(g.config.style == "shadow" and g.rival.commander.state.style == "shadow", "The survey seed chooses the Union style")
 	_check(g.config.outpost and g.rival.commander.state.limit == 22 and g.find(g.rival.hq).pos == rival, "Outpost preview and size")
 	await _press("speed")
@@ -355,6 +362,38 @@ func _run() -> void:
 	app.free()
 	print("Skirmish client: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
+
+
+## Save and load through the slots while a line of turned buildings is under way.
+func _turned_slot() -> void:
+	var side = app.game.player
+	side.credits = 9000
+	var home: Vector2 = app.game.find(side.hq).pos
+	app.orders.choose("power")
+	_key(KEY_BRACKETLEFT)
+	var from: Vector2 = app.camera.to_screen(home + Vector2(-240, 330))
+	var to: Vector2 = app.camera.to_screen(home + Vector2(230, 330))
+	for event in [[from, true], [to, false]]:
+		var button := InputEventMouseButton.new()
+		button.position = event[0]
+		button.button_index = MOUSE_BUTTON_LEFT
+		button.pressed = event[1]
+		button.shift_pressed = true
+		app._input(button)
+	_key(KEY_ESCAPE)
+	_check(side.projects.size() == 1 and side.projects[0].size() == 4, "Lay a line in the app: %d" % (side.projects[0].size() if side.projects else 0))
+	app.game.update(15)
+	var line: Array = side.projects[0].duplicate()
+	await _drawn()
+	await _press("pause")
+	await _press("save")
+	await _press("slot/3")
+	await _press("pause")
+	await _press("load")
+	await _press("slot/3")
+	await _press("restore_ok")
+	_check(app.game.player != side and app.game.player.projects == [line], "The line goes on after loading")
+	_check(app.game.find(app.game.player.hq).angle == PI / 2.0 and app.game.player.buildings.slice(1).all(func(b): return b.angle == PI / 4.0), "Everything stands as it did")
 
 
 func _shelter() -> void:

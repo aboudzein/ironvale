@@ -661,13 +661,14 @@ func _pointed(pos: Vector2) -> float:
 	return _eighth(((pos - view.from) * Terrain.GROUND).angle() - Produce.FRONT)
 
 
-func _lay_out(pos: Vector2) -> void:
+## Where the last building of the line stands. A short drag is a click.
+func _lay_out(pos: Vector2) -> Vector2:
 	var row: Array = Builders.line(view.placing, view.from, pos.clamp(Vector2.ZERO, Terrain.WORLD), gaps.get(view.placing, 0.0))
 	view.pointer = row.back() if row else view.from
-	if row.size() < 2:
-		return
-	view.row = row
-	view.hint = "[ and ] turn them.  Alt + Z and Alt + X change the gap"
+	if row.size() > 1:
+		view.row = row
+		view.hint = "[ and ] turn them.  Alt + Z and Alt + X change the gap"
+	return view.pointer
 
 
 ## Those that don't fit are left out. The price is for the rest, and for all of them as
@@ -1063,7 +1064,7 @@ func track(pos: Vector2, map_size := Vector2.ZERO) -> void:
 		view.pointer = view.from
 		pos = view.from
 	elif view.laying == "line":
-		_lay_out(pos)
+		pos = _lay_out(pos)
 	if view.placing == "gate":
 		_gate(pos)
 	elif view.placing != "" and view.row.is_empty() and Buildings.spec(view.placing).has("site"):
