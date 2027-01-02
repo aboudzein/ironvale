@@ -1954,6 +1954,7 @@ func _survey() -> void:
 					hud.survey.message = message
 					await _drawn()
 					_beside("New Game with %s, %s, %d letters of refusal at %d" % [map[0], mode, message.length(), height], mode, height)
+				_paragraphs(map[0], mode, height)
 			hud.survey.message = ""
 			hud.survey.skirmish = true
 			await _drawn()
@@ -1963,6 +1964,22 @@ func _survey() -> void:
 	hud.survey.skirmish = false
 	Terrain.use_map(land)
 	StandIn.new("base")
+
+
+## The column leaves a paragraph out when it has no room for it. From 900 on it has room
+## for all of them, whatever the map and the mode have to say. Below that it may leave out
+## what the two buttons offer, and at 720 what Skirmish is about.
+func _paragraphs(map: String, mode: String, height: int) -> void:
+	var left := []
+	for text: String in [{"skirmish": "Cinder Union", "no_rush": "Build a city", "classic": "Build towers"}[mode], "The outpost includes a base"]:
+		if not hud.texts.any(func(item): return text in str(item[0])):
+			left.append(text)
+	var may := []
+	if height < 900 and mode == "skirmish" or height < 800:
+		may.append("The outpost includes a base")
+	if height < 800 and mode == "skirmish":
+		may.append("Cinder Union")
+	_check(left.all(func(text): return text in may), "New Game with %s, %s at %d says nothing about: %s" % [map, mode, height, ", ".join(left)])
 
 
 ## Nothing in the column runs into anything else, leaves it, or is cut off, and

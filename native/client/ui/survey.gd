@@ -236,13 +236,14 @@ func draw(h) -> void:
 			rules = "Destroy the Cinder Union HQ. This map has a sea: launch ships, earn from offshore rigs and land troops behind their base."
 	var funds: int = Start.funds() if skirmish else Deployment.funds()
 	var offer := "Click any open site or a numbered start for HQ, Vanguard and %d credits. The outpost includes a base and %d credits." % [funds, Rules.CREDITS]
-	if skirmish:
-		offer = "Click any open site or a numbered start for HQ, Vanguard and %d credits. Hold and drag to turn the HQ, or press [ and ]. The outpost includes a base and %d credits." % [funds, Rules.CREDITS]
 	var y: float = h.size.y - 268
 	_column(h, Rect2(x, 337, WIDTH, y - 337 - 6), rules, offer)
 	var status := message
 	if status.is_empty():
-		status = ("HQ site selected. [ and ] turn it." if skirmish else "HQ site selected.") if ready() else "Pick a site or start with an outpost."
+		status = "HQ site selected." if ready() else "Pick a site or start with an outpost."
+		# The column above has no line to spare on a map with a sea.
+		if skirmish:
+			status = "HQ site selected. [ and ] turn it." if ready() else "Pick a site, and drag to turn the HQ."
 	_text(h, status, Rect2(x, y, WIDTH, 42), 18, h.GREEN if ready() else (h.MUTED if message == "" else h.RED))
 	_text(h, "The outpost includes a working refinery." if h.at_title else "Starting a new game replaces unsaved progress.", Rect2(x, y+45, WIDTH, 42), 16, h.MUTED)
 	h.button("deploy", Rect2(x,y+95,284,52), "DEPLOY HQ", true, 23, not ready())
