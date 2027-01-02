@@ -36,6 +36,7 @@ A release is finished when two computer commanders play full matches with it on 
 - [x] Face a rival that pays the same prices, sees only what its units see, scouts, raids, attacks in groups, retreats and rebuilds. Choose how large its base may grow before war.
 - [x] Lose and repair things. Every building and unit has health. Damage shows as soot, fire and smoke, and buildings fall into ruins you can rebuild.
 - [x] Run low on power. Buildings switch off in the order you choose and come back when supply does.
+- [x] Turn buildings in steps of 45 degrees before you place them, and lay several in one line.
 - [x] Seal the base with walls and gates, put squads in Bunkers and capture weakened buildings with Engineers.
 - [x] [Hack](README.md#hack-and-be-hacked) what you have scouted: read the next attack, take credits, cut power, lock factories, turn guns and open gates. Get traced if you stay too long, and defend against the same.
 - [x] Research upgrades for the whole army and trade alloy by road.

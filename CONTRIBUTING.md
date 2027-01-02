@@ -15,7 +15,7 @@ scripts/test-changed.sh
 godot --path native
 ```
 
-**[test-changed.sh](scripts/test-changed.sh) runs only the suites that your change can affect.** It looks at everything since your branch left `main`, committed or not. `test-changed.sh COMMIT` looks only at what came after that commit, for example the last one you tested, and `--list` says which suites it would run and why. A change to a sound needs about 12 suites, one to the sidebar 10, one to a model 35. A rule of the game reaches about 75 of the 105, because nearly every battle uses it.
+**[test-changed.sh](scripts/test-changed.sh) runs only the suites that your change can affect.** It looks at everything since your branch left `main`, committed or not. `test-changed.sh COMMIT` looks only at what came after that commit, for example the last one you tested, and `--list` says which suites it would run and why. A change to the music or the sidebar needs about 10 suites, one to a model 35. A rule of the game reaches about 75 of the 104, because nearly every battle uses it.
 
 | When | What to run |
 | --- | --- |
