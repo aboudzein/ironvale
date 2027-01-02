@@ -12,6 +12,7 @@ func _initialize() -> void:
 		_shield(owner)
 		_collateral(owner)
 		_overlap(owner)
+		_array_blast(owner)
 		_intel(owner)
 		_investigate(owner)
 	print("Strategic: %d passed, %d failed" % [passed, failed])
@@ -318,3 +319,24 @@ func _overlap(owner: String) -> void:
 	for i in s.intel.changed_cells:
 		before[i] = s.intel.coverage[i]
 	check(before == slow.coverage, "Incremental map after simultaneous losses")
+
+
+func _array_blast(owner: String) -> void:
+	var g := Game.new({"commander": false})
+	var s := g.side(owner)
+	var foe := g.enemy(owner)
+	var hq := g.find(s.hq)
+	var array := g.structure(s, "shield", hq.pos + Vector2(365, 0))
+	g.structure(s, "power", hq.pos + Vector2(900, 0))
+	g.refresh(s, true)
+	var charges: int = array.charge
+	g.strategic._blast(g, foe.hq, foe.id, "missile", hq.pos, 350, 3000, 600)
+	Weapon.resolve(g)
+	check(hq.hp == hq.max_hp - 3000 and array.charge == charges, "An Array cannot stop a strategic missile")
+	var reactor := g.structure(s, "reactor", hq.pos - Vector2(220, 0))
+	g.refresh(s, true)
+	Weapon.hit(g, reactor, reactor.hp, foe.hq)
+	Weapon.resolve(g)
+	check(hq.hp == hq.max_hp - 3950 and array.charge == charges, "Meltdown bypasses the Array too")
+	Weapon.hit(g, hq, 100, foe.hq)
+	check(hq.hp == hq.max_hp - 3950 and array.charge == charges - 1, "Array still blocks an ordinary shot")

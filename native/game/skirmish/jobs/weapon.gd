@@ -18,7 +18,7 @@ static func hit(g, target: Dictionary, damage: int, source: int, fired_by := "",
 		g.strategic.dome_order(s, true, target)
 	if g.strategic.shields and g.strategic.holds(g, target):
 		return
-	if target.has("ready") and Shield.absorb(g, target):
+	if not blast and target.has("ready") and Shield.absorb(g, target):
 		return
 	var dealt := mini(damage, target.hp)
 	target.hp -= dealt
