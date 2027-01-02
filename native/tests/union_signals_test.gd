@@ -388,6 +388,14 @@ func _forward_bureau() -> void:
 	var back: Vector2 = ((b.pos - target.pos) * Terrain.GROUND).normalized()
 	for turn in [0.0, 0.4, -0.4, 0.8, -0.8]:
 		s.intel.scout(target.pos + back.rotated(turn) * 2320 / Terrain.GROUND)
+	var site: Dictionary = ai.state.plan.sites.filter(func(x): return x.kind == "bureau")[0]
+	var spot := Signals.forward_site(s, ai.state, site, target.pos)
+	g.spawn(g.player, "tank", spot)
+	_check(s.relocate(b.id, spot) == "Cannot build here" and g.find(b.id) == b and s.credits == 1300,
+			"A construction crew at the lot limit checks the new site before committing a sale")
+	_check(not s.sees(spot) and not Signals._relocate(s, ai.state, b, target.pos) and g.find(b.id) == b and s.credits == 1300,
+			"An unseen tank cannot cost us our working Bureau")
+	_check(Signals.forward_site(s, ai.state, site, target.pos) != spot, "Try another site after a failed move under fog")
 	Signals._staff(s, ai.state, target)
 	var replacement: Dictionary = s.buildings.back()
 	_check(not g.find(b.id) and replacement.kind == "bureau" and not replacement.ready and s.size == count,

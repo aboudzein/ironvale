@@ -113,8 +113,22 @@ static func forward_site(s, state: Dictionary, site: Dictionary, target: Vector2
 	return site.pos
 
 
+# After a failed order under fog or a recent loss, leave room for
+# the obstruction even if the next survey comes from another angle.
+static func avoid(state: Dictionary, p: Vector2) -> bool:
+	if state.style == "shadow":
+		for pos in state.plan.get("losses", {}):
+			if Terrain.distance(pos, p) < 180:
+				return true
+	return false
+
+
+static func blocked(s, state: Dictionary, p: Vector2) -> void:
+	state.plan.get_or_add("losses", {})[p] = {"last": s.game.tick, "until": 0}
+
+
 static func _vacant(s, state: Dictionary, site: Dictionary, p: Vector2, danger := []) -> bool:
-	if not s.intel.known(p):
+	if not s.intel.known(p) or avoid(state, p):
 		return false
 	for gun in danger:
 		if Terrain.distance(gun.pos, p) < maxf(330, gun.stats.range) + 100:
@@ -124,19 +138,28 @@ static func _vacant(s, state: Dictionary, site: Dictionary, p: Vector2, danger :
 
 
 static func _relocate(s, state: Dictionary, b: Dictionary, target: Vector2) -> bool:
-	if b.queue or s.builders_used >= s.builders_total or s.credits < Buildings.price("bureau"):
+	if b.queue or b.project or b.raising or s.builders_used >= s.builders_total or s.credits < Buildings.price("bureau"):
 		return false
 	for site in state.plan.sites:
 		if site.pos != b.pos or site.kind != "bureau":
 			continue
 		# Looking everywhere takes a few milliseconds. Every ten seconds will do.
 		var p := forward_site(s, state, site, target, s.game.tick % 600 < 60)
-		if p == site.pos or not Base.may_sell(s, state.plan, b) or s.sell(b.id) != "":
+		if p == site.pos or not Base.may_sell(s, state.plan, b):
+			return false
+		# Only the construction order can find an unseen obstruction.
+		# At the limit the crew must commit the exchange in one order.
+		if state.style == "shadow" and s.size < state.limit:
+			if s.place("bureau", p):
+				blocked(s, state, p)
+				return false
+			s.sell(b.id)
+		elif s.relocate(b.id, p):
+			blocked(s, state, p)
 			return false
 		state.started.erase(site.pos)
 		site.pos = p
-		if s.place("bureau", p) == "":
-			state.started.append(p)
+		state.started.append(p)
 		return true
 	return false
 
@@ -400,6 +423,7 @@ static func step(s, state: Dictionary) -> void:
 			# On the edge of a guarded base even a brief reading counts.
 			if h.held >= 600 or (intel and state.get("settled") == h.unit and Base.unread(state)):
 				state.report = now
+				state.erase("refused")
 		if h.op:
 			if h.trace >= 0.85 or (h.op == "investigate" and (close or h.held >= 1200)) \
 					or (h.op == "siphon" and (close or s.credits >= 1500)):
@@ -433,7 +457,7 @@ static func step(s, state: Dictionary) -> void:
 		if close:
 			_support(s, state, h, objective)
 			continue
-		if now < state.get("retry_hack", 0) and not (state.get("refused", 0) and h.seat
+		if now < state.get("retry_hack", 0) and not (Base.unread(state) and state.get("refused", 0) and h.seat
 				and objective.id == state.goal and not s.hackable(h.id, "investigate", state.goal)):
 			continue
 		if poor and state.has("report") and now - state.report < 3600:

@@ -43,6 +43,14 @@ static func _place(s, state: Dictionary, site: Dictionary) -> bool:
 		if site.pos not in state.started:
 			state.started.append(site.pos)
 		return true
+	if site.kind == "bureau" and state.style == "shadow" and reason in ["Cannot build here", "Unit in the way"]:
+		var old: Vector2 = site.pos
+		if reason == "Cannot build here":
+			Signals.blocked(s, state, old)
+		if _resite(s, state, site):
+			if old in state.started:
+				state.started[state.started.find(old)] = site.pos
+			return false
 	if reason != "Unit in the way":
 		return false
 	# Clear the whole squad together. Its usual rally point may be
@@ -212,7 +220,16 @@ static func _build(s, state: Dictionary, by_kind: Dictionary, occupied: Dictiona
 		for site in plans:
 			if site.kind != kind or occupied.has(site.pos) or site.pos not in state.started or s.missing(kind):
 				continue
-			if Base.exposed_lot(s, state.plan, site.pos, site.kind):
+			if kind == "bureau" and state.style == "shadow" and state.plan.get("losses", {}).has(site.pos):
+				var old: Vector2 = site.pos
+				if s.credits < Buildings.price(kind):
+					continue
+				if s.scouted.has(state.goal):
+					site.pos = Signals.forward_site(s, state, site, s.scouted[state.goal].pos)
+				if site.pos == old and not _resite(s, state, site):
+					continue
+				state.started[state.started.find(old)] = site.pos
+			elif Base.exposed_lot(s, state.plan, site.pos, site.kind):
 				var old: Vector2 = site.pos
 				if kind not in ESSENTIAL or not _resite(s, state, site):
 					continue
@@ -448,6 +465,8 @@ static func _resite(s, state: Dictionary, site: Dictionary) -> bool:
 			if Terrain.distance(pos, state.plan.apron) < site.radius + 95 or not Base.clear(pos, site.radius, others, 20 if tight else 60):
 				continue
 			if Base.obstructs(state.plan, pos, site.radius) or Base.exposed_lot(s, state.plan, pos, site.kind):
+				continue
+			if site.kind == "bureau" and Signals.avoid(state, pos):
 				continue
 			if state.has("strategy") and not Strategy.safe({"sites": others}, site.kind, pos):
 				continue
