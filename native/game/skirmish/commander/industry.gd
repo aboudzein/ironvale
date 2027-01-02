@@ -560,8 +560,17 @@ static func step(s, state: Dictionary) -> void:
 		return
 	_build(s, state, by_kind, occupied, regroup)
 	if regroup:
+		# A rebuilt Works needs an upgrade before it can replace tanks.
+		# Let the Barracks defend it while the builders are occupied.
+		var rebuilding := false
 		for factory in by_kind.get("factory", []):
 			if factory.working and factory.queue.size() < factory.stats.lines:
+				if factory.level < Units.spec("tank").level:
+					rebuilding = true
+					if not factory.raising and s.builders_used < s.builders_total \
+							and s.credits >= Buildings.price("factory", factory.level + 1):
+						s.upgrade(factory.id)
+					continue
 				if factory.level == 3 and s.alloy >= Units.spec("siege").alloy:
 					s.train(factory.id, "siege")
 				else:
@@ -569,7 +578,10 @@ static func step(s, state: Dictionary) -> void:
 				return
 		for barracks in by_kind.get("barracks", []):
 			if barracks.working and not barracks.queue:
-				s.train(barracks.id, "rocket")
+				if barracks.level >= Units.spec("rocket").level:
+					s.train(barracks.id, "rocket")
+				elif rebuilding:
+					s.train(barracks.id, "rifle")
 				return
 		return
 	_services(s, state)

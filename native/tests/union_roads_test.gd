@@ -2,6 +2,10 @@ extends "res://tests/union_test.gd"
 
 
 func _initialize() -> void:
+	Terrain.use_map(Terrain.decode(preload("res://maps/highland-reach.json").data))
+	for owner in ["rival", "player"]:
+		_rebuild_column(owner, true)
+		_rebuild_column(owner, false)
 	Terrain.use_map(Terrain.decode(preload("res://maps/twin-lakes.json").data))
 	_capture_lot()
 	_lost_lot()
@@ -13,6 +17,42 @@ func _initialize() -> void:
 	_breach()
 	print("Union roads: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
+
+
+# Keep income falling for eight minutes after losing the army. A new
+# Works cannot train a Tank until level two, even with a full treasury.
+func _rebuild_column(owner: String, hall: bool) -> void:
+	var g := Game.new({"seed": 201, "rival_size": "large", "style": "armor", "commander": false})
+	var s := g.side(owner)
+	# Vale opens with two guns where the Union has producers.
+	var first: Dictionary = s.buildings[4 if owner == "rival" else 1]
+	var hall_site: Dictionary = s.buildings[3 if owner == "rival" else 2]
+	g.remove(first)
+	g.remove(hall_site)
+	var works := g.structure(s, "factory", first.pos)
+	var barracks := g.structure(s, "barracks", hall_site.pos) if hall else {}
+	s.commander = Commander.new("armor", "large")
+	s.commander.prepare(g, s)
+	var st: Dictionary = s.commander.state
+	g.tick = 540 * 60
+	g.time = 540
+	g.phase = "combat"
+	s.credits = 5000
+	s.alloy = 600
+	g.refresh(s, true)
+	for second in 480:
+		if second % 60 == 0:
+			st.plan.income = s.per_minute + 1000
+			st.plan.losses = {Vector2(200, 200): {"last": g.tick, "until": 0}}
+		g.update(1)
+		g.events.clear()
+		if second == 0 and hall:
+			_check(barracks.queue == ["rifle"], owner + " trains defenders while the Works upgrades")
+	var fighters := 0
+	for u in s.units:
+		if u.layer == "ground" and u.damage and not u.inside and not u.retreating and not u.refitting:
+			fighters += 1
+	_check(works.level >= 2 and fighters >= 4, "%s replaces defenders with Barracks %s" % [owner, hall])
 
 
 func _capture_lot() -> void:
