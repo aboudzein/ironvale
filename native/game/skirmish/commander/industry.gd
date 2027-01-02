@@ -152,6 +152,8 @@ static func _recover(s, state: Dictionary, by_kind: Dictionary, occupied: Dictio
 # A full base cannot restore the grid by upgrading a maxed plant.
 static func _replace_lot(s, state: Dictionary, by_kind: Dictionary) -> void:
 	for kind in ["shield", "depot", "freight", "veil", "yard", "bureau", "flak"]:
+		if kind == "bureau" and Base.unread(state):
+			continue
 		for b in by_kind.get(kind, []):
 			if not Base.may_sell(s, state.plan, b) or s.sell(b.id):
 				continue
@@ -291,6 +293,10 @@ static func _build(s, state: Dictionary, by_kind: Dictionary, occupied: Dictiona
 			return
 	if state.has("sea") and (state.sea.has("shipyard") or state.sea.has("coastal")):
 		if _expand(s, state, by_kind, occupied, spare, reserve, ["radar", "district"] if not by_kind.has("district") else ["radar"]):
+			return
+		# Operators have the longest march on a coast. Send them before
+		# the fleet, which needs several upgrades first.
+		if Base.unread(state) and _expand(s, state, by_kind, occupied, spare, reserve, ["bureau"]):
 			return
 		if _expand(s, state, by_kind, occupied, spare, reserve, Ports.SITES):
 			return

@@ -87,15 +87,20 @@ static func observe(s, state: Dictionary, contacts: Array, fleet: bool) -> bool:
 
 # Reserve physical shore sites before the land search spends the last
 # lots. On eight lots a battery takes priority over income from the rig.
-static func reserve(state: Dictionary, kinds: Array) -> void:
+# A Bureau that has not read anything yet keeps its lot.
+static func reserve(state: Dictionary, kinds: Array, unread := false) -> void:
 	var sea: Dictionary = state.sea
 	if not sea.has("shipyard") and not sea.has("coastal"):
 		return
 	if state.limit == 8:
 		kinds.assign(["hq", "power", "refinery", "factory", "district", "radar"])
+		if unread:
+			kinds.append("bureau")
 		for kind in ["shipyard", "airfield", "coastal", "skyguard", "offshore", "bureau"]:
 			if kinds.size() == state.limit:
 				break
+			if kind in kinds:
+				continue
 			if sea.has(kind) or (kind == "airfield" and state.air.get("field")) \
 					or (kind == "skyguard" and state.air.get("flak")) or (kind == "bureau" and state.offensive):
 				kinds.append(kind)
@@ -104,7 +109,7 @@ static func reserve(state: Dictionary, kinds: Array) -> void:
 		if not sea.has(kind):
 			continue
 		for old in ["cannon", "gatling", "bunker", "shield", "lab", "veil", "freight", "depot", "yard", "bureau"]:
-			if old in kinds:
+			if old in kinds and not (old == "bureau" and unread):
 				kinds.erase(old)
 				kinds.append(kind)
 				break

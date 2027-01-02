@@ -374,6 +374,12 @@ static func _align_dock(plan: Dictionary, site: Dictionary) -> void:
 			return
 
 
+# Shadow has to break in once before its Bureau may make room for
+# anything else. Other styles treat hackers as an extra.
+static func unread(state: Dictionary) -> bool:
+	return state.style == "shadow" and state.offensive and not state.has("report")
+
+
 # Keep the original eight until there is money and a free crew to convert
 # a site. A Small signals outpost trades its barracks and gun line for
 # housing, radar, a Bureau and a veil. It still needs its Vehicle Works.
@@ -416,11 +422,11 @@ static func modernize(state: Dictionary, offensive: bool) -> void:
 				break
 	state.offensive = offensive
 	if state.has("sea"):
-		Ports.reserve(state, kinds)
+		Ports.reserve(state, kinds, unread(state))
 	if state.limit == LIMIT.large and (state.get("line", {}).get("wanted") or state.has("strategy")):
 		GunLine.large(state, kinds)
 	else:
-		Strategy.fit(state, kinds)
+		Strategy.fit(state, kinds, unread(state))
 		GunLine.fit(state, kinds)
 	if state.has("strategy"):
 		plan.strategic = true

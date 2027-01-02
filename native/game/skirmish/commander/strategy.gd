@@ -156,7 +156,7 @@ static func review(s, state: Dictionary) -> bool:
 
 # Plans can change again when the first aircraft or ship comes into view.
 # Keep the prerequisites, the troops' housing and any occupied runway.
-static func fit(state: Dictionary, kinds: Array) -> void:
+static func fit(state: Dictionary, kinds: Array, unread := false) -> void:
 	if not state.has("strategy"):
 		return
 	if state.limit == 8:
@@ -181,7 +181,7 @@ static func fit(state: Dictionary, kinds: Array) -> void:
 		# A full Medium base with a runway needs the Bastion lot for its dock.
 		if old == "shipyard" and "shipyard" in kinds and state.get("sea", {}).get("joint") and "bastion" in kinds:
 			kinds.erase("bastion")
-		elif old == "bureau" and state.style == "shadow" and not kinds.has("airfield") and not kinds.has("shipyard"):
+		elif old == "bureau" and (unread or (state.style == "shadow" and not kinds.has("airfield") and not kinds.has("shipyard"))):
 			kinds.erase("barracks")
 		else:
 			kinds.erase(old)
