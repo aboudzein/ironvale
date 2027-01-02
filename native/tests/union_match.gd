@@ -98,7 +98,17 @@ class Timed:
 		var by := ""
 		var target := 0
 		var size := 0
-		if st.launched == g.tick:
+		var launch := {}
+		for m in s.missiles():
+			if m.side == s.id and m.left == 720:
+				launch = m
+		if launch:
+			by = "missile"
+			size = 1
+			for site in s.scouted.values():
+				if site.pos == launch.to:
+					target = site.id
+		elif st.launched == g.tick:
 			by = "ground"
 			target = st.target
 			size = st.wave.size()
@@ -142,6 +152,8 @@ class Timed:
 		if by:
 			var report: Dictionary = readings.get(g.tick - 1200, {})
 			var ok: bool = report.get("by") == by and report.get("in") == 20 and report.get("target") == target
+			if launch:
+				ok = ok and report.get("pos") == launch.to and report.get("size") == 1
 			audit_ok = audit_ok and ok and (by != "sea" or (size > 0 and report.get("size") == size))
 			print("AUDIT ", JSON.stringify({"tick": g.tick, "side": s.id, "by": by, "size": size,
 				"target": target, "target20": report.get("target", 0), "size20": report.get("size", 0),
@@ -176,6 +188,9 @@ func _initialize() -> void:
 		if not g:
 			quit(2)
 			return
+	if "bank" in args:
+		for side in g.sides:
+			side.credits += 20000
 	_geometry(g)
 	var trial := "rival-flies" in args or "player-flies" in args or "ground-only" in args
 	var navy := "rival-sails" in args or "player-sails" in args or "no-fleets" in args
@@ -316,7 +331,9 @@ func _log(g, second: int) -> void:
 	if Terrain.coastal:
 		_naval_log(g, stamp)
 	for e in g.events:
-		if e.type in ["boarded", "ashore"]:
+		if e.type in ["fired", "scan", "impact", "dome", "intercepted", "meltdown"]:
+			print(stamp, e.side, " ", e.type, " ", e)
+		elif e.type in ["boarded", "ashore"]:
 			print(stamp, e.side, " ", e.type, " #", e.craft, " ", e.ids, " at ", e.pos)
 		elif e.type == "hit" and Terrain.coastal and e.id == g.side(e.side).hq:
 			print(stamp, e.side, " HQ hit ", e.amount, " by ", g.find(e.from).get("kind", "unknown"), " #", e.from)

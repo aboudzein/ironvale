@@ -8,6 +8,7 @@
 # AIR_PAIRS=1 FIRST_SEED=151 scripts/union-matches.sh
 # SMALL_ONLY=1 FIRST_SEED=121 scripts/union-matches.sh
 # SHADOW_OPENINGS=1 scripts/union-matches.sh
+# STRATEGIC_SERIES=1 JOBS=4 scripts/union-matches.sh  # 40 ranked, 30 Small, 10 rich and 36 openings
 # SEA_PAIRS=1 scripts/union-matches.sh   # twenty distinct fleet games
 # SEA_SERIES=1 JOBS=4 scripts/union-matches.sh   # ranked, openings, pairs and manual starts
 set -euo pipefail
@@ -15,7 +16,7 @@ cd "$(dirname "$0")/.."
 if [[ $# -gt 0 ]]; then
   map="native/maps/$1.json"
   [[ -f "$map" ]] || map="examples/maps/$1.json"
-  [[ -f "$map" && $# -ge 5 ]] || { echo 'Expected map size seed Union-style player-policy [time] [decisions] [swap] [early]' >&2; exit 2; }
+  [[ -f "$map" && $# -ge 5 ]] || { echo 'Expected map size seed Union-style player-policy [time] [decisions] [swap] [early] [bank]' >&2; exit 2; }
   shift
   exec "${GODOT:-godot}" --headless --max-fps 0 --path native --script res://tests/union_match.gd -- "$PWD/$map" "$@"
 fi
@@ -60,6 +61,28 @@ if [[ ${SEA_SERIES:-0} == 1 ]]; then
   done
   for site in 0 1 2 3; do
     matches+=("kestrel-sound medium 191 shadow shadow start=$site")
+  done
+elif [[ ${STRATEGIC_SERIES:-0} == 1 ]]; then
+  sizes=(medium large)
+  for ((i=0; i<80; i++)); do
+    map=$((i%4))
+    j=$(((i/4+map)%10))
+    size=${sizes[j%2]}
+    bonus=
+    if ((i>=70)); then
+      bonus=" bank"
+    elif ((i>=40)); then
+      size=small
+    fi
+    seed=$((${FIRST_SEED:-241}+i))
+    matches+=("${maps[map]} $size $seed ${styles[j%3]} ${opponents[j]}$bonus")
+  done
+  for map in "${maps[@]}"; do
+    for size in small medium large; do
+      for opening in idle rush builder; do
+        matches+=("$map $size 42 armor $opening")
+      done
+    done
   done
 elif [[ ${SEA_PAIRS:-0} == 1 ]]; then
   : # Only the fleet comparisons above.
