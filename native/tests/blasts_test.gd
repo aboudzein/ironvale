@@ -87,6 +87,12 @@ func _ground() -> void:
 func _shield() -> void:
 	var dome := {"pos": HERE + Vector2(200, 0), "radius": 350.0}
 	Burns.show([_crater("missile", HERE, 10.0, [dome])], 400.0)
+	var known := Burns._bytes.duplicate()
+	Burns.clear()
+	Burns.show([_crater()], 400.0)
+	_check(Burns.at(HERE) > 0.9, "An unseen shield gave itself away")
+	Burns.show([_crater("missile", HERE, 10.0, [dome])], 401.0)
+	_check(Burns._bytes == known, "Scouting a shielded crater must restore the protected ground")
 	var clean := true
 	for i in 200:
 		var off := Vector2.from_angle(i * 2.4) * 345.0 * sqrt(i / 200.0) / Terrain.GROUND
@@ -214,6 +220,12 @@ func _sources() -> void:
 	for source: Dictionary in wear._burning[6].fires:
 		var pos := Vector2(source.at.x, source.at.z * Terrain.ASPECT) * 100.0
 		_check(Terrain.ORE.all(func(ore: Vector2) -> bool: return Terrain.distance(ore, pos) > 100.0), "Something burns on the ore")
+	var late := _crater("missile", HERE, 300.0, [], 7)
+	wear.blasts([late], 300.0)
+	_check(not wear._burning[7].fires.is_empty(), "The unscouted impact has no flames")
+	late.domes.append({"pos": HERE, "radius": 350.0})
+	wear.blasts([late], 302.0)
+	_check(wear._burning[7].fires.is_empty(), "A newly scouted shield must clear fires under it")
 	wear.free()
 
 
