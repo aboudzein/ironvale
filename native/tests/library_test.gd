@@ -2,6 +2,8 @@ extends SceneTree
 ## Every model file is checked the moment it is added to its folder.
 const Library = preload("res://client/models/library.gd")
 const Forge = preload("res://client/models/forge.gd")
+const Batteries = preload("res://client/models/batteries.gd")
+const Emblem = preload("res://client/models/emblem.gd")
 const Silo = preload("res://client/models/structures/silo.gd")
 const Rocketry = preload("res://client/models/rocketry.gd")
 const Portraits = preload("res://client/ui/portraits.gd")
@@ -52,6 +54,7 @@ func _initialize() -> void:
 	_dish()
 	_rails()
 	_signs()
+	_rack()
 	_hours()
 	_launch()
 	_climb()
@@ -407,6 +410,33 @@ func _signs() -> void:
 	for id in _files("units"):
 		var sign: StringName = load("res://client/models/units/%s.gd" % id).get_script_constant_map().get("SIGN", &"")
 		_check((sign == &"aircraft") == (Units.stats(id, 1).get("aims", []) == ["air"]), "The %s carries the wrong sign for what it shoots at" % id)
+
+
+# The Rocket Rack points up and hits nothing but the ground. A tank on a board says so, at
+# every level and for both sides, and nothing of the building stands in front of it.
+func _rack() -> void:
+	_check(Batteries.SIGNS.get("barrage") == &"tank" and Structures.stats("barrage", 1).aims == ["ground"], "The Rocket Rack carries the wrong sign for what it shoots at")
+	# The camera looks down at about 46 degrees from the front.
+	var eye := (Basis(Vector3.UP, Batteries.FRONT) * Vector3(0, 0, 1) + Vector3.UP * 1.03).normalized()
+	for style in ["vale", "cinder"]:
+		for level in [1, 2, 3]:
+			var model := Library.structure("barrage", level, style)
+			var mesh: ArrayMesh = model.get_node("Body").mesh
+			var faces := mesh.generate_triangle_mesh()
+			var points: PackedVector3Array = mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+			var colors: PackedColorArray = mesh.surface_get_arrays(0)[Mesh.ARRAY_COLOR]
+			var box := AABB()
+			var chalk := 0
+			var hidden := 0
+			for i in points.size():
+				if absf(colors[i].h - Emblem.CHALK.h) + absf(colors[i].s - Emblem.CHALK.s) + absf(colors[i].v - Emblem.CHALK.v) > 0.03:
+					continue
+				box = AABB(points[i], Vector3.ZERO) if chalk == 0 else box.expand(points[i])
+				chalk += 1
+				hidden += int(not faces.intersect_ray(points[i] + eye * 0.01, eye).is_empty())
+			_check(chalk >= 16 and hidden == 0, "%d of %d corners of the sign on a Rocket Rack of level %d are hidden" % [hidden, chalk, level])
+			_check(box.size.length() > 0.28 and box.size.length() < 0.50 and box.get_center().normalized().dot(eye) > 0.6, "The sign on a Rocket Rack of level %d is too small or looks away: %s" % [level, box])
+			model.free()
 
 
 # Anyone can read a Silo's clock by its lamps, and no lamp hides behind something tall.

@@ -3,6 +3,12 @@ extends "res://client/models/defense.gd"
 ## Every armament stays in one Turret mesh. Barrels, recoiling masses and loaded
 ## rockets are posed on the GPU, so portraits and construction see the whole model.
 
+const Emblem = preload("res://client/models/emblem.gd")
+## Who carries which sign. Its rockets point upward, and without one people took the Rocket
+## Rack for a weapon against aircraft.
+const SIGNS := {"barrage": &"tank"}
+## Where the sign stands: the side that faces the player, whatever the gun does.
+const FRONT := 0.47
 const TIP := Color("c4622b")
 const SHELL := Color("6d7048")
 const BAND := Color("d9b23c")
@@ -189,6 +195,9 @@ func _barrage_base() -> void:
 	for i in 8:
 		var axis := Basis(Y, i * TAU / 8)
 		var ray := axis.x
+		if i == 7:
+			# The sign stands here.
+			continue
 		if i % 2:
 			# Hydraulic jack on a spread foot.
 			drum(ray * 0.545 + Y * 0.095, 0.072, 0.04, DECK, 12, 0.06)
@@ -200,6 +209,8 @@ func _barrage_base() -> void:
 			box(ray * 0.522 + Y * 0.158, Vector3(0.09, 0.02, 0.27), DECK, 0.006, axis * Basis(Z, -0.36))
 			grate(ray * 0.522 + Y * 0.168, 0.075, 0.23, 3, axis * Basis(Z, -0.36))
 			_hazard(ray * 0.598 + Y * 0.079, 0.24, axis * Basis(Y, PI * 0.5))
+	var turn := Basis(Y, FRONT)
+	Emblem.tank(self, Emblem.board(self, turn.z * 0.604 + Y * 0.082, 0.400, 0.235, paint, turn, 0.86), 0.166)
 	# Spare rockets wait in open cradles behind the launcher.
 	for s: int in ([-1, 1] if rank > 1 else [1]):
 		var axis := Basis(Y, s * 1.96)
