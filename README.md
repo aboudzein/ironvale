@@ -2,7 +2,7 @@
 
 [Play on desktop](#play-on-desktop) · [Skirmish](#play-a-skirmish) · [Buildings](#what-you-can-build) · [How a base works](#how-a-base-works) · [Hackers](#hack-and-be-hacked) · [Aircraft](#fight-in-the-air) · [Ships](#fight-at-sea) · [Strategic weapons](#strategic-weapons) · [Standing orders](#standing-orders) · [Wave modes](#no-rush-and-classic) · [Controls](#controls) · [Maps](MAPS.md) · [Roadmap](ROADMAP.md) · [Make an extension](native/EXTENSIONS.md) · [Architecture](ARCHITECTURE.md) · [Contribute](CONTRIBUTING.md)
 
-![A Vale Command base in Skirmish, with its sidebar, jets on the pads of an Airfield and guns against tanks and aircraft](.github/skirmish.jpg)
+![A Vale Command base in Skirmish. The sidebar shows the guns against ground targets, with their damage, range and price](.github/skirmish.jpg)
 
 Ironvale is a 3D real-time strategy game built in Godot, with its source open to read, change and share. Build a base from 32 kinds of buildings, run it with standing orders, hack your rival, bomb them from the air, land behind their lines and destroy the Cinder Union before its missile is ready. It runs offline on Linux and Apple silicon Macs.
 
@@ -28,6 +28,10 @@ Most matches take 15 to 40 minutes. You can save at any point, including in the 
 Each building has three levels. An upgrade adds a job, a bigger number or both, and 25% health. Hover over a card to see what it costs, what it needs and how long it takes.
 
 The sidebar sorts Defense into **Ground**, **Air**, **Sea** and **Protect**, and Military into **Train** and **Support**. Three signs on every gun and every unit that shoots show what it can hit: a tank, a plane and a ship. They are lit if it can and dark if not. Maps without a sea have no ship and no Sea group.
+
+![A line of seven Power Plants in hand. Five are green and will be built, two are red because something is in the way](.github/line.jpg)
+
+Turn a building before you place it, or lay a whole line in one go. Places that don't fit turn red and cost nothing. See [Controls](#controls).
 
 | City | Credits | Needs | What it does |
 | --- | ---: | --- | --- |
