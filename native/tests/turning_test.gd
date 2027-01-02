@@ -28,7 +28,7 @@ func _check(ok: bool, label: String) -> void:
 
 
 func _initialize() -> void:
-	for test: Callable in [_exits, _nudged, _airfield, _headquarters, _line, _spacing, _obstructed, _coast, _marks, _saved_line, _rebuilt, _captured]:
+	for test: Callable in [_exits, _nudged, _airfield, _headquarters, _line, _spacing, _obstructed, _coast, _marks, _saved_line, _damaged, _rebuilt, _captured]:
 		test.call()
 	print("Turning: %d passed, %d failed" % [_passed, _failed])
 	quit(1 if _failed else 0)
@@ -344,6 +344,31 @@ func _saved_line() -> void:
 	_check(Save.restore(data, func(_g, _s): return Commander.new()) == null, "Two kinds in one line are refused")
 	data = Save.capture(g)
 	_check(Save.restore(data, func(_g, _s): return Commander.new()) != null, "One kind is not")
+
+
+## An angle can be a number and still point nowhere.
+func _damaged() -> void:
+	var stage := _base()
+	var hall := stage.put("player", "factory", 0, 0, 2, {"angle": EIGHTH})
+	_open(stage)
+	var g := stage.game
+	g.player.orders.plans = [{"kind": "power", "pos": stage.middle + Vector2(-300, 200), "angle": EIGHTH}]
+	var ruin := stage.put("player", "cannon", 300, 0, 1, {"angle": EIGHTH, "hp": 0})
+	g.dead.append(ruin)
+	Weapon.resolve(g)
+	# A drone that has circled for an hour has gone around a few hundred times.
+	g.find(g.player.vanguard).angle = 1251.3
+	_reload(g)
+	for bad: float in [1e300, -1e300, 20.0]:
+		for place: Callable in [
+				func(d: Dictionary) -> void: d.structures.filter(func(row): return row.id == hall.id)[0].angle = bad,
+				func(d: Dictionary) -> void: d.ruins[0].angle = bad,
+				func(d: Dictionary) -> void: d.player.orders.plans[0].angle = bad,
+				func(d: Dictionary) -> void: d.config.turn = bad,
+				func(d: Dictionary) -> void: d.units[0].angle = bad * 1e6]:
+			var data := Save.capture(g)
+			place.call(data)
+			_check(Save.restore(data, func(_g, _s): return Commander.new()) == null, "A save with an angle of %s opens" % String.num_scientific(bad))
 
 
 ## What falls comes back the same way, by hand and by standing orders, also in a line

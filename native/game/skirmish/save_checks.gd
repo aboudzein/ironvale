@@ -15,6 +15,8 @@ const Trade = preload("jobs/trade.gd")
 # Repeated Vector2 interpolation can move the remaining segment inside a tangent
 # on a long leg. This allowance never affects live routing or hacker range.
 const CLEARANCE_EPSILON := 1.0
+# Whatever turns on its way adds up its turns, and a drone can circle for hours.
+const SPUN := 1.0e6
 const OWNERS := ["player", "rival"]
 const ORDERS := ["hold", "move", "attack", "guard", "enter", "mend", "capture", "repair", "board"]
 
@@ -25,6 +27,12 @@ static func integer(n: Variant, low := 0, high := 2147483647) -> bool:
 
 static func number(n: Variant, low := 0.0, high := INF) -> bool:
 	return n is float and is_finite(n) and n >= low and n <= high
+
+
+# The angle of something that stands. A larger one may be finite and still too coarse to
+# point anywhere.
+static func turn(n: Variant) -> bool:
+	return number(n, -TAU, TAU)
 
 
 static func point(p: Variant) -> bool:
@@ -45,7 +53,7 @@ static func ids(list: Variant, size: int) -> bool:
 static func record(row: Variant, previous: int, limit: int) -> bool:
 	return row is Dictionary and integer(row.get("id"), previous + 1, limit - 1) \
 			and row.get("kind") is String and row.get("owner") in OWNERS and point(row.get("pos")) \
-			and integer(row.get("level"), 1, 3) and number(row.get("angle"), -INF)
+			and integer(row.get("level"), 1, 3) and number(row.get("angle"), -SPUN, SPUN)
 
 
 static func fields(row: Dictionary, template: Dictionary, keys: Array) -> bool:
@@ -56,6 +64,8 @@ static func fields(row: Dictionary, template: Dictionary, keys: Array) -> bool:
 
 
 static func building(row: Dictionary, b: Dictionary) -> bool:
+	if not turn(row.get("angle")):
+		return false
 	if b.stats.has("barrels") and not integer(row.get("second"), 0, Sea.FOLLOW_UP if b.stats.barrels == 2 else 0):
 		return false
 	if b.jobs.has("dock") and not ids(row.get("dock"), 2147483647):
@@ -179,7 +189,7 @@ static func truck(t: Variant, g, last: int, next_id: int) -> bool:
 	if not fields(r, g.fleet._new_truck(b.pos), g.fleet._new_truck(b.pos).keys()) or r.home != b.pos:
 		return false
 	if not integer(r.deliveries) or not integer(r.work, 0, 281) or not number(r.length) or not number(r.progress, 0, 1) \
-			or not number(r.angle, -INF) or not number(r.cargo, 0, 1) or r.path.size() > 4096 or r.leg.size() > 4096:
+			or not number(r.angle, -SPUN, SPUN) or not number(r.cargo, 0, 1) or r.path.size() > 4096 or r.leg.size() > 4096:
 		return false
 	if not r.path.all(point) or not r.leg.all(point):
 		return false
@@ -248,7 +258,7 @@ static func transients(g, data: Dictionary) -> bool:
 		if not record(ruin, 0, data.next_id) or not integer(ruin.get("burn"), 0, Buildings.stats(ruin.kind, ruin.level).get("burn", 0) * 60) \
 				or g.find(ruin.id) or not number(ruin.get("at"), g.time - 60, g.time) \
 				or not number(ruin.get("work"), 0, 1) or ruin.get("style") != ("vale" if ruin.owner == "player" else "cinder") \
-				or Buildings.spec(ruin.kind).get("radius", -1) != ruin.get("radius"):
+				or Buildings.spec(ruin.kind).get("radius", -1) != ruin.get("radius") or not turn(ruin.get("angle")):
 			return false
 	return true
 

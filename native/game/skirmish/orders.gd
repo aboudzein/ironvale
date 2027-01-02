@@ -509,7 +509,7 @@ func restore(data: Variant) -> bool:
 		return false
 	for p in data.plans:
 		if not p is Dictionary or not levels.has(p.get("kind")) or not p.get("pos") is Vector2 \
-				or not Terrain.inside(p.pos) or not p.get("angle") is float or not is_finite(p.angle) \
+				or not Terrain.inside(p.pos) or not p.get("angle") is float or absf(p.angle) > TAU or is_nan(p.angle) \
 				or (p.has("ruin") and not p.ruin is int):
 			return false
 	for key in FIELDS:
