@@ -225,18 +225,11 @@ func setup(game, camera: Camera) -> void:
 			wear.prepare(kit[0], kit[1], kit[2], record.radius)
 
 
-## Make the next half of a building model that a match can need, if this is a good moment,
-## and say whether more are left. Call it once a frame, with the time the last one took.
-## Without it, each new kind costs up to 60 milliseconds when it first appears.
+## Make some of the building models that a match can need, as shelf.gd sees fit, and say
+## whether more are left. Call it once a frame, with the time the last one took. Without
+## it, each new kind costs up to 60 milliseconds when it first appears.
 func warm(passed: float, hurry := false) -> bool:
-	var next := _shelf.next(passed, hurry)
-	if not next.is_empty():
-		var start := Time.get_ticks_usec()
-		if next[3] == Shelf.MODEL:
-			Library.structure(next[0], next[1], next[2]).free()
-		else:
-			wear.prepare(next[0], next[1], next[2], Structures.spec(next[0]).radius)
-		_shelf.spent((Time.get_ticks_usec() - start) / 1e6)
+	_shelf.work(wear, passed, hurry)
 	return _shelf.left() > 0
 
 
