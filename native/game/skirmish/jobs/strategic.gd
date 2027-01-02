@@ -55,6 +55,7 @@ func domes(s) -> Array:
 		if shield.side == s.id or s.sees(shield.pos):
 			var row: Dictionary = shield.duplicate()
 			row.erase("ids")
+			row.erase("offset")
 			result.append(row)
 	return result
 
@@ -141,12 +142,20 @@ func scan(s, b: Dictionary, pos: Vector2) -> void:
 	s.game.event(s, "scan", {"id": b.id, "pos": pos, "lasts": b.stats.lasts})
 
 
-func protect(s, b: Dictionary, pos: Vector2, ids: Array) -> void:
+func protect(s, b: Dictionary, pos: Vector2, ids: Array, automatic := false) -> void:
+	var offset := Vector2.ZERO
 	if ids:
-		pos = _middle(_group(s, ids))
+		var center := _middle(_group(s, ids))
+		if automatic:
+			offset = pos - center
+		else:
+			pos = center
 	b.ready_in = (b.stats.lasts + b.stats.wait) * 60
-	shields.append({"side": s.id, "id": b.id, "pos": pos, "radius": b.stats.reach,
-			"left": b.stats.lasts * 60, "ids": ids.duplicate()})
+	var shield := {"side": s.id, "id": b.id, "pos": pos, "radius": b.stats.reach,
+			"left": b.stats.lasts * 60, "ids": ids.duplicate()}
+	if offset != Vector2.ZERO:
+		shield.offset = offset
+	shields.append(shield)
 	for viewer in s.game.sides:
 		if viewer == s or viewer.sees(pos):
 			s.game.event(viewer, "dome", {"id": b.id, "pos": pos, "lasts": b.stats.lasts})
@@ -220,7 +229,7 @@ func advance(g) -> void:
 		if dome.ids:
 			var group := _group(g.side(dome.side), dome.ids)
 			if group:
-				dome.pos = _middle(group)
+				dome.pos = (_middle(group) + dome.get("offset", Vector2.ZERO)).clamp(Vector2.ZERO, Terrain.WORLD)
 	if g.phase != "combat":
 		return
 	if launches:
@@ -348,22 +357,24 @@ func dome_order(s, execute: bool, struck := {}) -> String:
 	if mode == "off":
 		return "Off"
 	var target := Vector2.INF
-	var ids := []
 	if struck:
-		if mode == "hq" or struck.get("order", {}).get("type") != "attack":
+		if mode == "hq" or struck.get("order", {}).get("type") != "attack" or struck.inside or struck.retreating:
 			return ""
-		var groups := {}
-		for u in s.units:
-			if u.order.type == "attack" and not u.inside and not u.retreating and u.hp > 0:
-				groups.get_or_add(u.order.target, []).append(u)
-		var largest := []
-		for group in groups.values():
-			if group.size() > largest.size():
-				largest = group
-		if struck not in largest:
+		for dome in shields:
+			if dome.side == s.id and Terrain.distance(dome.pos, struck.pos) <= dome.radius:
+				return ""
+		var best := {"ids": []}
+		for b in s.buildings:
+			if not b.jobs.has("bastion") or not b.working or b.ready_in or b.spell.has("lock"):
+				continue
+			if Terrain.distance(struck.pos, b.pos) <= b.stats.away + b.stats.reach:
+				_column(s, b, struck, best)
+		if not best.ids:
 			return ""
-		target = _middle(largest)
-		ids = largest.map(func(u): return u.id)
+		if execute:
+			protect(s, best.projector, best.pos, best.ids, true)
+			best.projector.ready_in -= 1
+		return "Shielding the attack"
 	elif mode != "army":
 		var hq: Dictionary = s.game.find(s.hq)
 		for m in launches:
@@ -379,11 +390,85 @@ func dome_order(s, execute: bool, struck := {}) -> String:
 		for dome in shields:
 			if dome.side == s.id and Terrain.distance(dome.pos, target) <= dome.radius:
 				return "Shield active"
-		note = s.protectable(b.id, target, ids)
+		note = s.protectable(b.id, target)
 		if not note:
 			if execute:
-				s.protect(b.id, target, ids)
+				s.protect(b.id, target)
 				# Automatic shields start after this tick's recharge pass.
 				b.ready_in -= 1
-			return "Shielding the attack" if ids else "Shielding the HQ"
+			return "Shielding the HQ"
 	return note.left(36)
+
+
+# Every member under the same shield is within a diameter of the unit
+# under fire. Keep the ordinary center for a compact group. For a spread
+# column, sweep possible centers around each member's reach circle. Each
+# neighbor contributes an arc of centers that would also cover it.
+static func _column(s, b: Dictionary, struck: Dictionary, best: Dictionary) -> void:
+	var radius: float = b.stats.reach
+	var near := []
+	for u in s.units:
+		if u.order.type == "attack" and u.order.target == struck.order.target and not u.inside \
+				and not u.retreating and u.hp > 0 and Terrain.distance(u.pos, struck.pos) <= 2 * radius:
+			near.append(u)
+	if near.size() < 3 or near.size() <= best.ids.size():
+		return
+	_cover(s, b, struck, near, _middle(near), best)
+	_cover(s, b, struck, near, struck.pos, best)
+	for anchor in near:
+		if best.ids.size() == near.size():
+			return
+		var events := []
+		var count := 0
+		for u in near:
+			var diff: Vector2 = (u.pos - anchor.pos) * Terrain.GROUND
+			var distance := diff.length()
+			if not distance:
+				count += 1
+			elif distance <= 2 * radius:
+				var half := acos(distance / (2 * radius))
+				var first := fposmod(diff.angle() - half, TAU)
+				var last := fposmod(diff.angle() + half, TAU)
+				if first > last:
+					count += 1
+				# Open before closing at the same angle (a tangent counts).
+				events.append([first, -1])
+				events.append([last, 1])
+		# A legal arc can also start or end at the projector's range.
+		var delta: Vector2 = (b.pos - anchor.pos) * Terrain.GROUND
+		var d := delta.length()
+		var away: float = b.stats.away
+		if d > 0 and absf(away - radius) <= d and d <= away + radius:
+			var half := acos(clampf((d * d + radius * radius - away * away) / (2 * d * radius), -1, 1))
+			events.append([fposmod(delta.angle() - half, TAU), 0])
+			events.append([fposmod(delta.angle() + half, TAU), 0])
+		events.sort()
+		for i in events.size():
+			var event: Array = events[i]
+			count -= event[1]
+			if count < 3 or count <= best.ids.size() or event[1] == 1:
+				continue
+			var direction := Vector2.from_angle(event[0])
+			var point: Vector2 = anchor.pos + direction * radius / Terrain.GROUND
+			_cover(s, b, struck, near, point, best)
+			# Try just inside the arc too: rounded map coordinates can
+			# put an endpoint a fraction of a unit outside either circle.
+			if count > best.ids.size():
+				var end: float = events[i + 1][0] if i + 1 < events.size() else events[0][0] + TAU
+				direction = Vector2.from_angle((event[0] + end) * 0.5)
+				_cover(s, b, struck, near, anchor.pos + direction * (radius - 0.005) / Terrain.GROUND, best)
+
+
+static func _cover(s, b: Dictionary, struck: Dictionary, near: Array, pos: Vector2, best: Dictionary) -> void:
+	var radius: float = b.stats.reach
+	if Terrain.distance(struck.pos, pos) > radius or s.protectable(b.id, pos):
+		return
+	var members := near.filter(func(u): return Terrain.distance(u.pos, pos) <= radius)
+	if members.size() < 3 or members.size() <= best.ids.size():
+		return
+	var center := _middle(members)
+	if members.all(func(u): return Terrain.distance(u.pos, center) <= radius) and not s.protectable(b.id, center):
+		pos = center
+	best.pos = pos
+	best.projector = b
+	best.ids = members.map(func(u): return u.id)

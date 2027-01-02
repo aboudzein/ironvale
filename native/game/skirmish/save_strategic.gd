@@ -88,6 +88,9 @@ static func restore(g, data: Variant) -> bool:
 	for dome in data.shields:
 		if not Check.ids(dome.get("ids"), g._next_id) or not dome.radius:
 			return false
+		var offset: Variant = dome.get("offset", Vector2.ZERO)
+		if not offset is Vector2 or not offset.is_finite() or offset.length() > dome.radius + 0.01:
+			return false
 		for id in dome.ids:
 			var u: Dictionary = g.find(id)
 			if not id or (u and (u.owner != dome.side or not u.has("order"))):

@@ -8,6 +8,7 @@ func _initialize() -> void:
 		_meet(owner)
 		_hacks(owner)
 		_blast_order(owner)
+		_column_order(owner)
 	print("Strategic orders: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
 
@@ -49,7 +50,7 @@ func _automation(owner: String) -> void:
 	station.ready_in = 0
 	projector.ready_in = 0
 	var group := []
-	for i in 3:
+	for i in 4:
 		var t := g.spawn(s, "tank", hq.pos + Vector2(400 + i * 80, 0))
 		t.order = {"type": "attack", "target": enemy.id if i else silo.id, "pos": hq.pos + Vector2(800, 0)}
 		group.append(t)
@@ -62,7 +63,7 @@ func _automation(owner: String) -> void:
 	check(s.domes().size() == 1 and group[1].hp == group[1].max_hp, "Shield largest attack under fire")
 	group[2].pos += Vector2(200, 0)
 	g.strategic.advance(g)
-	check(s.domes()[0].pos == (group[1].pos + group[2].pos) * 0.5, "Shield tracks center")
+	check(s.domes()[0].pos == (group[1].pos + group[2].pos + group[3].pos) / 3.0, "Shield tracks center")
 
 
 func _meet(owner: String) -> void:
@@ -163,9 +164,54 @@ func _blast_order(owner: String) -> void:
 	g.structure(s, "bastion", AT + Vector2(800, 0))
 	var tank := g.spawn(s, "tank", AT + Vector2(150, 0))
 	tank.order = {"type": "attack", "target": foe.hq, "pos": g.find(foe.hq).pos}
+	for i in 2:
+		var nearby := g.spawn(s, "tank", AT + Vector2(150, 80 - i * 160))
+		nearby.order = tank.order.duplicate()
 	g.refresh(s, true)
 	s.orders.enabled = true
 	s.orders.dome = "army"
 	g.strategic._blast(g, foe.hq, foe.id, "missile", AT, 350, 3000, 600)
 	check(plant.hp == plant.max_hp and tank.hp == tank.max_hp and s.craters()[0].domes.size() == 1,
 			"Automatic shield covers the whole blast, including older targets")
+
+
+func _column_order(owner: String) -> void:
+	var g := Game.new({"commander": false})
+	var s := g.side(owner)
+	var foe := g.enemy(owner)
+	g.structure(s, "reactor", AT - Vector2(650, 0))
+	var b := g.structure(s, "bastion", AT - Vector2(300, 0))
+	var group := []
+	for x in [0, 490, 620, 670, 1700, 1900, 2100]:
+		var u := g.spawn(s, "tank", AT + Vector2(x, 0))
+		u.order = {"type": "attack", "target": foe.hq, "pos": g.find(foe.hq).pos}
+		group.append(u)
+	g.refresh(s, true)
+	s.orders.enabled = true
+	s.orders.dome = "army"
+	Weapon.hit(g, group[4], 1, foe.hq)
+	check(s.domes().size() == 1 and g.strategic.shields[0].ids == group.slice(4).map(func(u): return u.id),
+			"Shield the local three even when the other wing is larger")
+	g.strategic.shields.clear()
+	b.ready_in = 0
+	group[5].order.type = "hold"
+	Weapon.hit(g, group[4], 1, foe.hq)
+	check(not b.ready_in and not s.domes() and group[4].hp == group[4].max_hp - 1, "Two nearby units save the charge")
+	Weapon.hit(g, group[0], 1, foe.hq)
+	check(s.domes().size() == 1 and group[0].hp == group[0].max_hp, "Protect the unit under fire")
+	if not s.domes():
+		return
+	var front := group.slice(0, 4)
+	var pos: Vector2 = s.domes()[0].pos
+	check(g.strategic.shields[0].ids == front.map(func(u): return u.id)
+			and front.all(func(u): return Terrain.distance(u.pos, pos) <= b.stats.reach), "Fit all four even when the middle misses the leader")
+	for u in front:
+		u.pos += Vector2(40, 0)
+	group[6].pos -= Vector2(300, 0)
+	g.strategic.advance(g)
+	check(s.domes()[0].pos.is_equal_approx(pos + Vector2(40, 0)) and not s.domes()[0].has("offset"), "Follow only the covered wing")
+	g.strategic.shields.clear()
+	b.ready_in = 0
+	var ids := group.map(func(u): return u.id)
+	var mid := g.strategic._middle(group)
+	check(not s.protect(b.id, AT, ids) and s.domes()[0].pos == mid, "A manual group still uses its plain middle")

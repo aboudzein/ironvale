@@ -6,6 +6,7 @@ func _initialize() -> void:
 	_previous()
 	for owner in ["player", "rival"]:
 		_replay_strategic(owner)
+		_column_replay(owner)
 	print("Strategic saves: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
 
@@ -99,3 +100,32 @@ func _replay_strategic(owner: String) -> void:
 	var again := Save.restore(Save.capture(replay))
 	check(again != null and not again.side(owner).sees(plant.pos) and again.side(owner).craters() == foe.craters(),
 			"Remember the circle after sight expires and across saves")
+
+
+func _column_replay(owner: String) -> void:
+	var g := Game.new({"commander": false})
+	var s := g.side(owner)
+	var enemy := g.find(g.enemy(owner).hq)
+	var base := Vector2(5500, 1100)
+	g.structure(s, "reactor", base - Vector2(900, 0))
+	g.structure(s, "bastion", base - Vector2(490, 0))
+	var ids := []
+	for x in [0, 490, 620, 670]:
+		var u := g.spawn(s, "tank", base + Vector2(x, 0))
+		u.order = {"type": "attack", "pos": enemy.pos, "target": enemy.id}
+		ids.append(u.id)
+	g.refresh(s, true)
+	s.declare_war()
+	s.orders.enabled = true
+	s.orders.dome = "army"
+	Weapon.hit(g, g.find(ids[0]), 1, enemy.id)
+	var raw := Save.capture(g)
+	var copy := Save.restore(raw)
+	check(copy != null and copy.strategic.shields.size() == 1 and copy.strategic.shields[0].ids == ids
+			and copy.strategic.shields[0].has("offset"), "Save an off-center automatic shield")
+	if not copy or not copy.strategic.shields:
+		return
+	copy.strategic.advance(copy)
+	check(copy.side(owner).domes() == s.domes(), "The shield keeps its position after loading")
+	raw.strategic.shields[0].offset = Vector2.INF
+	check(Save.restore(raw) == null, "Reject a malformed shield offset")
