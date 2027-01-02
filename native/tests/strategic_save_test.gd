@@ -41,13 +41,15 @@ func _replay_strategic(owner: String) -> void:
 	var satellite := g.structure(s, "satellite", CENTER + Vector2(0, 240))
 	var dome := g.structure(foe, "bastion", CENTER - Vector2(260, 0))
 	var battery := g.structure(foe, "interceptor", CENTER - Vector2(0, 230))
-	var plant := g.structure(foe, "reactor", CENTER - Vector2(550, 0))
+	# Keep the visible Projector outside the shield so no protected target is in sight.
+	var plant := g.structure(foe, "reactor", CENTER - Vector2(700, 0))
 	for team in g.sides:
 		g.refresh(team, true)
 	s.declare_war()
 	g.update(Game.TICK)
 	silo.clock = 0
 	check(not s.scan(satellite.id, hq.pos) and not foe.protect(dome.id, plant.pos) and not foe.ration(battery.id, false), "Activate systems")
+	check(s.sees(dome.pos) and not s.domes(), "Seeing the Projector alone does not reveal its distant shield")
 	check(not s.fire_silo(silo.id, plant.pos), "Launch outside interception range")
 	g.update(5.5)
 	var data := Save.capture(g)
