@@ -1076,10 +1076,11 @@ func _placement() -> void:
 		for seam: Vector2 in Terrain.ORE:
 			if _game.intel.known(seam):
 				_ring(seam, 74, GOLD)
-	if not _game.intel.known(pos):
+	# A line that leaves the ground one has seen is built as far as that goes.
+	var row: Array = _view.get("row", [])
+	if row.is_empty() and not _game.intel.known(pos):
 		_plate(_camera.to_screen(pos) + Vector2(0, 34), "Scout this area first", RED)
 		return
-	var row: Array = _view.get("row", []).filter(_game.intel.known)
 	if stats.get("range", 0) > 0:
 		for at: Vector2 in row if row else [pos]:
 			_ring(at, stats.range, (_sky(stats) if _view.valid else RED) if stats.has("aims") else tint, 0.0 if spec.jobs.has("radar") else (0.02 if row else 0.06))

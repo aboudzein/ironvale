@@ -40,6 +40,8 @@ func _run() -> void:
 		_aircraft(owner)
 	_guns()
 	_plans()
+	_ways_out()
+	_rows()
 	_harbor()
 	_remembered_beach()
 	_fleet_indices()
@@ -333,6 +335,85 @@ func _plans() -> void:
 	stage.game.player.watch_over(second)
 	_picture(field, [], 0, {"aim": "mark", "pointer": first})
 	_check(_ledger.badge(field._camera.to_screen(second), 40.0, "investigate"), "The place a drone watches has no sign")
+	field.free()
+
+
+## The arrows on the ground, by their middle.
+func _arrows() -> Array:
+	return _ledger.rows.filter(func(row: Dictionary) -> bool: return row.what == "fill" and row.key is Array and row.key[0] is StringName and row.key[0] == &"way out")
+
+
+## An arrow on the ground shows where units come out, in hand, as a mark for later and
+## when the finished building is selected. Nothing else has one.
+func _ways_out() -> void:
+	var stage := Stage.new("highland-reach", OPEN)
+	_light(stage)
+	stage.open()
+	var field := _raise(stage)
+	_play(stage, field, TICK * 2)
+	var at := stage.middle + Vector2(0, 100)
+	for kind: String in Structures.ids():
+		var jobs: Dictionary = Structures.spec(kind).jobs
+		if kind in ["hq", "wall", "gate", "shipyard", "offshore"]:
+			continue
+		var sends: bool = jobs.has("produce") and not jobs.has("pads")
+		_check(sends == (kind in ["factory", "barracks", "bureau"]), "Does a %s send anybody out on the ground?" % kind)
+		for i in 8:
+			var angle := (i - 3) * PI / 4.0
+			_picture(field, [], 0, {"placing": kind, "pointer": at, "angle": angle, "valid": true})
+			var arrows := _arrows()
+			_check(arrows.size() == int(sends), "A %s in hand has %d arrows" % [kind, arrows.size()])
+			if sends and arrows:
+				var door: Vector2 = at + Vector2.from_angle(PI * 0.5 + 0.47 + angle) * (Structures.spec(kind).radius + 67.0) / Terrain.GROUND
+				_check(arrows[0].at.distance_to(field._camera.to_screen(door)) < 16.0, "The arrow of a %s turned by %d isn't at its door" % [kind, (i - 3) * 45])
+	_picture(field, [], 0, {"placing": "power", "pointer": at, "angle": 0.0, "valid": true, "laying": "turn", "toward": at + Vector2(300, 0)})
+	_check(_arrows().size() == 1 and _ledger.has(field._camera.to_screen(at + Vector2(150, 0)), 3.0, Marks.GREEN, "path"), "While it is turned with the mouse, everything shows its front")
+	var hall := stage.put("player", "factory", 0, 100, 1, {"angle": PI / 2.0})
+	var theirs := stage.put("rival", "factory", 500, 100)
+	stage.game.refresh(stage.game.player, true)
+	_play(stage, field, TICK * 2)
+	_picture(field, [hall.id])
+	_check(_arrows().size() == 1 and _arrows()[0].at.x < field._camera.to_screen(hall.pos).x - 40.0, "A selected Vehicle Works has no arrow")
+	_picture(field, [theirs.id])
+	_check(_arrows().is_empty(), "Theirs shows where its doors are")
+	stage.game.player.orders.plans.append({"kind": "barracks", "pos": stage.middle + Vector2(-400, 0), "angle": PI / 2.0})
+	_picture(field)
+	_check(_arrows().size() == 1, "A marked Barracks has no arrow")
+	field.free()
+
+
+## A line says how many it is, what all of them cost and how many don't fit.
+func _rows() -> void:
+	var stage := Stage.new("highland-reach", OPEN)
+	_light(stage)
+	stage.put("player", "hq", 1100, 0)
+	stage.put("player", "power", 1100, -300, 3)
+	stage.open()
+	var field := _raise(stage)
+	_play(stage, field, TICK * 2)
+	var row := [stage.middle, stage.middle + Vector2(150, 0), stage.middle + Vector2(300, 0)]
+	var view := {"placing": "power", "pointer": row[2], "angle": 0.0, "valid": true, "laying": "line", "row": row, "row_cost": 900}
+	_picture(field, [], 0, view)
+	_check(_ledger.says("3 × Power Plant") and _ledger.says("900"), "A line has no price for all of it")
+	_check(row.all(func(p: Vector2) -> bool: return _ledger.has(field._camera.to_screen(p), 2.0, Marks.GREEN, "circle")), "Each building of a line has a ring")
+	_picture(field, [], 0, view.merged({"blocked": [row[1]], "row_cost": 600}, true))
+	_check(_ledger.says("2 × Power Plant") and _ledger.says("600") and _ledger.says("1 of 3 don't fit"), "A line with a gap has the wrong price")
+	_check(_ledger.has(field._camera.to_screen(row[1]), 2.0, Marks.RED, "circle") and _ledger.has(field._camera.to_screen(row[0]), 2.0, Marks.GREEN, "circle"), "The one that is left out isn't red")
+	_picture(field, [], 0, view.merged({"valid": false, "issue": "Insufficient credits"}, true))
+	_check(_ledger.says("3 × Power Plant") and _ledger.says("Insufficient credits"), "A line that is too dear keeps its price to itself")
+	# The crew of a line is on its way to the rest of it. A job beyond that has nobody.
+	var s = stage.game.player
+	s.credits = 9000
+	var refused: String = s.place_line("power", row)
+	_check(refused == "", "Lay it: " + refused)
+	var line: Array = s.buildings.slice(-3)
+	s.projects.append([stage.put("player", "district", 0, 320).id])
+	s.buildings.back().raising = 2
+	stage.game.refresh(s, true)
+	_play(stage, field, TICK * 2)
+	_picture(field)
+	_check(line.all(func(b: Dictionary) -> bool: return not _ledger.badge(field.marks._above(b), 60.0, "crew")), "A site waits for a crew that it has")
+	_check(_ledger.badge(field.marks._above(s.buildings.back()), 60.0, "crew"), "A site without a crew doesn't say so")
 	field.free()
 
 
