@@ -28,7 +28,7 @@ func _check(ok: bool, label: String) -> void:
 
 
 func _initialize() -> void:
-	for test: Callable in [_exits, _nudged, _gaps, _beside_rocks, _own_walls, _sealed, _airfield, _headquarters, _line, _spacing, _obstructed, _coast, _marks, _saved_line, _damaged, _rebuilt, _captured]:
+	for test: Callable in [_exits, _nudged, _gaps, _shut_base, _beside_rocks, _own_walls, _sealed, _airfield, _headquarters, _line, _spacing, _obstructed, _coast, _marks, _saved_line, _damaged, _rebuilt, _captured]:
 		test.call()
 	print("Turning: %d passed, %d failed" % [_passed, _failed])
 	quit(1 if _failed else 0)
@@ -155,6 +155,51 @@ func _gaps() -> void:
 	# At -135 the gap is closed and at -90 the ore leaves no room at all. At 180 a tank just
 	# fits between the boulder and the hall, which used to be as good as closed.
 	_check(turned_away == [-135, -90], "The front is no use to these: %s" % [turned_away])
+
+
+## A base can close the place where its units gather, as the Union did in a match on Twin
+## Lakes. The ground that is left has 85 cells, and it has one exit that a tank just fits
+## through. Whoever stands deep inside gets out as well, whatever the order.
+func _shut_base() -> void:
+	var stage := Stage.new("twin-lakes", Vector2(1920, 1280))
+	for b: Array in [["hq", 0, 0, 3], ["refinery", 480, 0, 3], ["barracks", 0, -199, 2], ["factory", 0, 199, 3],
+			["gatling", 480, 199, 1], ["mortar", 225, 280.592, 1], ["lab", 389.711, -162, 1], ["interceptor", 325, 135, 1],
+			["bastion", 217, -270, 1], ["power", -240, -100, 3], ["power", -480, 399, 2], ["reactor", 900, 0, 1]]:
+		stage.put("player", b[0], b[1], b[2], b[3])
+	stage.put("rival", "hq", 960, -768, 3)
+	stage.unit("rival", "vanguard", 1100, -500)
+	stage.unit("player", "vanguard", -300, 400)
+	stage.unit("player", "scout", 960, -560)
+	var guns := []
+	for p: Vector2 in [Vector2(230, 0), Vector2(330, 0), Vector2(280, 62), Vector2(180, 62), Vector2(180, -62), Vector2(280, -62)]:
+		guns.append(stage.unit("player", "siege", p.x, p.y))
+	_open(stage, true)
+	var g := stage.game
+	var routes := g.planner("player", 40)
+	var ids := guns.map(func(u: Dictionary) -> int: return u.id)
+	var rooms := guns.map(func(u: Dictionary) -> int: return routes.room(routes.land(u.pos)))
+	_check(rooms.min() > 48 and rooms.max() < Door.ROOM, "They stand in a large gap: %s" % [rooms])
+	var outside := stage.middle + Vector2(-100, 600)
+	_check(routes.road(guns.map(func(u: Dictionary) -> Vector2: return u.pos), [outside]).is_empty(), "The grid takes the gap for closed")
+	for u: Dictionary in guns:
+		_check(g.player.move([u.id], outside) == "" and routes.valid_path(u.pos, u.path), "%s can't drive out" % [u.pos])
+	for group: Array in [ids.slice(0, 3), ids]:
+		_check(g.player.guard(group, outside) == "", "%d of them can't leave together" % group.size())
+	# Whether their headquarters is in the open or behind a wall.
+	for walled in [false, true]:
+		if walled:
+			var ring := [Vector2(700, -950), Vector2(1220, -950), Vector2(1220, -590), Vector2(700, -590)]
+			for i in 4:
+				stage.wall("rival", ring[i], ring[(i + 1) % 4])
+			g.refresh(g.rival, true)
+		for u: Dictionary in guns:
+			_check(g.player.attack([u.id], g.rival.hq) == "" and routes.valid_path(u.pos, u.path) and (u.breach > 0) == walled, "%s can't attack" % [u.pos])
+		_check(g.player.attack(ids, g.rival.hq) == "", "They can't attack together")
+		if not walled:
+			var again := _reload(g)
+			_check(again and ids.all(func(id: int) -> bool: return again.find(id).path == g.find(id).path), "The way out is lost in a save")
+	g.update(12)
+	_check(guns.all(func(u: Dictionary) -> bool: return routes.room(routes.land(u.pos)) >= Door.ROOM), "After twelve seconds somebody still stands in the gap")
 
 
 ## Many sites beside rocks, ore and water, on every map. Where any door of a building

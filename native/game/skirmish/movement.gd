@@ -122,16 +122,6 @@ static func _shut_in(g, side, u: Dictionary) -> bool:
 	return land == Door.NONE or planner.room(land) < Door.ROOM and planner.legs(u.pos, Door.ROOM).is_empty()
 
 
-# The unit may stand in a gap that the grid takes for closed and that it still fits out of.
-# `ways_out` keeps the way for as long as the order is worked out.
-static func _squeeze(planner: Routes, u: Dictionary, goal: Vector2, ways_out: Dictionary) -> Array:
-	if not ways_out.has(u.id):
-		ways_out[u.id] = planner.legs(u.pos, Door.ROOM)
-	var legs: Array = ways_out[u.id]
-	var rest: Array = planner.route(legs.back(), goal) if legs else []
-	return legs + rest if rest else []
-
-
 static func _formation(g, side, selected: Dictionary, group: Array, pos: Vector2, sea := false) -> Dictionary:
 	var spacing := 120 if sea else 100
 	var reserved := []
@@ -154,7 +144,7 @@ static func _formation(g, side, selected: Dictionary, group: Array, pos: Vector2
 			var planner: Routes = planners[u.radius]
 			var path: Array = planner.formation(u.pos, p, guides) if group.size() > 3 else planner.route(u.pos, p)
 			if path.is_empty() and not sea:
-				path = _squeeze(planner, u, p, ways_out)
+				path = planner.squeeze(u.pos, p, Door.ROOM, ways_out)
 			if path.is_empty():
 				continue
 			routes[u.id] = {"path": path}
@@ -203,8 +193,21 @@ static func assault(g, u: Dictionary, target: Dictionary, planners := {}, groupe
 	var plan: Dictionary = planners[key].breach(u.pos, target.pos, reach)
 	if plan:
 		return plan
-	var escape: Array = g.planner(u.owner, u.radius, ignore).pocket(u.pos, target.pos, planners)
-	return {"path": Routes.approach(u.pos, escape, target.pos, reach), "breach": 0} if escape else {}
+	var planner: Routes = g.planner(u.owner, u.radius, ignore)
+	var escape := planner.pocket(u.pos, target.pos, planners)
+	if escape:
+		return {"path": Routes.approach(u.pos, escape, target.pos, reach), "breach": 0}
+	# Leave the gap first, and go on from there as anybody else would.
+	var way := planner.leave(u.pos, Door.ROOM, planners)
+	if not way:
+		return {}
+	var rest := planner.route(way.back(), target.pos)
+	if rest:
+		return {"path": Routes.approach(u.pos, way + Array(rest), target.pos, reach), "breach": 0}
+	plan = planners[key].breach(way.back(), target.pos, reach)
+	if plan:
+		plan.path = way + Array(plan.path)
+	return plan
 
 
 # The command plans the whole selection before applying any order. On
@@ -487,7 +490,8 @@ static func contact_path(g, u: Dictionary, target: Dictionary) -> Array:
 		if path:
 			return path
 	for turn in turns:
-		var path := _squeeze(planner, u, target.pos + direction.rotated(turn * PI / 6) * touch / Terrain.GROUND, ways_out)
+		var p: Vector2 = target.pos + direction.rotated(turn * PI / 6) * touch / Terrain.GROUND
+		var path := planner.squeeze(u.pos, p, Door.ROOM, ways_out)
 		if path:
 			return path
 	return []

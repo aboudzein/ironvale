@@ -21,4 +21,4 @@ func room(which: int) -> int:
 
 func legs(p: Vector2, enough: int) -> Array[Vector2]:
 	var which := land(p)
-	return _regions.way_out(_grid, p, _anchor(p), enough, _visible) if which >= 0 and room(which) < enough else [] as Array[Vector2]
+	return _regions.way_out(_grid, _anchor(p), enough, _visible) if which >= 0 and room(which) < enough else [] as Array[Vector2]

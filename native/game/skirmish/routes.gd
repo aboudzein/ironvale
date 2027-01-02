@@ -582,7 +582,26 @@ func legs(p: Vector2, enough: int) -> Array[Vector2]:
 	var cell := super._anchor(p)
 	if cell == INVALID or _regions.room(_grid, _regions.component(_grid, cell)) >= enough:
 		return []
-	return _regions.way_out(_grid, p, cell, enough, _visible)
+	return _regions.way_out(_grid, cell, enough, _visible)
+
+
+# The whole way from a place in such a gap to the land outside. Everybody in the same gap
+# leaves it at the same point, so `plans` keeps that point, or that there is none, for as
+# long as an order is worked out.
+func leave(origin: Vector2, enough: int, plans: Dictionary) -> Array:
+	var key := [self, _ignore, land(origin)]
+	if not plans.has(key):
+		plans[key] = legs(origin, enough)
+	var ways: Array = plans[key]
+	return Array(route(origin, ways[0])) + ways.slice(1) if ways else []
+
+
+func squeeze(origin: Vector2, goal: Vector2, enough: int, plans: Dictionary) -> Array:
+	var way := leave(origin, enough, plans)
+	if not way:
+		return []
+	var rest := route(way.back(), goal)
+	return way + Array(rest) if rest else []
 
 
 func open_sea(pos: Vector2) -> bool:

@@ -146,33 +146,62 @@ func room(grid: AStarGrid2D, which: int) -> int:
 	return _sizes.get(which, 0)
 
 
-## Short straight legs that lead out of a gap, from `origin` beside its cell `first` to ground
-## with `enough` cells. The grid keeps five units more distance than a vehicle needs, so it
-## can close a gap that one still fits through. Empty if nobody fits through either.
-func way_out(grid: AStarGrid2D, origin: Vector2, first: Vector2i, enough: int, visible: Callable) -> Array[Vector2]:
-	var queue := [first]
+## The places to drive to, one after the other, to get from the gap around `first` to ground
+## with `enough` cells. The first of them lies in the gap itself, and the grid has a road to
+## it. From there on short straight legs lead on. The grid keeps five units more distance
+## than a vehicle needs, so it can close a gap that one still fits out of. Empty if nobody
+## fits out either. This searches the whole gap, so it doesn't matter how deep they stand.
+func way_out(grid: AStarGrid2D, first: Vector2i, enough: int, visible: Callable) -> Array[Vector2]:
+	var land := component(grid, first)
+	var queue: Array[Vector2i] = [first]
 	var previous := {first: first}
 	var cursor := 0
-	while cursor < queue.size() and cursor < 48:
-		var cell: Vector2i = queue[cursor]
-		var start := origin if cursor == 0 else grid.get_point_position(cell)
-		var land := component(grid, cell)
+	while cursor < queue.size():
+		var cell := queue[cursor]
+		var inside := _component(cell) == land
 		cursor += 1
-		for reach in [1, 2, 3, 4]:
-			for y in range(cell.y - reach, cell.y + reach + 1):
-				for x in range(cell.x - reach, cell.x + reach + 1):
-					var next := Vector2i(x, y)
-					if maxi(absi(x - cell.x), absi(y - cell.y)) != reach or previous.has(next) or not grid.is_in_boundsv(next) or grid.is_point_solid(next):
-						continue
-					var other := component(grid, next)
-					if other == land and reach > 1 or not visible.call(start, grid.get_point_position(next)):
-						continue
-					previous[next] = cell
-					if room(grid, other) >= enough:
-						var legs: Array[Vector2] = []
-						while next != first:
-							legs.push_front(grid.get_point_position(next))
-							next = previous[next]
-						return legs
-					queue.append(next)
+		for next in _around(cell):
+			if previous.has(next):
+				continue
+			var other := _component(next)
+			if not (inside and other == land) and not visible.call(grid.get_point_position(cell), grid.get_point_position(next)):
+				continue
+			previous[next] = cell
+			if room(grid, other) >= enough:
+				var legs: Array[Vector2] = [grid.get_point_position(next)]
+				while _component(next) != land:
+					next = previous[next]
+					legs.push_front(grid.get_point_position(next))
+				return legs
+			queue.append(next)
 	return []
+
+
+# The neighbours of a cell, and then the cells of other ground at most four away, the nearest
+# first. Mostly there are none, and the runs show that without a look at every cell.
+func _around(cell: Vector2i) -> Array[Vector2i]:
+	var land := _component(cell)
+	var result: Array[Vector2i] = []
+	var others := []
+	for y in range(maxi(0, cell.y - 4), mini(_runs.size(), cell.y + 5)):
+		var row: PackedInt32Array = _runs[y]
+		var start := y * _width
+		var from := start + maxi(0, cell.x - 4)
+		var to := start + mini(_width, cell.x + 5)
+		var i := row.bsearch(from, false)
+		i -= i % 2
+		while i < row.size() and row[i] < to:
+			var own := _root(row[i]) == land
+			if not own or absi(y - cell.y) <= 1:
+				for at in range(maxi(from, row[i]), mini(to, row[i + 1])):
+					var next := Vector2i(at - start, y)
+					var reach := maxi(absi(next.x - cell.x), absi(y - cell.y))
+					if not own:
+						others.append([reach, next])
+					elif reach == 1:
+						result.append(next)
+			i += 2
+	others.sort()
+	for other in others:
+		result.append(other[1])
+	return result
