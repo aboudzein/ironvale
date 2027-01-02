@@ -328,8 +328,8 @@ func _relief() -> void:
 	squad.hp -= 15
 	Game.Mend.step(g, s)
 	check(squad.hp == squad.max_hp - 10 and Veil.covers(s, squad.pos), "Heal and hide away from the Barracks")
-	check(not s.switch(b.id) and not b.working and not Veil.covers(s, squad.pos), "Switch Off drops cover")
-	check(not s.switch(b.id) and b.working, "Restart the hospital")
+	check(not s.switch(b.id) and not b.working and s.crew_total == 4 and not Veil.covers(s, squad.pos), "Switch Off drops cover and crew")
+	check(not s.switch(b.id) and b.working and s.crew_total == 6, "Restart the hospital")
 	registry.set_enabled("relief", false)
 	registry.discover()
 	var data := Save.capture(g)
@@ -340,6 +340,17 @@ func _relief() -> void:
 	registry.set_enabled("relief", true)
 	Buildings.use_packs(registry.structures())
 	check(Save.restore(data) != null, "Restoring the sample failed")
+	var edited := registry.structures()
+	edited[kind].merge({"name": "Aid Post", "short": "Aid Post", "price": 450, "color": "f3a154"}, true)
+	Buildings.use_packs(edited)
+	check(not Extensions.missing_pack(data, edited) and Save.restore(data) != null
+			and Buildings.price(kind) == 450, "An unchanged pack version lets old saves use the edited rules")
+	edited[kind].pack_version = "1.1.0"
+	Buildings.use_packs(edited)
+	check(Extensions.missing_pack(data, edited).contains("Install v1.0.0") and Save.restore(data) == null, "Request the published version")
+	var sample: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(path))
+	sample.buildings[0].jobs.mend = {"bays": 1, "reach": [260, 360, 460]}
+	check(Manifest.parse(JSON.stringify(sample)).get("error", "").contains("both set reach"), "Two jobs cannot share reach")
 	Buildings.use_packs(previous)
 
 

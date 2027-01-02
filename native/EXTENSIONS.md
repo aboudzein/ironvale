@@ -49,19 +49,19 @@ You need Ironvale 0.15 and a plain text editor. This example adds a green aid st
 }
 ```
 
-4. Return to Ironvale and choose **Rescan**. Look for **Frontline Relief** with **Field Hospital** under its name. Click **Disabled** if you need to turn it on. If the entry says **Skipped**, read the reason, correct the file, save and rescan.
+4. Return to Ironvale and choose **Rescan**. Look for **Frontline Relief** with **Field Hospital** under its name. Check the next page if you have several packs. Click **Disabled** if you need to turn it on. If the entry says **Skipped**, read the reason, correct the file, save and rescan.
 5. Choose **Done → New Game → Skirmish**. On **Highland Reach**, choose **Start with Outpost**. Stay in the ceasefire. If you opened Extensions during a match, save first. **Apply & Restart** replaces the current match after confirmation. A rescan alone leaves it unchanged.
 6. Your outpost already has a Power Plant. Choose **Military → Barracks** and click clear ground near your headquarters. The Barracks cost 400 of your 850 credits. Wait for construction to finish and for your refinery truck to bring your balance up to 650. If you chose **Deploy HQ** instead, build **City → Power Plant** first.
 7. Choose **City → Field Hospital**. Look for the pink puzzle piece on the card. Check the numbered pages if necessary. Click clear, explored land away from the Barracks. The hospital draws 15 power and takes about 22 seconds to build with one ordinary crew.
-8. Look at **Crew** in the sidebar. Capacity should rise from four to six. Click the building to see **Field Hospital**, **Working** and the ring marking its reach. Choose **Switch Off** to stop healing and cover, then turn it back on.
+8. Look at **Crew** in the sidebar. Capacity should rise from four to six. Click the building to see **Field Hospital**, **Working** and the ring marking its reach. Choose **Switch Off** on that panel. Crew capacity drops to four and healing and cover stop. Switch it back on and check that capacity returns to six.
 
-**Try it in battle.** Stop a wounded Rifle Squad inside the ring, away from the Barracks. It recovers for free, even when you have no credits.
+**Optional healing test.** Select the Barracks and train a Rifle Squad. Choose **Declare War**, send the squad toward the enemy and order it home as soon as it takes a hit. Stop inside the hospital’s ring, away from the Barracks. Look for **Being repaired** and watch health rise. Healing is free, even with no credits.
 
-**Make it yours.** Change `name` inside the building to `Aid Post`, change `price` to `450` and `color` to `f3a154`. Save, rescan and start a fresh Skirmish. Look for the new name, price and orange paint. Before sharing your own pack, give it a unique pack ID and name. Keep both IDs stable once people start playing.
+**Make it yours.** Change `name` and `short` inside the building to `Aid Post`, change `price` to `450` and `color` to `f3a154`. Save, rescan and start a fresh Skirmish. Look for the new name, price and orange paint. While experimenting, leave `version` unchanged and old saves will use your new rules. Once others have your pack, raise `version` with every rule change and keep the old folder, because saves will ask for the version they were made with.
 
 ### Saves and troubleshooting
 
-- Skirmish identifies this building as `relief.hospital`. Saves record which packs and versions they need, including marked sites, buildings under construction and shots still in flight. The rules come from the installed pack. Increase its version whenever the rules change and keep a copy of the old folder.
+- Skirmish identifies this building as `relief.hospital`. Saves record which packs and versions they need, including marked sites, buildings under construction and shots still in flight. The rules come from the installed pack. Give your own pack a unique ID and name before sharing it, and keep both pack and building IDs stable.
 - If loading stops, install the requested version or enable the pack on the Extensions page, **Rescan** after file changes and load again. The saved slot and current match are left intact. Install only one version of each pack at a time.
 - If nothing shows up, check for an extra folder level, a hidden filename extension or a second pack with the same ID. Use straight double quotes, a comma between fields, and no comments. An error in one building skips its entire pack.
 - The Union cannot build from packs. Your own standing orders can build, upgrade and rebuild them. Their work counts in the City Ledger. API 2 buildings stay out of Classic and No Rush. For a weapon that also works in those modes, see [API 1](#manifest-api-1).
@@ -91,7 +91,7 @@ reactor refinery satellite shield shipyard silo skyguard tesla veil yard
 
 ### Jobs and numeric limits
 
-Give `jobs` at least one job. For example, `"income": {"income": [60, 120, 200]}` pays 60, 120 and 200 credits per minute at the three levels. Most job numbers and booleans take one value for all levels or three values in level order. Capacities such as seats, pads and rounds cannot shrink. Two jobs cannot set the same statistic. For example, radar and a shield both set `range`.
+Give `jobs` at least one job. For example, `"income": {"income": [60, 120, 200]}` pays 60, 120 and 200 credits per minute at the three levels. Most job numbers and booleans take one value for all levels or three values in level order. Capacities such as seats, pads and rounds cannot shrink. Two jobs cannot set the same statistic. For example, you cannot combine vehicle repair (`mend`) and infantry healing (`recover`) in one building. Both set `reach`, even if you give them the same value.
 
 All limits include both ends. Numbers are whole except `rate`, `interval` and `flight`. Distances are in map units and times are in seconds. A question mark marks an optional field. Leave the question mark out of your JSON.
 
