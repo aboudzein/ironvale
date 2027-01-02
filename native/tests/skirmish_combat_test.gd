@@ -26,6 +26,7 @@ func _initialize() -> void:
 	_support()
 	_mortars(2, 1)
 	_mortars(3, 3)
+	_mortars(2, 1, true)
 	_wall()
 	_spacing()
 	_finish()
@@ -144,12 +145,13 @@ func _salvo() -> void:
 	_check(g.shots.is_empty() and tank.hp == 47, "Splash and salvo survive launcher sale")
 
 
-func _mortars(gun_level: int, siege_level: int) -> void:
+func _mortars(gun_level: int, siege_level: int, by_radar := false) -> void:
 	var g := Game.new({}, Game.Rules.IDLE, true)
 	var at := Vector2(5700, 3850)
-	var base := g.structure(g.player, "hq", at + Vector2(310, 0))
+	# From farther back the HQ doesn't see what comes, and only the radar knows.
+	var base := g.structure(g.player, "hq", at + Vector2(800 if by_radar else 310, 0))
 	g.structure(g.player, "power", at + Vector2(420, 175))
-	g.structure(g.player, "radar", at + Vector2(575, 0))
+	g.structure(g.player, "radar", at + Vector2(575, 180 if by_radar else 0))
 	g.structure(g.rival, "hq", at - Vector2(1800, 0))
 	for y in [-76, 76]:
 		var gun := g.structure(g.player, "mortar", at + Vector2(0, y))
@@ -173,6 +175,15 @@ func _mortars(gun_level: int, siege_level: int) -> void:
 	var rear: Vector2 = g.find(ids.back()).pos
 	_check(g.player.detected(rear) and not g.player.sees(rear), "Radar spots the approaching column")
 	_check(not g.rival.attack(ids, base.id), "Send eight Siege Vehicles against the HQ")
+	var shot := {}
+	while by_radar and not shot and g.tick < 600:
+		g.events.clear()
+		g.update(Game.TICK)
+		for e in g.events:
+			if e.type == "shot" and e.structure_kind == "mortar":
+				shot = e
+				break
+	_check(not by_radar or (shot and g.player.detected(shot.to) and not g.player.sees(shot.to)), "The first shell flies at a column nobody sees")
 	g.update(45)
 	_check(base.hp > 0 and g.rival.units.is_empty(),
 			"Two L%d Mortars stop eight L%d Siege Vehicles" % [gun_level, siege_level])
