@@ -38,12 +38,14 @@ class Probe extends "res://client/ui/hud.gd":
 	var clipped := []
 	## The part that is writing, or "" for a page.
 	var by := ""
+	var ink := Color.WHITE
 
 	func _init() -> void:
 		canvas = Canvas
 
 	func label(text: String, x: float, y: float, px := 20, color := WHITE, w := -1.0, align := HORIZONTAL_ALIGNMENT_LEFT, font: Font = DISPLAY) -> void:
 		super(text, x, y, px, color, w, align, font)
+		ink = color
 		note_label(text, x, y, px, w, align, font)
 
 	func note_label(text: String, x: float, y: float, px: int, w: float, align: HorizontalAlignment, font: Font) -> void:
@@ -55,7 +57,7 @@ class Probe extends "res://client/ui/hud.gd":
 		var left := x
 		if w > 0 and align != HORIZONTAL_ALIGNMENT_LEFT:
 			left += (w - wide) * (0.5 if align == HORIZONTAL_ALIGNMENT_CENTER else 1.0)
-		texts.append([text, Rect2(left, y - px * 0.36, wide, px * 0.7), by])
+		texts.append([text, Rect2(left, y - px * 0.36, wide, px * 0.7), by, ink])
 
 	func paragraph(text: String, x: float, y: float, w: float, lines := 2, col := MUTED, px := 18, align := HORIZONTAL_ALIGNMENT_LEFT) -> void:
 		super(text, x, y, w, lines, col, px, align)
@@ -81,6 +83,7 @@ class Canvas extends "res://client/skirmish/console/sheet.gd":
 		super(text, x, y, px, color, w, align, font)
 		if hud.menu == "":
 			hud.by = name
+			hud.ink = color
 			hud.note_label(text, x, y, px, w, align, font)
 			hud.by = ""
 
@@ -145,6 +148,7 @@ func _run() -> void:
 	await _stopped_truck()
 	await _income()
 	await _blueprint()
+	await _appetites()
 	await _alerts()
 	await _old_alerts()
 	await _producers()
@@ -2266,6 +2270,39 @@ func _blueprint() -> void:
 	hud.orders.track(Vector2(-1, -1))
 	await _drawn()
 	_check(_says("Insufficient credits") and not _says("Ready to build"), "An unfunded blueprint should not claim to be ready")
+
+
+## The hint of every building names its power in the same place, also of those that
+## need none, whether they are the game's own or come with a pack.
+func _appetites() -> void:
+	for height in [720, 1440]:
+		var g := StandIn.new("base", true)
+		var hut: Dictionary = g.book.specs.depot.duplicate(true)
+		hut.merge({"name": "Night Watch", "short": "Watch", "pack": "Northern Works", "power": 0, "order": hut.order + 1}, true)
+		g.book.specs["hut"] = hut
+		var c := _open(g, height)
+		var none := []
+		for kind in Rulebook.priced():
+			c.show_card(kind)
+			hud.pointer = Vector2(-1, -1)
+			await _drawn()
+			hud.pointer = _region("build/" + kind).get_center()
+			await _drawn()
+			var said: Array = hud.texts.filter(func(item): return item[2] == "hint")
+			var words: Array = said.map(func(item): return item[0])
+			var at := words.find("POWER")
+			var power: int = Rulebook.spec(kind).power
+			_check(at > 0 and words.slice(0, at).has("COST") and words.slice(0, at).has("BUILDS IN"), "The hint of %s at %d says nothing about power" % [kind, height])
+			if at < 0:
+				continue
+			_check(words[at + 1] == ("NONE" if power == 0 else Rulebook.reading("power", power)), "The hint of %s at %d gives its power as %s" % [kind, height, words[at + 1]])
+			_check(absf(said[words.find("COST")][1].get_center().y - said[at + 1][1].get_center().y) < 2, "The power of %s stands on a line of its own at %d" % [kind, height])
+			_check((said[at + 1][3] == hud.GREEN) == (power <= 0), "The power of %s has the wrong color at %d" % [kind, height])
+			if power == 0:
+				none.append(kind)
+		none.sort()
+		_check(none == ["bunker", "gate", "hut", "wall"], "These need no power: %s" % [none])
+	hud.pointer = Vector2(-1, -1)
 
 
 ## Each line says something of its own, whoever is missing.

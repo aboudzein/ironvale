@@ -210,8 +210,9 @@ static func _building(c, kind: String) -> void:
 		["COST", Sidebar.grouped(rules.price), h.GOLD if now.funded else h.RED],
 		["BUILDS IN", Rulebook.seconds(Rulebook.structures.seconds(kind)), h.WHITE],
 	]
-	if rules.power != 0:
-		rows.append(["POWER", Rulebook.reading("power", rules.power), h.GREEN if supply else (h.CYAN if now.powered else h.RED)])
+	# To draw nothing is worth as much as to supply some, so it is said as well.
+	var free: bool = rules.power == 0
+	rows.append(["POWER", "NONE" if free else Rulebook.reading("power", rules.power), h.GREEN if supply or free else (h.CYAN if now.powered else h.RED)])
 	var blocks := [["row", rows], ["text", rules.text]]
 	var facts := Rulebook.facts(kind).filter(func(fact): return fact.key != "power")
 	if not facts.is_empty():
