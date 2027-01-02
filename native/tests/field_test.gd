@@ -1203,16 +1203,20 @@ func _yards() -> void:
 ## A gun and a Bunker from a pack, which look like something else.
 func _packs() -> void:
 	var extras := {}
-	for row: Array in [["test_nest", "bunker", "yard"], ["test_hail", "flak", "depot"], ["test_shaft", "silo", "power"]]:
+	for row: Array in [["test_nest", "bunker", "yard"], ["test_hail", "flak", "depot"], ["test_shaft", "silo", "power"],
+			["test_tower", "flak", "skyguard"], ["test_plant", "reactor", "interceptor"]]:
 		var spec: Dictionary = Structures.spec(row[1]).duplicate(true)
 		spec.merge({"model": row[2], "color": "63efbd", "needs": [], "pack": "Test"}, true)
 		extras[row[0]] = spec
+	extras.test_plant.jobs.weapon = Structures.spec("flak").jobs.weapon.duplicate(true)
 	var before := Structures.use_packs(extras)
 	var stage := Stage.new("highland-reach", OPEN)
 	stage.put("player", "hq", 0, 0)
 	stage.put("rival", "hq", 6000, 3000)
 	for i in 3:
 		stage.put("player", "power", -900 + i * 200, -500, 3)
+	var plant := stage.put("player", "test_plant", -300, -300)
+	var tower := stage.put("player", "test_tower", 460, 0)
 	var nest := stage.put("player", "test_nest", 300, 0)
 	var hail := stage.put("player", "test_hail", 300, 300)
 	var shaft := stage.put("player", "test_shaft", -300, 300, 1, {"started": true, "clock": 0})
@@ -1223,7 +1227,7 @@ func _packs() -> void:
 	stage.open(true)
 	var field := _raise(stage)
 	_play(stage, field, 2.0)
-	for b: Dictionary in [nest, hail, shaft]:
+	for b: Dictionary in [nest, hail, shaft, tower, plant]:
 		var actor = field.estate.find(b.id)
 		var mouth: Vector3 = field.estate.muzzle(actor, actor.node.position + Vector3(3, 0, 0))
 		_check(mouth.y > 0.2 and mouth.y < 2.5, "A %s fires from %.2f m above the ground" % [b.kind, mouth.y])

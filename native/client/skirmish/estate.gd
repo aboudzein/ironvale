@@ -286,10 +286,10 @@ func muzzle(actor: Actor, to: Vector3) -> Vector3:
 		return at + actor.mount + Basis(Vector3.UP, yaw) * _file(actor).muzzle(maxi(actor.level, 1), actor.volley)
 	if actor.lofty:
 		return at + actor.mount + Basis(Vector3.UP, yaw) * _tip(actor)
-	if actor.strategic and _file(actor).has_method("mouth"):
-		# The tube that has just been spent, which are the last of those still loaded.
-		var tubes: int = actor.record.stats.rounds
-		var tube: int = actor.record.rounds if actor.own else actor.volley
+	if actor.look == "interceptor":
+		# A pack can use the tubes for a gun that never runs out of rounds.
+		var tubes: int = _file(actor).get_script_constant_map().COUNT[maxi(actor.level, 1) - 1]
+		var tube: int = actor.record.get("rounds", actor.volley) if actor.own else actor.volley
 		return at + actor.mount + Basis(Vector3.UP, yaw) * _file(actor).mouth(tube % tubes, tubes).origin
 	if actor.turret:
 		var bores := Bores.of(actor.turret.mesh)
@@ -310,7 +310,7 @@ func _tip(actor: Actor) -> Vector3:
 	if known.has("GAUGE"):
 		return known.PIVOT + tilt * Vector3(known.LENGTH[actor.level - 1], 0, known.GAUGE * (1.0 if actor.volley % 2 else -1.0))
 	var tubes: int = known.COUNT[actor.level - 1]
-	return known.HINGE + tilt * (_file(actor).slot(clampi(actor.record.rounds, 0, tubes - 1), tubes) + Vector3(known.LONG, 0, 0))
+	return known.HINGE + tilt * (_file(actor).slot(clampi(actor.record.get("rounds", actor.volley % tubes), 0, tubes - 1), tubes) + Vector3(known.LONG, 0, 0))
 
 
 func present(events: Array, clock: float, dt: float) -> void:
@@ -750,7 +750,7 @@ func _raise(record: Dictionary, level: int) -> Actor:
 	actor.hangar = record.get("jobs", {}).has("pads")
 	actor.strategic = _file(actor) != null and (record.has("clock") or record.has("ration") or record.has("ready_in") or record.get("stats", {}).has("blast"))
 	actor.lofty = actor.turret != null and Structures.stats(record.kind, level).get("aims", []) == ["air"] \
-			and _file(actor) != null and _file(actor).get_script_constant_map().has("REST")
+			and actor.look in ["flak", "skyguard"]
 	if actor.lofty:
 		actor.known = _file(actor).get_script_constant_map()
 		actor.rest = actor.known.REST
