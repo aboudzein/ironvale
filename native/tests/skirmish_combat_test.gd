@@ -24,6 +24,8 @@ func _initialize() -> void:
 	_fire()
 	_salvo()
 	_support()
+	_mortars(2, 1)
+	_mortars(3, 3)
 	_wall()
 	_spacing()
 	_finish()
@@ -140,6 +142,40 @@ func _salvo() -> void:
 	_check(s.sell(rack.id) == "" and s.sell(missile.id) == "", "Sell launchers in flight")
 	g.update(0.6)
 	_check(g.shots.is_empty() and tank.hp == 47, "Splash and salvo survive launcher sale")
+
+
+func _mortars(gun_level: int, siege_level: int) -> void:
+	var g := Game.new({}, Game.Rules.IDLE, true)
+	var at := Vector2(5700, 3850)
+	var base := g.structure(g.player, "hq", at + Vector2(310, 0))
+	g.structure(g.player, "power", at + Vector2(420, 175))
+	g.structure(g.player, "radar", at + Vector2(575, 0))
+	g.structure(g.rival, "hq", at - Vector2(1800, 0))
+	for y in [-76, 76]:
+		var gun := g.structure(g.player, "mortar", at + Vector2(0, y))
+		for level in range(2, gun_level + 1):
+			gun.raising = level
+			g.finish_site(gun)
+	# Two abreast, starting outside mortar range, with the HQ already scouted.
+	var ids := []
+	for i in 8:
+		var pos := at - Vector2(960 + (i / 2) * 88, 32 if i % 2 else -32)
+		var u := g.spawn(g.rival, "siege", pos)
+		for j in siege_level - 1:
+			Game.Refit.finish(g, u)
+		ids.append(u.id)
+	for s in g.sides:
+		s.orders.enabled = false
+		g.refresh(s, true)
+	g.rival.intel.remember(g.rival, base)
+	g.rival.declare_war()
+	g.update(Game.TICK)
+	var rear: Vector2 = g.find(ids.back()).pos
+	_check(g.player.detected(rear) and not g.player.sees(rear), "Radar spots the approaching column")
+	_check(not g.rival.attack(ids, base.id), "Send eight Siege Vehicles against the HQ")
+	g.update(45)
+	_check(base.hp > 0 and g.rival.units.is_empty(),
+			"Two L%d Mortars stop eight L%d Siege Vehicles" % [gun_level, siege_level])
 
 
 func _support() -> void:
