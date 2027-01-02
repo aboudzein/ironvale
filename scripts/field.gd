@@ -166,7 +166,7 @@ func flight() -> void:
 	_stage.put("rival", "hq", -1900, 900)
 	_stage.put("player", "power", 560, -20, 3)
 	_stage.put("player", "power", 560, 130, 3)
-	var silo := _stage.put("player", "silo", 720, 300, 1, {"started": true})
+	var silo := _stage.put("player", "silo", 760, -250, 1, {"started": true})
 	_stage.open(true)
 	var left := roundi(_options.left.to_float() * 60.0)
 	if _options.owner == "player":
