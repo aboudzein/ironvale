@@ -1266,7 +1266,17 @@ func _in_the_app() -> void:
 	await drawn.call()
 	_check(app.orders.view.placing == "power" and app.hud.hit(find.call(key).get_center()) == key, "PROTECT is missing in the app, or lies under something")
 	_check(app.hud.console.shelter(row.id) == projector.id, "And it should lead to the Projector")
-	_check(side.protect(app.hud.console.shelter(row.id), app.hud.console.place_of("missile/%d" % row.id)) == "", "The rules refuse what it offers")
+	# The click itself, twice, as in a hurry, and with a card in hand.
+	var at: Vector2 = find.call(key).get_center()
+	var before: int = g.structures.size()
+	for press in [true, false, true, false]:
+		var event := InputEventMouseButton.new()
+		event.position = at
+		event.button_index = MOUSE_BUTTON_LEFT
+		event.pressed = press
+		app._input(event)
+	_check(side.domes().size() == 1 and side.domes()[0].pos == home and side.domes()[0].id == projector.id, "One click should put up one shield where the missile lands")
+	_check(g.structures.size() == before, "The card in hand must not be placed under the button")
 	await drawn.call()
 	_check(not find.call(key).has_area() and app.hud.console.shelter(row.id) == 0 and app.orders.view.placing == "power", "Once covered there is nothing left to press, and the card stays in hand")
 	app.free()
