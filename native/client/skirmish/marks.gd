@@ -58,6 +58,8 @@ const RED := Color("ff6c59")
 const MUTED := Color("aebcc4")
 const DARK := Color("101b24dc")
 const VIOLET := Color("b39bff")
+## Around the bar of whatever is selected.
+const FRAME := Color("f4fbff")
 ## What reaches into the sky, and only there.
 const LIME := Color("c8f56a")
 ## What listens under water, and ships that come near.
@@ -375,12 +377,14 @@ func _corners(pos: Vector2, half: Vector2, turn: float, tint: Color, strong: boo
 			_brush.draw_polyline(arms, Brush.INK, 2.6 if strong else 1.5, true))
 
 
+## Around what an order, an operation, a shield or a blast is for. A selection has none of
+## this: its bar says enough.
 func _brackets(record: Dictionary, tint: Color, strong: bool) -> void:
 	if not _window.has_point(_sight * record.pos):
 		return
 	if record.has("height"):
 		_tether(record, tint, strong)
-	elif Armada.sails(record):
+	if Armada.sails(record):
 		# A ship is three times as long as it is wide, so a circle would cut it in two.
 		var ship = _field.armada.find(record.id)
 		if ship:
@@ -401,25 +405,32 @@ func _brackets(record: Dictionary, tint: Color, strong: bool) -> void:
 		_corners(record.pos, Vector2.ONE * (record.radius + 6.0), Library.heading(record.kind, record.get("angle", 0.0)), tint, strong)
 
 
-## An aircraft stands over a ring on the ground, at the end of a thin line. That is
-## where it is on the map, whatever it is drawn in front of.
+## A thin line from an aircraft down to a dot on the ground. That is where it is on the
+## map, whatever it is drawn in front of. On its pad it needs neither.
 func _tether(record: Dictionary, tint: Color, strong: bool) -> void:
-	var foot := _camera.to_screen(_spot(record))
-	var r := maxf(42.0 * _camera.zoom, 8.0)
-	_brush.figure([r, strong, &"tether"], foot, tint, func() -> void:
-		_brush.draw_set_transform(Vector2.ZERO, 0, Vector2(1, Terrain.ASPECT))
-		_brush.draw_circle(Vector2.ZERO, r, DARK, false, 4.5 if strong else 3.0, true)
-		_brush.draw_circle(Vector2.ZERO, r, Brush.INK, false, 2.2 if strong else 1.3, true))
 	var rise := _lifted(record) - 0.10
-	if rise < 0.3:
+	if rise < 0.3 or not _window.has_point(_sight * record.pos):
 		return
+	var foot := _camera.to_screen(_spot(record))
 	var belly := _camera.to_screen(_spot(record), rise)
 	_brush.draw_line(foot, belly, Color(DARK, 0.7), 3.0, true)
 	_brush.draw_line(foot, belly, Color(tint, 0.9 if strong else 0.6), 1.2, true)
+	_brush.figure([&"foot", strong], foot, tint, func() -> void:
+		var r := 4.5 if strong else 3.5
+		_brush.draw_set_transform(Vector2.ZERO, 0, Vector2(1, Terrain.ASPECT))
+		_brush.draw_circle(Vector2.ZERO, r + 1.8, DARK, true, -1, true)
+		_brush.draw_circle(Vector2.ZERO, r, Brush.INK, true, -1, true))
 
 
 func _badge(kind: String, at: Vector2, size: float, tint: Color) -> void:
 	_brush.figure([kind, size], at.round(), tint, func() -> void: Glyphs.badge(_brush, kind, Vector2.ZERO, size, Brush.INK))
+
+
+## The point below a badge, which makes it say "this one".
+func _tip(at: Vector2, tint: Color) -> void:
+	_brush.figure(&"tip", at, tint, func() -> void:
+		_brush.draw_colored_polygon(PackedVector2Array([Vector2(-7.5, 0), Vector2(7.5, 0), Vector2(0, 10.5)]), Glyphs.DARK)
+		_brush.draw_colored_polygon(PackedVector2Array([Vector2(-5, 1), Vector2(5, 1), Vector2(0, 8)]), Brush.INK))
 
 
 func _choices() -> void:
@@ -439,7 +450,8 @@ func _choices() -> void:
 	for record: Dictionary in chosen:
 		if single:
 			_reach(record)
-		_brackets(record, CYAN if record.owner == "player" else RED, true)
+		if record.has("height"):
+			_tether(record, CYAN if record.owner == "player" else RED, true)
 		if record.owner == "player" and Door.sends(record.get("jobs", {})):
 			var exit: Dictionary = _exits(record.kind, [record.pos], record.angle)[0]
 			_way_out(record.pos, record.radius, exit, CYAN, 0.35)
@@ -448,8 +460,8 @@ func _choices() -> void:
 		if record.has("rally") and record.owner == "player" and record.rally != NOWHERE:
 			_rally(record)
 	var hover := _record(_view.hover)
-	if not hover.is_empty() and not _chosen.has(_view.hover) and _shown(hover):
-		_brackets(hover, Color(CYAN if hover.owner == "player" else RED, 0.85), false)
+	if not hover.is_empty() and hover.has("height") and not _chosen.has(_view.hover) and _shown(hover):
+		_tether(hover, CYAN if hover.owner == "player" else RED, false)
 
 
 ## What the one selected thing can reach: fire, repairs, sight, cover or the haul. A gun
@@ -553,9 +565,16 @@ func _orders(units: Array) -> void:
 			Ink.ellipse(_brush, at, 15.0 + 5.0 * sin(_clock * 4.0), Terrain.ASPECT, tint, 1.8)
 			_badge(key[0], at - Vector2(0, 26), 20.0, tint)
 		else:
+			# A sign that points down at a unit is enough. Arcs around one look like a
+			# selection. A building can be wide, so it has its corners as well.
 			var beat := 4.0 + 3.0 * sin(_clock * 5.0)
-			_brackets(target, tint, true)
-			_badge(key[0], _above(target) - Vector2(0, 34 + beat * 0.5), 24.0, tint)
+			if target.has("ready"):
+				_brackets(target, tint, true)
+			elif target.has("height"):
+				_tether(target, tint, true)
+			var sign := _above(target) - Vector2(0, 36 + beat * 0.5)
+			_tip(sign.round() + Vector2(0, 11), tint)
+			_badge(key[0], sign, 24.0, tint)
 
 
 ## Aircraft fly straight, so one line is enough. They turn on their way round a place,
@@ -714,13 +733,14 @@ func _building(record: Dictionary) -> void:
 	var focus := _attention(record)
 	var damaged: bool = record.hp < record.max_hp
 	var own: bool = record.owner == "player"
+	var chosen: bool = _chosen.has(record.id)
 	var wide := clampf(record.radius * 0.95 * _camera.zoom, 26.0, 130.0) if not fort else clampf(44.0 * _camera.zoom, 16.0, 60.0)
 	var y := top.y - 8.0
 	if focus or (damaged and (not fort or _clock - _hurt.get(record.id, -INF) < SORE)):
-		_bar(Vector2(top.x, y), wide, float(record.hp) / record.max_hp, own, _clock - _hurt.get(record.id, -INF))
+		_bar(Vector2(top.x, y), wide, float(record.hp) / record.max_hp, own, _clock - _hurt.get(record.id, -INF), chosen)
 		if record.level > 1 and not fort:
-			_pips(Vector2(top.x + wide * 0.5 + 6, y), record.level)
-		y -= 9.0
+			_pips(Vector2(top.x + wide * 0.5 + (8 if chosen else 6), y), record.level)
+		y -= 12.0 if chosen else 9.0
 	elif own and record.level > 1 and not fort and _camera.zoom > 0.55:
 		_pips(_camera.to_screen(record.pos) + Vector2(record.radius * 0.94, record.radius * 0.30) * _camera.zoom, record.level)
 	if not own:
@@ -816,11 +836,12 @@ func _mobile(record: Dictionary) -> void:
 	var sore: float = _clock - _hurt.get(record.id, -INF)
 	var y := top.y - 5.0
 	var wide := clampf(46.0 * _camera.zoom, 18.0, 62.0)
+	var chosen: bool = _chosen.has(record.id)
 	if focus or record.hp < record.max_hp:
-		_bar(Vector2(top.x, y), wide, float(record.hp) / record.max_hp, own, sore)
+		_bar(Vector2(top.x, y), wide, float(record.hp) / record.max_hp, own, sore, chosen)
 		if record.level > 1 and (focus or _camera.zoom > 0.7):
-			_pips(Vector2(top.x + wide * 0.5 + 5, y), record.level)
-		y -= 9.0
+			_pips(Vector2(top.x + wide * 0.5 + (7 if chosen else 5), y), record.level)
+		y -= 12.0 if chosen else 9.0
 	if record.get("refitting", false):
 		_progress(Vector2(top.x, y), wide, record.refit_progress, GOLD)
 		y -= 9.0
@@ -953,25 +974,33 @@ func _ask() -> void:
 		_answers[known[_turn]] = _game.player.hackable(plan.hacker, plan.op, known[_turn])
 
 
-## Classic health bar in notches. It flashes white on a hit.
-func _bar(at: Vector2, width: float, share: float, own: bool, sore: float) -> void:
-	var r := Rect2((at - Vector2(width * 0.5, 5)).round(), Vector2(roundf(width), 4))
+## Classic health bar in notches. It flashes white on a hit. The bar is also all that says
+## who is selected. Theirs is thicker and has a white frame, so it stands out among damaged
+## units even for somebody who can't tell the colours apart.
+func _bar(at: Vector2, width: float, share: float, own: bool, sore: float, chosen := false) -> void:
+	var tall := 6 if chosen else 4
+	var r := Rect2((at - Vector2(width * 0.5, 3 + tall * 0.5)).round(), Vector2(roundf(width), tall))
 	var tint := GREEN if share > 0.66 else (AMBER if share > 0.33 else RED)
 	if not own:
 		tint = Color("ff8a72") if share > 0.33 else Color("ff5340")
 	tint = tint.lerp(Color.WHITE, clampf(1.0 - sore / 0.16, 0.0, 1.0) * 0.75)
 	var full := maxf(1.0, roundf(r.size.x * share))
-	_brush.figure(Vector3(r.size.x, full, float(width < 30.0)), r.position, tint, func() -> void:
+	_brush.figure(Vector4(r.size.x, full, float(width < 30.0), 1.0) if chosen else Vector3(r.size.x, full, float(width < 30.0)), r.position, tint, func() -> void:
 		var bar := Rect2(Vector2.ZERO, r.size)
-		_brush.draw_rect(bar.grow(1.5), Color("0b1218e6"))
+		if chosen:
+			_brush.draw_rect(bar.grow(3.0), Color("0b1218b0"))
+			_brush.draw_rect(bar.grow(2.0), FRAME)
+			_brush.draw_rect(bar.grow(1.0), Color("0b1218"))
+		else:
+			_brush.draw_rect(bar.grow(1.5), Color("0b1218e6"))
 		_brush.draw_rect(bar, Color("39201e"))
-		_brush.draw_rect(Rect2(0, 0, full, 4), Brush.INK)
+		_brush.draw_rect(Rect2(0, 0, full, tall), Brush.INK)
 		if width < 30.0:
 			return
-		_brush.draw_rect(Rect2(0, 0, full, 1), Color(1, 1, 1, 0.28))
+		_brush.draw_rect(Rect2(0, 0, full, tall * 0.25), Color(1, 1, 1, 0.45 if chosen else 0.28))
 		var notches := int(width / 9.0)
 		for i in range(1, notches):
-			_brush.draw_rect(Rect2(roundf(r.size.x * i / notches), 0, 1, 4), Color("0b121899")))
+			_brush.draw_rect(Rect2(roundf(r.size.x * i / notches), 0, 1, tall), Color("0b121899")))
 
 
 ## What is left of the minute an aircraft has without a pad. All dials first and then all

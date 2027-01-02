@@ -15,6 +15,8 @@ extends SceneTree
 ##   army    0 leaves out the bases and armies on the ground
 ##   ships   40 puts that many ships of both sides on the open sea, all of them sailing, and
 ##           nothing else. 0 is the same empty sea, to compare
+##   chosen  200 selects that many units, and the same ones anew every second, so that they
+##           all flash. None by default
 ##
 ## On Linux the time this thread spent waiting for a processor is taken out, so
 ## the numbers mean the same on a busy machine. They leave out the graphics card.
@@ -25,7 +27,7 @@ const Stage = preload("res://tests/support/stage.gd")
 const TICK := 1.0 / 60.0
 const SEA := Vector2(9300, 3800)
 const WAITS := "/proc/thread-self/schedstat"
-var _options := {"zoom": "0.97", "at": "-900,0", "frames": "120", "hackers": "0", "air": "0", "army": "1", "ships": ""}
+var _options := {"zoom": "0.97", "at": "-900,0", "frames": "120", "hackers": "0", "air": "0", "army": "1", "ships": "", "chosen": "0"}
 var _spent := {}
 var _frames: PackedFloat64Array = []
 
@@ -98,6 +100,8 @@ func _run() -> void:
 				continue
 			var clock: float = stage.game.time
 			field.clock = clock
+			if _options.chosen != "0":
+				view.selected = [] if i % 60 == 59 else stage.game.units.slice(0, _options.chosen.to_int()).map(func(u: Dictionary) -> int: return u.id)
 			_frames.append(0.0)
 			_time("signals", field.signals.read.bind(stage.game))
 			_time("buildings", field.estate.present.bind(events, clock, TICK))
@@ -108,6 +112,7 @@ func _run() -> void:
 			_time("wear", field.estate.settle.bind(clock))
 			_time("grips", field.grip.present.bind(field.signals, field.estate, clock))
 			_time("veils", field.veil.present.bind(stage.game.player.veils, clock))
+			_time("flash", field.flash.present.bind(stage.game, view.selected, TICK))
 			_time("people", field.crowd.present.bind(field.estate, clock))
 			_time("ground", field._land)
 			_time("fog", field.shroud.present.bind(stage.game.intel, camera))

@@ -22,6 +22,7 @@ const PLACE := """	mat4 post = MODEL_MATRIX;
 const TELL := """	vec4 gait = texelFetch(table, ivec2(4, line), 0);
 	vec4 act = texelFetch(table, ivec2(5, line), 0);
 	float twist = texelFetch(table, ivec2(6, line), 0).x;
+	float lit = texelFetch(table, ivec2(6, line), 0).y;
 """
 
 static var _table: Table
@@ -179,6 +180,13 @@ func _stand() -> void:
 ## What the squad is doing. `what` counts from 0: gait, act and twist.
 func tell(what: int, value: Vector4) -> void:
 	_table.cells[_line * TEXELS + 4 + what] = value
+	_table.dirty = true
+
+
+## How much brighter than the others it is, where 0 is no difference. It lies beside the
+## twist, and telling that puts it out. So say it again on each frame that needs it.
+func light(more: float) -> void:
+	_table.cells[_line * TEXELS + 6].y = more
 	_table.dirty = true
 
 

@@ -204,6 +204,10 @@ func _battle() -> void:
 		view.placing = ["", "tesla", "power", "wall"][(i / 40) % 4]
 		view.valid = (i / 20) % 2 == 0
 		view.pointer = stage.middle + Vector2(0, 300)
+		if i % 40 == 20:
+			# Whatever is selected lights up, one side and one kind of thing after the other.
+			var s: Object = stage.game.sides[(i / 80) % 2]
+			view.selected = (s.buildings if (i / 40) % 2 else s.units).map(func(record: Dictionary) -> int: return record.id)
 		stage.game.update(TICK)
 		match i:
 			60: stage.shield("player", stage.middle + Vector2(-600, 0), 6.0)

@@ -8,6 +8,7 @@ extends Node3D
 ##   herd.enter(stall)          show it
 ##   herd.move(stall)           its poses or motion changed
 ##   herd.leave(stall)          out of view or gone
+##   herd.light(stall, 1.0)     brighter than the others, and back again with 0.0
 ##   herd.finish(clock)         once a frame
 ##
 ## Vehicles pose their tracks, wheels and guns with per-instance uniforms, which
@@ -15,6 +16,8 @@ extends Node3D
 ## numbers from the instance data instead. A shader that asks for INSTANCE_CUSTOM
 ## by itself gets them as they are.
 const FIRST := 32
+## How many times as bright as usual a row is at its brightest.
+const BRIGHT := 2.0
 
 static var _shaders := {}
 var _pens := {}
@@ -40,6 +43,8 @@ class Stall:
 	var poses: Array[Transform3D] = []
 	## Travel, recoil and pace for the meshes that move, and a fourth of their own.
 	var motion := Color(0, 0, 0, 0)
+	## How brightly it is lit, from 0 to 1. Only light() changes it.
+	var glow := 0.0
 	var slots := PackedInt32Array()
 	var inside := false
 
@@ -79,6 +84,8 @@ func enter(stall: Stall) -> void:
 		pen.used += 1
 		_touched[pen] = true
 	move(stall)
+	if stall.glow > 0.0:
+		_show(stall)
 
 
 func move(stall: Stall) -> void:
@@ -106,7 +113,30 @@ func shift(stall: Stall, pose: Transform3D) -> void:
 	stall.pens[0].rows.set_instance_transform(stall.slots[0], pose)
 
 
-## The last row moves into the gap. The same thing may own several rows of a pen.
+## All copies of a mesh share its material. What sets one of them apart for a moment is the
+## colour of its rows, which multiplies the paint. In view or not, it keeps its light until
+## it is told otherwise.
+func light(stall: Stall, glow: float) -> void:
+	if stall.glow == glow:
+		return
+	stall.glow = glow
+	if stall.inside:
+		_show(stall)
+
+
+func _show(stall: Stall) -> void:
+	for i in stall.slots.size():
+		_paint(stall.pens[i], stall.slots[i], stall.glow)
+
+
+## Alpha says what is a lamp and what is steel, so it stays as it is.
+func _paint(pen: Pen, row: int, glow: float) -> void:
+	var much := 1.0 + (BRIGHT - 1.0) * glow
+	pen.rows.set_instance_color(row, Color(much, much, much, 1.0))
+
+
+## The last row moves into the gap. The same thing may own several rows of a pen. Rows that
+## nobody has are never lit.
 func leave(stall: Stall) -> void:
 	if not stall.inside:
 		return
@@ -115,8 +145,12 @@ func leave(stall: Stall) -> void:
 		var pen := stall.pens[i]
 		var gap := stall.slots[i]
 		var last := pen.used - 1
+		if stall.glow > 0.0:
+			_paint(pen, gap, 0.0)
 		if gap != last:
 			var other := pen.stalls[last]
+			if other.glow > 0.0:
+				_paint(pen, last, 0.0)
 			var part := pen.parts[last]
 			pen.stalls[gap] = other
 			pen.parts[gap] = part
@@ -128,20 +162,21 @@ func leave(stall: Stall) -> void:
 		_touched[pen] = true
 
 
-static func _write(pen: Pen, row: int) -> void:
+func _write(pen: Pen, row: int) -> void:
 	var stall := pen.stalls[row]
 	pen.rows.set_instance_transform(row, stall.poses[pen.parts[row]])
 	if pen.moving:
 		pen.rows.set_instance_custom_data(row, stall.motion)
+	if stall.glow > 0.0:
+		_paint(pen, row, stall.glow)
 
 
 # Changing the size clears a MultiMesh, so write every row again.
 func _grow(pen: Pen) -> void:
 	pen.room = maxi(FIRST, pen.room * 2)
 	pen.rows.instance_count = pen.room
-	if pen.moving:
-		for i in pen.room:
-			pen.rows.set_instance_color(i, Color.WHITE)
+	for i in pen.room:
+		_paint(pen, i, 0.0)
 	for i in pen.used:
 		_write(pen, i)
 
@@ -164,9 +199,8 @@ func _fence(mesh: Mesh, shadow: bool) -> Pen:
 	var moving := paint != null and (paint.shader.code.contains("instance uniform float travel") or paint.shader.code.contains("INSTANCE_CUSTOM"))
 	pen.moving = moving
 	herd.use_custom_data = moving
-	# The compatibility renderer multiplies by the instance colour once there is
-	# any instance data, and it starts out black.
-	herd.use_colors = moving
+	# The renderer multiplies by the colour of a row, and it starts out black.
+	herd.use_colors = true
 	herd.mesh = mesh
 	# Everything listed is in view already, and growing bounds cost a full pass.
 	var all := AABB(Vector3(-100, -5, -100), Vector3(400, 30, 400))

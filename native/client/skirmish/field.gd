@@ -18,6 +18,7 @@ extends Node3D
 ##   wire.gd     the lines from the player's hackers to their targets
 ##   grip.gd     what a hacker does to a building, on the building
 ##   veil.gd     the edge of what a Veil Tower hides
+##   flash.gd    the light on whatever was just selected
 ##   marks.gd    selection, health, orders and the building ghost's labels
 const Armada = preload("armada.gd")
 const Buildings = preload("res://game/catalogs/structures.gd")
@@ -31,6 +32,7 @@ const Domes = preload("domes.gd")
 const Estate = preload("estate.gd")
 const Eyes = preload("eyes.gd")
 const Fire = preload("fire.gd")
+const Flash = preload("flash.gd")
 const Ghost = preload("ghost.gd")
 const Grip = preload("grip.gd")
 const Grounds = preload("grounds.gd")
@@ -77,6 +79,7 @@ var signals := Signals.new()
 var wire := Wire.new()
 var grip := Grip.new()
 var veil := Veil.new()
+var flash := Flash.new(self)
 var clock := 0.0
 var _game
 var _camera: Camera
@@ -377,6 +380,8 @@ func present(view: Dictionary, events: Array, dt: float) -> void:
 	estate.settle(clock)
 	grip.present(signals, estate, clock)
 	veil.present(_game.player.veils, clock)
+	# One slow picture must not swallow all of it.
+	flash.present(_game, view.selected, minf(get_process_delta_time(), 0.1))
 	crowd.present(estate, clock)
 	_land()
 	_ghost.present(view)

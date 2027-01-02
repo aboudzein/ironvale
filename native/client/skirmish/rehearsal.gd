@@ -34,6 +34,7 @@ const Daylight = preload("res://client/world/daylight.gd")
 const Details = preload("res://client/world/details.gd")
 const Domes = preload("domes.gd")
 const Fire = preload("fire.gd")
+const Flash = preload("flash.gd")
 const Forge = preload("res://client/models/forge.gd")
 const Freighter = preload("res://client/models/freighter.gd")
 const Ghost = preload("ghost.gd")
@@ -56,7 +57,7 @@ const Wire = preload("wire.gd")
 const Workshop = preload("res://client/world/workshop.gd")
 ## What a match shows within its first seconds: the outpost, the truck, and the first
 ## building the player chooses and puts up.
-const EARLY := ["hall", "gun", "rows", "vehicle", "truck", "ore", "yard", "people", "air", "tracks", "ghost", "site"]
+const EARLY := ["hall", "gun", "rows", "vehicle", "truck", "ore", "yard", "people", "air", "tracks", "flash", "ghost", "site"]
 ## Everything else. The slowest come first, so that little is left when the curtain
 ## opens. What only hackers and wrecks need can wait for a quiet moment.
 const LATE := ["line", "squad", "union", "screens", "tracers", "rounds", "scars", "shield", "aircraft", "shade", "ship", "upgrade", "sparks",
@@ -335,6 +336,11 @@ func _tracks() -> void:
 		tracks.begin(0.1)
 		tracks.drive(1, "tank", Vector2(i * 20.0, 0), true, 0.1)
 		tracks.finish()
+
+
+func _flash() -> void:
+	for model: Node3D in [Library.structure("power"), Library.structure("gate"), Library.unit("tank")]:
+		Flash.sample(_put(model))
 
 
 func _ghost() -> void:

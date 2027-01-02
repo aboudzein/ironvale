@@ -48,11 +48,14 @@ uniform float tempo = 0.0;
 instance uniform vec4 act : instance_index(1) = vec4(0.0, 0.0, 100.0, 0.0);
 // Turn of the upper body toward a target while the legs run elsewhere.
 instance uniform float twist : instance_index(2) = 0.0;
+// How many times as bright as usual, less one. A squad lights up when it is selected.
+instance uniform float lit : instance_index(3) = 0.0;
 uniform sampler2D grain : filter_linear_mipmap, repeat_enable, hint_default_white;
 
 varying float shown;
 varying float tall;
 varying float glow;
+varying float bright;
 
 vec3 pitched(vec3 v, float a) {
 	float c = cos(a);
@@ -125,6 +128,7 @@ void vertex() {
 	vec3 p = VERTEX;
 	vec3 n = NORMAL;
 	glow = 1.0;
+	bright = 1.0 + lit;
 
 	if ((kit != 0 && kit != role) || (kit == 0 && role == TROLLEY)) {
 		// Another soldier's equipment. Fold it away.
@@ -426,7 +430,7 @@ void fragment() {
 		// stay a step brighter than machines, because grass is darker than either.
 		tint *= mix(0.56, 0.90, smoothstep(0.0, 0.11, tall));
 	}
-	tint = clamp(tint, vec3(0.0), vec3(1.0));
+	tint = clamp(tint * bright, vec3(0.0), vec3(1.0));
 	vec3 base = OUTPUT_IS_SRGB ? tint : linear(tint);
 	ALBEDO = base * (1.0 - lamp * 0.6);
 	METALLIC = metal;
