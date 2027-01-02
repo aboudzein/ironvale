@@ -142,7 +142,8 @@ func _pack_effects(owner: String) -> void:
 		if name in ["scan", "combined"]:
 			jobs.scan = Game.Buildings.spec("satellite").jobs.scan
 		if name in ["silo", "combined"]:
-			jobs.silo = Game.Buildings.spec("silo").jobs.silo
+			jobs.silo = Game.Buildings.spec("silo").jobs.silo.duplicate()
+			jobs.silo.reach = [900, 700, 500]
 		if name == "bastion":
 			jobs.bastion = Game.Buildings.spec("bastion").jobs.bastion
 		entries.append({"id": name, "name": name, "tab": "city", "order": 1, "class": "city",
@@ -171,6 +172,8 @@ func _pack_effects(owner: String) -> void:
 		if b.jobs.has("silo"):
 			b.clock = 0
 			check(not s.fire_silo(b.id, AT), "Launch from " + b.kind)
+	check(g.events.filter(func(e): return e.type == "fired" and e.get("reach") == 900).size() == 4,
+			"Both sides hear the pack launch radius")
 	g.update(0.5)
 	for b in plants:
 		Weapon.hit(g, b, b.hp, 0)
@@ -185,6 +188,9 @@ func _pack_effects(owner: String) -> void:
 	var copy := Save.restore(bytes_to_var(var_to_bytes(data)))
 	check(copy != null and Save.capture(copy) == data, "Open a save with a crater and effect from the same building")
 	if copy:
+		for viewer in copy.sides:
+			check(viewer.missiles().size() == 2 and viewer.missiles().all(func(m): return m.get("reach") == 900),
+					"Both sides see the launch radius after the Silo falls")
 		for key in ["launches", "sweeps", "shields", "scars"]:
 			var bad := data.duplicate(true)
 			bad.strategic[key].append(bad.strategic[key][0].duplicate(true))
@@ -192,6 +198,8 @@ func _pack_effects(owner: String) -> void:
 		g.events.clear()
 		g.update(12)
 		copy.update(12)
+		check(copy.events.filter(func(e): return e.type == "impact" and e.get("reach") == 900).size() == 4,
+				"Both impacts use the launch radius")
 		check(copy.events == g.events and Save.capture(copy) == Save.capture(g) and not s.missiles()
 				and not s.domes() and s.scans().size() == 2, "Replay through both impacts and shield expiry")
 	var missing: Dictionary = pack.structures.duplicate()

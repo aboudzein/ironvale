@@ -32,7 +32,8 @@ static func countdowns(s) -> Array:
 func missiles(s) -> Array:
 	var result := []
 	for m in launches:
-		var row := {"id": m.id, "side": m.side, "to": m.to, "left": m.left}
+		var row := {"id": m.id, "side": m.side, "to": m.to, "left": m.left,
+				"reach": s.game.Buildings.stats(m.kind, m.level).reach}
 		if s.id == m.side or m.seen:
 			row.from = m.from
 		result.append(row)
@@ -183,7 +184,7 @@ func fire(s, b: Dictionary, pos: Vector2) -> void:
 	launches.append({"side": s.id, "id": id, "to": pos, "from": b.pos, "left": FLIGHT,
 			"seen": g.enemy(s.id).sees(b.pos), "kind": b.kind, "level": b.level})
 	for viewer in g.sides:
-		g.event(viewer, "fired", {"id": id, "to": pos, "in": 12})
+		g.event(viewer, "fired", {"id": id, "to": pos, "in": 12, "reach": b.stats.reach})
 	g.event(g.enemy(s.id), "alert", {"kind": "fired", "id": id, "pos": pos})
 	b.clock = b.stats.build * 60
 	b.paid = false
@@ -251,9 +252,9 @@ func advance(g) -> void:
 		m.left -= 1
 		if not m.left:
 			launches.erase(m)
-			for s in g.sides:
-				g.event(s, "impact", {"pos": m.to, "by": m.side})
 			var stats: Dictionary = g.Buildings.stats(m.kind, m.level)
+			for s in g.sides:
+				g.event(s, "impact", {"pos": m.to, "by": m.side, "reach": stats.reach})
 			_blast(g, m.id, m.side, "missile", m.to, stats.reach, stats.damage, stats.edge)
 
 
