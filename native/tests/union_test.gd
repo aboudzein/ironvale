@@ -29,6 +29,7 @@ func _initialize() -> void:
 	_replay()
 	_recall()
 	_column()
+	_small_battery()
 	_checkpoint()
 	_inherited()
 	_wings()
@@ -117,6 +118,39 @@ func _recall() -> void:
 	var scout: Dictionary = g.find(s.vanguard)
 	_check(scout and scout.order.type == "guard" and Terrain.distance(scout.order.pos, hq.pos) < 350,
 		"Threatened HQ recalls scouts")
+
+
+func _small_battery() -> void:
+	var g := Game.new({"rival_size": "small"})
+	var s := g.rival
+	var st: Dictionary = s.commander.state
+	var works: Dictionary = s.buildings.filter(func(b): return b.kind == "factory")[0]
+	works.raising = 3
+	g.finish_site(works)
+	g.player.declare_war()
+	g.time = 1200
+	g.tick = 72000
+	s.credits = 20000
+	s.alloy = 600
+	st.offensive = false
+	st.air = {}
+	st.failed = true
+	st.counter = "barrage"
+	for i in 2:
+		g.spawn(s, "siege", st.plan.apron).level = 3
+	g.refresh(s, true)
+	s.crew_total = 30
+	Industry.step(s, st)
+	_check(works.queue == ["siege"], "A counter needs a third Siege Vehicle")
+	Industry.step(s, st)
+	_check(works.queue == ["siege"], "Count the queued gun against the three-gun limit")
+	_check(s.untrain(works.id) == "", "Release the training line")
+	var third := g.spawn(s, "siege", st.plan.apron)
+	third.retreating = true
+	st.plan.lean = g.tick + 600
+	_check(Industry._regroup(s, st), "Enter emergency recruitment")
+	Industry.step(s, st)
+	_check(not works.queue, "A retreating third gun still counts while regrouping")
 
 
 # A controlled reserve lets the short suite check the dispatch boundary.

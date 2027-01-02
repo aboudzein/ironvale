@@ -86,6 +86,8 @@ static func train(s, fields: Array, counts: Dictionary, state: Dictionary) -> in
 			continue
 		if not counts.get("drone") and s.game.tick >= air.get("replace_after", 0):
 			kind = "drone"
+		elif state.limit == 8 and counts.get("jet", 0) >= 1:
+			continue
 		elif counts.get("jet", 0) >= 2 and not counts.get("gunship") and b.level >= 2:
 			kind = "gunship"
 		var spec := Units.spec(kind)

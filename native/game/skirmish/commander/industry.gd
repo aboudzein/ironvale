@@ -560,6 +560,8 @@ static func step(s, state: Dictionary) -> void:
 		return
 	_build(s, state, by_kind, occupied, regroup)
 	if regroup:
+		if state.limit == 8 and counts.get("siege", 0) >= 3:
+			return
 		# A rebuilt Works needs an upgrade before it can replace tanks.
 		# Let the Barracks defend it while the builders are occupied.
 		var rebuilding := false
@@ -629,13 +631,10 @@ static func step(s, state: Dictionary) -> void:
 	if state.style == "shadow" and not small:
 		goals.scout = 2
 		goals.engineer = 1
-	if small and s.game.time >= 1080 and s.crew_total >= 18:
-		# Housing bought for signals or air can support a real battery.
-		goals.siege = 5
-		if state.get("air", {}).get("losses"):
-			goals.scout = 1
+	if small and s.game.time >= 1080 and s.crew_total >= 18 and state.get("air", {}).get("losses"):
+		goals.scout = 1
 	if state.counter:
-		goals.siege += 3
+		goals.siege += 1 if small else 3
 		goals.tank = 0 if small else 1
 	if late:
 		# Leave crew and cash for heavy guns. Engineers follow the

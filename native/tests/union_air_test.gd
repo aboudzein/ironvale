@@ -9,6 +9,7 @@ func _initialize() -> void:
 	Terrain.use_map(Terrain.decode(preload("res://maps/highland-reach.json").data))
 	_plans()
 	_orders()
+	_single_jet()
 	_air_losses()
 	_column()
 	_overlap()
@@ -122,6 +123,45 @@ func _orders() -> void:
 		Sorties.step(s, ai.state)
 	check(g.events.filter(func(e): return e.type == "airborne" and e.kind == "jet").size() == 2,
 		"Rearming cannot launch an unannounced pass")
+
+
+func _single_jet() -> void:
+	var f := _base("rival")
+	var g: Game = f.g
+	var s = f.s
+	var b: Dictionary = f.b
+	b.raising = 2
+	g.finish_site(b)
+	g.refresh(s, true)
+	var ai := Commander.new("air", "small")
+	ai.prepare(g, s)
+	Commander.Air.train(s, [b], {}, ai.state)
+	check(b.queue == ["drone"], "Small scouts first")
+	g.update(12)
+	Commander.Air.train(s, [b], {"drone": 1}, ai.state)
+	check(b.queue == ["jet"], "Small buys a single Jet")
+	g.update(78)
+	var jet: Dictionary = s.aircraft[1]
+	Commander.Air.train(s, [b], {"drone": 1, "jet": 1}, ai.state)
+	check(not b.queue and not Sorties._ready(s), "Small stops at one Jet while larger wings need two")
+	Commander.Air.train(s, [b], {"drone": 1, "jet": 2}, ai.state)
+	check(not b.queue, "An inherited pair does not call for a Gunship on Small")
+	var target := g.structure(g.player, "power", AT + Vector2(1000, 0))
+	g.spawn(s, "scout", target.pos + Vector2(420, 0))
+	g.refresh(s, true)
+	g._observe()
+	g.player.declare_war()
+	ai._observe(g, s)
+	ai.state.air.ready = g.tick - 40 * 60
+	Sorties.step(s, ai.state)
+	var reported := {"size": 1, "by": "air", "in": 20, "pos": target.pos, "target": target.id}
+	for second in 20:
+		check(ai.next_attack() == reported and jet.order.type != "attack", "Single Jet warning %d" % second)
+		g.update(1)
+		Sorties.step(s, ai.state)
+		reported["in"] -= 1
+	check(ai.next_attack() == reported and jet.order.type == "attack" and jet.order.target == target.id,
+			"The single Jet attacks the announced target")
 
 
 func _air_losses() -> void:

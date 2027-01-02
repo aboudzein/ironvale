@@ -189,7 +189,7 @@ static func _target(s, state: Dictionary, guns: Array) -> Dictionary:
 	return chosen
 
 
-static func _ready(s) -> Array:
+static func _ready(s, solo := false) -> Array:
 	var jets := []
 	var escorts := []
 	for u in s.aircraft:
@@ -199,13 +199,15 @@ static func _ready(s) -> Array:
 			jets.append(u.id)
 		else:
 			escorts.append(u.id)
+	if solo:
+		return jets.slice(0, 1)
 	return jets.slice(0, 2) + escorts if jets.size() >= 2 else []
 
 
 static func _launch(s, f: Dictionary) -> bool:
-	# Strike selects the nearest pair itself. For a moving truck use
-	# a direct order, so the jets can follow it while it stays visible.
-	if s.scouted.has(f.target) and s.sees(f.pos) and s.strike_ready() == "" and s.strike(f.pos) == "":
+	# Strike selects a pair itself. Order a lone Jet directly, even
+	# if another is parked on an inherited runway.
+	if f.ids.size() >= 2 and s.scouted.has(f.target) and s.sees(f.pos) and s.strike_ready() == "" and s.strike(f.pos) == "":
 		var ships: Array = f.ids.filter(func(id): return s.game.find(id).kind == "gunship")
 		if ships:
 			s.attack(ships, f.target)
@@ -239,7 +241,7 @@ static func step(s, state: Dictionary) -> void:
 	if s.game.phase != "combat" or Strategy.reserved(state, s.game.tick) or Navy.pending(state) or state.has("countdown") or state.launched == s.game.tick \
 			or s.game.tick < a.ready + (60 - NOTICE) * 60:
 		return
-	var ids := _ready(s)
+	var ids := _ready(s, state.limit == 8)
 	if ids and ids.any(func(id): return _closed(a, s.game.find(id).pos, state.plan.apron)):
 		a.erase("flight")
 		return
