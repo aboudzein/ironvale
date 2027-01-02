@@ -10,9 +10,9 @@ const BOOK := "res://modules/music/tracks.json"
 const FOLDER := "res://modules/music/tracks/"
 ## How loud a mood plays with the volume all the way up, in dB. Every file is equally loud.
 const LEVELS := {"title": -3.0, "build": -10.0, "war": -5.0, "front": -7.0, "battle": -5.0, "victory": -3.0, "defeat": -4.0}
-## The pieces have different tempos and keys, and two at once sound like a mistake. So one
-## leaves in this many seconds, by the mood that follows, then comes a breath, and then the
-## next one starts on its first beat.
+## Most pieces differ in tempo and key, and two at once sound like a mistake. So one leaves
+## in this many seconds, by the mood that follows, then comes a breath, and then the next
+## one starts on its first beat.
 const LEAVE := {"title": 1.2, "build": 2.0, "war": 0.4, "front": 2.5, "battle": 0.7, "victory": 0.4, "defeat": 0.8}
 const BREATH := 0.2
 ## The quieter moods come in softly.
@@ -179,19 +179,21 @@ func _process(dt: float) -> void:
 	var next := _wanted()
 	if next != mood:
 		_change(next)
-	elif not _due and not decks.is_empty() and decks[0].left <= ENDING:
-		if mood == "war":
-			# It fades out by itself, and nobody should wait for the last of it.
-			if decks[0].left <= 2.5:
-				_declared = false
-				_change(_wanted())
-				_follow(minf(LEAVE[mood], 1.0))
-		elif mood not in ONCE and _pieces.get(mood, []).size() > 1:
-			_follow(ENDING)
+	elif not _due and mood == "war":
+		# It fades out by itself, and nobody should wait for the last of it. After a long
+		# frame it may be over already.
+		if decks.is_empty() or decks[0].left <= 2.5:
+			_declared = false
+			_change(_wanted())
+			_follow(minf(LEAVE[mood], 1.0))
+	elif not _due and not decks.is_empty() and decks[0].left <= ENDING and mood not in ONCE and _pieces.get(mood, []).size() > 1:
+		_follow(ENDING)
 	_hush = maxf(0.0, _hush - dt)
 	_ducking = move_toward(_ducking, DUCK if _hush > 0.0 else 0.0, dt * (60.0 if _hush > 0.0 else 9.0))
+	# The frame in which a piece leaves is still full of it, however long it was.
+	var silent := decks.is_empty()
 	_turn(dt)
-	if _due and decks.is_empty():
+	if _due and silent:
 		_quiet += dt
 		if _quiet >= BREATH:
 			_begin(mood)
@@ -226,10 +228,13 @@ func _begin(kind: String) -> void:
 	player.stream = stream
 	add_child(player)
 	_played = piece.title
-	decks.append({"player": player, "title": piece.title, "once": once, "level": LEVELS[kind], "gain": 0.0 if ENTER.has(kind) else 1.0,
-		"target": 1.0, "pace": 1.0 / ENTER.get(kind, 1.0), "left": stream.get_length()})
+	var deck := {"player": player, "title": piece.title, "once": once, "level": LEVELS[kind], "gain": 0.0 if ENTER.has(kind) else 1.0,
+		"target": 1.0, "pace": 1.0 / ENTER.get(kind, 1.0), "left": stream.get_length()}
+	decks.append(deck)
+	# The speakers keep time when the pictures don't, so the end of a piece counts from there.
+	player.finished.connect(func() -> void: deck.left = 0.0)
 	if _hearing:
-		_loud(decks[-1])
+		_loud(deck)
 		player.play()
 
 

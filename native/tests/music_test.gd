@@ -34,6 +34,7 @@ func _run() -> void:
 		_secrets()
 		_waves()
 		_decks()
+		_slow()
 		_missing()
 		_ahead()
 	modules.shutdown()
@@ -241,6 +242,52 @@ func _decks() -> void:
 func _fight() -> void:
 	for i in 12:
 		_report("shot")
+
+
+## A computer that stutters hands over frames of any length. One piece still leaves before
+## the next one starts, and nothing stays silent.
+func _slow() -> void:
+	for step: float in [0.5, 3.0]:
+		_begin("skirmish", "combat")
+		_wait(5.0)
+		_report("war")
+		for i in 6:
+			music._process(step)
+			if music.decks.is_empty():
+				break
+		_check(music.decks.is_empty() and music._due, "Two pieces are mixed in one frame of %s seconds" % step)
+		for i in ceili(30.0 / step):
+			music._process(step)
+		_check(music.mood == "front" and music.decks.size() == 1, "With frames of %s seconds nothing follows the declaration of war" % step)
+	# The declaration is over when the speakers say so, even if the pictures fell behind.
+	_report("war")
+	_wait(3.0)
+	_check(music.mood == "war" and music.decks[0].left > 10.0, "The declaration of war is missing")
+	music.decks[0].player.finished.emit()
+	_wait(1.0)
+	_check(music.mood == "front" and music.decks.size() == 1, "The game waits for a piece that is over")
+	# Anything at any time, in frames of any length.
+	var dice := RandomNumberGenerator.new()
+	dice.seed = 607015
+	var news := [func(): _begin(), func(): _begin("skirmish", "combat"), func(): _report("war"), func(): _fight(), func(): _report("defeat"),
+		func(): music.on_event("menu", {"page": "title", "title": true})]
+	var mixed := 0
+	var longest := 0.0
+	var gap := 0.0
+	for i in 6000:
+		if dice.randf() < 0.02:
+			news[dice.randi_range(0, news.size() - 1)].call()
+		var before: Variant = music.decks[0].player if music.decks else null
+		var dt: float = [0.016, 0.033, 0.05, 0.25, 0.5, 3.0][dice.randi_range(0, 5)]
+		music._process(dt)
+		if music.decks.size() > 1 or (before and music.decks and music.decks[0].player != before):
+			mixed += 1
+		gap = gap + 1.0 if music.decks.is_empty() and music._over == "" else 0.0
+		longest = maxf(longest, gap)
+	_check(mixed == 0, "Two pieces were mixed %d times" % mixed)
+	_check(longest < 30.0, "The music stayed away for %d frames" % longest)
+	_begin()
+	_wait(10.0)
 
 
 ## A copy of the game may have only some of the files, or none.
