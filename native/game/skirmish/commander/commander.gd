@@ -207,7 +207,7 @@ func _offensive(g) -> bool:
 
 func _strength(g) -> int:
 	if state.limit == 8:
-		return 2
+		return Industry.SMALL_BATTERY
 	# Seed and style may rotate together. Mix them before reducing to
 	# three sizes so a whole tournament does not get one fixed threshold.
 	var variation := posmod(hash([g.config.seed, state.style]), 3)
@@ -609,14 +609,14 @@ func _field(g, s) -> void:
 		state.initial = 0
 		# Give a small garrison time to regroup after repeated losses.
 		# Sending each pair straight back pins both armies at the same gun.
-		state.rest = g.tick + (5400 if state.limit == 8 and state.sortie >= 2 else 1800)
+		state.rest = g.tick + (240 * 60 if state.limit == 8 and state.sortie >= 2 else 1800)
 		state.raid.clear()
 	if state.limit > 8 and g.time >= 720 and s.crew_total - s.crew_used < 3 and siege.size() >= 4 and not s.builders_used \
 			and not s.buildings.any(func(b): return "siege" in b.queue):
 		state.need = mini(state.need, siege.size())
-	if state.limit == 8 and g.time >= 1080 and not state.has("countdown") and remaining == NOTICE:
-		var room: int = (s.crew_total - s.crew_used) / 3
-		state.need = clampi(siege.size() + room, 2, 4)
+	if state.limit == 8 and remaining == NOTICE:
+		# Older plans could wait forever for four guns on an empty road.
+		state.need = Industry.SMALL_BATTERY
 	# A short approach under constant fire needs a counterattack
 	# while the ore road is still open, before the full column.
 	if reserve and not state.sortie and s.lost.get("truck", 0) >= 2 and state.get("line", {}).get("ready"):

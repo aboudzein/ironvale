@@ -1,4 +1,5 @@
 extends SceneTree
+const Fog = preload("res://game/skirmish/fog.gd")
 const Game = preload("res://game/skirmish/skirmish.gd")
 const Legacy = preload("res://game/skirmish/legacy.gd")
 const Routes = preload("res://game/navigation.gd")
@@ -30,6 +31,8 @@ func _initialize() -> void:
 	_recall()
 	_column()
 	_small_battery()
+	for style in Commander.STYLES:
+		_repeat_attacks(style)
 	_checkpoint()
 	_inherited()
 	_wings()
@@ -136,21 +139,58 @@ func _small_battery() -> void:
 	st.air = {}
 	st.failed = true
 	st.counter = "barrage"
-	for i in 2:
-		g.spawn(s, "siege", st.plan.apron).level = 3
+	g.spawn(s, "siege", st.plan.apron).level = 3
 	g.refresh(s, true)
 	s.crew_total = 30
 	Industry.step(s, st)
-	_check(works.queue == ["siege"], "A counter needs a third Siege Vehicle")
+	_check(works.queue == ["siege"], "Replace a lost Siege Vehicle")
 	Industry.step(s, st)
-	_check(works.queue == ["siege"], "Count the queued gun against the three-gun limit")
+	_check(works.queue == ["siege"], "Count the queued gun even when countering a defense")
 	_check(s.untrain(works.id) == "", "Release the training line")
-	var third := g.spawn(s, "siege", st.plan.apron)
-	third.retreating = true
+	var second := g.spawn(s, "siege", st.plan.apron)
+	second.retreating = true
 	st.plan.lean = g.tick + 600
 	_check(Industry._regroup(s, st), "Enter emergency recruitment")
 	Industry.step(s, st)
-	_check(not works.queue, "A retreating third gun still counts while regrouping")
+	_check(not works.queue, "A retreating gun still counts while regrouping")
+
+
+# Lose each column at the enemy base. Allow time for replacement and
+# review orders once a second without making the suite play a full match.
+func _repeat_attacks(style: String) -> void:
+	var g := Game.new({"rival_size": "small", "style": style})
+	var s := g.rival
+	var ai: Commander = s.commander
+	var st := ai.state
+	Fog.remember(s, g.find(g.player.hq))
+	st.goal = g.player.hq
+	st.need = 4
+	g.player.declare_war()
+	g.time = 19 * 60
+	g.tick = int(g.time) * 60 + 31
+	for attack in 3:
+		for i in 2:
+			g.spawn(s, "siege", st.plan.apron).level = 3
+		g.refresh(s, true)
+		s.crew_total = 30
+		for second in 361:
+			ai._field(g, s)
+			if st.wave:
+				break
+			g.time += 1
+			g.tick += 60
+		_check(st.sortie == attack + 1 and not st.wave.is_empty(), style + " sends another pair after minute 18")
+		if not st.wave:
+			return
+		for id in st.wave:
+			g.remove(g.find(id))
+		st.messengers.clear()
+		g.time += 1
+		g.tick += 60
+		ai._field(g, s)
+		if attack == 1:
+			_check(st.rest == g.tick + 240 * 60, "Allow four minutes to recover after the second sortie")
+		st.counter = "armor" if style != "air" else ""
 
 
 # A controlled reserve lets the short suite check the dispatch boundary.
