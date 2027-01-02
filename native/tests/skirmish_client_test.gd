@@ -535,10 +535,13 @@ class Listener extends Node:
 	var audio
 	var cues := []
 	var held := []
+	var warnings := []
 
 	func on_event(event: String, payload: Dictionary) -> void:
 		if event == "combat":
 			for change in payload.events:
+				if change.type == "alert":
+					warnings.append(change)
 				if change.type == "held":
 					held.append(change.pos)
 				var sound: String = audio._cue(change)
@@ -609,8 +612,11 @@ func _hidden_gun() -> void:
 	app._process(0.0)
 	var shield = app.world.domes.find(id)
 	_check(shield != null and g.sees(visible.pos) and not g.sees(hidden.pos), "Only half of their shield is in sight")
-	_check(g.strategic.holds(g, hidden), "The shield stops a hit in the fog")
+	listener.warnings.clear()
+	g.Weapon.hit(g, hidden, 100, g.player.hq, "player", true)
+	_check(g.events.any(func(event): return event.type == "held" and event.id == hidden.id), "The shield stops a hit in the fog")
 	app._process(0.0)
+	_check(listener.warnings.is_empty(), "A private attack warning revealed the hidden building to the modules")
 	_check(shield.next == 0 and listener.held.is_empty(), "A hidden hit must not ring on the shield or reach the modules")
 	_check(g.strategic.holds(g, visible), "The shield stops a hit in sight")
 	app._process(0.0)

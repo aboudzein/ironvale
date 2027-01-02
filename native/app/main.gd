@@ -302,7 +302,7 @@ func _process(dt: float) -> void:
 func _in_sight(event: Dictionary) -> bool:
 	match event.type:
 		# Each witness gets a separate record, even for a public impact.
-		"silo", "fired", "impact", "meltdown", "intercepted", "dome", "scan":
+		"alert", "silo", "fired", "impact", "meltdown", "intercepted", "dome", "scan":
 			return event.side == game.player.id
 		"trained", "launched", "surfaced", "boarded", "ashore", "landed":
 			if event.side == game.player.id:
