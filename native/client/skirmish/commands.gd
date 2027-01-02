@@ -1125,6 +1125,11 @@ func action(key: String, console) -> bool:
 		return true
 	match what:
 		"scan", "protect", "fire_silo": _strategic(what)
+		"shelter":
+			if console.has_method("shelter"):
+				var id: int = console.shelter(arg.to_int())
+				if id:
+					_report(side.protect(id, console.place_of("missile/" + arg)))
 		"ration":
 			if _has_job("intercept"):
 				_report(side.ration(_single(), not game.find(_single()).ration))

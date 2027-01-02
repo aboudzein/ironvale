@@ -289,6 +289,7 @@ func _run() -> void:
 	_check(g.phase == "won" and app.hud.menu == "won", "Victory after the final airstrike")
 	await _press("new")
 	_check(app.game.phase == "prep" and app.game.config.outpost, "Play again from results")
+	await _shelter()
 	await _switch_to_waves("no_rush")
 	await _switch_to_waves("classic")
 	_key(KEY_N)
@@ -325,6 +326,45 @@ func _run() -> void:
 	app.free()
 	print("Skirmish client: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
+
+
+func _shelter() -> void:
+	const Stack = preload("res://client/skirmish/console/stack.gd")
+	if not app.hud.console.has_method("shelter"):
+		return
+	var g: Game = app.game
+	var home: Vector2 = g.find(g.player.hq).pos
+	var enemy: Vector2 = g.find(g.rival.hq).pos
+	g.structure(g.player, "reactor", home + Vector2(0, 480))
+	for dx in [-440, 440]:
+		g.structure(g.player, "bastion", home + Vector2(dx, 0))
+	g.structure(g.rival, "reactor", enemy + Vector2(0, 450))
+	var silo := g.structure(g.rival, "silo", enemy + Vector2(360, 0))
+	for side in g.sides:
+		g.refresh(side, true)
+	g.player.declare_war()
+	silo.clock = 0
+	_check(g.rival.fire_silo(silo.id, home) == "", "Launch at the player's HQ")
+	await _drawn()
+	await _card("power")
+	var key := "shelter/%d" % g.player.missiles().front().id
+	# The flight banner checks for changes once per drawing cycle.
+	for frame in Stack.LOOK:
+		if _control(key).has_area():
+			break
+		await _drawn()
+	var button := _control(key)
+	_check(button.has_area() and app.hud.hit(button.get_center()) == key, "PROTECT on the incoming missile banner")
+	# Both releases can arrive before the next draw removes the button.
+	_click(button.get_center())
+	_click(button.get_center())
+	for frame in Stack.LOOK:
+		await _drawn()
+		if not _control(key).has_area():
+			break
+	var domes := g.player.domes()
+	_check(domes.size() == 1 and domes[0].pos == home, "One shield over the impact point")
+	_check(app.orders.view.placing == "power" and not _control(key).has_area(), "Keep the building in hand after PROTECT")
 
 
 # Continue should land on the Load page beside the affected slot. Use a
