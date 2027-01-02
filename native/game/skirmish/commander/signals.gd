@@ -116,7 +116,7 @@ static func forward_site(s, state: Dictionary, site: Dictionary, target: Vector2
 # After a failed order under fog or a recent loss, leave room for
 # the obstruction even if the next survey comes from another angle.
 static func avoid(state: Dictionary, p: Vector2) -> bool:
-	if state.style == "shadow":
+	if Base.unread(state):
 		for pos in state.plan.get("losses", {}):
 			if Terrain.distance(pos, p) < 180:
 				return true
@@ -124,7 +124,8 @@ static func avoid(state: Dictionary, p: Vector2) -> bool:
 
 
 static func blocked(s, state: Dictionary, p: Vector2) -> void:
-	state.plan.get_or_add("losses", {})[p] = {"last": s.game.tick, "until": 0}
+	if Base.unread(state):
+		state.plan.get_or_add("losses", {})[p] = {"last": s.game.tick, "until": 0}
 
 
 static func _vacant(s, state: Dictionary, site: Dictionary, p: Vector2, danger := []) -> bool:
@@ -159,6 +160,8 @@ static func _relocate(s, state: Dictionary, b: Dictionary, target: Vector2) -> b
 			return false
 		state.started.erase(site.pos)
 		site.pos = p
+		if Base.unread(state):
+			site.forward = true
 		state.started.append(p)
 		return true
 	return false

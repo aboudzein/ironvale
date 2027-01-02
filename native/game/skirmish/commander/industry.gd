@@ -43,7 +43,7 @@ static func _place(s, state: Dictionary, site: Dictionary) -> bool:
 		if site.pos not in state.started:
 			state.started.append(site.pos)
 		return true
-	if site.kind == "bureau" and state.style == "shadow" and reason in ["Cannot build here", "Unit in the way"]:
+	if site.kind == "bureau" and Base.unread(state) and reason in ["Cannot build here", "Unit in the way"]:
 		var old: Vector2 = site.pos
 		if reason == "Cannot build here":
 			Signals.blocked(s, state, old)
@@ -220,7 +220,9 @@ static func _build(s, state: Dictionary, by_kind: Dictionary, occupied: Dictiona
 		for site in plans:
 			if site.kind != kind or occupied.has(site.pos) or site.pos not in state.started or s.missing(kind):
 				continue
-			if kind == "bureau" and state.style == "shadow" and state.plan.get("losses", {}).has(site.pos):
+			# A forward crew still owes us a reading. At home, or once
+			# the report is in, keep the existing layout and its exits.
+			if kind == "bureau" and Base.unread(state) and site.get("forward") and state.plan.get("losses", {}).has(site.pos):
 				var old: Vector2 = site.pos
 				if s.credits < Buildings.price(kind):
 					continue
@@ -246,6 +248,8 @@ static func _build(s, state: Dictionary, by_kind: Dictionary, occupied: Dictiona
 				var target: Vector2 = s.scouted[state.goal].pos
 				if Terrain.distance(site.pos, target) > Buildings.stats(kind).reach:
 					var p := Signals.forward_site(s, state, site, target)
+					if p != site.pos and Base.unread(state):
+						site.forward = true
 					state.started[state.started.find(site.pos)] = p
 					site.pos = p
 			if _place(s, state, site) or s.credits < Buildings.price(kind):
@@ -472,6 +476,7 @@ static func _resite(s, state: Dictionary, site: Dictionary) -> bool:
 				continue
 			if not s.problem(site.kind, pos) and not _exposed(s, {"pos": pos}):
 				site.pos = pos
+				site.erase("forward")
 				return true
 	return false
 

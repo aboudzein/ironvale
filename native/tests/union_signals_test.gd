@@ -405,6 +405,13 @@ func _forward_bureau() -> void:
 	var copy := Commander.new()
 	_check(copy.restore(ai.snapshot()) and replacement.pos in copy.state.started and b.pos not in copy.state.started,
 			"Keep the forward building site across a save")
+	var saved := copy.snapshot()
+	var moved: Dictionary = saved.plan.sites.filter(func(x): return x.kind == "bureau")[0]
+	_check(moved.get("forward", false) and Signals.avoid(saved, spot), "Keep a forward assignment until the first reading")
+	saved.report = g.tick
+	_check(not Signals.avoid(saved, spot), "After a reading use the ordinary rules for rebuilding a Bureau")
+	moved.forward = "yes"
+	_check(not Commander.new().restore(saved), "Reject a damaged forward assignment")
 	g.finish_site(replacement)
 	g.refresh(s, true)
 	s.credits = 600

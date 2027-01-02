@@ -106,7 +106,7 @@ func restore(data: Dictionary) -> bool:
 	for b in plan.sites:
 		if not b is Dictionary or not b.get("pos") is Vector2 or not Terrain.inside(b.pos) \
 				or not b.get("kind") is String or not Buildings.spec(b.kind) \
-				or Buildings.spec(b.kind).radius != b.get("radius"):
+				or Buildings.spec(b.kind).radius != b.get("radius") or not b.get("forward", false) is bool:
 			return false
 	for kind in plan.pending:
 		if not kind is String or not Buildings.spec(kind):
