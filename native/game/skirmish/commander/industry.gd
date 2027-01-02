@@ -19,12 +19,22 @@ const RESTORE := ["power", "refinery", "factory", "barracks", "district", "yard"
 	"flak", "skyguard", "cannon", "gatling", "bunker", "radar", "airfield", "shield", "depot", "bureau", "veil", "lab", "freight", "shipyard", "coastal", "offshore", "reactor", "interceptor", "satellite", "silo", "bastion"] + GunLine.GUNS
 
 
+# A squad marching to take a building has already promised its lot.
+# Failed and cancelled captures release it along with the order.
+static func committed_sites(s) -> int:
+	var count: int = s.size
+	for u in s.units:
+		if u.order.type == "capture":
+			count += 1
+	return count
+
+
 static func _place(s, state: Dictionary, site: Dictionary) -> bool:
 	if Base.exposed_lot(s, state.plan, site.pos):
 		return false
 	# A replacement does not own the lot after another project has
 	# filled it. Count buildings again even when the plan says started.
-	if s.size >= state.limit and (s.credits < Buildings.price(site.kind) or not _convert(s, state.plan, site, false, false)):
+	if committed_sites(s) >= state.limit and (s.credits < Buildings.price(site.kind) or not _convert(s, state.plan, site, false, false)):
 		return false
 	var reason: String = s.place(site.kind, site.pos)
 	if not reason:
@@ -125,7 +135,7 @@ static func _recover(s, state: Dictionary, by_kind: Dictionary, occupied: Dictio
 	_power(s, state, by_kind, occupied)
 	# Losing the Lab and Reactor together can leave only maxed
 	# Plants. A provisional Plant buys time to rebuild the Lab.
-	if s.builders_used < s.builders_total and s.size < state.limit and s.credits >= Buildings.price("power") \
+	if s.builders_used < s.builders_total and committed_sites(s) < state.limit and s.credits >= Buildings.price("power") \
 			and s.supply < s.demand and not s.buildings.any(func(b): return b.kind == "power" and (b.raising or b.level < 3)):
 		var site := {"kind": "power", "radius": Buildings.spec("power").radius, "pos": Vector2.INF}
 		if _resite(s, state, site) and not s.place("power", site.pos):
@@ -364,7 +374,7 @@ static func _expand(s, state: Dictionary, by_kind: Dictionary, occupied: Diction
 		if overlap and not _convert(s, state.plan, site, true, keep):
 			if not urgent or not _resite(s, state, site):
 				continue
-		if s.size >= state.limit or s.credits < cost:
+		if committed_sites(s) >= state.limit or s.credits < cost:
 			if not _convert(s, state.plan, site, false, keep) and not _free_lot(s, state, site, plants):
 				continue
 		if s.credits < cost:

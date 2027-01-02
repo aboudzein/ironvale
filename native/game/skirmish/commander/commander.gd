@@ -389,10 +389,11 @@ func _support(s) -> void:
 			continue
 		if repair.get("kind") != "hq" and Reserves.mend(s, state, u):
 			return
-		for b in s.scouted.values():
-			if b.kind != "hq" and not b.fort and b.hp * 4 < b.max_hp and s.sees(b.pos):
-				s.capture([u.id], b.id)
-				return
+		if Industry.committed_sites(s) < state.limit:
+			for b in s.scouted.values():
+				if b.kind != "hq" and not b.fort and b.hp * 4 < b.max_hp and s.sees(b.pos):
+					s.capture([u.id], b.id)
+					return
 		if repair:
 			s.mend([u.id], repair.id)
 			return

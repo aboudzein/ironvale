@@ -3,6 +3,7 @@ extends "res://tests/union_test.gd"
 
 func _initialize() -> void:
 	Terrain.use_map(Terrain.decode(preload("res://maps/twin-lakes.json").data))
+	_capture_lot()
 	_lost_lot()
 	_field_budget()
 	_ore_road()
@@ -12,6 +13,29 @@ func _initialize() -> void:
 	_breach()
 	print("Union roads: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
+
+
+func _capture_lot() -> void:
+	var g := Game.new({"seed": 201, "rival_size": "small", "style": "armor"})
+	var s := g.rival
+	var st: Dictionary = s.commander.state
+	var apron: Vector2 = st.plan.apron
+	g.player.declare_war()
+	var gun := g.structure(g.player, "skyguard", apron)
+	var engineer := g.spawn(s, "engineer", apron + Vector2(210, 0))
+	gun.hp = 1
+	s.scouted.clear()
+	g._observe()
+	s.intel.remember(s, gun)
+	s.commander._support(s)
+	_check(s.size == st.limit and engineer.order.type != "capture", "A full base cannot add a captured Skyguard")
+	g.remove(s.buildings.back())
+	g.refresh(s, true)
+	s.commander._support(s)
+	_check(engineer.order.type == "capture" and Industry.committed_sites(s) == st.limit,
+			"Reserve the empty lot while the squad approaches")
+	s.hold([engineer.id])
+	_check(Industry.committed_sites(s) == st.limit - 1, "Cancelling the capture releases the last lot")
 
 
 func _lost_lot() -> void:
