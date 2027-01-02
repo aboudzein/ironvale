@@ -9,7 +9,10 @@ const Soldiers = preload("res://game/catalogs/units.gd")
 const Operations = preload("res://game/catalogs/operations.gd")
 const Projects = preload("res://game/catalogs/projects.gd")
 const Research = preload("res://game/skirmish/jobs/research.gd")
+const Damage = preload("res://game/skirmish/damage.gd")
 const TABS := ["city", "military", "defense"]
+## Armor as a player would call it.
+const ARMORS := {"soldier": "soldiers", "light": "light vehicles", "heavy": "heavy vehicles", "building": "buildings", "air": "aircraft", "ship": "ships"}
 const LEVELS := 3
 const VOWELS := "AEIOU"
 const ALIKE := {"weapon": "powered gun", "produce": "building that trains units", "power": "plant"}
@@ -120,6 +123,39 @@ static func aims(kind: String) -> Array:
 
 static func reaches_up(kind: String) -> bool:
 	return "air" in aims(kind)
+
+
+## The sign of every kind of target there is on this map, and whether `kind` can hit
+## it. Empty for whatever has no weapon. What the rules call ground is everything on the
+## surface, ships included.
+static func strikes(kind: String) -> Array:
+	var at := aims(kind)
+	if at.is_empty():
+		return []
+	var list := [["tank", "ground" in at], ["plane", "air" in at]]
+	if coastal():
+		list.append(["ship", "ground" in at or "hull" in at])
+	return list
+
+
+## What its weapon hurts most among everything it can hit, or "" if it only hits one
+## kind of thing anyway.
+static func best(kind: String) -> String:
+	var rules := spec(kind)
+	var weapon: String = rules.jobs.get("weapon", {}).get("weapon", "") if not rules.is_empty() else units.spec(kind).get("weapon", "")
+	var found := []
+	for layer: String in aims(kind):
+		found.append_array({"ground": ["soldier", "light", "heavy", "building"] + (["ship"] if coastal() else []), "air": ["air"], "hull": ["ship"]}.get(layer, []))
+	if found.size() < 2 or not Damage.TABLE.has(weapon):
+		return ""
+	var harm := func(armor): return Damage.TABLE[weapon][Damage.ARMOR.find(armor)]
+	var most: int = found.map(harm).max()
+	found = found.filter(func(armor): return harm.call(armor) == most)
+	var words := found.map(func(armor): return ARMORS[armor])
+	if "light" in found and "heavy" in found:
+		words[found.find("light")] = "vehicles"
+		words.remove_at(found.find("heavy"))
+	return ", ".join(words.slice(0, -1)) + (" and " if words.size() > 1 else "") + words[-1]
 
 
 ## The same in words, or "" without a weapon. One word for one thing, wherever it

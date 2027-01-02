@@ -14,6 +14,8 @@ const Wing = preload("res://client/skirmish/console/wing.gd")
 const Fleet = preload("res://client/skirmish/console/fleet.gd")
 const Arsenal = preload("res://client/skirmish/console/arsenal.gd")
 const Doom = preload("res://client/skirmish/console/doom.gd")
+const Layers = preload("res://client/skirmish/console/layers.gd")
+const Signs = preload("res://client/skirmish/console/signs.gd")
 const WIDTH := 356.0
 const PAD := 16.0
 ## Right of the buttons that belong to an alert.
@@ -153,7 +155,7 @@ static func card(h, title: String, blocks: Array, tag := "", tint := Color.TRANS
 static func _height(h, block: Array, w: float) -> float:
 	match block[0]:
 		"text", "note": return _lines(h, block[1], 15, w) + 7
-		"row": return 22.0
+		"row", "signs": return 22.0
 		"rule": return 9.0
 		"level": return maxf(20.0, _lines(h, block[2], 14, w-92) + 4)
 	return 0.0
@@ -165,6 +167,7 @@ static func _block(h, block: Array, x: float, y: float, w: float) -> void:
 		"note": h.paragraph(block[1], x, y, w, -1, block[2], 15)
 		"rule": h.draw_rect(Rect2(x, y+2, w, 1), Color("3a4346"))
 		"row": _pairs(h, block[1], x, y + 9, w)
+		"signs": _signs(h, block[1], x, y)
 		"level":
 			h.label(block[1], x, y+8, 14, h.MUTED if block.size() < 5 else block[4])
 			h.paragraph(block[2], x+38, y, w-92, -1, h.WHITE, 14)
@@ -310,8 +313,21 @@ static func _berth(c, id: int) -> void:
 
 
 static func _aims(h, kind: String, blocks: Array) -> void:
-	if not Rulebook.aims(kind).is_empty():
-		blocks.append(["row", [["HITS", Rulebook.sights(kind), Cards.SKY if Rulebook.reaches_up(kind) else h.WHITE]]])
+	if Rulebook.aims(kind).is_empty():
+		return
+	blocks.append(["signs", kind])
+	if Rulebook.best(kind) != "":
+		blocks.append(["row", [["BEST AGAINST", Rulebook.best(kind).to_upper(), h.WHITE]]])
+
+
+## What it hits, as on its card and then in words.
+static func _signs(h, kind: String, x: float, y: float) -> void:
+	var layers := Layers.new()
+	var w := 30.0 * Rulebook.strikes(kind).size()
+	Sidebar.caption(h, "HITS", x, y + 9, h.MUTED, -1, Sidebar.LEFT, 12)
+	Signs.targets(h, layers, Rect2(x + 36, y, w, 18), kind)
+	layers.paint()
+	h.label(Rulebook.sights(kind), x + 44 + w, y + 8.5, 16, h.WHITE)
 
 
 ## Whoever owns a pad, on it or away.

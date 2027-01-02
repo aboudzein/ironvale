@@ -5,12 +5,14 @@ const Sidebar = preload("res://client/ui/sidebar.gd")
 const Rulebook = preload("res://client/skirmish/console/rulebook.gd")
 const Keys = preload("res://client/skirmish/console/keys.gd")
 const Cards = preload("res://client/skirmish/console/cards.gd")
+const Layers = preload("res://client/skirmish/console/layers.gd")
+const Signs = preload("res://client/skirmish/console/signs.gd")
 const HEAD := 24.0
 
 
 ## Every selection opens the same way: what it is, its level, and the way out. With
-## a `weapon`, the kind that carries it, also what that can aim at. An `alarm` is
-## red and takes that place. `clock` keeps room for seconds at the end of the badge,
+## a `weapon`, the kind that carries it, also the signs of what that can hit. An
+## `alarm` is red and takes that place. `clock` keeps room for seconds at the end of the badge,
 ## and the badge is returned, so that whoever asked can let them run there.
 static func heading(c, r: Rect2, title: String, accent: Color, badge := "", tint := Color.TRANSPARENT, look := false, leave := true, weapon := "", alarm := "", clock := 0.0) -> Rect2:
 	var h = c.h
@@ -32,8 +34,7 @@ static func heading(c, r: Rect2, title: String, accent: Color, badge := "", tint
 		h.draw_circle(eye.get_center() - Vector2(0,0.5), 2.2, h.CYAN if h.camera.inspecting else h.WHITE, true, -1, true)
 		right = eye.position.x - 4
 	var tag := Sidebar.span(badge, 13) + 10 + clock if badge != "" else 0.0
-	var sights := alarm if alarm != "" else ("HITS " + Rulebook.sights(weapon) if weapon != "" and not Rulebook.aims(weapon).is_empty() else "")
-	var eyes := Sidebar.span(sights, 12) + 14 if sights != "" else 0.0
+	var eyes := Sidebar.span(alarm, 12) + 14 if alarm != "" else sights(weapon)
 	var w := Sidebar.title(h, title, x, y, right - x - tag - eyes - (6 if tag > 0 else 0), h.WHITE, 18, 13)
 	var held := Rect2(x + w + 7, y-7.5, tag, 15)
 	if badge != "":
@@ -41,14 +42,21 @@ static func heading(c, r: Rect2, title: String, accent: Color, badge := "", tint
 		var tone: Color = tint if tint.a > 0 else accent
 		h.box(plate, Color("0b0e10d8"), Color(tone, 0.75), 2)
 		h.label(badge, plate.position.x, y-0.5, 13, tone, tag - clock, Sidebar.CENTER)
-	if sights != "":
-		var tone: Color = h.RED if alarm != "" else (Cards.SKY if Rulebook.reaches_up(weapon) or Rulebook.aims(weapon) == ["hull"] else h.MUTED)
-		var plate := Rect2(x + w + tag + (11 if tag > 0 else 7), y-7.5, eyes - 4, 15)
-		h.box(plate, Color("0b0e10d8"), Color(tone, 0.6), 2)
-		h.label(sights, plate.position.x, y-0.5, 12, tone, plate.size.x, Sidebar.CENTER)
-		if alarm == "":
-			c.zone(plate, "aims/" + weapon)
+	var plate := Rect2(x + w + tag + (11 if tag > 0 else 7), y-7.5, eyes - 4, 15)
+	if alarm != "":
+		h.box(plate, Color("0b0e10d8"), Color(h.RED, 0.6), 2)
+		h.label(alarm, plate.position.x, y-0.5, 12, h.RED, plate.size.x, Sidebar.CENTER)
+	elif eyes > 0:
+		var layers := Layers.new()
+		Signs.targets(h, layers, plate.grow_individual(0, 1, 0, 1), weapon)
+		layers.paint()
+		c.zone(plate, "aims/" + weapon)
 	return held
+
+
+## Room in a heading for the signs of what a kind can hit.
+static func sights(kind: String) -> float:
+	return Rulebook.strikes(kind).size() * 20.0 + 4 if kind != "" and Rulebook.strikes(kind) else 0.0
 
 
 ## A key on a button. A comma and a period are drawn larger than the font has them,

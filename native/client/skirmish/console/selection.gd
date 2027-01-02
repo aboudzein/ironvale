@@ -171,8 +171,7 @@ static func _building(c, r: Rect2, b: Dictionary) -> void:
 	var m := Bezel.measure(r)
 	var held := Bezel.heading(c, r, Rulebook.name(b.kind).to_upper(), h.GOLD, "LV %d" % b.level, h.GOLD, true, true, b.kind)
 	if Rulebook.pack(b.kind) != "":
-		var sights := Rulebook.sights(b.kind)
-		var mark := Rect2(held.end.x + 4 + (Sidebar.span("HITS " + sights, 12) + 14 if sights != "" else 0.0), held.position.y, 18, 15)
+		var mark := Rect2(held.end.x + 4 + Bezel.sights(b.kind), held.position.y, 18, 15)
 		if mark.end.x < r.end.x - 60:
 			Cards.piece(h, mark.get_center(), Cards.PACK, 0.85)
 			c.zone(mark, "pack/" + b.kind)

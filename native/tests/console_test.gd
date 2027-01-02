@@ -9,6 +9,7 @@ const Layout = preload("res://client/skirmish/console/layout.gd")
 const Squad = preload("res://client/skirmish/console/squad.gd")
 const Rulebook = preload("res://client/skirmish/console/rulebook.gd")
 const Cards = preload("res://client/skirmish/console/cards.gd")
+const Signs = preload("res://client/skirmish/console/signs.gd")
 const Roster = preload("res://tests/support/roster.gd")
 const StandIn = preload("res://tests/support/skirmish_stand_in.gd")
 const Skirmish = preload("res://game/skirmish/skirmish.gd")
@@ -42,6 +43,8 @@ class Probe extends "res://client/ui/hud.gd":
 	## The part that is writing, or "" for a page.
 	var by := ""
 	var ink := Color.WHITE
+	## Each sign with its place, whether it is lit, and the part that shows it.
+	var signs := []
 
 	func _init() -> void:
 		canvas = Canvas
@@ -73,12 +76,22 @@ class Probe extends "res://client/ui/hud.gd":
 			clipped.append("%s runs past %d lines" % [text, lines])
 		texts.append([text, Rect2(x, y + 3, w, shown.y - 6), by])
 
+	func artwork(texture: Texture2D, r: Rect2, tint := Color.WHITE) -> void:
+		super(texture, r, tint)
+		note_artwork(texture, r, tint)
+
+	func note_artwork(texture: Texture2D, r: Rect2, tint: Color) -> void:
+		for sign_: String in Signs.TINTS:
+			if texture == Signs.picture(sign_):
+				signs.append([sign_, r, tint.get_luminance() > Signs.DARK.get_luminance() + 0.1, by])
+
 	func area(r: Rect2, key: String) -> void:
 		super(r, key)
 		# A page covers everything drawn before it.
 		if key == "block" and r.position == Vector2.ZERO and r.size == size:
 			texts.clear()
 			clipped.clear()
+			signs.clear()
 
 
 class Canvas extends "res://client/skirmish/console/sheet.gd":
@@ -95,6 +108,13 @@ class Canvas extends "res://client/skirmish/console/sheet.gd":
 		if hud.menu == "":
 			hud.by = name
 			hud.note_paragraph(text, x, y, w, lines, px)
+			hud.by = ""
+
+	func artwork(texture: Texture2D, r: Rect2, tint := Color.WHITE) -> void:
+		super(texture, r, tint)
+		if hud.menu == "":
+			hud.by = name
+			hud.note_artwork(texture, r, tint)
 			hud.by = ""
 
 
@@ -147,6 +167,8 @@ func _run() -> void:
 	await _workplaces()
 	await _break_ins()
 	await _newcomer()
+	_shapes()
+	await _best()
 	await _card_states()
 	await _wall_job()
 	await _stopped_truck()
@@ -189,6 +211,7 @@ func _open(g, height := 900, book = null, roster = null) -> Console:
 func _drawn() -> void:
 	hud.texts.clear()
 	hud.clipped.clear()
+	hud.signs.clear()
 	# These checks read a whole picture, so ask for one.
 	if hud.console:
 		hud.console.refresh()
@@ -208,6 +231,12 @@ func _region(key: String) -> Rect2:
 	return Rect2()
 
 
+## The signs in the heading of whatever is selected, or "" for each that is dark.
+func _sights() -> Array:
+	var panel: Rect2 = hud.console.places().panel
+	return hud.signs.filter(func(item): return item[3] == "panel" and panel.encloses(item[1])).map(func(item): return item[0] if item[2] else "")
+
+
 func _says(text: String) -> bool:
 	# No-break spaces look like any other.
 	return hud.texts.any(func(item): return text in str(item[0]).replace("\u00a0", " "))
@@ -224,7 +253,7 @@ func _press(key: String) -> bool:
 ## What stands in for the real screen has to be called like it, and nothing that
 ## broke on the way may stay unnoticed.
 func _doubles() -> void:
-	var odd := Ears.differences(Canvas, preload("res://client/skirmish/console/sheet.gd")) + Ears.differences(Probe, Hud, ["_init", "note_label", "note_paragraph"])
+	var odd := Ears.differences(Canvas, preload("res://client/skirmish/console/sheet.gd")) + Ears.differences(Probe, Hud, ["_init", "note_label", "note_paragraph", "note_artwork"])
 	_check(odd.is_empty(), "The tests draw on something else than the game: %s" % [odd])
 	_check(_ears.heard.is_empty(), _ears.report())
 
@@ -875,12 +904,12 @@ func _wing() -> void:
 	_fields(g)[1].merge({"working": false, "why": "Low power"}, true)
 	await _drawn()
 	_check(_says("NOTHING TAKES OFF") and not _says("PADS FREE"), "A dark Airfield says so first")
-	# Who can aim up, in words everywhere and as a mark on the cards.
-	for pair in [["skyguard", "HITS AIR"], ["cannon", "HITS GROUND"], ["gatling", "HITS GROUND + AIR"]]:
+	# What each can hit.
+	for pair in [["skyguard", ["", "plane"]], ["cannon", ["tank", ""]], ["gatling", ["tank", "plane"]], ["bunker", []]]:
 		hud.view.sites = [g.of(pair[0]).id]
 		await _drawn()
-		_check(hud.texts.any(func(item): return item[0] == pair[1]), "%s should say that it aims at %s" % [pair[0], pair[1]])
-	_check(Rulebook.reaches_up("rocket") and not Rulebook.reaches_up("tank") and Rulebook.aims("drone").is_empty(), "The books say who aims up")
+		_check(_sights() == pair[1], "%s should say that it hits %s, not %s" % [pair[0], pair[1], _sights()])
+	_check(["plane", true] in Rulebook.strikes("rocket") and ["plane", false] in Rulebook.strikes("tank") and Rulebook.strikes("drone").is_empty(), "The books say who aims up")
 	hud.view.sites = [g.of("skyguard").id]
 	await _drawn()
 	_check(_says("2 OF 6"), "A battery counts its missiles")
@@ -1373,13 +1402,13 @@ func _ships() -> void:
 			_check("refit" not in _keys() and "upgrade" not in _keys(), "A ship can't be refitted")
 	hud.view.merge({"aim": "", "patrol": Vector2(-1, -1)}, true)
 	await show.call(_own(g, "boat")[0])
-	_check(_says("Finds submarines within 350") and _says("HITS LAND + SEA") and _says("PATROL BOAT"), "A Patrol Boat says what it is for")
+	_check(_says("Finds submarines within 350") and _sights() == ["tank", "", "ship"] and _says("PATROL BOAT"), "A Patrol Boat says what it is for")
 	await show.call(subs[0])
-	_check(_says("HITS SHIPS") and _says("Attacks ships and rigs unseen"), "So does a submarine")
+	_check(_sights() == ["", "", "ship"] and _says("Attacks ships and rigs unseen"), "So does a submarine")
 	hud.view.army = []
 	hud.view.sites = [g.of("coastal").id]
 	await _drawn()
-	_check(_says("HITS SHIPS") and _says("HEARS") and _says("600") and _says("Watching the sea"), "So does a Coastal Battery")
+	_check(_sights() == ["", "", "ship"] and _says("HEARS") and _says("600") and _says("Watching the sea"), "So does a Coastal Battery")
 	hud.view.sites = []
 	# How many don't go, in the right word, with a clock where there is no room for more.
 	hud.view.army = _ids(_own(g))
@@ -2220,6 +2249,39 @@ func _newcomer() -> void:
 	await _drawn()
 	_check(_says("HEAT") and _says("310") and _says("+110"), "The panel leaves out the facts of a new building")
 	_check(c.line().is_empty(), "A building without units still opens a production line")
+
+
+# --- Signs -----------------------------------------------------------------------
+
+## Shapes come before colors: in gray the three signs still differ, and lit from dark.
+func _shapes() -> void:
+	var names := ["tank", "plane", "ship"]
+	var outlines := names.map(func(name): return Signs.picture(name).get_image())
+	for i in 3:
+		outlines[i].resize(16, 16)
+		for j in i:
+			var apart := 0
+			for at in 256:
+				apart += int(absf(outlines[i].get_pixel(at % 16, at / 16).a - outlines[j].get_pixel(at % 16, at / 16).a) > 0.5)
+			_check(apart > 40, "%s and %s look alike" % [names[i], names[j]])
+		var tint: Color = Signs.TINTS[names[i]]
+		var light := [tint.darkened(0.22), Signs.DARK].map(func(color): return color.srgb_to_linear().get_luminance() + 0.05)
+		_check(light[0] > light[1] * 3, "A dark %s looks like a lit one" % names[i])
+	_check(names.all(func(name): return Signs.picture(name).atlas == Signs.picture("shield").atlas), "All signs should share one texture, or each is a call of its own")
+
+
+## What a gun is best against comes from the damage table, and its hint says it in words.
+func _best() -> void:
+	var g := StandIn.new("base")
+	var c := _open(g)
+	for pair in [["gatling", "soldiers"], ["cannon", "vehicles"], ["missile", "heavy vehicles"], ["mortar", "buildings"], ["jet", "vehicles and buildings"], ["flak", ""], ["rocket", "heavy vehicles"], ["depot", ""], ["engineer", ""]]:
+		_check(Rulebook.best(pair[0]) == pair[1], "%s is best against %s, not %s" % [pair[0], pair[1], Rulebook.best(pair[0])])
+	c.open("defense")
+	await _drawn()
+	hud.pointer = _region("build/gatling").get_center()
+	await _drawn()
+	_check(_says("HITS") and _says("GROUND + AIR") and _says("BEST AGAINST") and _says("SOLDIERS") and hud.signs.filter(func(item): return item[3] == "hint" and item[2]).size() == 2, "The hint of a gun says the same in words")
+	hud.pointer = Vector2(-1, -1)
 
 
 # --- Cards tell the truth ----------------------------------------------------------
