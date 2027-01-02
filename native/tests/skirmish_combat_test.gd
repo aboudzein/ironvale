@@ -27,6 +27,7 @@ func _initialize() -> void:
 	_mortars(2, 1)
 	_mortars(3, 3)
 	_mortars(2, 1, true)
+	_duel()
 	_wall()
 	_spacing()
 	_finish()
@@ -187,6 +188,36 @@ func _mortars(gun_level: int, siege_level: int, by_radar := false) -> void:
 	g.update(45)
 	_check(base.hp > 0 and g.rival.units.is_empty(),
 			"Two L%d Mortars stop eight L%d Siege Vehicles" % [gun_level, siege_level])
+
+
+# The same money on both sides. Siege Vehicles break buildings, and tanks are the answer to them.
+func _duel() -> void:
+	var price := func(kind: String, count: int) -> int: return Game.Units.spec(kind).price * count
+	_check(price.call("tank", 10) == price.call("siege", 6), "Ten tanks cost as much as six Siege Vehicles")
+	for first in ["tank", "siege"]:
+		var g := Game.new({}, Game.Rules.IDLE, true)
+		var at := Vector2(5700, 3850)
+		g.structure(g.player, "hq", at - Vector2(2600, 0))
+		g.structure(g.rival, "hq", at + Vector2(2600, 0))
+		var ids := {"tank": [], "siege": []}
+		for kind in ids:
+			var ours: bool = kind == first
+			for i in (10 if kind == "tank" else 6):
+				var x := (700 + i / 5 * 110) * (-1 if ours else 1)
+				ids[kind].append(g.spawn(g.player if ours else g.rival, kind, at + Vector2(x, (i % 5 - 2) * 100)).id)
+		for s in g.sides:
+			s.orders.enabled = false
+			g.refresh(s, true)
+		g.player.declare_war()
+		g.update(Game.TICK)
+		for kind in ids:
+			_check((g.player if kind == first else g.rival).guard(ids[kind], at) == "", "Send both to the middle of the field")
+		var left := func(kind: String) -> int: return ids[kind].filter(func(id): return not g.find(id).is_empty()).size()
+		for second in 90:
+			g.update(1)
+			if left.call("siege") == 0:
+				break
+		_check(left.call("siege") == 0 and left.call("tank") >= 7, "Tanks beat Siege Vehicles in the open, %d of ten are left" % left.call("tank"))
 
 
 func _support() -> void:
