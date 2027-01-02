@@ -10,6 +10,15 @@ var warning := ""
 class Desk extends Console:
 	var map_rect := Rect2(1300, 0, 270, 174)
 	var places := {}
+	var projector := 0
+
+	func hit(point: Vector2) -> String:
+		if card.begins_with("shelter/") and not Rect2(BUTTON - Vector2(86, 19), Vector2(172, 38)).has_point(point):
+			return "block"
+		return super.hit(point)
+
+	func shelter(_missile: int) -> int:
+		return projector
 
 	func place_of(key: String) -> Vector2:
 		return places.get(key, Rules.IDLE)
@@ -22,6 +31,7 @@ func _initialize() -> void:
 		_aim("protect", "bastion", on_map)
 		_missile(on_map)
 	_drag()
+	_shelter()
 	_cancel()
 	_group()
 	_alerts()
@@ -138,7 +148,7 @@ func _missile(on_map: bool) -> void:
 
 
 func _drag() -> void:
-	for key in ["minimap", "fire_silo", "shelter/7"]:
+	for key in ["minimap", "fire_silo"]:
 		for motion in [true, false]:
 			_ready_silo()
 			_press(KEY_ENTER)
@@ -156,14 +166,52 @@ func _drag() -> void:
 				controls.handle(move, self)
 			_button(end, false)
 			_check(not game.player.missiles() and orders.view.zero == map_point(pin) and last != key,
-					"A drag ending on %s cannot launch or spend a shield (motion %s)" % [key, motion])
-	# A different missile can take the first one's place between the two clicks.
+					"A drag ending on %s cannot launch (motion %s)" % [key, motion])
+
+
+func _shelter() -> void:
+	var edge := BUTTON + Vector2(85, 0)
+	var outside := edge + Vector2(2, 0)
+	for motion in [true, false]:
+		var b := _field("bastion")
+		hud.card = "shelter/7"
+		hud.projector = b.id
+		hud.places = {"missile/7": CENTER, "missile/8": CENTER + Vector2(120, 0)}
+		var move := InputEventMouseMotion.new()
+		_button(BUTTON - Vector2(85, 0), true)
+		if motion:
+			move.position = edge
+			controls.handle(move, self)
+		_button(edge, false)
+		_check(game.player.domes().size() == 1, "Protect across the whole button (motion %s)" % motion)
+		# Another missile can take the first one's place between clicks.
+		hud.card = "shelter/8"
+		_click(edge, MOUSE_BUTTON_LEFT, false, true)
+		_check(last == "shelter/7", "A double click cannot protect the next missile after spending a shield")
+
+		b = _field("bastion")
+		hud.card = "shelter/7"
+		hud.projector = b.id
+		hud.places = {"missile/7": CENTER}
+		_button(edge, true)
+		if motion:
+			move.position = outside
+			controls.handle(move, self)
+		_button(edge if motion else outside, false)
+		_check(not game.player.domes(), "Leaving PROTECT by two pixels cancels the press (motion %s)" % motion)
+		_click(edge, MOUSE_BUTTON_LEFT, false, true)
+		_check(game.player.domes().size() == 1, "A quick retry after leaving PROTECT still works")
+
+	var b := _field("bastion")
 	hud.card = "shelter/7"
+	hud.projector = b.id
+	hud.places = {"missile/7": CENTER}
+	b.ready_in = 1
 	_click(BUTTON)
-	_check(last == hud.card, "One click protects the impact point")
-	hud.card = "shelter/8"
+	_check(not game.player.domes() and warning.contains("Recharging"), "The first protection order was refused")
+	b.ready_in = 0
 	_click(BUTTON, MOUSE_BUTTON_LEFT, false, true)
-	_check(last == "shelter/7", "The second half of a double click cannot protect a different missile")
+	_check(game.player.domes().size() == 1, "A quick retry after a refused order still works")
 
 
 func _cancel() -> void:

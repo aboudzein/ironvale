@@ -15,6 +15,7 @@ var _dragging := false
 var _selecting := false
 var _append := false
 var _double := false
+var _sheltered := false
 var _early := false
 var _wall: Commands
 var _aim := ""
@@ -34,6 +35,7 @@ func reset() -> void:
 	_rally = false
 	_hack = {}
 	_double = false
+	_sheltered = false
 	_early = false
 	_button = 0
 	_dragging = false
@@ -94,16 +96,16 @@ func handle(event: InputEvent, app) -> void:
 
 # Unlike a field drag, these gestures have no camera motion to consume
 # the release. Drop capture even if the pointer comes back to the same control.
-func _strategic_drag(at: Vector2) -> bool:
-	return (_pressed == "fire_silo" or _pressed.begins_with("shelter/")
-			or (_pressed == "minimap" and _aim == "fire_silo")) \
+func _missile_drag(at: Vector2) -> bool:
+	return (_pressed == "fire_silo" or (_pressed == "minimap" and _aim == "fire_silo")) \
 			and _origin.distance_to(at) >= DRAG_DISTANCE
 
 
 func _motion(event: InputEventMouseMotion, app) -> void:
 	if not _button or app.hud.menu != "":
 		return
-	if _strategic_drag(event.position):
+	# PROTECT tolerates movement anywhere inside the same missile's button.
+	if _missile_drag(event.position) or (_pressed.begins_with("shelter/") and app.hud.hit(event.position) != _pressed):
 		reset()
 	elif _wall:
 		_wall.track(app.camera.to_world(event.position) if app.hud.hit(event.position) == "" else Vector2(-1, -1))
@@ -164,7 +166,11 @@ func _click(event: InputEventMouseButton, app) -> void:
 			MOUSE_BUTTON_LEFT, MOUSE_BUTTON_MIDDLE:
 				if _button:
 					return
+				# After a successful click the next missile may already occupy this button.
+				var repeat := _sheltered and event.double_click and key.begins_with("shelter/")
 				reset()
+				if repeat:
+					return
 				_button = button
 				_pressed = key
 				_origin = at
@@ -191,7 +197,8 @@ func _click(event: InputEventMouseButton, app) -> void:
 				if active and key == "minimap" and not _aim:
 					app.camera.focus(app.map_point(at))
 	elif button == _button:
-		if _strategic_drag(at):
+		var sheltered := false
+		if _missile_drag(at):
 			reset()
 			return
 		if _wall:
@@ -222,10 +229,12 @@ func _click(event: InputEventMouseButton, app) -> void:
 						app.orders.click(app.camera.to_world(at), _append or event.shift_pressed, _double)
 				else:
 					app.orders.click(app.camera.to_world(at), _append or event.shift_pressed)
-			elif key != "minimap" and not (key == "fire_silo" and (_double or _early)) \
-					and not (_double and key.begins_with("shelter/")):
+			elif key != "minimap" and not (key == "fire_silo" and (_double or _early)):
 				app.action(key)
+				if key.begins_with("shelter/") and app.orders is Commands:
+					sheltered = app.orders.shelter_spent
 		reset()
+		_sheltered = sheltered
 
 
 func _key(event: InputEventKey, app) -> void:

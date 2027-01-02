@@ -26,6 +26,7 @@ var game
 var camera
 var wing
 var side
+var shelter_spent := false
 var view := {
 	"selected": [], "army": [], "sites": [], "marquee": Rect2(), "hover": 0,
 	"pointer": Rules.IDLE, "placing": "", "valid": false, "site_issue": "",
@@ -1102,6 +1103,7 @@ func _strike(console) -> void:
 
 
 func action(key: String, console) -> bool:
+	shelter_spent = false
 	var cancel_strike: bool = key == "primary" and view.targeting
 	_prune()
 	if cancel_strike:
@@ -1129,7 +1131,7 @@ func action(key: String, console) -> bool:
 			if console.has_method("shelter"):
 				var id: int = console.shelter(arg.to_int())
 				if id:
-					_report(side.protect(id, console.place_of("missile/" + arg)))
+					shelter_spent = _report(side.protect(id, console.place_of("missile/" + arg)))
 		"ration":
 			if _has_job("intercept"):
 				_report(side.ration(_single(), not game.find(_single()).ration))
