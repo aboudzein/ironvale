@@ -33,7 +33,7 @@ static func reinforce(s, state: Dictionary, siege: Array, forward: bool, reserve
 		return
 	var elapsed: int = s.game.tick - state.launched
 	var breach: bool = forward and not Siege.long_road(state) and target.hp * 2 < target.max_hp
-	if s.game.time < (Siege.MOBILIZE if breach else Siege.REINFORCE) or elapsed < (1800 if breach else 2700):
+	if s.game.time < (Siege.clock(state, Siege.MOBILIZE) if breach else Siege.clock(state, Siege.REINFORCE)) or elapsed < (1800 if breach else 2700):
 		return
 	var fresh := siege.filter(func(id): return id not in state.wave)
 	if fresh.size() < 2:

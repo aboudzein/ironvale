@@ -58,7 +58,7 @@ static func _clear(sea: Dictionary, now: int) -> void:
 static func _board(s, state: Dictionary, craft: Dictionary) -> void:
 	var sea: Dictionary = state.sea
 	var ids: Array = craft.aboard.duplicate()
-	for kind in (["siege"] if s.game.time >= Siege.MOBILIZE else ["siege", "tank"]):
+	for kind in (["siege"] if s.game.time >= Siege.clock(state, Siege.MOBILIZE) else ["siege", "tank"]):
 		for u in s.units:
 			if u.kind != kind or u.inside or u.retreating or u.refitting or u.id in state.wave or u.id in state.raid:
 				continue
@@ -108,7 +108,7 @@ static func prepare(s, state: Dictionary) -> void:
 				sea.erase("mission")
 				sea.again = now + 1200
 			return
-		if craft.aboard.size() == craft.hold and s.game.time >= Siege.MOBILIZE and not sea.has("loaded"):
+		if craft.aboard.size() == craft.hold and s.game.time >= Siege.clock(state, Siege.MOBILIZE) and not sea.has("loaded"):
 			sea.loaded = now
 		if craft.aboard.size() < craft.hold and now - sea.embark > 2700:
 			_clear(sea, now)
@@ -117,7 +117,7 @@ static func prepare(s, state: Dictionary) -> void:
 		return
 	# A safe crossing is not a reason to send every replacement
 	# down the same beach. Rebuild the land column between landings.
-	if s.game.time < Siege.MOBILIZE and sea.get("landings", 0) > state.sortie:
+	if s.game.time < Siege.clock(state, Siege.MOBILIZE) and sea.get("landings", 0) > state.sortie:
 		return
 	if now < sea.get("again", 0) or state.has("countdown") or state.danger or not s.scouted.has(state.goal) \
 			or s.game.phase != "combat" or not sea.has("shipyard"):

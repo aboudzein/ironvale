@@ -10,8 +10,16 @@ const MOBILIZE := 26 * 60
 const COMMIT := MOBILIZE - 5 * 60
 const FORWARD := MOBILIZE - 2 * 60
 const REINFORCE := MOBILIZE + 4 * 60
+# Give coastal columns two minutes to march before reserving new guns
+# for the landing and holding a road attack for its transport.
+const JOINT_ASSAULT := 26 * 60
 const LONG_APPROACH := 3000
 const GATHER_LIMIT := 135 * 60
+
+
+# Coastal columns have a longer road around the sound.
+static func clock(state: Dictionary, phase: int) -> int:
+	return phase - 2 * 60 if Terrain.coastal and state.get("limit", 8) > 8 else phase
 
 
 static func valid(wings: Variant) -> bool:
@@ -44,7 +52,7 @@ static func reserve(s, state: Dictionary) -> bool:
 # Get the battery out of the home guard's orbit after a long standoff.
 # A field assembly point keeps the next group together off the main road.
 static func forward(s, state: Dictionary) -> bool:
-	return s.game.time >= FORWARD and not state.plan.has("threat") and active(s, state)
+	return s.game.time >= clock(state, FORWARD) and not state.plan.has("threat") and active(s, state)
 
 
 # Read a gun's own route after its departure order has taken effect.
@@ -134,7 +142,7 @@ static func deploy(s, plan: Dictionary, hq: Vector2) -> Vector2:
 # that must cross open ground needs a fresh assembly point, too.
 static func switch_flank(s, state: Dictionary) -> bool:
 	var plan: Dictionary = state.plan
-	if not state.get("guarded") or s.game.time >= REINFORCE or plan.get("switched"):
+	if not state.get("guarded") or s.game.time >= clock(state, REINFORCE) or plan.get("switched"):
 		return false
 	var hq: Dictionary = s.scouted[state.goal]
 	if hq.hp * 2 >= hq.max_hp or Terrain.distance(hq.pos, plan.sites[0].pos) <= LONG_APPROACH:
@@ -160,7 +168,7 @@ static func rally(s, state: Dictionary) -> Vector2:
 		return plan.apron
 	# Only a large column needs this reserve. Once we are down to
 	# quick reinforcements they must keep moving to the front.
-	if state.limit == 22 and MOBILIZE * 60 <= state.launched and state.launched < REINFORCE * 60 \
+	if state.limit == 22 and clock(state, MOBILIZE) * 60 <= state.launched and state.launched < clock(state, REINFORCE) * 60 \
 			and not state.wave and s.scouted.has(state.goal):
 		var home: Vector2 = plan.sites[0].pos
 		if Terrain.distance(home, s.scouted[state.goal].pos) <= LONG_APPROACH:
@@ -192,8 +200,8 @@ static func _wide_front(s, state: Dictionary) -> bool:
 
 
 static func committed(s, state: Dictionary) -> bool:
-	return s.game.time >= MOBILIZE and forward(s, state) \
-			and (s.game.tick - state.launched >= 21600 or (s.game.time >= REINFORCE and _wide_front(s, state)))
+	return s.game.time >= clock(state, MOBILIZE) and forward(s, state) \
+			and (s.game.tick - state.launched >= 21600 or (s.game.time >= clock(state, REINFORCE) and _wide_front(s, state)))
 
 
 static func strength(s, state: Dictionary, ready: int) -> int:
@@ -207,19 +215,19 @@ static func strength(s, state: Dictionary, ready: int) -> int:
 		# A small reserve can finish an exposed base. Against a fresh
 		# HQ that already repelled two columns, wait for heavier guns.
 		var hq: Dictionary = s.scouted[state.goal]
-		if s.game.time >= MOBILIZE and state.sortie >= 2 and hq.hp * 4 >= hq.max_hp * 3:
+		if s.game.time >= clock(state, MOBILIZE) and state.sortie >= 2 and hq.hp * 4 >= hq.max_hp * 3:
 			wanted = maxi(wanted, 8 if waited < 21600 else 7)
 	elif committed(s, state):
 		wanted = 8 if state.limit == 22 else 6
-		if s.game.time >= REINFORCE:
+		if s.game.time >= clock(state, REINFORCE):
 			wanted -= 2
-	elif s.game.time >= REINFORCE - 60:
+	elif s.game.time >= clock(state, REINFORCE) - 60:
 		wanted -= 2
 	# A long quiet interval with a full guard on both sides needs a
 	# decisive attack before the batteries start skirmishing piecemeal.
-	if s.game.time >= COMMIT and not reserve(s, state) and s.game.tick - state.launched >= 14400:
+	if s.game.time >= clock(state, COMMIT) and not reserve(s, state) and s.game.tick - state.launched >= 14400:
 		wanted = mini(wanted, 8 if state.limit == 22 else 6)
-	if s.game.time >= REINFORCE and active(s, state):
+	if s.game.time >= clock(state, REINFORCE) and active(s, state):
 		var hq: Dictionary = s.scouted[state.goal]
 		wanted = mini(wanted, 5)
 		# Two guns can finish the last sliver. Against a recalled guard
@@ -246,12 +254,12 @@ static func assemble(g, s, state: Dictionary, send: Callable) -> void:
 	var back: Vector2 = ((state.plan.apron - hq) * Terrain.GROUND).normalized()
 	# A prolonged siege needs a feint. Show a small vanguard first,
 	# then turn the veteran battery around the opposite shoulder.
-	var feint: bool = forward(s, state) or g.time >= MOBILIZE
+	var feint: bool = forward(s, state) or g.time >= clock(state, MOBILIZE)
 	var wings := []
-	var rear_assault: bool = g.time >= MOBILIZE and forward(s, state) and _wide_front(s, state)
+	var rear_assault: bool = g.time >= clock(state, MOBILIZE) and forward(s, state) and _wide_front(s, state)
 	var target: Dictionary = s.scouted[state.goal]
 	var unescorted: bool = state.get("cut_off", false) and state.wave.size() <= 3
-	if g.time >= MOBILIZE:
+	if g.time >= clock(state, MOBILIZE):
 		state.guarded = target.hp * 2 < target.max_hp
 		# Only capture can take us above the planned base size.
 		# Use it to split the defense instead of circling the base.
@@ -262,7 +270,7 @@ static func assemble(g, s, state: Dictionary, send: Callable) -> void:
 		# When both attacks are coming through the passes, there is no
 		# bombardment to wait for. Commit the next full column together.
 		var by_land: bool = state.has("sea") and not state.sea.has("shipyard") and not state.sea.get("sighted")
-		if rear_assault and state.limit == 22 and (g.time >= REINFORCE or by_land) and state.sortie >= 4 \
+		if rear_assault and state.limit == 22 and (g.time >= clock(state, REINFORCE) or by_land) and state.sortie >= 4 \
 				and target.hp * 3 >= target.max_hp * 2:
 			state.forming = false
 			state.reason = "Break through from the forward battery"
@@ -271,7 +279,7 @@ static func assemble(g, s, state: Dictionary, send: Callable) -> void:
 		# Skip the long detour past a recalled guard when only a
 		# few hits are needed. Forward armor already turns straight in.
 		# Large can cover both approaches with its second production line.
-		if not unescorted and g.time >= REINFORCE and target.hp * 4 < target.max_hp \
+		if not unescorted and g.time >= clock(state, REINFORCE) and target.hp * 4 < target.max_hp \
 				and (reserve(s, state) or (state.limit < 22 and state.style != "armor")):
 			state.forming = false
 			state.reason = "Finish the exposed headquarters"
@@ -429,7 +437,7 @@ static func press(g, s, state: Dictionary, send: Callable) -> void:
 			state.reason = "Concentrate fire from both sides of headquarters"
 			_focus(state, hq, send)
 			return
-		if state.launched >= MOBILIZE * 60:
+		if state.launched >= clock(state, MOBILIZE) * 60:
 			if not state.get("hook"):
 				if _pass_guard(g, state, hq, send):
 					return
@@ -466,11 +474,11 @@ static func press(g, s, state: Dictionary, send: Callable) -> void:
 		if engineers:
 			send.call(engineers, 0, state.approach.lerp(hq.pos, 0.5))
 		state.reason = "Cut power and repair cover"
-	var exposed: bool = state.launched < MOBILIZE * 60 and not state.get("hook") and hq.hp * 4 < hq.max_hp * 3
+	var exposed: bool = state.launched < clock(state, MOBILIZE) * 60 and not state.get("hook") and hq.hp * 4 < hq.max_hp * 3
 	if state.commit and (g.tick >= state.commit or exposed):
 		state.commit = 0
 		state.reason = "Keep both columns on headquarters"
-		if state.launched >= MOBILIZE * 60:
+		if state.launched >= clock(state, MOBILIZE) * 60:
 			_focus(state, hq, send)
 		else:
 			send.call(state.wave, hq.id, hq.pos)

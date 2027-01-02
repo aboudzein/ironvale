@@ -534,6 +534,37 @@ static func _regroup(s, state: Dictionary) -> bool:
 	return ready < 4
 
 
+# On a coast fill both halves of the assault before buying optional
+# buildings and upgrades. Count orders already paid for, including cargo.
+static func _battery(s, state: Dictionary, by_kind: Dictionary, counts: Dictionary) -> bool:
+	if not state.has("sea") or s.game.time < Siege.JOINT_ASSAULT or not Siege.active(s, state):
+		return false
+	if not by_kind.has("refinery") or not by_kind.has("factory"):
+		return false
+	var guns: int = counts.get("siege", 0)
+	var need := Siege.strength(s, state, guns) + (4 if state.sea.has("shipyard") else 0)
+	if guns >= need:
+		return false
+	if by_kind.refinery.any(func(b): return b.lost) and s.credits < 250:
+		return true
+	if not counts.get("lander") and by_kind.has("shipyard"):
+		var dock: Dictionary = by_kind.shipyard[0]
+		if dock.working and not dock.queue and s.crew_used < s.crew_total:
+			s.train(dock.id, "lander")
+			return true
+	if s.crew_total - s.crew_used < Units.spec("siege").crew:
+		return false
+	var ready := false
+	for factory in by_kind.factory:
+		if not factory.working or factory.level < 3:
+			continue
+		ready = true
+		if factory.queue.size() < factory.stats.lines:
+			s.train(factory.id, "siege")
+			return true
+	return ready
+
+
 static func step(s, state: Dictionary) -> void:
 	Base.service(s, state.plan)
 	Base.watch(s, state.plan)
@@ -557,6 +588,8 @@ static func step(s, state: Dictionary) -> void:
 	for u in s.units:
 		counts[u.kind] = counts.get(u.kind, 0) + 1
 	if _recover(s, state, by_kind, occupied):
+		return
+	if _battery(s, state, by_kind, counts):
 		return
 	_build(s, state, by_kind, occupied, regroup)
 	if regroup:
@@ -607,7 +640,7 @@ static func step(s, state: Dictionary) -> void:
 				saving = true
 	# Four pieces can hold the approaches. Keep the crews together
 	# instead of spending the site budget on an endless scout war.
-	if saving and s.credits < 6500 and s.game.time < Siege.MOBILIZE:
+	if saving and s.credits < 6500 and s.game.time < Siege.clock(state, Siege.MOBILIZE):
 		if counts.get("siege", 0) >= (6 if state.danger.get("kind") == "siege" else 4):
 			return
 		if by_kind.has("refinery") and s.alloy >= Units.spec("siege").alloy:

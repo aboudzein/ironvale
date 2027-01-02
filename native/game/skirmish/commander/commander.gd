@@ -238,7 +238,7 @@ func tick(g, s) -> void:
 		21: _support(s)
 		31:
 			Strategy.step(s, state)
-			if state.has("sea") and state.limit > 8 and g.time >= Siege.MOBILIZE:
+			if state.has("sea") and state.limit > 8 and g.time >= Siege.clock(state, Siege.MOBILIZE):
 				Navy.Landing.prepare(s, state)
 			_field(g, s)
 			Sorties.step(s, state)
@@ -290,7 +290,7 @@ func _dispatch(s) -> void:
 		state.route_retry[ids[0]] = s.game.tick + 480
 	# A trapped escort can outlive every gun in the attack. If both
 	# routes fail, the reserve need not wait for it to regroup.
-	if s.game.time >= Siege.MOBILIZE and order.target and state.wave == ids and ids.size() == 1:
+	if s.game.time >= Siege.clock(state, Siege.MOBILIZE) and order.target and state.wave == ids and ids.size() == 1:
 		state.cut_off = ids[0] == s.vanguard
 		state.wave.clear()
 		state.initial = 0
@@ -367,7 +367,7 @@ func _support(s) -> void:
 				repair = b
 		# In a prolonged siege take the launchers along as a second
 		# echelon. Keep them in cover until the vehicles move out.
-		if b.kind == "bunker" and state.wave and state.launched >= Siege.MOBILIZE * 60 and s.scouted.has(state.goal):
+		if b.kind == "bunker" and state.wave and state.launched >= Siege.clock(state, Siege.MOBILIZE) * 60 and s.scouted.has(state.goal):
 			# With Vanguard cut off, infantry would reach the recalled
 			# guard alone. Draw it out as the guns reach the flank.
 			if state.get("cut_off") and state.get("guarded") and state.forming and \
@@ -526,7 +526,7 @@ func _field(g, s) -> void:
 	# A full heavy column that has already lost three assaults gets
 	# Vanguard's cover. Keep it home when losses have cut the army down.
 	var full_column := 10 if state.limit == 22 else 7
-	var commit_guard: bool = state.limit == 8 or g.time >= Siege.MOBILIZE or (state.sortie >= 3 and siege.size() >= full_column)
+	var commit_guard: bool = state.limit == 8 or g.time >= Siege.clock(state, Siege.MOBILIZE) or (state.sortie >= 3 and siege.size() >= full_column)
 	if Siege.long_road(state) and not state.danger:
 		commit_guard = true
 	if state.get("cut_off") and siege.size() <= 2:
@@ -547,7 +547,7 @@ func _field(g, s) -> void:
 	# Once the guard has cleared the approach, do not sit on a full
 	# battery for the entire repair. Leave lone operators to the guard.
 	var threatened: bool = not state.danger.is_empty() and state.danger.get("kind") != "operator"
-	var counterattack: bool = (forward or reserve) and g.time >= Siege.REINFORCE and not threatened \
+	var counterattack: bool = (forward or reserve) and g.time >= Siege.clock(state, Siege.REINFORCE) and not threatened \
 			and hq.hp * 4 >= hq.max_hp and (siege.size() >= full_column or state.wave)
 	# Losing health is evidence of fire even if the attacker is hidden.
 	# A contact at a distant mine must not prolong the recall.
@@ -638,7 +638,7 @@ func _field(g, s) -> void:
 		state.target = _target(s, maxi(state.need, siege.size()))
 		# A small raid can still silence a traced Bureau. A full battery
 		# in the final push has a better chance of taking headquarters.
-		var decisive: bool = g.time >= Siege.REINFORCE and siege.size() >= 5
+		var decisive: bool = g.time >= Siege.clock(state, Siege.REINFORCE) and siege.size() >= 5
 		if late and s.scouted.get(state.target, {}).get("kind") != "silo" and (decisive or s.scouted.get(state.target, {}).get("kind") != "bureau"):
 			state.target = state.goal
 		var obstruction := Strategy.obstacle(s, state)
@@ -660,7 +660,7 @@ func _field(g, s) -> void:
 		return
 	if not _muster(s, target, siege.size(), defenders.size(), remaining):
 		return
-	if Siege.committed(s, state) or (late and g.time >= Siege.COMMIT):
+	if Siege.committed(s, state) or (late and g.time >= Siege.clock(state, Siege.COMMIT)):
 		s.orders.change("auto/retreat/0")
 	state.wave = (siege + defenders).slice(0, state.expected)
 	state.expected = 0
@@ -682,7 +682,7 @@ func _field(g, s) -> void:
 	# Repeated direct attacks can pin both armies at a coastal pass.
 	# Even a small armor column should regroup beyond it and turn
 	# in from the weaker side after two failed attacks.
-	var recalled: bool = g.time >= Siege.MOBILIZE and target.hp * 2 < target.max_hp
+	var recalled: bool = g.time >= Siege.clock(state, Siege.MOBILIZE) and target.hp * 2 < target.max_hp
 	var flank: bool = state.limit == 8 and state.sortie >= 3 and g.time >= 1080 and (Terrain.coastal or state.style != "armor" or recalled)
 	state.forming = (state.limit > 8 or flank) and target.kind == "hq"
 	if finish and target.kind == "hq":
@@ -732,7 +732,7 @@ func _muster(s, target: Dictionary, ready: int, escorts: int, remaining: int) ->
 		if target.kind != "bureau" and not Strategy.finish(s, state) and Signals.awaiting_report(s, state) and state.wait_until > g.tick + NOTICE * 60:
 			state.reason = "Wait for a report on the enemy base"
 			return false
-		if state.has("sea") and state.limit > 8 and g.time >= Siege.MOBILIZE and Navy.Landing.first(s, state, ready + Industry.arriving(s, 60)):
+		if state.has("sea") and state.limit > 8 and g.time >= Siege.JOINT_ASSAULT and Navy.Landing.first(s, state, ready + Industry.arriving(s, 60)):
 			return false
 		state.escort = escorts
 		state.expected = guns + escorts
@@ -803,7 +803,7 @@ func _fight(g, s, scouts: Array) -> void:
 		battered = state.wave.size() <= 1 and state.wave.size() * 6 < state.initial and \
 				state.target and s.scouted[state.target].hp * 2 >= s.scouted[state.target].max_hp
 	# Leave the last gunners on target while the next column gathers.
-	if state.launched >= Siege.MOBILIZE * 60 and g.time >= Siege.REINFORCE \
+	if state.launched >= Siege.clock(state, Siege.MOBILIZE) * 60 and g.time >= Siege.clock(state, Siege.REINFORCE) \
 			and g.tick - state.launched > 5400 and state.wave.size() <= 2:
 		state.reason = "Bring up the next battery"
 		state.wave.clear()

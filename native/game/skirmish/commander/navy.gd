@@ -92,7 +92,7 @@ static func _contact(s, id: int) -> Dictionary:
 static func step(s, state: Dictionary) -> void:
 	var sea: Dictionary = state.sea
 	var now: int = s.game.tick
-	if s.game.time < Siege.MOBILIZE or state.get("limit", 8) == 8:
+	if s.game.time < Siege.clock(state, Siege.MOBILIZE) or state.get("limit", 8) == 8:
 		Landing.prepare(s, state)
 	if Escort.step(s, sea):
 		return

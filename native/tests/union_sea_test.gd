@@ -19,6 +19,7 @@ func _initialize() -> void:
 	_perimeter()
 	_ports()
 	_armored_port()
+	_mobilize()
 	_late_crossing()
 	_air_budget()
 	_refits()
@@ -184,6 +185,37 @@ func _armored_port() -> void:
 	st.sea.landings = 2
 	Ports.train(s, {"shipyard": [dock]}, {"boat": 1}, st)
 	check(dock.queue == ["lander"], "Replace a lost craft after repeated crossings")
+
+
+func _mobilize() -> void:
+	Terrain.use_map(Terrain.decode(Bay.data))
+	var g := _bay()
+	var s = g.rival
+	var ai := Commander.new("armor", "large")
+	ai.prepare(g, s)
+	var st := ai.state
+	st.goal = g.player.hq
+	st.sea = {"shipyard": EAST, "joint": true}
+	g.player.declare_war()
+	Fog.remember(s, g.find(st.goal))
+	check(Siege.clock(st, Siege.MOBILIZE) == 24 * 60 and Siege.clock(st, Siege.REINFORCE) == 28 * 60,
+			"Mobilize the coastal army two minutes earlier")
+	check(Siege.clock({"limit": 8}, Siege.MOBILIZE) == 26 * 60, "Keep the Small clock")
+	g.time = Siege.clock(st, Siege.MOBILIZE)
+	g.tick = 60 * int(g.time)
+	var works: Dictionary = s.buildings.filter(func(b): return b.kind == "factory")[0]
+	works.raising = 3
+	g.finish_site(works)
+	var mill := g.structure(s, "refinery", EAST + Vector2(460, -780))
+	var dock := g.structure(s, "shipyard", EAST, PI)
+	g.refresh(s, true)
+	var sites := {"factory": [works], "refinery": [mill], "shipyard": [dock]}
+	check(not Industry._battery(s, st, sites, {}), "The land column can move before the dock claims the budget")
+	g.time = 26 * 60
+	g.tick = 60 * int(g.time)
+	check(Industry._battery(s, st, sites, {}) and dock.queue == ["lander"], "Replace the transport first")
+	check(Industry._battery(s, st, sites, {"lander": 1}) and works.queue == ["siege"], "Field guns before optional upgrades")
+	check(not Industry._battery(s, st, sites, {"lander": 1, "siege": 20}), "Release the budget after filling both groups")
 
 
 func _late_crossing() -> void:
