@@ -143,8 +143,15 @@ func save(game, slot: int = 0, panel := {}) -> bool:
 	out.flush()
 	var ok := out.get_error() == OK
 	out.close()
-	if not ok or _read(temp) != data:
+	var saved := _read(temp)
+	if not ok or saved != data:
 		DirAccess.remove_absolute(temp)
+		return false
+	# A sound file can still contain a plan the game cannot resume.
+	# Check a fresh instance on the current map before replacing a slot.
+	if not _can_resume(game, saved):
+		DirAccess.remove_absolute(temp)
+		message = "This game could not be reopened. Your save slot is unchanged."
 		return false
 	# Even after explicit overwrite confirmation, preserve an unreadable file.
 	if exists(slot) and not _valid_header(_read(file)):
@@ -158,6 +165,15 @@ func save(game, slot: int = 0, panel := {}) -> bool:
 		return false
 	message = ""
 	return true
+
+
+func _can_resume(game, data: Dictionary) -> bool:
+	if not _valid_header(data):
+		return false
+	if game is Skirmish:
+		var make := func(_g, side): return game.side(side.id).commander.get_script().new()
+		return Save.restore(data, make) != null
+	return City.restore(data, game.catalog) != null
 
 
 static func _checksum(bytes: PackedByteArray) -> PackedByteArray:

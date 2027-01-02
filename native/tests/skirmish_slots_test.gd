@@ -69,6 +69,15 @@ func _initialize() -> void:
 			and slots[4].buildings == g.player.size and slots[4].phase == "prep", "Time, map and player totals")
 	check(store.resume_match({}, maps, 0) is Mission and store.resume_match({}, maps, 1) is Mission, "Wave loader intact")
 	check(store.resume({}, maps, 4) is Game and Terrain.current.id == "highland-reach", "Version two selects saved map")
+	var previous := FileAccess.get_file_as_bytes(store._file(4))
+	var broken := Game.new({"style": "shadow", "rival_size": "medium"})
+	var state: Dictionary = broken.rival.commander.state
+	for i in state.limit:
+		state.plan.pending.append("district")
+	check(not store.save(broken, 4) and store.message.contains("unchanged"), "Explain why the slot was not replaced")
+	check(FileAccess.get_file_as_bytes(store._file(4)) == previous and not FileAccess.file_exists(store._file(4) + ".new"),
+			"A rejected plan leaves the original save intact and no temporary file")
+	check(store.resume({}, maps, 4) is Game, "The previous save still opens")
 	var live := Save.capture(g)
 	var raw := store._read(store._file(3))
 	raw.player.credits = -1
