@@ -66,7 +66,7 @@ func action(key: String) -> void:
 func _initialize() -> void:
 	Terrain.use_map(Terrain.decode(preload("res://maps/highland-reach.json").data))
 	home = Terrain.START[0]
-	for test: Callable in [_keys, _stays, _drags, _steady, _cancels, _views, _lines, _gaps, _poor, _marks, _walls, _fixed, _site_map]:
+	for test: Callable in [_keys, _stays, _drags, _steady, _cancels, _views, _lines, _gaps, _poor, _marks, _walls, _fixed, _site_map, _older_modes]:
 		test.call()
 	print("Turning input: %d passed, %d failed" % [_passed, _failed])
 	quit(1 if _failed else 0)
@@ -462,3 +462,24 @@ func _site_map() -> void:
 	_check(survey.angle == 0.0, "The older modes have no turned HQ")
 	survey.change_mode("skirmish")
 	_check(survey.angle == angle, "And Skirmish remembers its own")
+
+
+## Nothing turns in No Rush and Classic. Press, slide and let go: that is where it stands.
+func _older_modes() -> void:
+	_begin()
+	var survey := Survey.new()
+	hud.survey = survey
+	hud.menu = "survey"
+	for mode: String in ["no_rush", "classic"]:
+		survey.change_mode(mode)
+		survey.reset(Vector2(1600, 900))
+		var spots := range(100, 1100, 20).filter(func(x: int) -> bool:
+			return [x, x + 80].all(func(at: int) -> bool: return Survey.Deployment.problem(survey._location(Vector2(at, 450)), false) == ""))
+		var from := Vector2(spots[0], 450)
+		var to := from + Vector2(80, 0)
+		_button(from, true)
+		_motion(from, to)
+		survey.update(Vector2(1600, 900), to)
+		_check(survey.preview.distance_to(survey.camera.to_world(to)) < 1.0, mode + ": the preview stays behind the pointer")
+		_button(to, false)
+		_check(survey.site.distance_to(survey.camera.to_world(to)) < 1.0 and survey.angle == 0.0, mode + ": the HQ goes where the button went down")

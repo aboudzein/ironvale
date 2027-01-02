@@ -64,7 +64,7 @@ func update(size: Vector2, pointer: Vector2) -> void:
 	if _held != NONE:
 		preview = _location(_held)
 		_turn = _before
-		if skirmish and camera.field_rect().has_point(pointer) and _held.distance_to(pointer) >= MIDDLE:
+		if camera.field_rect().has_point(pointer) and _held.distance_to(pointer) >= MIDDLE:
 			_turn = _eighth(((camera.to_world(pointer) - camera.to_world(_held)) * Terrain.GROUND).angle() - Produce.FRONT)
 	elif camera.field_rect().has_point(pointer):
 		preview = _location(pointer)
@@ -80,10 +80,12 @@ func turn(step: int) -> void:
 		_turn = _eighth(_turn + step * TURN)
 
 
-## From here on the front looks at the pointer, until choose() or let_go().
+## From here on the front looks at the pointer, until choose() or let_go(). The older modes
+## have nothing to turn, and their headquarters goes where the button is let go.
 func hold(point: Vector2) -> void:
-	_held = point
-	_before = _turn
+	if skirmish:
+		_held = point
+		_before = _turn
 
 
 func let_go() -> void:
