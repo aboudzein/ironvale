@@ -233,7 +233,7 @@ These work in every mode unless the table says otherwise. Press **H** in the gam
 | Action | Control |
 | --- | --- |
 | Look around | `WASD`, arrow keys, a screen edge, middle-drag or a trackpad. Scroll or pinch to zoom. `Q` and `R` turn the view. `Home` returns to headquarters. |
-| Build | Click a card or press its number, then click scouted ground. Hold `Shift` to repeat. `[` and `]` go through the groups of cards. `Esc` or right-click cancels. |
+| Build | Click a card or press its number, then click scouted ground. Hold `Shift` to repeat. `[` and `]` go through the groups of cards. In Skirmish, `Shift` + `1`–`7` opens one: City, Train, Support, Ground, Air, Sea or Protect. `Esc` or right-click cancels. |
 | Draw a wall | Pick **Wall** and drag. Place a **Gate** on a finished stretch. Skirmish only. |
 | Select | Click, or drag a box. `Shift` adds and removes. `T` selects Vanguard and `G` the army. In Skirmish, double-click picks every unit of that kind in view. |
 | Groups | `Ctrl` + `1`–`9` saves the selection and `Alt` + the number recalls it. Press it twice to go there. Skirmish only. |

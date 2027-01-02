@@ -82,12 +82,13 @@ func _switch_to_waves(mode: String) -> void:
 			and app.hud.hit(command.get_center()) == "primary", mode + " did not restore Start Wave")
 
 
-func _key(key: Key, ctrl := false, alt := false) -> void:
+func _key(key: Key, ctrl := false, alt := false, shift := false) -> void:
 	var event := InputEventKey.new()
 	event.pressed = true
 	event.keycode = key
 	event.ctrl_pressed = ctrl
 	event.alt_pressed = alt
+	event.shift_pressed = shift
 	app._input(event)
 
 
@@ -195,6 +196,23 @@ func _run() -> void:
 	_settle()
 	await _drawn()
 	_check(app.orders.view.sites == [barracks.id], "B selects the next producer")
+	# A gun against aircraft in two keys, whatever is selected. The brackets go on from
+	# there and leave the card in hand.
+	_key(KEY_5, false, false, true)
+	_check(app.hud.console.group() == "air" and app.orders.view.placing == "" and app.orders.view.sites == [barracks.id], "Shift and 5 opens the guns against aircraft")
+	_key(KEY_2)
+	_check(app.orders.view.placing == "flak", "Then 2 takes the Flak Battery")
+	_key(KEY_BRACKETRIGHT)
+	_check(app.hud.console.group() == "protect" and app.orders.view.placing == "flak", "The next group leaves the card in hand")
+	_key(KEY_BRACKETLEFT)
+	_key(KEY_BRACKETLEFT)
+	_check(app.hud.console.group() == "ground", "And back again")
+	_key(KEY_6, false, false, true)
+	_check(app.hud.console.group() == "ground", "Without a sea its number opens nothing")
+	_key(KEY_ESCAPE)
+	await _drawn()
+	app.orders.click(barracks.pos, false)
+	await _drawn()
 	await _press("cancel_job")
 	await _press("train/rifle")
 	g.update(6)

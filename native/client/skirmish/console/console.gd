@@ -9,6 +9,7 @@ extends RefCounted
 ##   console.hear(events)     once a frame, with the events of that frame
 ##   console.refresh()        draws everything in the next frame, whether it changed or not
 ##   console.card(slot)       key for a number key, slot 0 to 8
+##   console.group_key(slot)  the same with Shift, which opens a group of cards
 ##   console.producer(kind)   id of the next producer to select, 0 if there is none
 ##   console.place_of(key)    where an alert, a site or the rival HQ lies, or (-1, -1)
 ##   console.shelter(missile) the Projector that can still hold it off, or 0
@@ -34,7 +35,7 @@ extends RefCounted
 ## city                           * Open the City tab
 ## military                       * Open the Military tab
 ## defense                        * Open the Defense tab
-## group/<group>                  * Open a group of cards: city, train, support, ground,
+## group/<group>       Shift 1-7  * Open a group of cards: city, train, support, ground,
 ##                                air, sea or protect. A tab opens the one it had last
 ## page/<group>/<n>               * Open page n of a group, counted from 1
 ## prev, next          [ ]        * Previous or next page, then on to the next group and
@@ -605,6 +606,13 @@ func card(slot: int) -> String:
 	if desk() != "":
 		return keys[slot] if slot < keys.size() else ""
 	return "build/" + cards()[slot] if slot < mini(KEYS, cards().size()) else ""
+
+
+## The group that a number key opens with Shift. The numbers stay the same on a map
+## without a sea, so that nobody has to learn them twice.
+func group_key(slot: int) -> String:
+	var all: Array = Rulebook.TABS.reduce(func(list, each): return list + Rulebook.GROUPS[each], [])
+	return "group/" + all[slot] if slot < all.size() and all[slot] in Rulebook.groups(Rulebook.home(all[slot])) else ""
 
 
 ## Open a tab at the group it had last, or a group.

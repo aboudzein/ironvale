@@ -91,7 +91,7 @@ const CHAPTERS := [
 const KEYS := [
 	["CAMERA", [["W A S D", "Move, like the arrow keys"], ["+ −", "Zoom, like the wheel"], ["Q R", "Turn"], ["Home", "Go to your HQ"], ["Backspace", "Go to the newest alert"], ["I", "Look up close, and back"]]],
 	["SELECT", [["T", "Vanguard"], ["G", "Every unit"], ["Tab", "The next unit"], ["B", "The next building that trains units"], ["Ctrl 1–9", "Keep as a group"], ["Alt 1–9", "Bring a group back"], ["Esc", "Clear, or go back"]]],
-	["BUILD", [["1–9", "Press a card"], ["[ ]", "The next group of cards, or the last"], ["Shift", "Place several"], ["U", "Upgrade, or refit a vehicle"], ["L", "Mark sites for later"]]],
+	["BUILD", [["1–9", "Press a card"], ["[ ]", "Other cards. Shift 1–7 opens a group"], ["Shift", "Place several"], ["U", "Upgrade, or refit a vehicle"], ["L", "Mark sites for later"]]],
 	["ORDERS", [["V", "Fight along the way, then guard"], ["X", "Hold"], ["J", "Go into a Bunker{sea}"], ["K", "Repair"], ["Y", "Capture"], ["Z", "Patrol between two places"], [",", "Fly home and stay"], [".", "Mark for jets"], ["Enter", "Scan, launch or protect"]]],
 	["GAME", [["Space", "Declare war, then airstrike"], ["O", "Standing orders"], ["C", "Ledger"], ["F", "Speed"], ["P", "Pause, save, load and settings"], ["N", "New game"], ["E", "Extensions"], ["M", "Sound"], ["H", "This manual"], ["F11", "Full screen"]]],
 ]

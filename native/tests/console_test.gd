@@ -2217,6 +2217,17 @@ func _reach(height: int, complete: bool) -> void:
 		_check(found.has(kind), "%s takes more than three clicks at %d" % [kind, height])
 	_check(not found.has("hq"), "The headquarters is for sale")
 	_check(found.size() == (33 if complete else 30), "%d cards at %d" % [found.size(), height])
+	# With Shift and a number, and then a number, every card is two keys away.
+	if height >= 800:
+		var keyed := {}
+		for slot in 9:
+			if c.group_key(slot) != "":
+				_check(c.act(c.group_key(slot)), c.group_key(slot) + " should open its group")
+				_check(c.pages(c.group()) == 1, "%s takes more than one page at %d" % [c.group(), height])
+				for i in 9:
+					keyed[c.card(i).trim_prefix("build/")] = true
+		keyed.erase("")
+		_check(keyed.keys().all(func(kind): return found.has(kind)) and keyed.size() == found.size(), "%d of %d cards are two keys away at %d" % [keyed.size(), found.size(), height])
 	# Brackets walk through every page of every group and come back.
 	c.open("city")
 	var seen := {}
@@ -2317,16 +2328,17 @@ func _sorting() -> void:
 	c.show_card("cannon")
 	_check(c.group() == "ground", "The Cannon is not")
 	_check(c.act("group/nonsense") == false and c.act("page/nonsense/2") == false and c.group() == "ground", "Other words open nothing")
-	# Without a sea the group is gone, also if it was open.
+	_check(range(9).map(func(slot): return c.group_key(slot)) == ["group/city", "group/train", "group/support", "group/ground", "group/air", "group/sea", "group/protect", "", ""], "Shift and a number opens a group")
+	# Without a sea the numbers stay, and the group is gone, also if it was open.
 	c.open("sea")
 	g = StandIn.new("base")
-	_check(c.group() == "ground" and "sea" not in Rulebook.groups("defense"), "Without a sea there is no group for it")
+	_check(c.group() == "ground" and c.group_key(5) == "" and c.group_key(6) == "group/protect" and "sea" not in Rulebook.groups("defense"), "Without a sea there is no group for it")
 	c = _open(g)
 	c.open("ground")
 	await _drawn()
 	hud.pointer = _region("group/air").get_center()
 	await _drawn()
-	_check(_says("Guns that hit aircraft"), "A group says what it is")
+	_check(_says("Guns that hit aircraft") and _says("Shift 5"), "A group says what it is and which key opens it")
 	hud.pointer = Vector2(-1, -1)
 
 

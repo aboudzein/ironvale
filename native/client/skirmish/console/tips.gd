@@ -43,7 +43,7 @@ const LINES := {
 	"help": "Field manual    H", "pause": "Pause    P", "extensions": "Manage extensions    E",
 	"survey": "Start a new game    N", "cancel": "Clear the selection    Esc",
 	"lookouts": "Lookouts you hold. Send Vanguard to a gold flag for permanent sight.",
-	"army": "Select every unit    G", "city": "Power, money, crew, repairs and freight", "military": "Everything that trains units, radar, hackers and research",
+	"army": "Select every unit    G", "city": "Power, money, crew, repairs and freight    Shift 1", "military": "Everything that trains units, radar, hackers and research",
 	"defense": "Guns by what they hit, and everything that protects", "cancel_job": "Cancel the last order and get everything back",
 	"switch": "Switch it off to save power. Production and orders wait.",
 	"rally": "Pick the place new units go to when they are ready",
@@ -102,7 +102,7 @@ static func draw(c) -> void:
 		"auto": _line(h, "With automation on, spare jets bomb marked buildings in pairs")
 		"rebuild": _line(h, "Rebuild it on the same spot with an Engineering Yard crew", true)
 		"page": _line(h, "Page %s of %s" % [parts[2], parts[1].capitalize()])
-		"group": _line(h, GROUPS[parts[1]])
+		"group": _line(h, "%s    Shift %d" % [GROUPS[parts[1]], range(9).find_custom(func(slot): return c.group_key(slot) == key) + 1])
 		"upgrade": _upgrade(c)
 		"refit": _refit(c)
 		"sell": _sell(c)
