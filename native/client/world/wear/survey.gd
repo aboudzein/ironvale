@@ -40,13 +40,22 @@ static func _walls(model: Node3D) -> Array:
 	return walls
 
 
+# The cached frame must fit the gun at rest, whether the first model
+# came from the shelf or has already turned to fire. Leave its aim alone.
+static func _at_rest(part: MeshInstance3D) -> Transform3D:
+	var pose := part.transform
+	if part.name == &"Turret":
+		pose.basis = Basis(Vector3.UP, Arsenal.REST)
+	return pose
+
+
 static func _outline(model: Node3D, _level: int, radius: float) -> Dictionary:
 	# Models from their own file turn as a whole. The original thirteen turn each part.
 	var facing := Basis.IDENTITY if model.has_meta("file") else Basis(Vector3.UP, Arsenal.YAW)
 	var low := Vector3(INF, INF, INF)
 	var high := -low
 	for part: MeshInstance3D in _walls(model):
-		var bounds: AABB = Transform3D(facing.inverse()) * part.transform * part.mesh.get_aabb()
+		var bounds: AABB = Transform3D(facing.inverse()) * _at_rest(part) * part.mesh.get_aabb()
 		low = low.min(bounds.position)
 		high = high.max(bounds.end)
 	if high.y < low.y:
@@ -67,7 +76,7 @@ static func _roofs(model: Node3D, seen: Dictionary, level: int) -> Dictionary:
 	var half: Vector2 = seen.half * INSET
 	var shapes := []
 	for part: MeshInstance3D in _walls(model):
-		shapes.append([part.mesh.generate_triangle_mesh(), part.transform.affine_inverse() * Transform3D(seen.facing)])
+		shapes.append([part.mesh.generate_triangle_mesh(), _at_rest(part).affine_inverse() * Transform3D(seen.facing)])
 	var above := func(x: float, z: float) -> float:
 		var best := 0.0
 		for shape: Array in shapes:

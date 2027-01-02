@@ -54,6 +54,7 @@ func _initialize() -> void:
 
 func _run() -> void:
 	var before := _nodes()
+	_barrel()
 	for style in ["vale", "cinder"]:
 		_healthy(style)
 		for kind in ["factory", "cannon", "foundry", "depot", "bunker", "wall", "gate"]:
@@ -76,6 +77,27 @@ func _run() -> void:
 	_check(Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT) == 0, "Wear left orphan nodes")
 	print("Building wear: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
+
+
+# Models prepared in advance have never aimed. A site on the field has
+# already turned its barrel. Either may be the first one measured.
+func _barrel() -> void:
+	const Arsenal = preload("res://client/models/arsenal.gd")
+	const Survey = preload("res://client/world/wear/survey.gd")
+	var model := Library.structure("cannon")
+	var turret := model.get_node("Turret") as Node3D
+	var key := ["cannon", 1, "vale"]
+	var radius: float = RADII.cannon / Camera.UNITS
+	turret.rotation.y = Arsenal.REST
+	var expected := Survey.of(model, "cannon", 1, "vale", radius)
+	for yaw in [0.0, 1.2]:
+		Survey._known.erase(key)
+		turret.rotation.y = yaw
+		var before := turret.transform
+		var seen := Survey.of(model, "cannon", 1, "vale", radius)
+		_check(seen == expected, "Cannon scaffolding changes with the first barrel angle")
+		_check(turret.transform == before, "Measuring the Cannon turned the barrel")
+	model.free()
 
 
 func _nodes() -> int:
