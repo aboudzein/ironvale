@@ -2,7 +2,6 @@ extends RefCounted
 ## What marks.gd draws for strategic weapons: where a missile comes down and in how many
 ## seconds, the circle of a scan, a shield or a missile while the player aims it, what it
 ## would hold or hit, and what a reactor would take along.
-const Structures = preload("res://game/catalogs/structures.gd")
 const Terrain = preload("res://game/terrain.gd")
 const FONT = preload("res://assets/fonts/BarlowCondensed-Bold.ttf")
 const CYAN := Color("81eaff")
@@ -26,8 +25,8 @@ func falling() -> void:
 	var tidings = _marks._field.tidings
 	if tidings.missiles.is_empty():
 		return
-	var reach: float = Structures.stats("silo").reach
 	for missile: Dictionary in tidings.missiles:
+		var reach: float = missile.reach
 		var at: Vector2 = _marks._camera.to_screen(missile.to)
 		if not _marks._on_field(at, reach * _marks._camera.zoom + 40.0):
 			continue

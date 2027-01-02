@@ -3,6 +3,7 @@ extends "res://tests/console_test.gd"
 ## its way, five panels, aiming, warnings about a blast, standing orders, packs and
 ## the manual. It reads the screen the same way as console_test.gd.
 const Arsenal = preload("res://client/skirmish/console/arsenal.gd")
+const Scope = preload("res://client/skirmish/console/scope.gd")
 const Doom = preload("res://client/skirmish/console/doom.gd")
 const Manual = preload("res://client/skirmish/console/manual.gd")
 const Standing = preload("res://client/skirmish/console/standing.gd")
@@ -590,6 +591,14 @@ func _packed() -> void:
 				hud.pointer = Vector2(-1, -1)
 
 
+class RadarInk extends "res://tests/support/ledger.gd":
+	const RED := Color.RED
+	const GOLD := Color.GOLD
+
+	func line(a: Vector2, b: Vector2, tint: Color, thick: float) -> void:
+		draw_line(a, b, tint, thick)
+
+
 ## What a building can do goes by its job, never by its name: an airfield and a Silo
 ## that somebody else has made work like the game's own.
 func _from_creators() -> void:
@@ -624,7 +633,14 @@ func _from_creators() -> void:
 	hud.view.sites = [built.sun.id]
 	await _settle()
 	_check(_says("IN REACH"), "Its blast counts what is near")
-	_check(Arsenal.scar() == 520.0, "The widest missile sets the circle on the radar")
+	g.missile(g.player, FAR, 220).reach = 520
+	g.missile(g.rival, FAR, 320).reach = 350
+	var ink := RadarInk.new()
+	Scope._heavens({"h": ink, "side": g.player}, Rect2(Vector2.ZERO, Terrain.WORLD * 0.03), Vector2.ONE * 0.03)
+	var rings := ink.rows.filter(func(item): return item.what == "arc")
+	_check(rings.size() == 2 and is_equal_approx(rings[0].box.size.x, 31.2) and is_equal_approx(rings[1].box.size.x, 21.0),
+			"Each missile on the radar has its own blast radius")
+	g.missiles.clear()
 	hud.view.sites = []
 	for kind in ["skyport", "pit", "dish", "umbrella", "sun"]:
 		c.show_card(kind)

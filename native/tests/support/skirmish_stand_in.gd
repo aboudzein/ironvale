@@ -776,7 +776,7 @@ func _arsenal() -> void:
 ## A missile on its way to `to`, with `left` ticks of its 720 to go.
 func missile(by: Party, to: Vector2, left: int) -> Dictionary:
 	_ids += 1
-	var row := {"id": _ids, "side": by.id, "to": to, "left": left}
+	var row := {"id": _ids, "side": by.id, "to": to, "left": left, "reach": book.stats("silo", 1).reach}
 	if by == player:
 		row.from = of("silo").pos
 	missiles.append(row)

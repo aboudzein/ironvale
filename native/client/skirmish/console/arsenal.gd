@@ -215,13 +215,6 @@ static func named(c, ids: Array) -> String:
 	return ", ".join(words.slice(0, 5)) + (" and more" if words.size() > 5 else "")
 
 
-## How far the damage of a missile reaches, for marks that don't know its Silo. With
-## a pack there may be several kinds, and a warning is better too wide than too narrow.
-static func scar() -> float:
-	return Rulebook.keep("scar", func(): return Rulebook.kinds().filter(func(kind): return Rulebook.spec(kind).jobs.has("silo")).map(
-		func(kind): return Rulebook.structures.stats(kind, 1).reach)).reduce(func(most, reach): return maxf(most, reach), 0.0)
-
-
 # --- Places and glyphs -----------------------------------------------------------
 
 ## Where something happens, by what the player knows to stand there.

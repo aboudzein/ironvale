@@ -3,7 +3,7 @@ extends RefCounted
 ## everything that draws them. Nothing here or behind it ever reads the record of a Silo,
 ## a station or a Projector on the other side.
 ##
-##   missiles    in the air: {"id", "side", "to", "left", "from"}, `from` only if it is known
+##   missiles    in the air: {"id", "side", "to", "left", "reach", "from"}, `from` only if it is known
 ##   domes       shields that can be seen: {"id", "side", "pos", "radius", "left"}
 ##   scans       the player's own: {"id", "pos", "radius", "left"}, radius 0 for the whole map
 ##   clocks      every Silo: {"id", "side", "left", "runs", "pos"}

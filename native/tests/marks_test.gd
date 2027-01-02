@@ -564,4 +564,10 @@ func _omens() -> void:
 	_play(stage, field, TICK * 2)
 	_picture(field)
 	_check(_ledger.says("7") and _ledger.rows.any(func(row: Dictionary) -> bool: return row.what in ["circle", "arc"] and absf(row.box.size.x - 700.0 * 0.4) < 2.0 and row.at.distance_to(field._camera.to_screen(near)) < 2.0), "Nobody sees where a missile comes down, and when")
+	# A pack can change the radius. The launch itself need never have been seen.
+	field.tidings.missiles[0].reach = 520
+	_picture(field)
+	_check(_ledger.rows.any(func(row: Dictionary) -> bool:
+		return row.what == "circle" and absf(row.box.size.x - 1040.0 * field._camera.zoom) < 2.0 and row.at.distance_to(field._camera.to_screen(near)) < 2.0),
+			"The landing mark must show the blast radius on the public missile record")
 	field.free()
