@@ -160,7 +160,9 @@ Apply the deletion test. If Twin Lakes can still accept orders and finish a batt
 - **Trusted source modules** live in `res://modules/<id>/module.gd`. They can run code with the application's permissions. Keep dependencies local to the module and use the documented events or marker interface. A source module ships in a new build.
 - **Core rules** use Godot primitives, shared contracts and map data. They can run headlessly. The app supplies the catalog and handles local file access.
 
-See [the extension guide](native/EXTENSIONS.md) for a complete pack and module. Run [the native test script](scripts/test-native.sh) to verify both the full project and a fresh copy with both optional directories absent.
+One idea for the next release is to let jobs share a statistic when their values agree at every level. For example, `mend` and `recover` both set `reach`. Today the validator rejects the pair. A combined station would also need to service both vehicles and infantry.
+
+See [the pack guide](native/EXTENSIONS.md) for a complete building and [trusted source modules](native/MODULES.md) for a working listener and the event lists. Run [the native test script](scripts/test-native.sh) to verify both the full project and a fresh copy with both optional directories absent.
 
 ## Measuring scale
 

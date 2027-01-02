@@ -4,7 +4,7 @@ Start with [desktop setup and controls](README.md#play-on-desktop). A useful bug
 
 ## Choose a home for your feature
 
-Use a [JSON pack or trusted source module](native/EXTENSIONS.md) for removable features. If your building only needs jobs the game already has, a pack is enough. The [architecture guide](ARCHITECTURE.md) covers the game rules, client, extension kernel and launch sequence. Keep presentation out of the simulation. Put tests alongside the relevant suite under `native/tests/`.
+Use a [JSON pack](native/EXTENSIONS.md) or [trusted source module](native/MODULES.md) for removable features. If your building only needs jobs the game already has, a pack is enough. The [architecture guide](ARCHITECTURE.md) covers the game rules, client, extension kernel and launch sequence. Keep presentation out of the simulation. Put tests alongside the relevant suite under `native/tests/`.
 
 ## Test a change
 
