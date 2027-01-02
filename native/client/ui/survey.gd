@@ -8,6 +8,8 @@ const Deployment = preload("res://game/deployment.gd")
 const Camera = preload("res://client/input/camera.gd")
 const Radar = preload("res://client/ui/radar.gd")
 const Ink = preload("res://client/world/ink.gd")
+const Heading = preload("res://client/world/heading.gd")
+const Produce = preload("res://game/skirmish/jobs/produce.gd")
 ## Names worth knowing before the first shot. The map format has no room for them.
 const PLACES := {"kestrel-sound": {
 	"Kestrel Isle": Vector2(5130, 3790), "The Strand": Vector2(2360, 3800), "High Pass": Vector2(1010, 3960),
@@ -17,6 +19,9 @@ const NONE := Vector2(-1, -1)
 ## How wide the column beside the map is, and the least air between its parts.
 const WIDTH := 284.0
 const LEAST := 8.0
+## The headquarters turns in steps of 45 degrees, and toward a pointer this many pixels away.
+const TURN := PI / 4.0
+const MIDDLE := 14.0
 ## The rival’s building limit applies throughout the match.
 const SIZES := Rules.LIMITS
 var seed := 1
@@ -28,11 +33,19 @@ var rival_size := "medium"
 var rival_hq := NONE
 var site := NONE
 var preview := NONE
+## The angle of the headquarters. The older modes have no use for it.
+var angle := 0.0:
+	get: return _turn if skirmish else 0.0
+	set(value): _turn = value
 var message := ""
 var problem := ""
 var count := 0
 var index := 0
 var _start := -1
+var _turn := 0.0
+# The point of the screen where the button went down, and the angle before that.
+var _held := NONE
+var _before := 0.0
 
 
 func reset(size: Vector2) -> void:
@@ -48,9 +61,35 @@ func update(size: Vector2, pointer: Vector2) -> void:
 	camera.zoom = camera.scale_min()
 	camera.center = Terrain.WORLD / 2.0
 	preview = site
-	if camera.field_rect().has_point(pointer):
+	if _held != NONE:
+		preview = _location(_held)
+		_turn = _before
+		if skirmish and camera.field_rect().has_point(pointer) and _held.distance_to(pointer) >= MIDDLE:
+			_turn = _eighth(((camera.to_world(pointer) - camera.to_world(_held)) * Terrain.GROUND).angle() - Produce.FRONT)
+	elif camera.field_rect().has_point(pointer):
 		preview = _location(pointer)
 	problem = Deployment.problem(preview, skirmish)
+
+
+static func _eighth(way: float) -> float:
+	return wrapi(roundi(way / TURN), -3, 5) * TURN
+
+
+func turn(step: int) -> void:
+	if skirmish:
+		_turn = _eighth(_turn + step * TURN)
+
+
+## From here on the front looks at the pointer, until choose() or let_go().
+func hold(point: Vector2) -> void:
+	_held = point
+	_before = _turn
+
+
+func let_go() -> void:
+	if _held != NONE:
+		_turn = _before
+	_held = NONE
 
 
 func _location(point: Vector2) -> Vector2:
@@ -67,6 +106,10 @@ func next_site() -> void:
 
 
 func choose(point: Vector2) -> void:
+	if _held != NONE:
+		update(camera.size, point)
+		point = _held
+		_held = NONE
 	var location := _location(point)
 	message = Deployment.problem(location, skirmish)
 	if message.is_empty():
@@ -151,6 +194,9 @@ func draw(h) -> void:
 		var tag := "VALE COMMAND" if ready() else "YOUR OUTPOST"
 		var tag_x := clampf(home.x - 68, 6, field.end.x - 142)
 		var tag_y := home.y + 34 if home.y + 66 < field.end.y else home.y - 58
+		if ready() and skirmish and sin(Produce.FRONT + angle) > 0.3 and home.y > 64:
+			# The arrow of the HQ points down. Leave it room.
+			tag_y = home.y - 58
 		h.box(Rect2(tag_x,tag_y,136,24), h.INK, h.CYAN, 3)
 		h.label(tag, tag_x, tag_y+12, 15, h.WHITE, 136, HORIZONTAL_ALIGNMENT_CENTER)
 		if not ready():
@@ -159,9 +205,12 @@ func draw(h) -> void:
 			h.draw_arc(home, 16, 0, TAU, 32, h.CYAN, 2, true)
 	if ready():
 		Ink.ellipse(h, camera.to_screen(site), 33, Terrain.ASPECT, h.CYAN, 3)
+		if preview != site:
+			_front(h, site, h.CYAN)
 	if Terrain.inside(preview):
 		var col: Color = h.GREEN if problem == "" else h.RED
 		Ink.ellipse(h, camera.to_screen(preview), 124 * camera.zoom, Terrain.ASPECT, col, 2)
+		_front(h, preview, col)
 	var x := field.end.x + 16
 	h.label("NEW GAME", x, 86, 29)
 	h.label("%d / %d" % [index + 1, count] if index >= 0 else "LIVE", x + 198, 87, 18, h.MUTED, 84, HORIZONTAL_ALIGNMENT_RIGHT)
@@ -184,16 +233,28 @@ func draw(h) -> void:
 			rules = "Destroy the Cinder Union HQ. This map has a sea: launch ships, earn from offshore rigs and land troops behind their base."
 	var funds: int = Start.funds() if skirmish else Deployment.funds()
 	var offer := "Click any open site or a numbered start for HQ, Vanguard and %d credits. The outpost includes a base and %d credits." % [funds, Rules.CREDITS]
+	if skirmish:
+		offer = "Click any open site or a numbered start for HQ, Vanguard and %d credits. Hold and drag to turn the HQ, or press [ and ]. The outpost includes a base and %d credits." % [funds, Rules.CREDITS]
 	var y: float = h.size.y - 268
 	_column(h, Rect2(x, 337, WIDTH, y - 337 - 6), rules, offer)
 	var status := message
 	if status.is_empty():
-		status = "HQ site selected." if ready() else "Pick a site or start with an outpost."
+		status = ("HQ site selected. [ and ] turn it." if skirmish else "HQ site selected.") if ready() else "Pick a site or start with an outpost."
 	_text(h, status, Rect2(x, y, WIDTH, 42), 18, h.GREEN if ready() else (h.MUTED if message == "" else h.RED))
 	_text(h, "The outpost includes a working refinery." if h.at_title else "Starting a new game replaces unsaved progress.", Rect2(x, y+45, WIDTH, 42), 16, h.MUTED)
 	h.button("deploy", Rect2(x,y+95,284,52), "DEPLOY HQ", true, 23, not ready())
 	h.button("outpost", Rect2(x,y+157,284,44), "START WITH OUTPOST", not ready(), 19)
 	h.button("back", Rect2(x,y+211,284,40), "CANCEL", false, 19)
+
+
+## The way the headquarters will look, large enough for a whole map.
+func _front(h, pos: Vector2, tint: Color) -> void:
+	if not skirmish:
+		return
+	var outline := Heading.arrow(camera, pos, Deployment.Catalog.CORE.hq.radius + 24.0, Produce.FRONT + angle, 0.34 / camera.zoom)
+	h.draw_colored_polygon(outline, tint)
+	outline.append(outline[0])
+	h.draw_polyline(outline, h.INK, 1.5, true)
 
 
 static func _tall(h, text: String, px: int) -> float:

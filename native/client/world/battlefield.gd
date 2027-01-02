@@ -110,7 +110,7 @@ func survey(plan) -> void:
 			crate.position = Camera.ground(pos)
 			_survey_land.add_child(crate)
 	plan.camera.apply_to(lens)
-	_ghost({"placing": "hq", "pointer": plan.preview, "valid": plan.problem == ""})
+	_ghost({"placing": "hq", "pointer": plan.preview, "angle": plan.angle, "valid": plan.problem == ""})
 
 
 func present(view: Dictionary, events: Array, dt: float) -> void:
@@ -325,6 +325,8 @@ func _ghost(view: Dictionary) -> void:
 		return
 	cover.preview(view.pointer, _game.catalog[_preview_kind].radius)
 	_preview.position = Camera.ground(view.pointer, 0.04)
+	# Only the headquarters of a Skirmish turns, on the map where its site is chosen.
+	_preview.rotation.y = 0.0 - view.get("angle", 0.0)
 	var material := _valid if view.valid else _invalid
 	if _preview.has_meta("paint") and _preview.get_meta("paint") == material:
 		return

@@ -82,12 +82,15 @@ func _main_menu() -> void:
 	game.update(3.35)
 
 
-func _start(site := Mission.IDLE, no_rush := true, skirmish := false) -> void:
+func _start(site := Mission.IDLE, no_rush := true, skirmish := false, turn := 0.0) -> void:
 	var next
 	if skirmish:
 		var previous := Buildings.use_packs(extensions.structures())
 		var style: String = Commander.STYLES[posmod(hud.survey.seed, Commander.STYLES.size())]
-		next = Skirmish.new({"seed": hud.survey.seed, "rival_size": hud.survey.rival_size, "style": style}, site)
+		var options := {"seed": hud.survey.seed, "rival_size": hud.survey.rival_size, "style": style}
+		if turn:
+			options.turn = turn
+		next = Skirmish.new(options, site)
 		if next.deployment_error != "":
 			Buildings.use_packs(previous)
 	else:
@@ -96,6 +99,9 @@ func _start(site := Mission.IDLE, no_rush := true, skirmish := false) -> void:
 		hud.survey.message = next.deployment_error
 		return
 	_activate(next)
+	if skirmish:
+		# What comes next stands the same way until the player turns it.
+		orders.view.turn = turn
 
 
 func _activate(next) -> void:
@@ -368,6 +374,7 @@ func _open(page: String) -> void:
 	if page == "survey":
 		maps.discover()
 		hud.survey.seed = randi()
+		hud.survey.angle = 0.0
 		hud.survey.skirmish = hud.at_title or game is Skirmish
 		if game is Skirmish:
 			hud.survey.change_size(game.config.rival_size)
@@ -479,7 +486,7 @@ func action(key: String) -> void:
 		"outpost": _start(Mission.IDLE, hud.survey.no_rush, hud.survey.skirmish)
 		"deploy":
 			if hud.survey.ready():
-				_start(hud.survey.site, hud.survey.no_rush, hud.survey.skirmish)
+				_start(hud.survey.site, hud.survey.no_rush, hud.survey.skirmish, hud.survey.angle)
 		"back":
 			if hud.menu == "survey":
 				Terrain.use_map(_live_map)
@@ -489,7 +496,7 @@ func action(key: String) -> void:
 			if game is Skirmish:
 				hud.survey.seed = randi()
 				hud.survey.change_size(game.config.rival_size)
-				_start(Mission.IDLE if game.config.outpost else camera.headquarters, true, true)
+				_start(Mission.IDLE if game.config.outpost else camera.headquarters, true, true, game.config.get("turn", 0.0))
 			else:
 				_start(Mission.IDLE, game.no_rush)
 		"save", "load": _open(key)

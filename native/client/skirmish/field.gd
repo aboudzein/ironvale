@@ -325,7 +325,7 @@ func survey(plan) -> void:
 		_survey_cover.index_cover(_survey_land.ground_cover)
 		_crates(_survey_land)
 	plan.camera.apply_to(lens)
-	_ghost.survey(plan.preview, plan.problem == "", _survey_cover)
+	_ghost.survey(plan.preview, plan.problem == "", _survey_cover, plan.angle)
 
 
 func _reveal(on: bool) -> void:
