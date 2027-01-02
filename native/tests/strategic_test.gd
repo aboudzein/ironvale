@@ -13,6 +13,7 @@ func _initialize() -> void:
 		_collateral(owner)
 		_overlap(owner)
 		_array_blast(owner)
+		_rim(owner)
 		_intel(owner)
 		_investigate(owner)
 	print("Strategic: %d passed, %d failed" % [passed, failed])
@@ -340,3 +341,25 @@ func _array_blast(owner: String) -> void:
 	check(hq.hp == hq.max_hp - 3950 and array.charge == charges, "Meltdown bypasses the Array too")
 	Weapon.hit(g, hq, 100, foe.hq)
 	check(hq.hp == hq.max_hp - 3950 and array.charge == charges - 1, "Array still blocks an ordinary shot")
+
+
+func _rim(owner: String) -> void:
+	var g := Game.new({"commander": false})
+	var s := g.side(owner)
+	var foe := g.enemy(owner)
+	g.structure(s, "power", AT - Vector2(650, 0))
+	var plant := g.structure(foe, "power", AT - Vector2(270, 0))
+	var b := g.structure(foe, "bastion", AT)
+	for team in g.sides:
+		g.refresh(team, true)
+	check(s.sees(plant.pos) and not s.sees(AT) and not foe.protect(b.id, AT), "See only the rim of the enemy shield")
+	check(s.domes().size() == 1 and g.events.any(func(e): return e.side == owner and e.type == "dome"), "The protected building reveals the shield")
+	g.strategic._blast(g, s.hq, owner, "missile", AT, 350, 3000, 600)
+	g.remove(plant)
+	g.refresh(foe, true)
+	check(not s.domes() and s.craters()[0].domes == [{"pos": AT, "radius": 350}], "Remember protected ground after losing sight of the shield")
+	var unit := g.spawn(foe, "tank", AT - Vector2(290, 0))
+	g.refresh(foe, true)
+	check(s.domes().size() == 1, "Visible protected unit reveals the shield")
+	unit.pos -= Vector2(100, 0)
+	check(s.sees(unit.pos) and not s.domes(), "Visible unit outside the circle reveals nothing")

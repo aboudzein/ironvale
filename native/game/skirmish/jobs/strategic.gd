@@ -55,10 +55,23 @@ func scans(s) -> Array:
 	return result
 
 
+# Shots can hit a visible target while the shield center is in fog.
+# Only live, exposed records count, never a remembered site.
+static func _visible_dome(viewer, dome: Dictionary) -> bool:
+	if viewer.id == dome.side or viewer.sees(dome.pos):
+		return true
+	var owner = viewer.game.side(dome.side)
+	for field in [owner.field, owner.sky]:
+		for target: Dictionary in field.candidates(dome.pos, dome.radius):
+			if target.hp > 0 and Terrain.distance(target.pos, dome.pos) <= dome.radius and viewer.shows(target):
+				return true
+	return false
+
+
 func domes(s) -> Array:
 	var result := []
 	for shield in shields:
-		if shield.side == s.id or s.sees(shield.pos):
+		if _visible_dome(s, shield):
 			var row: Dictionary = shield.duplicate()
 			row.erase("ids")
 			row.erase("kind")
@@ -166,7 +179,7 @@ func protect(s, b: Dictionary, pos: Vector2, ids: Array, offset := Vector2.INF) 
 		shield.offset = offset
 	shields.append(shield)
 	for viewer in s.game.sides:
-		if viewer == s or viewer.sees(pos):
+		if _visible_dome(viewer, shield):
 			s.game.event(viewer, "dome", {"id": b.id, "pos": pos, "lasts": b.stats.lasts})
 
 
@@ -305,7 +318,7 @@ func _blast(g, id: int, owner: String, kind: String, pos: Vector2, reach: float,
 			# they protected, independently of where the column moves next.
 			var seen := [dome.side]
 			var other = g.enemy(dome.side)
-			if other.sees(dome.pos):
+			if _visible_dome(other, dome):
 				seen.append(other.id)
 			scar.domes.append({"pos": dome.pos, "radius": dome.radius, "seen": seen})
 	scars.append(scar)
