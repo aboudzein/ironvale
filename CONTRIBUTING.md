@@ -15,7 +15,7 @@ scripts/test-native.sh
 godot --path native
 ```
 
-The script checks dependency direction, runs the gameplay and client suites, runs a campaign with only rules, contracts and maps present, imports a clean desktop copy without packs or source modules, and then adds one building to that copy. Set `GODOT` to an alternate editor executable if needed. For packaging changes, run `scripts/build-macos.sh` on Apple silicon or `scripts/build-native.sh` on Linux and test the extracted game.
+The script checks dependency direction, runs the gameplay and client suites, runs a campaign with only rules, contracts and maps present, imports a clean desktop copy without packs or source modules, and then adds one building to that copy. It runs several suites at once, by default half as many as your computer has processors, and each one gets its own folder for saves and settings. `JOBS=1` runs one at a time and `LOGS=folder` keeps the log of every suite. Set `GODOT` to an alternate editor executable if needed. For packaging changes, run `scripts/build-macos.sh` on Apple silicon or `scripts/build-native.sh` on Linux and test the extracted game.
 
 Try an extension with a new skirmish, disable it, then start another. Check that changes never rewrite a battle in progress. For a balance change, describe the trade-off and give a reproducible build order or automated test. For a layout change, check a windowed game and fullscreen. Try a custom HQ, rotate the camera and check selection, construction, radar and fog alignment.
 
