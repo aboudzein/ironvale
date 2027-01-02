@@ -16,8 +16,9 @@ var clocks: Array = []
 var _stamp := -1.0
 
 
-func read(game) -> void:
-	if game.time == _stamp:
+func read(game, events: Array) -> void:
+	# Commands take effect immediately, even between simulation ticks.
+	if game.time == _stamp and events.is_empty():
 		return
 	_stamp = game.time
 	missiles = game.player.missiles()

@@ -357,7 +357,7 @@ func present(view: Dictionary, events: Array, dt: float) -> void:
 	if _frame % SURVEYS == 0:
 		_drill()
 	signals.read(_game)
-	tidings.read(_game)
+	tidings.read(_game, events)
 	estate.present(events, clock, dt)
 	ranks.dishes = signals.dishes
 	ranks.present(events, clock, _game.time + _bank - TICK, dt)

@@ -33,7 +33,7 @@ func _initialize() -> void:
 
 
 func _run() -> void:
-	for test: Callable in [_smooth, _rollout, _pause, _fog, _capture, _walls, _losses, _cancel, _load, _people, _ghosts, _bunker, _quiet, _awake, _next_frame, _view, _wires, _secrets, _breaches, _operators, _finder, _outlines, _marks, _signs, _veils, _freight, _docks, _labs, _signals, _battle, _match, _yards, _packs]:
+	for test: Callable in [_smooth, _rollout, _pause, _between_ticks, _fog, _capture, _walls, _losses, _cancel, _load, _people, _ghosts, _bunker, _quiet, _awake, _next_frame, _view, _wires, _secrets, _breaches, _operators, _finder, _outlines, _marks, _signs, _veils, _freight, _docks, _labs, _signals, _battle, _match, _yards, _packs]:
 		await test.call()
 		await process_frame
 	print("Field: %d passed, %d failed" % [_passed, _failed])
@@ -247,6 +247,25 @@ func _cancel() -> void:
 	_play(stage, field, 12.0, 0.1)
 	_check(site.id not in field.marks._hurt, "A cancelled site still has a hit marker")
 	_check(site.id not in wear._met and site.id not in wear._lag, "A cancelled site still has a machinery clock")
+	field.free()
+
+
+## A command can arrive on a frame before the next simulation tick.
+func _between_ticks() -> void:
+	var stage := Stage.new("highland-reach", OPEN)
+	stage.put("player", "hq", 0, 0)
+	stage.open(true)
+	var field := _raise(stage)
+	_play(stage, field, TICK)
+	stage.scan(OPEN, 10)
+	var dome := stage.shield("player", OPEN, 10)
+	var to := OPEN + Vector2(1800, 0)
+	var missile := stage.launch("player", OPEN, to)
+	stage.game.event(stage.game.player, "fired", {"id": missile, "to": to, "in": 12})
+	field.present(Marks.blank(), stage.game.events, 0.0)
+	_check(field.scans.count() == 1 and field.scans.list()[0].since == field.clock, "The scan opens on the frame of the command")
+	_check(field.domes.count() == 1 and field.domes.find(dome).since == field.clock, "The shield rises on the frame of the command")
+	_check(field.launches.count() == 1, "A missile rises before the next tick")
 	field.free()
 
 
