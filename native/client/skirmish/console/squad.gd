@@ -113,10 +113,11 @@ static func doing(c, u: Dictionary) -> Array:
 		var now := Fleet.doing(c, u)
 		if not now.is_empty():
 			return now
+	var squad: bool = u.armor == "soldier"
 	if u.retreating:
-		return ["Pulling back for repairs", h.GOLD]
+		return ["Pulling back to recover" if squad else "Pulling back for repairs", h.GOLD]
 	if u.mending:
-		return ["Being repaired", h.GREEN]
+		return ["Recovering" if squad else "Being repaired", h.GREEN]
 	for each: Dictionary in c.hackers():
 		if each.unit == u.id and each.op != "":
 			var now := Hacks.status(c, each)

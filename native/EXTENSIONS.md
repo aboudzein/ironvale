@@ -55,7 +55,7 @@ You need Ironvale 0.15 and a plain text editor. This example adds a green aid st
 7. Choose **City → Field Hospital**. Look for the pink puzzle piece on the card. Check the numbered pages if necessary. Click clear, explored land away from the Barracks. The hospital draws 15 power and takes about 22 seconds to build with one ordinary crew.
 8. Look at **Crew** in the sidebar. Capacity should rise from four to six. Click the building to see **Field Hospital**, **Working** and the ring marking its reach. Choose **Switch Off** on that panel. Crew capacity drops to four and healing and cover stop. Switch it back on and check that capacity returns to six.
 
-**Optional healing test.** Select the Barracks and train a Rifle Squad. Choose **Declare War**, send the squad toward the enemy and order it home as soon as it takes a hit. Stop inside the hospital’s ring, away from the Barracks. Look for **Being repaired** and watch health rise. Healing is free, even with no credits.
+**Optional healing test.** Select the Barracks and train a Rifle Squad. Choose **Declare War**, send the squad toward the enemy and order it home as soon as it takes a hit. Stop inside the hospital’s ring, away from the Barracks. Look for **Recovering** and watch health rise. Healing is free, even with no credits.
 
 **Make it yours.** Change `name` and `short` inside the building to `Aid Post`, change `price` to `450` and `color` to `f3a154`. Save, rescan and start a fresh Skirmish. Look for the new name, price and orange paint. While experimenting, leave `version` unchanged and old saves will use your new rules. Once others have your pack, raise `version` with every rule change and keep the old folder, because saves will ask for the version they were made with.
 

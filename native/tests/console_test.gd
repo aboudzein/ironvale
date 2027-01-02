@@ -6,6 +6,7 @@ const Camera = preload("res://client/input/camera.gd")
 const Commands = preload("res://client/skirmish/commands.gd")
 const Console = preload("res://client/skirmish/console/console.gd")
 const Layout = preload("res://client/skirmish/console/layout.gd")
+const Squad = preload("res://client/skirmish/console/squad.gd")
 const Rulebook = preload("res://client/skirmish/console/rulebook.gd")
 const Cards = preload("res://client/skirmish/console/cards.gd")
 const Roster = preload("res://tests/support/roster.gd")
@@ -420,6 +421,12 @@ func _states(height: int, complete: bool) -> void:
 			view.army = [g.of(kind).id]
 			await _drawn()
 			_clean("%s with %s selected" % [name, kind])
+	for pair in [["rifle", "Recovering", "Pulling back to recover"], ["tank", "Being repaired", "Pulling back for repairs"]]:
+		var unit: Dictionary = g.of(pair[0]).duplicate()
+		unit.merge({"inside": 0, "refitting": false, "retreating": false, "mending": true}, true)
+		_check(Squad.doing(hud.console, unit)[0] == pair[1], "A %s that is looked after says %s" % [pair[0], Squad.doing(hud.console, unit)[0]])
+		unit.retreating = true
+		_check(Squad.doing(hud.console, unit)[0] == pair[2], "A %s that goes home says %s" % [pair[0], Squad.doing(hud.console, unit)[0]])
 	g.of("tank").refitting = true
 	view.army = [g.of("tank").id]
 	await _drawn()
