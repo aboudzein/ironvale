@@ -90,6 +90,10 @@ static func arrive(g, u: Dictionary) -> void:
 		Gate.close(g, old, b)
 	g.refresh(old, true)
 	g.refresh(s, true)
+	# An unfinished missile keeps its clock across capture. Its new
+	# opponent never heard the original start alert.
+	if b.get("started", false) and b.clock:
+		g.strategic._notice(g, b, true)
 	g.event(s, "taken", {"id": b.id, "from": old.id, "pos": b.pos, "kind": b.kind, "unit": u.id})
 
 

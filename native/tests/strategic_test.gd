@@ -14,6 +14,7 @@ func _initialize() -> void:
 		_overlap(owner)
 		_array_blast(owner)
 		_rim(owner)
+		_taken_clock(owner)
 		_intel(owner)
 		_investigate(owner)
 	print("Strategic: %d passed, %d failed" % [passed, failed])
@@ -363,3 +364,27 @@ func _rim(owner: String) -> void:
 	check(s.domes().size() == 1, "Visible protected unit reveals the shield")
 	unit.pos -= Vector2(100, 0)
 	check(s.sees(unit.pos) and not s.domes(), "Visible unit outside the circle reveals nothing")
+
+
+func _taken_clock(owner: String) -> void:
+	var g := Game.new({"commander": false})
+	var s := g.side(owner)
+	var foe := g.enemy(owner)
+	var b := g.structure(s, "silo", AT)
+	var e := g.spawn(foe, "engineer", AT + Vector2(b.radius + 34, 0))
+	for team in g.sides:
+		g.structure(team, "reactor", g.find(team.hq).pos + Vector2(900, 0))
+		g.refresh(team, true)
+	s.declare_war()
+	g.update(1)
+	b.hp = 90
+	var left: int = b.clock
+	g.events.clear()
+	check(not foe.capture([e.id], b.id), "Capture the enemy Silo")
+	g.update(Game.TICK)
+	var alerts := g.events.filter(func(event): return event.type == "alert" and event.kind == "silo")
+	check(b.owner == foe.id and b.clock == left - 1, "Keep building the same missile")
+	check(alerts.size() == 1 and alerts[0].side == owner and alerts[0].id == b.id and alerts[0].left == ceili(b.clock / 60.0), "Former owner hears the running clock at capture")
+	g.events.clear()
+	g.update(1)
+	check(not g.events.any(func(event): return event.type == "alert" and event.kind == "silo"), "No second start alert")
