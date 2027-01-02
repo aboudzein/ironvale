@@ -12,8 +12,19 @@ const Operations = preload("res://game/catalogs/operations.gd")
 const Hack = preload("res://game/skirmish/jobs/hack.gd")
 const Wall = preload("res://game/skirmish/jobs/wall.gd")
 const Harbor = preload("res://game/skirmish/jobs/harbor.gd")
+const Builders = preload("res://game/skirmish/jobs/builders.gd")
+const Produce = preload("res://game/skirmish/jobs/produce.gd")
 const ROUTE_ISSUES := [Movement.UNREACHABLE, "Out of reach from the water"]
 const CONFIRM_MS := 600
+## A building turns as far as the camera does with one press.
+const TURN := PI / 4.0
+## A drag turns what is in hand once the pointer has left this much of its footprint, and
+## at least this many pixels. Less than that is a click by an unsteady hand.
+const MIDDLE := 0.5
+const UNSTEADY := 12.0
+## One step of the gap in a line, and the widest.
+const GAP := 20.0
+const WIDEST := 400.0
 const STRATEGIC := {"scan": "scan", "protect": "bastion", "fire_silo": "silo"}
 const LABEL := {
 	"scan": "Scan an area", "protect": "Shield an area", "fire_silo": "Choose the impact point",
@@ -30,9 +41,12 @@ var shelter_spent := false
 var view := {
 	"selected": [], "army": [], "sites": [], "marquee": Rect2(), "hover": 0,
 	"pointer": Rules.IDLE, "placing": "", "valid": false, "site_issue": "",
-	"from": Rules.IDLE, "wall": [], "wall_cost": 0, "angle": 0.0, "hint": "", "intent": "", "issue": "",
+	"from": Rules.IDLE, "laying": "", "toward": Rules.IDLE, "wall": [], "wall_cost": 0, "row": [], "row_cost": 0, "blocked": [],
+	"angle": 0.0, "turn": 0.0, "hint": "", "intent": "", "issue": "",
 	"aim": "", "zero": Rules.IDLE, "patrol": Rules.IDLE, "hack": {}, "targeting": false, "planning": false, "rallying": false,
 }
+## Extra room between the buildings of a line, for each kind. It outlasts the match.
+static var gaps := {}
 var _confirm_after := 0
 var _groups := {}
 var _cycle := []
@@ -90,7 +104,7 @@ func disarm() -> void:
 	view.issue = ""
 	view.site_issue = ""
 	view.angle = 0.0
-	end_wall()
+	let_go()
 
 
 func cancel() -> void:
@@ -589,15 +603,103 @@ func _mark(book, pos: Vector2) -> String:
 	return book.plan(view.placing, pos, view.angle)
 
 
-func begin_wall(pos: Vector2) -> void:
+## The nearest of the eight ways a building can stand. 0 is exactly 0.
+static func _eighth(angle: float) -> float:
+	return wrapi(roundi(angle / TURN), -3, 5) * TURN
+
+
+## Turn what is in hand, and everything after it. A positive step goes clockwise.
+func turn(step: int) -> void:
+	if Builders.turns(view.placing):
+		view.turn = _eighth(view.turn + step * TURN)
+		view.angle = view.turn
+		return
+	message.emit({"wall": "A wall follows the line you drag", "gate": "A gate follows its wall"}.get(
+		view.placing, "A %s looks out to sea by itself" % Buildings.spec(view.placing).name), false)
+
+
+func widen(step: int) -> void:
+	if not Builders.lines_up(view.placing):
+		return
+	gaps[view.placing] = clampf(gaps.get(view.placing, 0.0) + step * GAP, 0.0, WIDEST)
+	message.emit("%s in a line    •    Gap %d" % [Buildings.spec(view.placing).name, gaps[view.placing]], false)
+
+
+## What holding the left button does with what is in hand: lay a "wall" or a "line", or
+## "turn" it. Nothing else holds on to the button, and the drag moves the map.
+func grasp(shift: bool) -> String:
+	if view.placing == "wall":
+		return "wall"
+	if not Builders.turns(view.placing):
+		return ""
+	return "line" if shift and Builders.lines_up(view.placing) else "turn"
+
+
+func hold_on(way: String, pos: Vector2) -> void:
+	view.laying = way
 	view.from = pos
 	track(pos)
 
 
-func end_wall() -> void:
+func let_go() -> void:
+	view.laying = ""
+	view.toward = Rules.IDLE
 	view.from = Rules.IDLE
 	view.wall = []
 	view.wall_cost = 0
+	view.row = []
+	view.row_cost = 0
+	view.blocked = []
+
+
+## The front looks at the pointer. Close to the middle it stays as it was.
+func _pointed(pos: Vector2) -> float:
+	var middle := maxf(UNSTEADY, Buildings.spec(view.placing).radius * MIDDLE * camera.zoom)
+	if camera.to_screen(pos).distance_to(camera.to_screen(view.from)) < middle:
+		return view.turn
+	view.toward = pos
+	return _eighth(((pos - view.from) * Terrain.GROUND).angle() - Produce.FRONT)
+
+
+func _lay_out(pos: Vector2) -> void:
+	var row: Array = Builders.line(view.placing, view.from, pos.clamp(Vector2.ZERO, Terrain.WORLD), gaps.get(view.placing, 0.0))
+	view.pointer = row.back() if row else view.from
+	if row.size() < 2:
+		return
+	view.row = row
+	view.hint = "[ and ] turn them.  Alt + Z and Alt + X change the gap"
+
+
+## Those that don't fit are left out. The price is for the rest, and for all of them as
+## long as something else is missing.
+func _row() -> String:
+	var first := ""
+	for p in view.row:
+		var issue: String = side.problem(view.placing, p, view.angle, true)
+		if issue:
+			view.blocked.append(p)
+			first = first if first else issue
+	var fits: int = view.row.size() - view.blocked.size()
+	view.row_cost = (fits if fits else view.row.size()) * Buildings.price(view.placing)
+	if not fits:
+		return first
+	return "Insufficient credits" if side.credits < view.row_cost else ""
+
+
+## The same for marked sites. Each place of a line or a wall is a site of its own.
+func _mark_out(book) -> String:
+	var spots: Array = view.row if view.row else view.wall
+	if spots.is_empty():
+		return _mark(book, view.pointer)
+	var first := ""
+	view.blocked = []
+	for p in spots:
+		var issue := _mark(book, p)
+		if issue:
+			view.blocked.append(p)
+			first = first if first else issue
+	view.row_cost = (spots.size() - view.blocked.size()) * Buildings.price(view.placing)
+	return first if view.blocked.size() == spots.size() else ""
 
 
 func _line(pos: Vector2) -> String:
@@ -946,14 +1048,25 @@ func track(pos: Vector2, map_size := Vector2.ZERO) -> void:
 	view.hint = ""
 	view.intent = ""
 	view.issue = ""
-	view.angle = 0.0
+	view.angle = view.turn if Builders.turns(view.placing) else 0.0
 	view.valid = false
 	view.site_issue = ""
+	view.row = []
+	view.blocked = []
+	view.toward = Rules.IDLE
+	if view.placing != "wall":
+		view.wall = []
 	if pos == Rules.IDLE or view.marquee.has_area():
 		return
+	if view.laying == "turn":
+		view.angle = _pointed(pos)
+		view.pointer = view.from
+		pos = view.from
+	elif view.laying == "line":
+		_lay_out(pos)
 	if view.placing == "gate":
 		_gate(pos)
-	elif view.placing != "" and Buildings.spec(view.placing).has("site"):
+	elif view.placing != "" and view.row.is_empty() and Buildings.spec(view.placing).has("site"):
 		var snapped := Harbor.snap(side, view.placing, pos, view.angle)
 		if snapped.has("error"):
 			view.site_issue = snapped.error
@@ -974,7 +1087,9 @@ func track(pos: Vector2, map_size := Vector2.ZERO) -> void:
 		view.valid = view.issue == ""
 	elif _preview_orders:
 		_preview_orders.plans = side.orders.plans.duplicate()
-		view.site_issue = _mark(_preview_orders, view.pointer)
+		if view.placing == "wall":
+			_line(pos)
+		view.site_issue = _mark_out(_preview_orders)
 		view.issue = view.site_issue
 		view.valid = view.issue == ""
 		if _watching:
@@ -986,6 +1101,8 @@ func track(pos: Vector2, map_size := Vector2.ZERO) -> void:
 	elif view.placing != "":
 		if view.placing == "wall":
 			view.site_issue = _line(pos)
+		elif view.row:
+			view.site_issue = _row()
 		else:
 			view.site_issue = side.problem(view.placing, view.pointer, view.angle, true)
 		view.issue = view.site_issue
@@ -1037,17 +1154,24 @@ func click(pos: Vector2, repeat: bool, double := false, map_size := Vector2.ZERO
 			disarm()
 	elif _preview_orders:
 		track(pos)
-		if _report(view.site_issue) and _report(_mark(side.orders, view.pointer)) and view.rallying:
+		if view.laying == "turn":
+			view.turn = view.angle
+		if _report(view.site_issue) and _report(_mark_out(side.orders)) and view.rallying:
 			disarm()
+		let_go()
 	elif view.placing != "":
 		track(pos)
+		if view.laying == "turn":
+			view.turn = view.angle
 		var issue: String = view.site_issue
 		if issue == "":
 			if view.placing == "wall":
 				issue = side.place_wall(pos if view.from == Rules.IDLE else view.from, pos)
+			elif view.row:
+				issue = side.place_line(view.placing, view.row.filter(func(p): return p not in view.blocked), view.angle)
 			else:
 				issue = side.place(view.placing, view.pointer, view.angle)
-		end_wall()
+		let_go()
 		if _report(issue) and not repeat:
 			_selection(false, [side.buildings.back().id])
 	elif aiming():
@@ -1110,6 +1234,9 @@ func action(key: String, console) -> bool:
 		disarm()
 		return true
 	_dismissal = null
+	if key in ["prev", "next"] and view.placing != "":
+		turn(1 if key == "next" else -1)
+		return true
 	var what := key.get_slice("/", 0)
 	var arg := key.get_slice("/", 1) if "/" in key else ""
 	if what == "hacker":

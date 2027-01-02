@@ -1,5 +1,6 @@
 extends RefCounted
-## Pointer capture keeps drags separate from building placement and HUD clicks.
+## Pointer capture keeps drags separate from building placement and HUD clicks. With a
+## building in hand the left button holds on to it, and the middle one moves the map.
 const Commands = preload("res://client/skirmish/commands.gd")
 const SKIRMISH_KEYS := {
 	KEY_V: "guard", KEY_X: "hold", KEY_J: "enter", KEY_K: "mend",
@@ -17,7 +18,8 @@ var _append := false
 var _double := false
 var _sheltered := false
 var _early := false
-var _wall: Commands
+var _laying: Commands
+var _survey
 var _aim := ""
 var _strike := false
 var _rally := false
@@ -27,9 +29,12 @@ var _last_motion := 0
 
 
 func reset() -> void:
-	if _wall:
-		_wall.end_wall()
-		_wall = null
+	if _laying:
+		_laying.let_go()
+		_laying = null
+	if _survey:
+		_survey.let_go()
+		_survey = null
 	_aim = ""
 	_strike = false
 	_rally = false
@@ -107,8 +112,8 @@ func _motion(event: InputEventMouseMotion, app) -> void:
 	# PROTECT tolerates movement anywhere inside the same missile's button.
 	if _missile_drag(event.position) or (_pressed.begins_with("shelter/") and app.hud.hit(event.position) != _pressed):
 		reset()
-	elif _wall:
-		_wall.track(app.camera.to_world(event.position) if app.hud.hit(event.position) == "" else Vector2(-1, -1))
+	elif _laying:
+		_laying.track(app.camera.to_world(event.position) if app.hud.hit(event.position) == "" else Vector2(-1, -1))
 	elif _pressed == "minimap" and not _aim:
 		app.camera.focus(app.map_point(event.position))
 	elif _pressed == "":
@@ -176,18 +181,22 @@ func _click(event: InputEventMouseButton, app) -> void:
 				_origin = at
 				_append = event.shift_pressed
 				_double = event.double_click
+				if app.hud.menu == "survey" and key == "site" and button == MOUSE_BUTTON_LEFT:
+					_survey = app.hud.survey
+					_survey.hold(at)
 				if active and app.orders is Commands:
 					_early = app.orders.waiting_to_fire()
 				_selecting = (active and key == "" and button == MOUSE_BUTTON_LEFT
 					and app.camera.field_rect().has_point(at) and not event.alt_pressed
 					and not app.orders.aiming())
 				if active and key == "" and button == MOUSE_BUTTON_LEFT and not event.alt_pressed \
-						and app.orders is Commands and app.orders.view.placing == "wall" \
-						and not app.orders.view.planning and app.camera.field_rect().has_point(at):
-					_wall = app.orders
-					_selecting = true
-					app.camera.drag(Vector2.ZERO)
-					_wall.begin_wall(app.camera.to_world(at))
+						and app.orders is Commands and app.camera.field_rect().has_point(at):
+					var way: String = app.orders.grasp(event.shift_pressed)
+					if way != "":
+						_laying = app.orders
+						_selecting = true
+						app.camera.drag(Vector2.ZERO)
+						_laying.hold_on(way, app.camera.to_world(at))
 				if active and button == MOUSE_BUTTON_LEFT and key in ["", "minimap"] and app.orders is Commands:
 					_strike = key == "" and app.orders.view.targeting
 					_rally = key == "" and app.orders.view.rallying
@@ -201,9 +210,9 @@ func _click(event: InputEventMouseButton, app) -> void:
 		if _missile_drag(at):
 			reset()
 			return
-		if _wall:
+		if _laying:
 			if active and key == "" and app.camera.field_rect().has_point(at):
-				_wall.click(app.camera.to_world(at), _append or event.shift_pressed)
+				_laying.click(app.camera.to_world(at), _append or event.shift_pressed)
 		elif _selecting and active and (_dragging or _origin.distance_to(at) >= DRAG_DISTANCE):
 			# Some window systems deliver a coalesced motion or only the release.
 			_marquee(at, app)
@@ -239,7 +248,16 @@ func _click(event: InputEventMouseButton, app) -> void:
 
 func _key(event: InputEventKey, app) -> void:
 	var key := event.keycode
-	if _wall or (_selecting and _dragging):
+	# A line can be turned and spread out while it is being laid.
+	var line: bool = _laying and _laying.view.laying == "line"
+	if app.hud.menu == "" and app.orders is Commands and app.orders.view.placing != "" and (line or not _laying):
+		if event.alt_pressed and key in [KEY_Z, KEY_X]:
+			app.orders.widen(1 if key == KEY_Z else -1)
+			return
+		if line and key in [KEY_BRACKETLEFT, KEY_BRACKETRIGHT]:
+			app.orders.turn(1 if key == KEY_BRACKETRIGHT else -1)
+			return
+	if _laying or (_selecting and _dragging):
 		if key == KEY_P and app.orders is Commands:
 			app.action("pause")
 		elif key == KEY_ESCAPE:
@@ -251,6 +269,9 @@ func _key(event: InputEventKey, app) -> void:
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if full else DisplayServer.WINDOW_MODE_FULLSCREEN)
 		return
 	if app.hud.menu != "":
+		if app.hud.menu == "survey" and key in [KEY_BRACKETLEFT, KEY_BRACKETRIGHT]:
+			app.hud.survey.turn(1 if key == KEY_BRACKETRIGHT else -1)
+			return
 		if key == KEY_ESCAPE or MENU_KEYS.get(key, "") == app.hud.menu:
 			app.action("back")
 		return

@@ -298,7 +298,7 @@ func _wall() -> void:
 	var a := h + Vector2(260,-260) / Terrain.GROUND
 	var b := h + Vector2(260,260) / Terrain.GROUND
 	cmd.choose("wall")
-	cmd.begin_wall(a)
+	cmd.hold_on("wall", a)
 	cmd.track(b)
 	_check(v.valid and v.wall.size() == 11 and v.wall_cost == 11 * Buildings.price("wall"), "Count and whole-line cost")
 	var bank := s.credits

@@ -196,17 +196,23 @@ func _run() -> void:
 	_settle()
 	await _drawn()
 	_check(app.orders.view.sites == [barracks.id], "B selects the next producer")
-	# A gun against aircraft in two keys, whatever is selected. The brackets go on from
-	# there and leave the card in hand.
+	# A gun against aircraft in two keys, whatever is selected. The brackets turn it while
+	# it is in hand, and go through the groups when nothing is.
 	_key(KEY_5, false, false, true)
 	_check(app.hud.console.group() == "air" and app.orders.view.placing == "" and app.orders.view.sites == [barracks.id], "Shift and 5 opens the guns against aircraft")
 	_key(KEY_1)
 	_check(app.orders.view.placing == "flak", "Then 1 takes the Flak Battery")
 	_key(KEY_BRACKETRIGHT)
-	_check(app.hud.console.group() == "protect" and app.orders.view.placing == "flak", "The next group leaves the card in hand")
+	_check(app.hud.console.group() == "air" and app.orders.view.placing == "flak" and app.orders.view.turn == PI / 4.0, "A bracket turns the card in hand")
+	_key(KEY_BRACKETLEFT)
+	_check(app.orders.view.turn == 0.0, "The other one turns it back")
+	_key(KEY_ESCAPE)
+	_key(KEY_BRACKETRIGHT)
+	_check(app.hud.console.group() == "protect" and app.orders.view.placing == "", "With empty hands it opens the next group")
 	_key(KEY_BRACKETLEFT)
 	_key(KEY_BRACKETLEFT)
-	_check(app.hud.console.group() == "ground", "And back again")
+	_check(app.hud.console.group() == "ground" and app.orders.view.turn == 0.0, "And back again")
+	_key(KEY_1)
 	# Shift is often still down from placing several.
 	_key(KEY_4, false, false, true)
 	_check(app.hud.console.group() == "ground" and app.orders.view.placing == "tesla", "With a card in hand, Shift and 4 takes the card that shows a 4")

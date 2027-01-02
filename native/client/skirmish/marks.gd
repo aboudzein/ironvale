@@ -12,7 +12,11 @@ extends Node2D
 ##   pointer    the map point under the mouse, or (-1, -1)
 ##   marquee    a box being dragged, in screen pixels
 ##   placing    the building in hand, or ""     valid, issue   whether it fits, and why not
-##   angle      radians, for a gate             from           where a wall drag began, or (-1, -1)
+##   angle      radians, as its record has it   from           where a drag began, or (-1, -1)
+##   laying     what that drag does: lay a "wall" or a "line", "turn" the building, or ""
+##   toward     where the pointer is while it turns what is in hand, or (-1, -1)
+##   row        where the buildings of a line stand, with `blocked`, those left out of it,
+##              and row_cost, the price of the rest
 ##   targeting  choosing an airstrike target
 ##   rallying   choosing a rally point          planning       marking sites for standing orders
 ##   intent     what a right click would do here: move, attack, guard, mend, repair,
@@ -33,10 +37,12 @@ const Combat = preload("res://game/combat.gd")
 const Effects = preload("res://client/world/effects.gd")
 const Ghost = preload("ghost.gd")
 const Glyphs = preload("glyphs.gd")
+const Heading = preload("res://client/world/heading.gd")
 const Ink = preload("res://client/world/ink.gd")
 const Library = preload("res://client/models/library.gd")
 const Ships = preload("res://client/models/ships.gd")
 const Omens = preload("omens.gd")
+const Produce = preload("res://game/skirmish/jobs/produce.gd")
 const Structures = preload("res://game/catalogs/structures.gd")
 const Terrain = preload("res://game/terrain.gd")
 const Units = preload("res://game/catalogs/units.gd")
@@ -98,6 +104,8 @@ var _sight := Transform2D.IDENTITY
 var _window := Rect2()
 # Where the next sign over a building in somebody's hands goes, by its id.
 var _tops := {}
+# Sites with a crew.
+var _crewed := []
 # Aircraft that are running out of fuel: where their dial goes, and the ticks left.
 var _dials: Array[Array] = []
 # The answers to "can this be hacked", for one hacker and one operation.
@@ -108,7 +116,7 @@ var _turn := 0
 
 static func blank() -> Dictionary:
 	return {"selected": [], "hover": 0, "pointer": NOWHERE, "marquee": Rect2(), "placing": "", "angle": 0.0,
-		"from": NOWHERE, "valid": false, "issue": "", "targeting": false, "planning": false, "rallying": false,
+		"from": NOWHERE, "laying": "", "toward": NOWHERE, "row": [], "row_cost": 0, "blocked": [], "valid": false, "issue": "", "targeting": false, "planning": false, "rallying": false,
 		"intent": "", "hint": "", "aim": "", "patrol": NOWHERE, "zero": NOWHERE}
 
 
@@ -278,6 +286,25 @@ func _ring(pos: Vector2, radius: float, tint: Color, fill := 0.0, dashes := fals
 	_brush.draw_set_transform_matrix(Transform2D.IDENTITY)
 
 
+## Only on what sends somebody out on the ground. Aircraft have their own way, and ships
+## a slip.
+static func _sends_out(jobs: Dictionary) -> bool:
+	return jobs.has("produce") and not jobs.has("pads") and not jobs.has("dock")
+
+
+## Where units come out, as an arrow on the ground.
+func _way_out(pos: Vector2, radius: float, angle: float, tint: Color, fill := 0.9) -> void:
+	var middle := _camera.to_screen(pos)
+	_brush.figure([&"way out", radius, angle, fill, _camera.zoom, _camera.yaw], middle, tint, func() -> void:
+		var outline := Heading.arrow(_camera, pos, radius, Produce.FRONT + angle)
+		for i in outline.size():
+			outline[i] -= middle
+		_brush.draw_colored_polygon(outline, Color(Brush.INK, fill))
+		outline.append(outline[0])
+		_brush.draw_polyline(outline, DARK, 4.5, true)
+		_brush.draw_polyline(outline, Brush.INK, 1.8, true))
+
+
 func _dashes(r: float) -> void:
 	# Keep the dashes the same length on screen at any zoom.
 	var count := clampi(roundi(r * TAU / 26.0), 12, 220)
@@ -366,6 +393,8 @@ func _choices() -> void:
 		if single:
 			_reach(record)
 		_brackets(record, CYAN if record.owner == "player" else RED, true)
+		if record.owner == "player" and _sends_out(record.get("jobs", {})):
+			_way_out(record.pos, record.radius, record.angle, CYAN, 0.35)
 		if record.has("rally") and record.owner == "player" and record.rally != NOWHERE:
 			_rally(record)
 	var hover := _record(_view.hover)
@@ -576,6 +605,8 @@ func _blueprints() -> void:
 			var gone: bool = _view.planning and _view.placing == "" and Terrain.distance(_view.pointer, plan.pos) <= spec.radius
 			var tint := RED if gone else CYAN
 			_ring(plan.pos, spec.radius, tint, 0.10, true)
+			if _sends_out(spec.jobs):
+				_way_out(plan.pos, spec.radius, plan.angle, tint, 0.35)
 			var title: String = "REMOVE" if gone else spec.name.to_upper()
 			var room: bool = FONT.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 40 < spec.radius * 2.0 * _camera.zoom
 			_plate(at, "%d   %s" % [i + 1, title] if room or gone else str(i + 1), tint)
@@ -588,6 +619,10 @@ func _blueprints() -> void:
 
 func _standing() -> void:
 	_tops.clear()
+	_crewed.clear()
+	# The rest of a line has a crew too. It is at work on another building of it.
+	for line: Array in _game.player.projects.slice(0, _game.player.builders_used):
+		_crewed.append_array(line.map(_game.find))
 	_dials.clear()
 	for record: Dictionary in _game.structures:
 		if Eyes.see(_game, record):
@@ -649,7 +684,7 @@ func _building(record: Dictionary) -> void:
 	elif record.jobs.has("garrison") and (focus or not record.garrison.is_empty()):
 		_cells(Vector2(top.x, y - 1), record.stats.get("slots", 2), record.garrison.size(), GREEN)
 		y -= 11.0
-	var sign := _trouble(record, _game.player.active)
+	var sign := _trouble(record, _crewed)
 	if sign != "mend" and _field.signals.holds.has(record.id):
 		# The hacker's own sign says it better.
 		sign = ""
@@ -1044,8 +1079,10 @@ func _placement() -> void:
 	if not _game.intel.known(pos):
 		_plate(_camera.to_screen(pos) + Vector2(0, 34), "Scout this area first", RED)
 		return
+	var row: Array = _view.get("row", []).filter(_game.intel.known)
 	if stats.get("range", 0) > 0:
-		_ring(pos, stats.range, (_sky(stats) if _view.valid else RED) if stats.has("aims") else tint, 0.0 if spec.jobs.has("radar") else 0.06)
+		for at: Vector2 in row if row else [pos]:
+			_ring(at, stats.range, (_sky(stats) if _view.valid else RED) if stats.has("aims") else tint, 0.0 if spec.jobs.has("radar") else (0.02 if row else 0.06))
 	if stats.get("minimum", 0) > 0:
 		_ring(pos, stats.minimum, RED, 0.04)
 	if stats.get("cover", 0) > 0:
@@ -1059,8 +1096,28 @@ func _placement() -> void:
 	var foot := _camera.to_screen(pos) + Vector2(0, (spec.radius * Terrain.ASPECT) * _camera.zoom + 22)
 	var price: int = spec.price
 	var title: String = spec.name
+	if row:
+		var blocked: Array = _view.get("blocked", [])
+		for at: Vector2 in row:
+			_ring(at, spec.radius + 5, RED if at in blocked else tint)
+			if _sends_out(spec.jobs):
+				_way_out(at, spec.radius + 5, _view.angle, RED if at in blocked else tint)
+		title = "%d × %s" % [row.size() - blocked.size() if blocked.size() < row.size() else row.size(), spec.name]
+		price = _view.row_cost
+		_price(_below(foot, pos, spec), title, price)
+		if not _view.valid:
+			_plate(_below(foot, pos, spec) + Vector2(0, 27), _view.issue if _view.issue != "" else "Can't build here", RED, 16)
+		elif blocked:
+			_plate(_below(foot, pos, spec) + Vector2(0, 27), "%d of %d don't fit" % [blocked.size(), row.size()], AMBER)
+		return
 	if not fort:
 		_ring(pos, spec.radius + 5, tint)
+		var toward: Vector2 = _view.get("toward", NOWHERE)
+		if toward != NOWHERE:
+			_path(_camera.to_screen(pos), _camera.to_screen(toward), tint, 0.8)
+		if toward != NOWHERE or _sends_out(spec.jobs):
+			_way_out(pos, spec.radius + 5, _view.angle, tint)
+			foot = _below(foot, pos, spec)
 	elif _view.placing == "wall":
 		var count: int = Ghost.line(_game, _view).size()
 		title = "%d section%s" % [count, "" if count == 1 else "s"]
@@ -1078,6 +1135,14 @@ func _placement() -> void:
 				_plate(foot + Vector2(0, 27), "Can't hit aircraft", MUTED)
 	else:
 		_plate(foot, _view.issue if _view.issue != "" else "Can't build here", RED, 16)
+
+
+## The price stands below the building, and below its arrow if that points down.
+func _below(foot: Vector2, pos: Vector2, spec: Dictionary) -> Vector2:
+	if not _sends_out(spec.jobs) and _view.get("toward", NOWHERE) == NOWHERE:
+		return foot
+	var tip := _camera.to_screen(pos + Vector2.from_angle(Produce.FRONT + _view.angle) * (spec.radius + 5 + Heading.FAR) / Terrain.GROUND)
+	return Vector2(foot.x, maxf(foot.y, tip.y + 20.0)) if absf(tip.x - foot.x) < 100.0 else foot
 
 
 func _price(at: Vector2, title: String, price: int) -> void:

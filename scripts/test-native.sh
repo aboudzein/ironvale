@@ -102,6 +102,7 @@ suites=(
   dispatch
   automation
   planning_input
+  turning_input
   draws
   wear
   blasts
