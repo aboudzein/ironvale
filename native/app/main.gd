@@ -310,7 +310,7 @@ func _in_sight(event: Dictionary) -> bool:
 			# A submerged launch is private even in water we can see.
 			var unit: Dictionary = game.find(event.get("craft", event.get("id", 0)))
 			return not unit.is_empty() and game.shows(unit)
-		"shot", "hit", "collapse", "destroy", "strike": return Eyes.combat(game, event)
+		"shot", "hit", "held", "collapse", "destroy", "strike": return Eyes.combat(game, event)
 	return true
 
 

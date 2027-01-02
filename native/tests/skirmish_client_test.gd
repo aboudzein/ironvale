@@ -534,10 +534,13 @@ func _pause_drag() -> void:
 class Listener extends Node:
 	var audio
 	var cues := []
+	var held := []
 
 	func on_event(event: String, payload: Dictionary) -> void:
 		if event == "combat":
 			for change in payload.events:
+				if change.type == "held":
+					held.append(change.pos)
 				var sound: String = audio._cue(change)
 				if sound:
 					cues.append(sound)
@@ -589,5 +592,28 @@ func _hidden_gun() -> void:
 	app._process(Game.TICK)
 	_check(listener.cues.count("meltdown") == 1 and listener.cues.count("impact") == 1,
 			"Both sides witness the blasts but we hear each one once")
+	# Seeing the centre of a shield does not reveal a fight beyond our sight.
+	stage = Stage.new("highland-reach", Vector2(2140, 1450))
+	stage.put("player", "hq", 0, 0)
+	stage.put("rival", "hq", 5000, 0)
+	stage.open(true)
+	g = stage.game
+	var edge := 500
+	while edge < 2000 and g.sees(stage.middle + Vector2(edge, 0)):
+		edge += 50
+	var visible := stage.put("rival", "power", edge - 150, 0)
+	var hidden := stage.put("rival", "power", edge + 150, 0)
+	stage.open(true)
+	app._activate(g)
+	var id := stage.shield("rival", visible.pos, 10)
+	app._process(0.0)
+	var shield = app.world.domes.find(id)
+	_check(shield != null and g.sees(visible.pos) and not g.sees(hidden.pos), "Only half of their shield is in sight")
+	_check(g.strategic.holds(g, hidden), "The shield stops a hit in the fog")
+	app._process(0.0)
+	_check(shield.next == 0 and listener.held.is_empty(), "A hidden hit must not ring on the shield or reach the modules")
+	_check(g.strategic.holds(g, visible), "The shield stops a hit in sight")
+	app._process(0.0)
+	_check(shield.next == 1 and listener.held == [visible.pos], "Only the visible hit rings on the shield")
 	app.modules._instances.erase(listener)
 	listener.free()

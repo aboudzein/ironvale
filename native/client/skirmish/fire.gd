@@ -16,6 +16,7 @@ const Armada = preload("armada.gd")
 const Camera = preload("res://client/input/camera.gd")
 const Cinder = preload("res://client/models/cinder.gd")
 const Detail = preload("res://client/terrain/detail.gd")
+const Eyes = preload("eyes.gd")
 const Flight = preload("res://game/skirmish/jobs/flight.gd")
 const Forge = preload("res://client/models/forge.gd")
 const Library = preload("res://client/models/library.gd")
@@ -456,7 +457,7 @@ func present(events: Array, clock: float) -> void:
 				# Three darts for the big one, from one battery or from as many as share it.
 				var share := events.filter(func(other: Dictionary) -> bool: return other.type == "intercepted" and other.pos == event.pos and other.side == event.side).size()
 				_meet(event, clock, ceili(3.0 / share))
-			"held":
+			"held" when Eyes.combat(_game, event):
 				var dome = domes.find(event.get("dome", 0))
 				if dome:
 					domes.strike(dome, Camera.ground(_incoming[event.pos], 0.4) if _incoming.has(event.pos) else Camera.ground(event.pos, 6.0), Camera.ground(event.pos, 0.1), clock)
