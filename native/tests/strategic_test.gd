@@ -12,6 +12,7 @@ func _initialize() -> void:
 		_shield(owner)
 		_collateral(owner)
 		_intel(owner)
+		_investigate(owner)
 	print("Strategic: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
 
@@ -241,3 +242,45 @@ func _reactor_site(owner: String) -> void:
 	Weapon.resolve(g)
 	check(gun.hp < gun.max_hp and s.craters().size() == 1 and s.craters()[0].id == live.id,
 			"Completed reactor melts down even while offline and upgrading")
+
+
+func _investigate(owner: String) -> void:
+	var g := Game.new({"commander": false})
+	var s := g.side(owner)
+	var foe := g.enemy(owner)
+	var base := g.find(foe.hq)
+	var sites := []
+	for kind in ["interceptor", "skyguard", "satellite", "bastion", "silo"]:
+		var b := g.structure(foe, kind, base.pos + Vector2(30 * (sites.size() + 1), 0))
+		if b.has("rounds"):
+			b.rounds = 0
+			b.cooldown = 2.0
+		if b.has("ready_in"):
+			b.ready_in = 180
+		if b.has("clock"):
+			b.clock = 567
+		sites.append(b)
+	g.refresh(foe, true)
+	var reserve := owner == "rival"
+	if reserve:
+		g.structure(s, "silo", g.find(s.hq).pos)
+		g.refresh(s, true)
+	foe.ration(sites[0].id, not reserve)
+	for b in foe.buildings:
+		if b not in sites:
+			s.intel.remember(s, b)
+	for b in sites:
+		Game.Hack._reveal(g, {"owner": owner}, base)
+		var report: Dictionary = s.scouted.get(b.id, {})
+		check(not s.sees(b.pos) and report and report.cooldown == 0.0 and not report.get("ready_in", 0)
+				and report.get("rounds") == b.stats.get("rounds") and report.get("ration", reserve) == reserve
+				and not report.get("manual", false) and report.get("clock") == b.get("clock"),
+				"Investigate hides unseen readiness of " + b.kind)
+	g.spawn(s, "scout", base.pos)
+	g.refresh(s, true)
+	g._observe()
+	for b in sites:
+		var report: Dictionary = s.scouted[b.id]
+		check(s.sees(b.pos) and report.cooldown == b.cooldown and report.get("rounds") == b.get("rounds")
+				and report.get("ready_in") == b.get("ready_in") and report.get("ration") == b.get("ration"),
+				"Direct sight replaces the report for " + b.kind)

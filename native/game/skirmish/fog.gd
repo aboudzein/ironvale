@@ -154,6 +154,14 @@ static func remember(side, b: Dictionary, remote := false) -> void:
 		copy.trade = "hold"
 		copy.hp = copy.max_hp
 		copy.cooldown = 0.0
+		if b.has("rounds"):
+			copy.rounds = copy.stats.rounds
+		if b.has("ready_in"):
+			copy.ready_in = 0
+		if b.has("ration"):
+			# A new battery reserves rounds when the observer has a Silo.
+			copy.ration = side.game.strategic.silos[side.id]
+			copy.manual = false
 	side.scouted[b.id] = copy
 
 
