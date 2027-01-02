@@ -337,7 +337,7 @@ static func _deed(c, key: String) -> void:
 	var note := ""
 	match key:
 		"scan":
-			rows = [["LASTS", Rulebook.seconds(s.lasts), h.WHITE], ["THEN WAITS", Rulebook.seconds(s.wait), h.WHITE]]
+			rows = [["LASTS", Rulebook.seconds(s.lasts), h.WHITE], ["SCAN AGAIN IN", Rulebook.seconds(s.wait), h.WHITE]]
 			text = "Shows the whole map, wherever you aim it." if s.all else "Shows everything in a circle %s across, anywhere on the map." % Sidebar.grouped(s.width * 2)
 			note = "What stands under a Veil Tower stays hidden."
 		"fire_silo":
@@ -346,7 +346,7 @@ static func _deed(c, key: String) -> void:
 			note = "The next one costs %s credits and %d alloy, paid when its clock starts. If the Silo falls, its missile is lost." % [Sidebar.grouped(s.price), s.alloy]
 		"protect":
 			rows = [["LASTS", Rulebook.seconds(s.lasts), h.WHITE], ["THEN WAITS", Rulebook.seconds(s.wait), h.WHITE], ["REACH", str(s.reach), h.WHITE]]
-			text = "Nothing of yours in its circle takes damage, not even from a missile. Pick a place you can see within 2,400."
+			text = "Nothing of yours in its circle takes damage, not even from a missile. Pick a place you can see within %s." % Sidebar.grouped(s.away)
 			note = "Select units instead, and their PROTECT button makes the shield move with them."
 	var blocks := [["row", rows], ["text", text], ["note", note, h.MUTED]]
 	var why := Arsenal.refusal(c, b)

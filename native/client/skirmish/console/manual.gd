@@ -79,7 +79,7 @@ const CHAPTERS := [
 		["FUSION REACTOR", "One makes up to {power} power. When it falls it explodes: {burst} damage to all within {blast}, yours too. Keep it away from your HQ and from other Reactors. Selling it is safe."],
 		["SATELLITE STATION", "Press Enter and click any place to see everything there for {scan} seconds. At level 3 it shows the whole map for a moment. Veil Towers still hide what they cover."],
 		["MISSILE SILO", "It builds a missile in {slow} minutes, or {quick} at level 3, only with power and during the war. The first one is free. After that each costs {price} credits and {alloy} alloy."],
-		["LAUNCH", "Press Enter and click where it should land. That only sets a mark. Click the mark again or press Enter to launch. Esc keeps the missile."],
+		["LAUNCH", "Press Enter and click to mark a target. Wait 0.6 seconds, then click the mark again or press Enter to launch. Esc keeps the missile."],
 		["EVERY CLOCK", "Both sides see the clock of every Silo at the upper right, but not where it stands. If the Silo falls, its missile is lost. A power cut or a hacker’s Lock stops the clock."],
 		["A MISSILE IS COMING", "You see where it lands, 12 seconds before. Leave that place, or put a shield over it. A healthy HQ survives one."],
 		["INTERCEPTORS", "They shoot down bombs, rockets and shells that would land within {reach}. A missile takes three rounds at once, and SAVE 3 keeps them for it."],

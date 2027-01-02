@@ -599,6 +599,7 @@ func _from_creators() -> void:
 		spec.merge({"name": row[2], "short": row[2], "pack": "Northern Works", "order": spec.order + 1}, true)
 		g.book.specs[row[1]] = spec
 	g.book.specs.pit.jobs.silo.reach = 520
+	g.book.specs.umbrella.jobs.bastion.away = 1750
 	var c := _open(g)
 	var built := {}
 	for kind in ["skyport", "pit", "dish", "umbrella", "net", "sun"]:
@@ -611,6 +612,14 @@ func _from_creators() -> void:
 		await _settle()
 		_check(_region(row[1]).has_area() and hud.hit(_region(row[1]).get_center()) == row[1] and c.still(row[1]) == row[1], "%s lacks its button %s" % [row[0], row[1]])
 		_clean("%s from a pack" % row[0])
+		if row[0] in ["dish", "umbrella"]:
+			hud.pointer = _plate("deed/" + row[1]).get_center()
+			await _settle()
+			if row[0] == "dish":
+				_check(_says("SCAN AGAIN IN") and _says(Rulebook.seconds(built.dish.stats.wait)), "A scan recharges from the moment it starts")
+			else:
+				_check(_says("1,750"), "A Projector should explain the reach of its own pack")
+			hud.pointer = Vector2(-1, -1)
 	_check(c.desk() == "" and Rulebook.desk("skyport") == "pads", "Its deck has pads")
 	hud.view.sites = [built.sun.id]
 	await _settle()
@@ -663,6 +672,7 @@ func _book() -> void:
 	c.act("manual/6")
 	await _drawn()
 	_check(_says("1,750 credits and 15 alloy") and _says("6 minutes, or 2 at level 3"), "The manual takes its numbers from the rules")
+	_check(_says("0.6 seconds"), "Explain the deliberate pause before confirming a launch")
 	_check(Manual.CHAPTERS.size() == 7, "The next button leads through all of them")
 	c.act("manual/1")
 	for i in Manual.CHAPTERS.size():
