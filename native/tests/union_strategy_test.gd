@@ -7,6 +7,11 @@ func _initialize() -> void:
 	if "ceasefire" in OS.get_cmdline_user_args():
 		_ceasefire(OS.get_cmdline_user_args())
 		return
+	Terrain.use_map(Terrain.decode(preload("res://maps/highland-reach.json").data))
+	for owner in ["player", "rival"]:
+		for level in [1, 3]:
+			_search(owner, level, false)
+			_search(owner, level, true)
 	Terrain.use_map(Terrain.decode(preload("res://maps/twin-lakes.json").data))
 	_budget()
 	_power_gap()
@@ -159,6 +164,55 @@ func _outer_site() -> void:
 	var site := {"kind": "silo", "radius": 100.0, "pos": home + Vector2(20, 0)}
 	_check(Industry._resite(s, ai.state, site) and Terrain.distance(home, site.pos) > 600 and not s.place(site.kind, site.pos),
 			"A crowded Large base can move its Silo to a surveyed outer lot")
+
+
+# No scouts and no hostile clock. A charged missile should prompt
+# a search, even when the one known building has full protection.
+func _search(owner: String, level: int, covered: bool) -> void:
+	var g := Game.new({"seed": 5, "commander": false})
+	var s := g.side(owner)
+	var foe := g.enemy(owner)
+	var ai := Commander.new("armor", "large")
+	ai.prepare(g, s)
+	ai.state.strategy = {"full": true}
+	for u in s.units.duplicate():
+		g.remove(u)
+	for b in foe.buildings.duplicate():
+		if b.id != foe.hq:
+			g.remove(b)
+	var home: Vector2 = g.find(s.hq).pos
+	var hq := g.find(foe.hq)
+	g.structure(s, "reactor", home)
+	var silo := g.structure(s, "silo", home)
+	silo.clock = 0
+	var station := g.structure(s, "satellite", home)
+	if level > 1:
+		station.raising = level
+		g.finish_site(station)
+	var offset := Vector2.RIGHT * 700 / Terrain.GROUND
+	var plant := g.structure(foe, "power", hq.pos + offset if Terrain.inside(hq.pos + offset) else hq.pos - offset)
+	g.phase = "combat"
+	s.scouted.clear()
+	if covered:
+		var battery := g.structure(foe, "interceptor", hq.pos)
+		g.refresh(foe, true)
+		s.intel.remember(s, hq)
+		s.intel.remember(s, battery)
+	g.refresh(s, true)
+	var note := "%s level %d covered=%s" % [owner, level, covered]
+	Strategy.step(s, ai.state)
+	_check(station.ready_in > 0 and s.scans().size() == 1, "Search without a known strike target " + note)
+	var cursor: int = ai.state.strategy.get("search", 0)
+	Strategy.step(s, ai.state)
+	_check(ai.state.strategy.get("search", 0) == cursor, "Wait for another ready scan " + note)
+	for i in 5:
+		if ai.next_attack():
+			break
+		station.ready_in = 0
+		Strategy.step(s, ai.state)
+	var report := ai.next_attack()
+	_check(report.get("by") == "missile" and (not covered or report.target == plant.id),
+			"Use the exposed target found by the station " + note)
 
 
 func _launch() -> void:

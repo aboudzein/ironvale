@@ -241,7 +241,6 @@ static func _aim(s, reach: float) -> Dictionary:
 # coordinates for a hostile clock, search around the last known base.
 static func _scan(s, state: Dictionary, station: Dictionary) -> void:
 	var data: Dictionary = state.strategy
-	var center: Vector2 = s.scouted.get(state.goal, {}).get("pos", state.objectives[0])
 	if data.has("strike"):
 		s.scan(station.id, data.strike.pos)
 	elif state.get("countdown", 99) <= 5:
@@ -252,12 +251,31 @@ static func _scan(s, state: Dictionary, station: Dictionary) -> void:
 				s.scan(station.id, mission.pos)
 				break
 	elif data.get("alarm") and not hostile_silo(s):
-		var n: int = data.get("search", 0)
-		var pos := center
+		_search(s, state, station)
+
+
+# A covered HQ is a starting point for reconnaissance. Without a
+# sighting, try the same public starting sites as a ground scout.
+static func _search(s, state: Dictionary, station: Dictionary) -> void:
+	var n: int = state.strategy.get("search", 0)
+	var base: Dictionary = s.scouted.get(state.goal, {})
+	for b in s.scouted.values():
+		if b.kind == "hq":
+			base = b
+			break
+	var pos: Vector2
+	if base:
+		pos = base.pos
 		if n:
-			pos += Vector2.from_angle((n - 1) * TAU / 4) * 510 / Terrain.GROUND
-		s.scan(station.id, pos if Terrain.inside(pos) else center)
-		data.search = (n + 1) % 5
+			var edge := pos + Vector2.from_angle((n - 1) * TAU / 4) * 510 / Terrain.GROUND
+			if Terrain.inside(edge):
+				pos = edge
+	elif state.objectives:
+		pos = state.objectives[n % state.objectives.size()]
+	else:
+		return
+	if not s.scan(station.id, pos):
+		state.strategy.search = (n + 1) % 5
 
 
 # The warning belongs to one weapon and one observed objective. A new
@@ -327,12 +345,13 @@ static func step(s, state: Dictionary) -> void:
 	if station:
 		# Verify this particular sighting, even if it was far outside
 		# the base. A fresh scan can remove a sold site or reveal cover.
-		if not target:
-			_scan(s, state, station)
-			return
-		s.scan(station.id, target.pos)
-		if not s.scouted.has(target.id) or not _safe(s, target.pos, silo.stats.reach):
-			return
+		if target:
+			s.scan(station.id, target.pos)
+			if not s.scouted.has(target.id) or not _safe(s, target.pos, silo.stats.reach):
+				return
+		else:
+			_search(s, state, station)
+			target = _aim(s, silo.stats.reach)
 	if target and not s.fireable(silo.id, target.pos):
 		if assisting:
 			state.commit = s.game.tick + 32 * 60
