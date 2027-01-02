@@ -207,6 +207,10 @@ func _run() -> void:
 	_key(KEY_BRACKETLEFT)
 	_key(KEY_BRACKETLEFT)
 	_check(app.hud.console.group() == "ground", "And back again")
+	# Shift is often still down from placing several.
+	_key(KEY_4, false, false, true)
+	_check(app.hud.console.group() == "ground" and app.orders.view.placing == "tesla", "With a card in hand, Shift and 4 takes the card that shows a 4")
+	_key(KEY_ESCAPE)
 	_key(KEY_6, false, false, true)
 	_check(app.hud.console.group() == "ground", "Without a sea its number opens nothing")
 	_key(KEY_ESCAPE)

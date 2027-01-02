@@ -276,7 +276,7 @@ func _key(event: InputEventKey, app) -> void:
 		if key >= KEY_1 and key <= KEY_9:
 			if event.ctrl_pressed or event.alt_pressed:
 				app.orders.group(key - KEY_1 + 1, event.ctrl_pressed)
-			elif event.shift_pressed:
+			elif event.shift_pressed and app.orders.view.placing == "":
 				app.action(app.hud.console.group_key(key - KEY_1))
 			else:
 				app.action(app.hud.shortcut(key - KEY_1))
