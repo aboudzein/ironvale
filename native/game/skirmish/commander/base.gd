@@ -8,6 +8,7 @@ const Rules = preload("res://game/rules.gd")
 const Units = preload("res://game/catalogs/units.gd")
 const Routes = preload("res://game/navigation.gd")
 const Terrain = preload("res://game/terrain.gd")
+const Produce = preload("../jobs/produce.gd")
 const Buildings = preload("res://game/catalogs/structures.gd")
 const OPENING := ["hq", "power", "refinery", "barracks", "factory", "cannon", "gatling", "cannon"]
 const GROWTH := ["district", "refinery", "power", "yard", "bunker", "district",
@@ -291,7 +292,7 @@ static func rollout_clear(sites: Array, b: Dictionary, apron: Vector2, radius: f
 static func rollout(routes: Routes, b: Dictionary, radius: float) -> Vector2:
 	for i in 30:
 		var turn := ceili(i / 2.0) * (-1 if i % 2 else 1)
-		var angle := PI * 0.5 + 0.47 + turn * TAU / 30
+		var angle := Produce.front(b) + turn * TAU / 30
 		var p: Vector2 = b.pos + Vector2.from_angle(angle) * (b.radius + radius + 27) / Terrain.GROUND
 		if routes._open(p):
 			return p
