@@ -4,9 +4,18 @@ const Line = preload("res://game/skirmish/commander/gun_line.gd")
 
 
 func _initialize() -> void:
+	if "saves" in OS.get_cmdline_user_args():
+		Terrain.use_map(Terrain.decode(preload("res://tests/fixtures/bay.json").data))
+		for size in Base.LIMIT:
+			for style in Commander.STYLES:
+				_all_sites(size, style)
+		print("Union saves: %d passed, %d failed" % [passed, failed])
+		quit(1 if failed else 0)
+		return
 	Terrain.use_map(Terrain.decode(preload("res://maps/highland-reach.json").data))
 	_observations()
 	_hold_the_line()
+	_simultaneous_captures()
 	for size in ["medium", "large"]:
 		for style in Commander.STYLES:
 			_outpost(size, style)
@@ -33,6 +42,22 @@ func _observations() -> void:
 	var g := Game.new({"style": "armor", "rival_size": "small"})
 	var ai: Commander = g.rival.commander
 	_check(not Line.observe(g.rival, ai.state, [tank]), "Keep the eight-lot opening")
+
+
+func _simultaneous_captures() -> void:
+	var g := Game.new({"style": "armor", "rival_size": "medium"})
+	var s := g.rival
+	var ai: Commander = s.commander
+	for kind in Line.GUNS:
+		g.structure(s, kind, Vector2(6500 + 240 * Line.GUNS.find(kind), 3800))
+	Line.observe(s, ai.state, [])
+	_check(ai.state.line.built == Line.GUNS.slice(0, 2), "Stop counting once two batteries are ready")
+	var old := ai.snapshot()
+	old.line.built = Line.GUNS.duplicate()
+	_check(ai.restore(old) and ai.state.line.built.size() == 2 and old.line.built.size() == 4,
+			"Read an older long list without mutating the saved game")
+	old.line.built[3] = "hq"
+	_check(not ai.restore(old), "Validate even the discarded part of the old list")
 
 
 func _hold_the_line() -> void:
@@ -94,3 +119,28 @@ func _outpost(size: String, style: String) -> void:
 	_check(ai.state.line.get("ready") and ai.restore(ai.snapshot()), "Save the completed line " + note)
 	_check(Commander.Strategy.SITES.all(func(k): return s.buildings.any(func(b): return b.kind == k and b.ready)),
 			"Make room for strategic sites " + note)
+
+
+# Optional long check (-- saves). Simulate simultaneous captures beyond
+# the normal construction budget, including a harbor and a complete line.
+func _all_sites(size: String, style: String) -> void:
+	var g := Game.new({"seed": 42, "style": style, "rival_size": size})
+	var s := g.rival
+	g.structure(s, "shipyard", Vector2(3410, 1820), PI)
+	g.structure(s, "coastal", Vector2(3550, 2460))
+	g.structure(s, "offshore", Terrain.DEPOSITS[1])
+	var i := 0
+	for kind in Game.Buildings.ids():
+		if not s.buildings.any(func(b): return b.kind == kind):
+			g.structure(s, kind, Vector2(300 + (i % 12) * 310, 270 + floori(i / 12.0) * 300))
+			i += 1
+	g.refresh(s, true)
+	var note := size + " " + style
+	for second in 60:
+		g.update(1)
+		var data := Save.capture(g)
+		var copy := Save.restore(data, func(_game, _side): return Commander.new())
+		_check(copy != null and copy.rival.commander.snapshot() == s.commander.snapshot(),
+				"All sites at second %d " % (second + 1) + note)
+		if not copy:
+			return

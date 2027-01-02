@@ -130,6 +130,9 @@ func restore(data: Dictionary) -> bool:
 	if data.danger and not data.danger.get("pos") is Vector2:
 		return false
 	state = data.duplicate(true)
+	# Older observations recorded all batteries completed in one second.
+	if state.get("line", {}).get("built", []).size() > 2:
+		state.line.built.resize(2)
 	return true
 
 

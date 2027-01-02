@@ -12,7 +12,7 @@ static func valid(line: Variant) -> bool:
 		return false
 	for key in ["wanted", "built"]:
 		var kinds: Variant = line.get(key, [])
-		if not kinds is Array or kinds.size() > 2:
+		if not kinds is Array or kinds.size() > (2 if key == "wanted" else GUNS.size()):
 			return false
 		for kind in kinds:
 			if kind not in GUNS or kinds.count(kind) != 1:
@@ -79,7 +79,7 @@ static func observe(s, state: Dictionary, contacts: Array) -> bool:
 			radar = true
 		if b.kind in GUNS:
 			ordered.append(b.kind)
-			if b.ready and b.kind not in line.built:
+			if b.ready and line.built.size() < 2 and b.kind not in line.built:
 				line.built.append(b.kind)
 		if b.working and b.jobs.has("weapon") and "ground" in b.stats.aims:
 			guns.append(b)
