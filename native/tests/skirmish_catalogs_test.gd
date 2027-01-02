@@ -43,6 +43,14 @@ func _initialize() -> void:
 		if id != "vanguard":
 			_check(id in Buildings.stats(u.from, u.level).units, "Production menu for " + id)
 	_check(Damage.amount("siege", "building", 92) == 138 and Damage.amount("shell", "building", 38) == 27, "Armor")
+	var siege := Units.stats("siege")
+	_check(Damage.amount(siege.weapon, "building", siege.damage) == 230, "Siege Vehicles break buildings")
+	_check(Buildings.stats("mortar").weapon == "siege" and Units.stats("frigate").weapon == "siege",
+			"Mortars and Frigates retain the standard siege weapon")
+	for armor in Damage.ARMOR:
+		if armor != "building":
+			_check(Damage.amount(siege.weapon, armor, 100) == Damage.amount("siege", armor, 100),
+					"Siege Vehicle damage against " + armor)
 	_check(Damage.amount("rocket", "air", 45) == 45 and Damage.amount("bomb", "soldier", 100) == 80, "Air")
 	_check(Units.stats("rocket").aims == ["air", "ground"] and Units.stats("tank").aims == ["ground"], "Layer priority")
 	_check(Buildings.stats("gatling").aims == ["ground", "air"] and Buildings.stats("flak").aims == ["air"], "Anti-air guns")
