@@ -7,6 +7,7 @@ const Commander = preload("res://game/skirmish/commander/commander.gd")
 const Base = preload("res://game/skirmish/commander/base.gd")
 const Game = preload("res://game/skirmish/skirmish.gd")
 const Pads = preload("res://game/skirmish/jobs/pads.gd")
+const Produce = preload("res://game/skirmish/jobs/produce.gd")
 const Door = preload("res://game/skirmish/jobs/door.gd")
 const Routes = preload("res://game/skirmish/commander/ground.gd")
 const Save = preload("res://game/skirmish/save.gd")
@@ -28,7 +29,7 @@ func _check(ok: bool, label: String) -> void:
 
 
 func _initialize() -> void:
-	for test: Callable in [_exits, _nudged, _gaps, _shut_base, _beside_rocks, _own_walls, _sealed, _airfield, _headquarters, _line, _spacing, _obstructed, _coast, _marks, _saved_line, _damaged, _rebuilt, _captured]:
+	for test: Callable in [_exits, _nudged, _gaps, _shut_base, _yards, _beside_rocks, _own_walls, _sealed, _airfield, _headquarters, _line, _spacing, _obstructed, _coast, _marks, _saved_line, _damaged, _rebuilt, _captured]:
 		test.call()
 	print("Turning: %d passed, %d failed" % [_passed, _failed])
 	quit(1 if _failed else 0)
@@ -178,7 +179,7 @@ func _shut_base() -> void:
 	var routes := g.planner("player", 40)
 	var ids := guns.map(func(u: Dictionary) -> int: return u.id)
 	var rooms := guns.map(func(u: Dictionary) -> int: return routes.room(routes.land(u.pos)))
-	_check(rooms.min() > 48 and rooms.max() < Door.ROOM, "They stand in a large gap: %s" % [rooms])
+	_check(rooms.min() > 48 and rooms.max() < Routes.Regions.GAP, "They stand in a large gap: %s" % [rooms])
 	var outside := stage.middle + Vector2(-100, 600)
 	_check(routes.road(guns.map(func(u: Dictionary) -> Vector2: return u.pos), [outside]).is_empty(), "The grid takes the gap for closed")
 	for u: Dictionary in guns:
@@ -199,7 +200,56 @@ func _shut_base() -> void:
 			var again := _reload(g)
 			_check(again and ids.all(func(id: int) -> bool: return again.find(id).path == g.find(id).path), "The way out is lost in a save")
 	g.update(12)
-	_check(guns.all(func(u: Dictionary) -> bool: return routes.room(routes.land(u.pos)) >= Door.ROOM), "After twelve seconds somebody still stands in the gap")
+	_check(guns.all(func(u: Dictionary) -> bool: return routes.room(routes.land(u.pos)) >= Routes.Regions.GAP), "After twelve seconds somebody still stands in the gap")
+
+
+## A yard of single posts with one opening, `half` to each side of the middle.
+func _yard(half: Vector2, offset: Vector2, side: int, along: float, width: float) -> Stage:
+	var stage := Stage.new("highland-reach", Vector2(5600, 3900) + offset)
+	stage.put("player", "hq", 2600, 0)
+	stage.put("player", "district", 2600, 900, 3)
+	for i in 4:
+		stage.put("player", "power", 2900, i * 160, 3)
+	stage.put("rival", "hq", -3600, 0)
+	stage.unit("player", "vanguard", 2600, 260)
+	stage.unit("rival", "vanguard", -3600, 260)
+	var corners := [-half, Vector2(half.x, -half.y), half, Vector2(-half.x, half.y)]
+	for i in 4:
+		var from: Vector2 = corners[i]
+		var to: Vector2 = corners[(i + 1) % 4]
+		var runs := [[from, to]]
+		if i == side:
+			var start := from.move_toward(to, 100 + along * (from.distance_to(to) - 200 - width))
+			runs = [[from, start], [start.move_toward(to, width), to]]
+		for run: Array in runs:
+			var count := maxi(1, ceili(run[0].distance_to(run[1]) / 52.0))
+			for k in count + 1:
+				var post: Vector2 = run[0].lerp(run[1], float(k) / count) / Terrain.GROUND
+				stage.put("player", "wall", post.x, post.y)
+	return stage
+
+
+## The opening of a yard is 16 wider than a tank. It gets out whichever way its hall looks,
+## and from a yard that is too large for a gap between buildings.
+func _yards() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 2
+	for n in 12:
+		var half := Vector2(300 + rng.randf() * 80, 300 + rng.randf() * 80) * (1.0 if n < 8 else 1.45)
+		var stage := _yard(half, Vector2(rng.randf(), rng.randf()) * 64, n % 4, rng.randf(), 156)
+		var b := stage.put("player", "factory", 0, 0, 2)
+		_open(stage)
+		var g := stage.game
+		var goal := stage.middle + Vector2(1500, 0)
+		var out := 0
+		for i in 8:
+			b.angle = (i - 3) * EIGHTH
+			var shown: Dictionary = g.player.exits("factory", [b.pos], b.angle)[0]
+			_check(Produce.rollout(g, g.player, b, "tank"), "No door is free")
+			var tank: Dictionary = g.units.back()
+			out += int(shown.away and g.player.move([tank.id], goal) == "" and g.planner("player", 40).valid_path(tank.pos, tank.path))
+			g.remove(tank)
+		_check(out == 8, "Yard %d: a tank gets out for %d of 8 turns" % [n, out])
 
 
 ## Many sites beside rocks, ore and water, on every map. Where any door of a building

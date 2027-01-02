@@ -6,19 +6,10 @@ const Regions = preload("../regions.gd")
 var _regions: Regions
 
 
-func land(p: Vector2) -> int:
+func far(p: Vector2) -> int:
 	if _regions == null:
 		if _grid == null:
 			_prepare_grid()
 		_regions = Regions.new(_grid)
 	var cell := _anchor(p)
-	return _regions.component(_grid, cell) if cell != INVALID else -1
-
-
-func room(which: int) -> int:
-	return _regions.room(_grid, which)
-
-
-func legs(p: Vector2, enough: int) -> Array[Vector2]:
-	var which := land(p)
-	return _regions.way_out(_grid, _anchor(p), enough, _visible) if which >= 0 and room(which) < enough else [] as Array[Vector2]
+	return _regions.far(_grid, _regions.component(_grid, cell), _visible) if cell != INVALID else 0

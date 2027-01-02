@@ -2,6 +2,12 @@ extends RefCounted
 ## A diagonal is legal only when both cardinal neighbours are open. Grid
 ## reachability is therefore exactly the connectivity of overlapping open
 ## runs on successive rows. Rebuild only rows touched by a changed footprint.
+const Terrain = preload("res://game/terrain.gd")
+## Ground with fewer cells than this is a gap. The maps themselves close off 222 at most, and
+## a base in the corner of a map left 488. The smallest land of a map has over 5,000.
+const GAP := 1000
+## How many cells a tight place may take.
+const REACH := 4
 var _runs := []
 var _dirty := {}
 var _split := false
@@ -146,62 +152,103 @@ func room(grid: AStarGrid2D, which: int) -> int:
 	return _sizes.get(which, 0)
 
 
-## The places to drive to, one after the other, to get from the gap around `first` to ground
-## with `enough` cells. The first of them lies in the gap itself, and the grid has a road to
-## it. From there on short straight legs lead on. The grid keeps five units more distance
-## than a vehicle needs, so it can close a gap that one still fits out of. Empty if nobody
-## fits out either. This searches the whole gap, so it doesn't matter how deep they stand.
-func way_out(grid: AStarGrid2D, first: Vector2i, enough: int, visible: Callable) -> Array[Vector2]:
-	var land := component(grid, first)
-	var queue: Array[Vector2i] = [first]
-	var previous := {first: first}
-	var cursor := 0
-	while cursor < queue.size():
-		var cell := queue[cursor]
-		var inside := _component(cell) == land
-		cursor += 1
-		for next in _around(cell):
-			if previous.has(next):
+## The tight places around a gap, each as a straight leg from one of its cells to a cell of
+## other ground. The grid keeps five units more distance than a vehicle needs, so it can close
+## a gap that one still fits out of.
+func tight(grid: AStarGrid2D, land: int, visible: Callable) -> Array:
+	if land == -1 or room(grid, land) >= GAP:
+		return []
+	var legs := []
+	var rim := _rim(land)
+	for cell: Vector2i in rim:
+		var seen := {}
+		rim[cell].sort()
+		for near: Array in rim[cell]:
+			var other := _component(near[1])
+			if not seen.has(other) and visible.call(grid.get_point_position(cell), grid.get_point_position(near[1])):
+				seen[other] = true
+				legs.append([cell, near[1]])
+	return legs
+
+
+# The cells of a gap that have other ground in reach, each with those cells and how far they are.
+func _rim(land: int) -> Dictionary:
+	var rim := {}
+	for y in _runs.size():
+		var row: PackedInt32Array = _runs[y]
+		for i in range(0, row.size(), 2):
+			if _root(row[i]) != land:
 				continue
-			var other := _component(next)
-			if not (inside and other == land) and not visible.call(grid.get_point_position(cell), grid.get_point_position(next)):
+			var from := row[i] - y * _width
+			var to := row[i + 1] - y * _width
+			for v in range(maxi(0, y - REACH), mini(_runs.size(), y + REACH + 1)):
+				var other: PackedInt32Array = _runs[v]
+				var start := v * _width
+				var k := other.bsearch(start + maxi(0, from - REACH), false)
+				k -= k % 2
+				while k < other.size() and other[k] - start < to + REACH:
+					if _root(other[k]) != land:
+						for x in range(maxi(other[k] - start, from - REACH), mini(other[k + 1] - start, to + REACH)):
+							for here in range(maxi(from, x - REACH), mini(to, x + REACH + 1)):
+								rim.get_or_add(Vector2i(here, y), []).append([maxi(absi(x - here), absi(v - y)), Vector2i(x, v)])
+					k += 2
+	return rim
+
+
+## How much ground there is where one gets to from here over tight places. The answer may stop
+## at GAP.
+func far(grid: AStarGrid2D, from: int, visible: Callable) -> int:
+	var seen := {from: true}
+	var queue := [from]
+	var most := 0
+	while queue and most < GAP:
+		var land: int = queue.pop_front()
+		most = maxi(most, room(grid, land))
+		for leg: Array in tight(grid, land, visible):
+			var other := _component(leg[1])
+			if not seen.has(other):
+				seen[other] = true
+				queue.append(other)
+	return most
+
+
+## The tight places on the way from a gap to ground that `wanted` accepts, each as two points.
+## Up to the first one, and from each to the next, the grid has a road. Empty if they don't
+## lead there. Where there are several side by side, `origin` and `goal` say which is nearest.
+func passage(grid: AStarGrid2D, from: int, wanted: Callable, origin: Vector2, goal: Vector2, visible: Callable) -> Array:
+	var before := {from: from}
+	var queue := [from]
+	while queue:
+		var land: int = queue.pop_front()
+		for leg: Array in tight(grid, land, visible):
+			var next := _component(leg[1])
+			if before.has(next):
 				continue
-			previous[next] = cell
-			if room(grid, other) >= enough:
-				var legs: Array[Vector2] = [grid.get_point_position(next)]
-				while _component(next) != land:
-					next = previous[next]
-					legs.push_front(grid.get_point_position(next))
-				return legs
-			queue.append(next)
+			before[next] = land
+			if not wanted.call(next):
+				queue.append(next)
+				continue
+			var lands := [next]
+			while lands[0] != from:
+				lands.push_front(before[lands[0]])
+			var legs := []
+			for i in range(1, lands.size()):
+				legs.append(_nearest(grid, lands[i - 1], lands[i], origin, goal, visible))
+				origin = legs[-1][1]
+			return legs
 	return []
 
 
-# The neighbours of a cell, and then the cells of other ground at most four away, the nearest
-# first. Mostly there are none, and the runs show that without a look at every cell.
-func _around(cell: Vector2i) -> Array[Vector2i]:
-	var land := _component(cell)
-	var result: Array[Vector2i] = []
-	var others := []
-	for y in range(maxi(0, cell.y - 4), mini(_runs.size(), cell.y + 5)):
-		var row: PackedInt32Array = _runs[y]
-		var start := y * _width
-		var from := start + maxi(0, cell.x - 4)
-		var to := start + mini(_width, cell.x + 5)
-		var i := row.bsearch(from, false)
-		i -= i % 2
-		while i < row.size() and row[i] < to:
-			var own := _root(row[i]) == land
-			if not own or absi(y - cell.y) <= 1:
-				for at in range(maxi(from, row[i]), mini(to, row[i + 1])):
-					var next := Vector2i(at - start, y)
-					var reach := maxi(absi(next.x - cell.x), absi(y - cell.y))
-					if not own:
-						others.append([reach, next])
-					elif reach == 1:
-						result.append(next)
-			i += 2
-	others.sort()
-	for other in others:
-		result.append(other[1])
+func _nearest(grid: AStarGrid2D, from: int, to: int, origin: Vector2, goal: Vector2, visible: Callable) -> Array:
+	var best := INF
+	var result := []
+	for leg: Array in tight(grid, from, visible):
+		if _component(leg[1]) != to:
+			continue
+		var a := grid.get_point_position(leg[0])
+		var b := grid.get_point_position(leg[1])
+		var length := Terrain.distance(origin, a) + Terrain.distance(a, b) + Terrain.distance(b, goal)
+		if length < best:
+			best = length
+			result = [a, b]
 	return result

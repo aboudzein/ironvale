@@ -3,11 +3,8 @@ extends RefCounted
 ## from which they get away. A boulder, ore or another building can close a gap in front of
 ## a door, and no order leads out of one.
 ##
-## A door leads away if its ground hangs together with a large piece of land, or if a unit
-## just fits through to one. No door can lie beyond a wall, so this works in a base behind
-## its own walls as well, with the gate open or shut. Where a base splits the land, both
-## parts are large and the front stays the front. If no door leads away, as on a small
-## island, they use the widest ground there is.
+## A door leads away if its ground is more than a gap, or if a tight place leads on to such
+## ground. If no door leads away, as on a small island, they use the ground with the most room.
 ##
 ##   var doors := Door.new(routes, building, radius)
 ##   for i in doors.open:             where a unit of this radius has room, the front first
@@ -17,24 +14,19 @@ extends RefCounted
 ## `routes` is a grid of routes.gd, or of commander/ground.gd for a plan. Nothing is worked
 ## out before somebody asks for it. Nearly always that is one door.
 const Terrain = preload("res://game/terrain.gd")
+const Regions = preload("../regions.gd")
 ## Where the front of every building looks at angle 0: to the south and a little to the west.
 const FRONT := PI * 0.5 + 0.47
 const COUNT := 30
 ## Between the footprint of the building and that of the unit.
 const STEP := 27.0
-## Ground with this many cells of the grid is more than a gap. The largest that the maps
-## close off themselves is Kestrel Isle with 222, and the land they leave has thousands.
-const ROOM := 400
-const UNKNOWN := -2
 const NONE := -1
 var open: Array
 var _routes
 var _b: Dictionary
 var _radius: float
-var _widest := UNKNOWN
-var _any := UNKNOWN
-# Ground -> whether a unit gets from there to a large piece of land.
-var _ways := {}
+# The most ground that any door leads to, once somebody has asked.
+var _most := NONE
 
 
 func _init(routes, b: Dictionary, radius: float) -> void:
@@ -63,19 +55,10 @@ func place(i: int) -> Vector2:
 	return _b.pos + Vector2.from_angle(bearing(i)) * (_b.radius + _radius + STEP) / Terrain.GROUND
 
 
-## Does a unit get away from here? Where none does, the widest ground has to do, or every
-## door if not even that is left.
+## Does a unit get away from here, or at least as far as from any other door?
 func leads(i: int) -> bool:
-	return _out(i) or not away() and (_routes.land(place(i)) == widest() or _widest == NONE)
-
-
-func _out(i: int) -> bool:
-	var land: int = _routes.land(place(i))
-	if land == NONE:
-		return false
-	if not _ways.has(land):
-		_ways[land] = _routes.room(land) >= ROOM or not _routes.legs(place(i), ROOM).is_empty()
-	return _ways[land]
+	var far: int = _routes.far(place(i))
+	return far >= Regions.GAP or far == _farthest()
 
 
 ## The first door that will do, or none.
@@ -88,17 +71,14 @@ func first() -> int:
 
 ## Does any door lead away?
 func away() -> bool:
-	if _any == UNKNOWN:
-		_any = int(open.any(_out))
-	return _any == 1
+	return _farthest() >= Regions.GAP
 
 
-## The ground with the most room around this building.
-func widest() -> int:
-	if _widest == UNKNOWN:
-		_widest = NONE
+func _farthest() -> int:
+	if _most == NONE:
+		_most = 0
 		for i: int in open:
-			var land: int = _routes.land(place(i))
-			if land != NONE and land != _widest and (_widest == NONE or _routes.room(land) > _routes.room(_widest)):
-				_widest = land
-	return _widest
+			_most = maxi(_most, _routes.far(place(i)))
+			if _most >= Regions.GAP:
+				break
+	return _most

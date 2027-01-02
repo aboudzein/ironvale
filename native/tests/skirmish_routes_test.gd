@@ -382,10 +382,9 @@ func _pockets() -> void:
 		box.structure(box.rival, "wall", spot + Vector2.from_angle(TAU * i / 20) * 170 / Terrain.GROUND)
 	box.refresh(box.rival, true)
 	var planner := box.planner("rival", 40, box.player.hq)
-	var cache := {}
 	var blocked := true
 	for i in 40:
 		var here := spot + Vector2.from_angle(TAU * i / 40) * 25
-		if planner.pocket(here, box.find(box.player.hq).pos, cache):
+		if planner.squeeze(here, box.find(box.player.hq).pos):
 			blocked = false
-	_check(blocked and cache.size() == 1, "Forty trapped tanks share a single failed escape search")
+	_check(blocked, "Forty trapped tanks find a way out of a closed ring")

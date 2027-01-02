@@ -435,57 +435,6 @@ func _weights() -> void:
 					_grid.set_point_weight_scale(cell, _grid.get_point_weight_scale(cell) + b.hp / 120.0)
 
 
-# The grid adds five units of padding. In a small pocket some open
-# cells may connect only by a short leg between nonadjacent cells.
-# Test that leg against the exact footprints. Cache even a failed exit
-# for the entire connected pocket during this command or replan tick.
-func pocket(origin: Vector2, goal: Vector2, plans: Dictionary) -> Array:
-	if not _open(origin) or not _open(goal):
-		return []
-	var first := super._anchor(origin)
-	var last := super._anchor(goal)
-	if first == INVALID or last == INVALID or _regions.connected(_grid, first, last) or _regions.largest(_grid, first):
-		return []
-	var key := [self, _ignore, goal, _regions.component(_grid, first)]
-	if not plans.has(key):
-		plans[key] = _exit_path(first, last, goal)
-	var exit: Array = plans[key]
-	if not exit:
-		return []
-	var path := route(origin, exit[0])
-	if path:
-		path.append_array(exit.slice(1))
-	return path
-
-
-func _exit_path(first: Vector2i, last: Vector2i, goal: Vector2) -> Array:
-	var queue := [first]
-	var previous := {first: INVALID}
-	var cursor := 0
-	while cursor < queue.size() and cursor < 32:
-		var cell: Vector2i = queue[cursor]
-		cursor += 1
-		var start := _grid.get_point_position(cell)
-		for y in range(cell.y - 4, cell.y + 5):
-			for x in range(cell.x - 4, cell.x + 5):
-				var next := Vector2i(x, y)
-				if previous.has(next) or not _bounds.has_point(next) or _grid.is_point_solid(next):
-					continue
-				var point := _grid.get_point_position(next)
-				if not _visible(start, point):
-					continue
-				previous[next] = cell
-				if _regions.connected(_grid, next, last):
-					var path := route(point, goal)
-					if path:
-						while next != INVALID:
-							path.push_front(_grid.get_point_position(next))
-							next = previous[next]
-						return path
-				queue.append(next)
-	return []
-
-
 # A sealed shore has no reachable firing point on the ordinary grid.
 # Find one on the assault grid, then inspect the unsmoothed weighted
 # path for the first section to destroy, just as for a land target.
@@ -577,31 +526,37 @@ func room(which: int) -> int:
 	return _regions.room(_grid, which)
 
 
-# The way out of a gap that the grid takes for closed. See regions.gd.
-func legs(p: Vector2, enough: int) -> Array[Vector2]:
-	var cell := super._anchor(p)
-	if cell == INVALID or _regions.room(_grid, _regions.component(_grid, cell)) >= enough:
+# How much ground one gets to from here, tight places included.
+func far(p: Vector2) -> int:
+	return _regions.far(_grid, land(p), _visible)
+
+
+# Is this a gap with a tight place that leads on?
+func tight(p: Vector2) -> bool:
+	return not _regions.tight(_grid, land(p), _visible).is_empty()
+
+
+# Over such tight places out of a gap, to the ground `end`, or to any that is more than a gap.
+func leave(origin: Vector2, goal: Vector2, end := -1) -> Array:
+	var wanted := func(which: int) -> bool: return which == end if end != -1 else room(which) >= Regions.GAP
+	var path := []
+	for leg: Array in _regions.passage(_grid, land(origin), wanted, origin, goal, _visible):
+		if origin != leg[0]:
+			path.append_array(route(origin, leg[0]))
+		path.append(leg[1])
+		origin = leg[1]
+	return path
+
+
+# The road to a place over such a way out. `guides` is for a large group, as in formation().
+func squeeze(origin: Vector2, goal: Vector2, guides := {}) -> Array:
+	if not tight(origin) or not _open(goal):
 		return []
-	return _regions.way_out(_grid, cell, enough, _visible)
-
-
-# The whole way from a place in such a gap to the land outside. Everybody in the same gap
-# leaves it at the same point, so `plans` keeps that point, or that there is none, for as
-# long as an order is worked out.
-func leave(origin: Vector2, enough: int, plans: Dictionary) -> Array:
-	var key := [self, _ignore, land(origin)]
-	if not plans.has(key):
-		plans[key] = legs(origin, enough)
-	var ways: Array = plans[key]
-	return Array(route(origin, ways[0])) + ways.slice(1) if ways else []
-
-
-func squeeze(origin: Vector2, goal: Vector2, enough: int, plans: Dictionary) -> Array:
-	var way := leave(origin, enough, plans)
-	if not way:
-		return []
-	var rest := route(way.back(), goal)
-	return way + Array(rest) if rest else []
+	var end := land(goal)
+	var path := leave(origin, goal, end) if end != -1 else []
+	if path:
+		path.append_array(formation(path.back(), goal, guides))
+	return path
 
 
 func open_sea(pos: Vector2) -> bool:

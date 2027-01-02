@@ -1,7 +1,6 @@
 extends RefCounted
 const Damage = preload("damage.gd")
 const Hack = preload("jobs/hack.gd")
-const Door = preload("jobs/door.gd")
 const Routes = preload("routes.gd")
 const Terrain = preload("res://game/terrain.gd")
 const Rules = preload("res://game/rules.gd")
@@ -115,11 +114,7 @@ static func order(g, side, ids: Array, type: String, pos: Vector2, target := 0, 
 
 # Something has closed the gap around a unit, so no place will do.
 static func _shut_in(g, side, u: Dictionary) -> bool:
-	if u.layer != "ground":
-		return false
-	var planner: Routes = g.planner(side.id, u.radius)
-	var land := planner.land(u.pos)
-	return land == Door.NONE or planner.room(land) < Door.ROOM and planner.legs(u.pos, Door.ROOM).is_empty()
+	return u.layer == "ground" and g.planner(side.id, u.radius).far(u.pos) < Routes.Regions.GAP
 
 
 static func _formation(g, side, selected: Dictionary, group: Array, pos: Vector2, sea := false) -> Dictionary:
@@ -131,7 +126,6 @@ static func _formation(g, side, selected: Dictionary, group: Array, pos: Vector2
 	var routes := {}
 	var planners := {}
 	var guides := {}
-	var ways_out := {}
 	for ring in ceili(sqrt(float(group.size()))) + 3:
 		var count := maxi(1, 6 * ring)
 		for i in count:
@@ -144,7 +138,7 @@ static func _formation(g, side, selected: Dictionary, group: Array, pos: Vector2
 			var planner: Routes = planners[u.radius]
 			var path: Array = planner.formation(u.pos, p, guides) if group.size() > 3 else planner.route(u.pos, p)
 			if path.is_empty() and not sea:
-				path = planner.squeeze(u.pos, p, Door.ROOM, ways_out)
+				path = planner.squeeze(u.pos, p, guides if group.size() > 3 else {})
 			if path.is_empty():
 				continue
 			routes[u.id] = {"path": path}
@@ -193,18 +187,13 @@ static func assault(g, u: Dictionary, target: Dictionary, planners := {}, groupe
 	var plan: Dictionary = planners[key].breach(u.pos, target.pos, reach)
 	if plan:
 		return plan
+	# They may have to get out of a gap first, and only then through a wall of the enemy.
 	var planner: Routes = g.planner(u.owner, u.radius, ignore)
-	var escape := planner.pocket(u.pos, target.pos, planners)
-	if escape:
-		return {"path": Routes.approach(u.pos, escape, target.pos, reach), "breach": 0}
-	# Leave the gap first, and go on from there as anybody else would.
-	var way := planner.leave(u.pos, Door.ROOM, planners)
-	if not way:
-		return {}
-	var rest := planner.route(way.back(), target.pos)
-	if rest:
-		return {"path": Routes.approach(u.pos, way + Array(rest), target.pos, reach), "breach": 0}
-	plan = planners[key].breach(way.back(), target.pos, reach)
+	var way := planner.squeeze(u.pos, target.pos)
+	if way:
+		return {"path": Routes.approach(u.pos, way, target.pos, reach), "breach": 0}
+	way = planner.leave(u.pos, target.pos)
+	plan = planners[key].breach(way.back(), target.pos, reach) if way else {}
 	if plan:
 		plan.path = way + Array(plan.path)
 	return plan
@@ -483,15 +472,13 @@ static func contact_path(g, u: Dictionary, target: Dictionary) -> Array:
 	var planner: Routes = g.planner(u.owner, u.radius)
 	var direction: Vector2 = ((u.pos - target.pos) * Terrain.GROUND).normalized()
 	var turns := [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6]
-	var ways_out := {}
 	for turn in turns:
 		var p: Vector2 = target.pos + direction.rotated(turn * PI / 6) * touch / Terrain.GROUND
 		var path := planner.route(u.pos, p)
 		if path:
 			return path
 	for turn in turns:
-		var p: Vector2 = target.pos + direction.rotated(turn * PI / 6) * touch / Terrain.GROUND
-		var path := planner.squeeze(u.pos, p, Door.ROOM, ways_out)
+		var path := planner.squeeze(u.pos, target.pos + direction.rotated(turn * PI / 6) * touch / Terrain.GROUND)
 		if path:
 			return path
 	return []
