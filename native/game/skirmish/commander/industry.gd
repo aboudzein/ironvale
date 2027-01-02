@@ -133,6 +133,10 @@ static func _recover(s, state: Dictionary, by_kind: Dictionary, occupied: Dictio
 			if _place(s, state, site):
 				return true
 	_power(s, state, by_kind, occupied)
+	if s.supply < s.demand and committed_sites(s) >= state.limit and s.builders_used < s.builders_total \
+			and s.credits >= Buildings.price("power") and not s.buildings.any(func(b): return b.kind == "power" and (b.raising or b.level < 3)):
+		_replace_lot(s, state, by_kind)
+		return true
 	# Losing the Lab and Reactor together can leave only maxed
 	# Plants. A provisional Plant buys time to rebuild the Lab.
 	if s.builders_used < s.builders_total and committed_sites(s) < state.limit and s.credits >= Buildings.price("power") \
@@ -141,6 +145,27 @@ static func _recover(s, state: Dictionary, by_kind: Dictionary, occupied: Dictio
 		if _resite(s, state, site) and not s.place("power", site.pos):
 			state.plan.get_or_add("retire", []).append(site.pos)
 	return true
+
+
+# A full base cannot restore the grid by upgrading a maxed plant.
+static func _replace_lot(s, state: Dictionary, by_kind: Dictionary) -> void:
+	for kind in ["shield", "depot", "freight", "veil", "yard", "bureau", "flak"]:
+		for b in by_kind.get(kind, []):
+			if not Base.may_sell(s, state.plan, b) or s.sell(b.id):
+				continue
+			state.started.erase(b.pos)
+			state.plan.retire.erase(b.pos)
+			var plant := {"kind": "power", "pos": b.pos, "radius": Buildings.spec("power").radius}
+			if s.problem("power", plant.pos) and not _resite(s, state, plant):
+				return
+			for site in state.plan.sites:
+				if site.pos == b.pos:
+					site.merge(plant, true)
+					_place(s, state, site)
+					return
+			if not s.place("power", plant.pos):
+				state.plan.retire.append(plant.pos)
+			return
 
 
 static func _exposed(s, site: Dictionary) -> bool:

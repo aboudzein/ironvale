@@ -20,6 +20,7 @@ func _initialize() -> void:
 	_ports()
 	_armored_port()
 	_mobilize()
+	_restore_power()
 	_late_crossing()
 	_air_budget()
 	_refits()
@@ -216,6 +217,32 @@ func _mobilize() -> void:
 	check(Industry._battery(s, st, sites, {}) and dock.queue == ["lander"], "Replace the transport first")
 	check(Industry._battery(s, st, sites, {"lander": 1}) and works.queue == ["siege"], "Field guns before optional upgrades")
 	check(not Industry._battery(s, st, sites, {"lander": 1, "siege": 20}), "Release the budget after filling both groups")
+
+
+func _restore_power() -> void:
+	Terrain.use_map(Terrain.decode(Bay.data))
+	var g := _bay()
+	var s = g.rival
+	var ai := Commander.new("armor", "medium")
+	ai.prepare(g, s)
+	var st := ai.state
+	st.plan.retire = []
+	var plants: Array = s.buildings.filter(func(b): return b.kind == "power")
+	for i in 2:
+		g.remove(plants.pop_back())
+	for b in plants:
+		b.raising = 3
+		g.finish_site(b)
+	var depot := g.structure(s, "depot", EAST + Vector2(640, -160))
+	var shield := g.structure(s, "shield", EAST + Vector2(640, -560))
+	st.plan.sites.append({"kind": "shield", "pos": shield.pos, "radius": shield.radius})
+	g.refresh(s, true)
+	s.supply = s.demand - 10
+	check(s.size == st.limit, "No free lot for another plant")
+	Industry._recover(s, st, {"depot": [depot], "shield": [shield], "power": plants}, {})
+	check(not g.find(shield.id) and not g.find(depot.id).is_empty(), "Trade the Shield before the Depot")
+	check(st.plan.sites.back().kind == "power" and s.buildings.any(func(b): return b.kind == "power" and b.raising),
+			"Turn the old lot into a Power Plant")
 
 
 func _late_crossing() -> void:
