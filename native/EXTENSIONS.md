@@ -68,7 +68,18 @@ You need Ironvale 0.15 and a plain text editor. This example adds a green aid st
 
 ## Manifest API 2
 
-Use the same pack header and ID rules as [API 1](#manifest-api-1), with `api` set to `2` and **buildings** in place of **structures**. Supply 1–16 buildings and optionally up to eight tips. The whole file must fit in 64 KiB and at most eight nested arrays or objects. Use one real folder and file, without links. Paths, scripts, new assets, unfamiliar fields and new jobs cannot supply behavior.
+Save one UTF-8 file named `extension.json` in a direct subfolder of the Extensions folder. Use real folders and files, without links. Keep the file within 64 KiB and eight nested arrays or objects. Ironvale accepts only the fields below. A pack cannot load scripts, paths or new assets.
+
+| Field | What to put in the file |
+| --- | --- |
+| `api` | The number `2`. |
+| `id` | A unique pack ID such as `relief`. Use 1–32 characters. Start with a lowercase English letter. After that you can also use digits, `_` and `-`. The same rules apply to each building ID. |
+| `version` | Three groups of digits separated by dots, such as `"1.0.0"`. Maximum 24 characters including dots. Saves ask for this exact version. |
+| `name`, `description` | The pack name and summary on the Extensions page. Use up to 40 and 160 characters respectively. |
+| `buildings` | A list of 1–16 buildings. Give each a different ID within this pack. |
+| `tips` | Optional list of up to eight player hints, each up to 160 characters. For example, `["Stop wounded squads beside the hospital."]` |
+
+Write all names, descriptions and tips on one line each, without square brackets or spaces at either end. Leave out optional fields you don't need.
 
 ### Anatomy of a building
 
@@ -81,13 +92,45 @@ The example contains all required fields. `short` and `group` are optional. You 
 - **Appearance.** `color` takes six RGB hex digits, without a hash. Use `ffffff` to keep the original paint. `model` selects an existing building's appearance. It gives the building no jobs by itself.
 - **Numbers on the card.** Give `facts` zero to three pairs such as `["HEAL", "reach"]`. The first item is a label of at most 16 characters. The second is `health`, `power`, `sight` or a numeric parameter of one of this building's jobs. The game reads the value for the current level.
 
-Use these IDs for models and prerequisites. The built-in `hq`, `wall` and `gate` are available only as prerequisites. Headquarters replacement, walls and gates need special controls and placement. Packs cannot add them.
+### Models and prerequisites
 
-```text
-airfield barracks barrage bastion bunker bureau cannon coastal depot district
-factory flak freight gatling interceptor lab missile mortar offshore power radar
-reactor refinery satellite shield shipyard silo skyguard tesla veil yard
-```
+Use these IDs for `model` and `needs`. The last column marks signs that stay on the model even if you change its jobs. For example, a land gun using `coastal` still shows a ship. The paint on `reactor` covers only a small part of the building.
+
+| Model ID | Building in the game | Sign or marking |
+| --- | --- | --- |
+| `airfield` | Airfield | Pad markings |
+| `barracks` | Barracks | — |
+| `barrage` | Rocket Rack | Tank |
+| `bastion` | Bastion Projector | House under a dome |
+| `bunker` | Bunker | — |
+| `bureau` | Signals Bureau | Keyhole |
+| `cannon` | Cannon | — |
+| `coastal` | Coastal Battery | Ship |
+| `depot` | Repair Depot | — |
+| `district` | Housing | — |
+| `factory` | Vehicle Works | — |
+| `flak` | Flak Battery | Aircraft |
+| `freight` | Freight Terminal | Trade board |
+| `gatling` | Rotary Gun | — |
+| `interceptor` | Interceptor Battery | Falling missile |
+| `lab` | Research Lab | — |
+| `missile` | Missiles | Tank |
+| `mortar` | Heavy Mortar | — |
+| `offshore` | Offshore Rig | — |
+| `power` | Power Plant | — |
+| `radar` | Radar Station | — |
+| `reactor` | Fusion Reactor | Atom |
+| `refinery` | Refinery | — |
+| `satellite` | Satellite Station | Satellite |
+| `shield` | Shield Array | — |
+| `shipyard` | Shipyard | Anchor |
+| `silo` | Missile Silo | Rocket |
+| `skyguard` | Skyguard Battery | Aircraft |
+| `tesla` | Tesla Coil | — |
+| `veil` | Veil Tower | Crossed-out eye |
+| `yard` | Engineering Yard | — |
+
+You can also use `hq` (Command Center), `wall` (Wall) and `gate` (Gate) in `needs` only. Their placement and controls are special, so packs cannot add them or use their models.
 
 ### Jobs and numeric limits
 

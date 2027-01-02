@@ -360,10 +360,13 @@ func _guide() -> void:
 	var example := FileAccess.get_file_as_string(ProjectSettings.globalize_path("res://").path_join("../examples/relief/extension.json"))
 	check(not example.is_empty() and guide.get_slice("```json\n", 1).get_slice("```", 0) == example, "Guide must paste the tested pack")
 	check(guide.contains("building `radius` %d–%d" % Schema.PAD_RADIUS), "Airfield radius limits")
+	for model in Schema.MODELS:
+		check(guide.contains("| `%s` | %s |" % [model, Buildings.spec(model).name]), "Guide name for " + model)
+	var table := guide.get_slice("### Jobs and numeric limits", 1)
 	for job in Schema.LIMITS:
 		if job in ["wall", "gate"]:
 			continue
-		var row := guide.get_slice("| `%s` | " % job, 1).get_slice("\n", 0)
+		var row := table.get_slice("| `%s` | " % job, 1).get_slice("\n", 0)
 		for parameter in Schema.LIMITS[job]:
 			var bounds: Variant = Schema.LIMITS[job][parameter]
 			if not bounds is Array or parameter == "delay?":
