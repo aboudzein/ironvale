@@ -203,6 +203,8 @@ func _clocks() -> void:
 		g.build(g.rival, "silo", 1, FAR + Vector2(i * 30, 400)).clock = (10 + i) * 60
 	await _settle()
 	_clean("Seven Silos")
+	_check(g.player.countdowns().all(func(row): return _plate("countdown/%d" % row.id).has_area()),
+			"A seventh Silo still has its own clock")
 	_check(Doom.place(hud.console).end.y < 420, "Too many clocks for a small window")
 	# In peace, without one, nothing of it is there.
 	g = _start(900, "base")
@@ -278,6 +280,14 @@ func _in_the_air() -> void:
 		await _settle()
 		_check(not _says("MISSILE LANDS") and not c.alerts.notes.any(func(note): return note.kind == "fired"), "When it has landed nothing of it stays at %d" % height)
 		_check(c.still("missile/%d" % near.id) == "block", "An old picture of it can't be clicked")
+	# No launch alert is replayed when a match is loaded.
+	var salvo := _start(720)
+	for i in 3:
+		salvo.missile(salvo.player, FAR, 160 + i)
+	var incoming := salvo.missile(salvo.rival, salvo.of("hq").pos, 240)
+	await _settle()
+	_check(_region("missile/%d" % incoming.id).has_area() and _says("THEIR MISSILE LANDS"),
+			"Three friendly missiles cannot hide an incoming one after loading")
 	# Far from everything the banner says so, and a hidden building isn't given away.
 	var g := _start()
 	g.missile(g.player, g.of("silo", "rival").pos, 300)

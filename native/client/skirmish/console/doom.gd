@@ -12,7 +12,7 @@ const TOP := 18.0
 const GAP := 6.0
 ## Ticks from which on nobody should overlook it.
 const LAST := 30 * 60
-const MOST := 5
+const ROOMY := 5
 const AIR := 720.0
 
 
@@ -21,27 +21,51 @@ static func clocks(c) -> Array:
 	var list: Array = c.side.countdowns()
 	var rank := func(row: Dictionary) -> Array: return [int(row.left > 0 and not row.runs), row.left, row.id]
 	list.sort_custom(func(a, b): return rank.call(a) < rank.call(b))
-	return list.slice(0, MOST)
+	# Keep the soonest opposing clock even if our own fill the field.
+	var limit := maxi(ROOMY, floori((c.h.size.y - TOP - 24) / (ROW.y + GAP)))
+	if list.size() <= limit:
+		return list
+	var shown := list.slice(0, limit)
+	var other := list.find_custom(func(row): return row.side != shown[0].side)
+	if other >= limit:
+		shown[-1] = list[other]
+	return shown
 
 
 static func urgent(row: Dictionary) -> bool:
 	return row.runs and row.left > 0 and row.left <= LAST
 
 
-static func _size(row: Dictionary) -> Vector2:
-	return LARGE if urgent(row) else ROW
+static func _size(row: Dictionary, count: int) -> Vector2:
+	return LARGE if count <= ROOMY and urgent(row) else ROW
 
 
 static func place(c) -> Rect2:
 	var right: float = c.h.size.x - c.h.WIDTH - 20
 	var y := TOP
-	for row in clocks(c):
-		y += _size(row).y + GAP
+	var list := clocks(c)
+	for row in list:
+		y += _size(row, list.size()).y + GAP
 	return Rect2(right - LARGE.x - 6, TOP - 6, LARGE.x + 12, maxf(0, y - TOP + 6))
 
 
+static func _capacity(c) -> int:
+	return maxi(3, floori((c.h.size.y - 90) / (FLIGHT.y + GAP)))
+
+
+## A loaded match has no launch alerts. Give incoming missiles first claim
+## on the banners and never reorder the side's own list.
+static func _flights(c) -> Array:
+	var list: Array = c.side.missiles()
+	if list.size() <= _capacity(c):
+		return list
+	var incoming := list.filter(func(row): return row.side != c.side.id)
+	var own := list.filter(func(row): return row.side == c.side.id)
+	return (incoming + own).slice(0, _capacity(c))
+
+
 static func sky(c) -> Rect2:
-	var count: int = mini(3, c.side.missiles().size())
+	var count: int = mini(_capacity(c), c.side.missiles().size())
 	var middle: float = (c.h.size.x - c.h.WIDTH) * 0.5
 	return Rect2(middle - FLIGHT.x * 0.5 - 6, 74 - 6, FLIGHT.x + 12, count * (FLIGHT.y + GAP) + 6)
 
@@ -51,7 +75,7 @@ static func face(c) -> Array:
 
 
 static func sky_face(c) -> Array:
-	return [c.h.menu] + c.side.missiles().slice(0, 3).map(func(row): return [row.id, row.side, Arsenal.whereabouts(c, row.to)])
+	return [c.h.menu] + _flights(c).map(func(row): return [row.id, row.side, Arsenal.whereabouts(c, row.to)])
 
 
 ## The record of the moment, because the answer to a question doesn't grow older.
@@ -69,8 +93,9 @@ static func draw(c) -> void:
 	var right: float = h.size.x - h.WIDTH - 20
 	var y := TOP
 	var rows := []
-	for row: Dictionary in clocks(c):
-		var size := _size(row)
+	var list := clocks(c)
+	for row: Dictionary in list:
+		var size := _size(row, list.size())
 		var r := Rect2(Vector2(right - size.x, y), size)
 		_plate(c, r, row)
 		rows.append([r, row.id])
@@ -143,7 +168,7 @@ static func flights(c) -> void:
 		return
 	var at := sky(c).position + Vector2(6, 6)
 	var rows := []
-	for row: Dictionary in c.side.missiles().slice(0, 3):
+	for row: Dictionary in _flights(c):
 		var r := Rect2(at, FLIGHT)
 		var mine: bool = row.side == c.side.id
 		var tint: Color = h.GOLD if mine else h.RED
@@ -151,7 +176,7 @@ static func flights(c) -> void:
 		h.area(r, "missile/%d" % row.id)
 		c.zone(r, "incoming_missile")
 		Arsenal.rocket(h, Vector2(r.position.x + 23, r.get_center().y), tint.lightened(0.2), 1.8, PI)
-		h.label("YOUR MISSILE LANDS" if mine else "MISSILE LANDS", r.position.x + 57, r.position.y + 21, 22, h.WHITE)
+		h.label("YOUR MISSILE LANDS" if mine else "THEIR MISSILE LANDS", r.position.x + 57, r.position.y + 21, 22, h.WHITE)
 		h.label(Arsenal.whereabouts(c, row.to), r.position.x + 57, r.position.y + 45, 17, tint.lightened(0.25), FLIGHT.x - 150, Sidebar.LEFT, h.BODY)
 		rows.append([r, row.id, tint])
 		at.y += FLIGHT.y + GAP
