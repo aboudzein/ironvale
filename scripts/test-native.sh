@@ -42,6 +42,7 @@ suites=(
   skirmish_sorties
   skirmish_flight
   skirmish_base
+  turning
   skirmish_routes
   skirmish_industry
   skirmish_combat
