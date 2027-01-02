@@ -658,7 +658,7 @@ func _field(g, s) -> void:
 		return
 	if not _muster(s, target, siege.size(), defenders.size(), remaining):
 		return
-	if Siege.committed(s, state) or (late and g.time >= 1500):
+	if Siege.committed(s, state) or (late and g.time >= Siege.COMMIT):
 		s.orders.change("auto/retreat/0")
 	state.wave = (siege + defenders).slice(0, state.expected)
 	state.expected = 0

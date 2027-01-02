@@ -321,8 +321,8 @@ func _lakeside() -> void:
 		_check(plan.get("regrouped") and plan.apron != old and not Siege.forward(g.player, st),
 				"Keep new siege vehicles away from the contested lane")
 		_check(Siege.strength(g.player, st, 4) == 4, "Break a long recruiting deadlock")
-		g.time = 1800.0
-		g.tick = 1800 * 60
+		g.time = Siege.MOBILIZE
+		g.tick = Siege.MOBILIZE * 60
 		st.sortie = 2
 		_check(Siege.strength(g.player, st, 4) >= 7, "Save for a fresh headquarters after two losses")
 		g.player.scouted[st.goal].hp = 1200
@@ -353,8 +353,8 @@ func _standoff() -> void:
 	var s := g.rival
 	g.update(16)
 	g.player.declare_war()
-	g.time = 1680.0
-	g.tick = 1680 * 60
+	g.time = Siege.FORWARD
+	g.tick = Siege.FORWARD * 60
 	var ai: Commander = s.commander
 	var st: Dictionary = ai.state
 	st.plan.erase("threat")

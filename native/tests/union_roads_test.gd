@@ -208,8 +208,8 @@ func _reserves() -> void:
 	var st := ai.state
 	var home: Vector2 = st.plan.apron
 	g.player.declare_war()
-	g.tick = 1680 * 60
-	g.time = 1680
+	g.tick = Siege.FORWARD * 60
+	g.time = Siege.FORWARD
 	st.sortie = 2
 	st.goal = g.player.hq
 	s.scouted[st.goal] = g.find(st.goal).duplicate(true)

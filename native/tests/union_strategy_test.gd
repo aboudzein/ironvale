@@ -559,8 +559,8 @@ func _finish() -> void:
 	var s := g.rival
 	var ai: Commander = s.commander
 	g.player.declare_war()
-	g.tick = 1800 * 60
-	g.time = 1800
+	g.tick = Siege.MOBILIZE * 60
+	g.time = Siege.MOBILIZE
 	var st: Dictionary = ai.state
 	var home := g.find(s.hq)
 	var enemy := g.find(g.player.hq)

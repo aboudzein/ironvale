@@ -6,8 +6,10 @@ const Routes = preload("res://game/skirmish/routes.gd")
 const Terrain = preload("res://game/terrain.gd")
 const Units = preload("res://game/catalogs/units.gd")
 # Escalation only changes orders to units we have paid for.
-const MOBILIZE := 30 * 60
-const REINFORCE := 34 * 60
+const MOBILIZE := 26 * 60
+const COMMIT := MOBILIZE - 5 * 60
+const FORWARD := MOBILIZE - 2 * 60
+const REINFORCE := MOBILIZE + 4 * 60
 const LONG_APPROACH := 3000
 const GATHER_LIMIT := 135 * 60
 
@@ -42,7 +44,7 @@ static func reserve(s, state: Dictionary) -> bool:
 # Get the battery out of the home guard's orbit after a long standoff.
 # A field assembly point keeps the next group together off the main road.
 static func forward(s, state: Dictionary) -> bool:
-	return s.game.time >= 1680 and not state.plan.has("threat") and active(s, state)
+	return s.game.time >= FORWARD and not state.plan.has("threat") and active(s, state)
 
 
 # Read a gun's own route after its departure order has taken effect.
@@ -205,17 +207,17 @@ static func strength(s, state: Dictionary, ready: int) -> int:
 		# A small reserve can finish an exposed base. Against a fresh
 		# HQ that already repelled two columns, wait for heavier guns.
 		var hq: Dictionary = s.scouted[state.goal]
-		if s.game.time >= 1800 and state.sortie >= 2 and hq.hp * 4 >= hq.max_hp * 3:
+		if s.game.time >= MOBILIZE and state.sortie >= 2 and hq.hp * 4 >= hq.max_hp * 3:
 			wanted = maxi(wanted, 8 if waited < 21600 else 7)
 	elif committed(s, state):
 		wanted = 8 if state.limit == 22 else 6
 		if s.game.time >= REINFORCE:
 			wanted -= 2
-	elif s.game.time >= 1980:
+	elif s.game.time >= REINFORCE - 60:
 		wanted -= 2
 	# A long quiet interval with a full guard on both sides needs a
 	# decisive attack before the batteries start skirmishing piecemeal.
-	if s.game.time >= 1500 and not reserve(s, state) and s.game.tick - state.launched >= 14400:
+	if s.game.time >= COMMIT and not reserve(s, state) and s.game.tick - state.launched >= 14400:
 		wanted = mini(wanted, 8 if state.limit == 22 else 6)
 	if s.game.time >= REINFORCE and active(s, state):
 		var hq: Dictionary = s.scouted[state.goal]
