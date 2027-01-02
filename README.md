@@ -271,7 +271,7 @@ To add a building to the game itself, write one rules file and one model file. S
 
 ## Development
 
-Run `scripts/test-native.sh` for every suite. It covers the rules of all three modes, saves from earlier versions, the Union's decisions, full matches, models, the sidebar at six window heights and a clean copy of the game without extensions. The [architecture guide](ARCHITECTURE.md) maps features to folders. See [Contributing](CONTRIBUTING.md) for the workflow.
+Run `scripts/test-native.sh` for every suite, or `scripts/test-changed.sh` for only those that your change can affect. The complete list covers the rules of all three modes, saves from earlier versions, the Union's decisions, full matches, models, the sidebar at six window heights and a clean copy of the game without extensions. The [architecture guide](ARCHITECTURE.md) maps features to folders. See [Contributing](CONTRIBUTING.md) for the workflow.
 
 The [earlier browser prototype](https://aboudzein.github.io/ironvale/) remains playable. It has separate browser saves and its own TypeScript runtime. With Node.js 22.18 or newer, use `npm ci` and `npm start` to run that version.
 

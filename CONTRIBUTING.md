@@ -11,11 +11,23 @@ Use a [JSON pack](native/EXTENSIONS.md) or [trusted source module](native/MODULE
 With Godot 4.8 on your path, run these from the repository root.
 
 ```sh
-scripts/test-native.sh
+scripts/test-changed.sh
 godot --path native
 ```
 
-The script checks dependency direction, runs the gameplay and client suites, runs a campaign with only rules, contracts and maps present, imports a clean desktop copy without packs or source modules, and then adds one building to that copy. It runs several suites at once, by default half as many as your computer has processors, and each one gets its own folder for saves and settings. `JOBS=1` runs one at a time and `LOGS=folder` keeps the log of every suite. Set `GODOT` to an alternate editor executable if needed. For packaging changes, run `scripts/build-macos.sh` on Apple silicon or `scripts/build-native.sh` on Linux and test the extracted game.
+**[test-changed.sh](scripts/test-changed.sh) runs only the suites that your change can affect.** It looks at everything since your branch left `main`, committed or not. `test-changed.sh COMMIT` looks only at what came after that commit, for example the last one you tested, and `--list` says which suites it would run and why. A change to a sound needs about 12 suites, one to the sidebar 10, one to a model 35. A rule of the game reaches about 75 of the 105, because nearly every battle uses it.
+
+| When | What to run |
+| --- | --- |
+| While you work, and whenever you hand your work over | `scripts/test-changed.sh` |
+| Once, on the exact commit that gets published | `TRACE=1 scripts/test-native.sh` on Linux, which needs `strace` |
+| On the Mac, before the install | `scripts/test-native.sh` |
+
+[test-native.sh](scripts/test-native.sh) is the complete list. It checks dependency direction, runs the gameplay and client suites, runs a campaign with only rules, contracts and maps present, imports a clean desktop copy without packs or source modules, and then adds one building to that copy.
+
+Both run several suites at once, by default half as many as your computer has processors, and each one gets its own folder for saves and settings. `JOBS=1` runs one at a time and `LOGS=folder` keeps the log of every suite. Set `GODOT` to an alternate editor executable if needed. For packaging changes, run `scripts/build-macos.sh` on Apple silicon or `scripts/build-native.sh` on Linux and test the extracted game.
+
+**How the choice is made.** [affected.gd](scripts/affected.gd) follows the text from each suite to every file it names, and on from there. A path with a gap such as `"res://client/models/units/%s.gd"`, or a whole folder, stands for everything that fits, so a new model or rule is found as well. When in doubt a suite runs: a file that nobody names, the project settings and the test scripts run them all. If your code builds a path from pieces, keep the folder in one string. `TRACE=1` records which files each suite really opens, and fails if the text didn't say so.
 
 Try an extension with a new skirmish, disable it, then start another. Check that changes never rewrite a battle in progress. For a balance change, describe the trade-off and give a reproducible build order or automated test. For a layout change, check a windowed game and fullscreen. Try a custom HQ, rotate the camera and check selection, construction, radar and fog alignment.
 

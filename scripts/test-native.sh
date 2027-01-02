@@ -2,7 +2,11 @@
 # Runs every suite, several at once, then checks two smaller copies of the game.
 #   scripts/test-native.sh              half of the processors, one suite at a time on a small computer
 #   JOBS=4 scripts/test-native.sh       this many at once
-#   LOGS=folder scripts/test-native.sh  keep the complete log of every suite in this folder
+#   LIMIT=900 scripts/test-native.sh    seconds that one suite may take
+#   LOGS=folder scripts/test-native.sh  keep the complete log of every suite in this folder, and times.txt
+#   scripts/test-native.sh music field  only these, see --names. test-changed.sh picks them for a change
+#   TRACE=1 scripts/test-native.sh      also checks that test-changed.sh would have picked each suite for
+#                                       every file it opened. For a release. Linux only, needs strace
 # Every suite has its own folder for saves, settings and temporary files. The totals
 # appear in the order of the list. One failure does not stop the others. All failures
 # are shown at the end, and the exit code is only 0 if everything ran and passed.
@@ -13,9 +17,10 @@ godot="${GODOT:-godot}"
 jobs="${JOBS:-$(($(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2) / 2))}"
 if [[ -z ${JOBS:-} ]] && ((jobs < 1)); then jobs=1; fi
 [[ $jobs =~ ^[1-9][0-9]*$ ]] || { echo "JOBS has to be a number from 1, not '$jobs'" >&2; exit 2; }
+if [[ ${TRACE:-0} == 1 ]] && ! command -v strace >/dev/null; then echo "TRACE=1 needs strace" >&2; exit 2; fi
 scratch="$(mktemp -d)"
 logs="${LOGS:-$scratch/logs}"
-mkdir -p "$logs" "$scratch"/{results,taken,homes}
+mkdir -p "$logs" "$scratch"/{results,taken,homes,opened}
 logs="$(cd "$logs" && pwd)"
 workers=()
 
@@ -148,18 +153,60 @@ slowest=(
   skirmish_client
 )
 
+# The files of a project that Godot found, and the folders it listed, as seen from the
+# repository. A copy of the game stands for native/.
+opened() {
+  local project
+  project="$(cd "$1" && pwd)"
+  awk -v project="$project/" -v repository="$PWD/" '
+    / = -1 / || !match($0, /"[^"]*"/) { next }
+    {
+      path = substr($0, RSTART + 1, RLENGTH - 2)
+      if (path !~ /^\//) path = project path
+      while (sub(/\/[^\/]+\/\.\.\//, "/", path)) {}
+      if (index(path, project) == 1) path = "native/" substr(path, length(project) + 1)
+      else if (index(path, repository) == 1) path = substr(path, length(repository) + 1)
+      else next
+      if (/O_DIRECTORY/) sub(/\/*$/, "/", path)
+      if (path !~ /^native\/\.godot/ && !seen[path]++) print path
+    }'
+}
+
 # Some script failures only show up in Godot's log, even on a zero exit.
 # Nobody looks at a headless picture, so nothing has to wait for the next one.
 # Without a window Godot rests 7 ms after each frame, unless frames have a fixed length.
+# A suite that breaks halfway would never end, so it stops after many more frames than
+# the longest one needs, which is 40,000. One that hangs within a frame is stopped after
+# 15 minutes. The longest takes three while other programs are running.
 child=
 run() {
-  local code=0 part="$home/log"
-  "$godot" --headless --max-fps 0 --fixed-fps 60 --path "$@" > "$part" 2>&1 &
+  local code=0 part="$home/log" trace=() limit=() ending late=0
+  if [[ " $* " != *" --import "* ]]; then
+    limit=(--quit-after 250000)
+    if [[ ${TRACE:-0} == 1 ]]; then
+      trace=(strace -f -qq --seccomp-bpf -s 400 -e trace=open,openat,access,newfstatat -o "$home/trace")
+    fi
+  fi
+  ${trace[@]+"${trace[@]}"} "$godot" --headless --max-fps 0 --fixed-fps 60 ${limit[@]+"${limit[@]}"} --path "$@" > "$part" 2>&1 &
   child=$!
+  ending=$((SECONDS + ${LIMIT:-900}))
+  while kill -0 "$child" 2>/dev/null; do
+    if ((SECONDS >= ending)); then
+      kill "$child" 2>/dev/null || true
+      late=1
+    fi
+    sleep 0.2
+  done
   wait "$child" || code=$?
   child=
   cat "$part" >> "$log"
-  if ((code)); then
+  if [[ -f $home/trace ]]; then
+    opened "$1" < "$home/trace" >> "$scratch/opened/$name"
+    rm "$home/trace"
+  fi
+  if ((late)); then
+    problem="not finished after ${LIMIT:-900} seconds"
+  elif ((code)); then
     problem="exit code $code"
   elif grep -Eq '(^|[[:space:]])(SCRIPT )?ERROR:|instances were leaked' "$part"; then
     problem="errors in its log"
@@ -287,18 +334,48 @@ listed() {
   return 1
 }
 
+names=(maps union_base skirmish_match "${suites[@]}" standalone_simulation fresh_copy)
+if [[ ${1:-} == --names ]]; then
+  printf '%s\n' "${names[@]}"
+  exit
+fi
+for name in "$@"; do
+  if ! listed "$name" "${names[@]}"; then
+    echo "There is no suite called '$name'. --names lists them" >&2
+    exit 2
+  fi
+done
+# What was asked for, in the order of the list, and everything without a wish.
+wanted() { (($# == 1)) || listed "$@"; }
+
 began=$SECONDS
 order=(import)
 together 1 import
 if ((${#failed[@]} == 0)); then
   entries=()
-  for name in maps union_base skirmish_match "${suites[@]}" standalone_simulation fresh_copy; do
-    if ! listed "$name" "${alone[@]}"; then entries+=("$name"); fi
+  last=()
+  first=()
+  for name in "${names[@]}"; do
+    if ! wanted "$name" "$@"; then continue; fi
+    if listed "$name" "${alone[@]}"; then last+=("$name"); else entries+=("$name"); fi
   done
-  order=("${slowest[@]}" "${entries[@]}")
-  together "$jobs" "${entries[@]}"
-  order=("${alone[@]}")
-  together 1 "${alone[@]}"
+  for name in "${slowest[@]}"; do
+    if wanted "$name" "$@"; then first+=("$name"); fi
+  done
+  if ((${#entries[@]})); then
+    order=(${first[@]+"${first[@]}"} "${entries[@]}")
+    together "$jobs" "${entries[@]}"
+  fi
+  if ((${#last[@]})); then
+    order=("${last[@]}")
+    together 1 "${last[@]}"
+  fi
+  if [[ ${TRACE:-0} == 1 ]]; then
+    echo "Checking that test-changed.sh knows every file they opened"
+    if ! scripts/test-changed.sh --check "$scratch/opened" > "$logs/picks.log" 2>&1; then
+      failed+=("picks: a suite opened a file that scripts/affected.gd does not know")
+    fi
+  fi
 fi
 
 played=("$scratch"/results/*)
@@ -310,7 +387,9 @@ echo
 for entry in "${played[@]}"; do cat "$logs/$(basename "$entry").log"; done | awk -v runs="${#played[@]}" -v jobs="$jobs" -v took="$((SECONDS - began))" '
   match($0, /[0-9]+ passed, [0-9]+ failed/) { split(substr($0, RSTART, RLENGTH), n, " "); good += n[1]; bad += n[3]; totals++ }
   END { printf "%d runs with %d totals: %d checks passed, %d failed. %d min %02d s with %d at once.\n", runs, totals, good, bad, took / 60, took % 60, jobs }'
-echo "Slowest: $(for entry in "${played[@]}"; do read -r seconds _ < "$entry"; echo "$seconds $(basename "$entry")"; done | sort -rn | head -n 8 | awk '{ printf "%s%s %d s", (NR > 1 ? ", " : ""), $2, $1 }')"
+for entry in "${played[@]}"; do read -r seconds _ < "$entry"; echo "$seconds $(basename "$entry")"; done | sort -rn > "$logs/times.txt"
+echo "Slowest: $(head -n 8 "$logs/times.txt" | awk '{ printf "%s%s %d s", (NR > 1 ? ", " : ""), $2, $1 }')"
+if (($#)); then echo "These were $# of ${#names[@]} suites"; fi
 if ((${#failed[@]})); then
   echo "${#failed[@]} failed:"
   printf '  %s\n' "${failed[@]}"
