@@ -7,6 +7,39 @@ var _seen_revision := -1
 var _seen_layout := -1
 var _visible_sites := []
 var _satellite := []
+# Coverage without unexplored ground. Keep this picture as local observers
+# move so the last tick of a world scan needs only a copy and the Veil holes.
+var _charted := PackedByteArray()
+var _world := PackedByteArray()
+var _holes := []
+
+
+func _init() -> void:
+	super()
+	_charted.resize(width * height)
+	_charted.fill(MEMORY)
+
+
+func _add(start: int, end: int) -> void:
+	for i in range(start, end):
+		_observers[i] += 1
+		if _observers[i] == 1:
+			if not full_refresh:
+				_mark(i)
+			_charted[i] = 0
+			coverage[i] = 0
+			_remembered[i] = MEMORY
+
+
+func _remove(start: int, end: int) -> void:
+	for i in range(start, end):
+		_observers[i] -= 1
+		if not _observers[i]:
+			_charted[i] = MEMORY
+			if _world.is_empty() or not _world[i]:
+				if not full_refresh:
+					_mark(i)
+				coverage[i] = MEMORY
 
 
 func reset(side, samples := PackedVector2Array()) -> void:
@@ -170,13 +203,17 @@ static func remember(side, b: Dictionary, remote := false) -> void:
 func satellite(side) -> void:
 	var next := []
 	var enemy = side.game.enemy(side.id)
+	var whole := false
 	for scan in side.scans():
+		if not scan.radius:
+			whole = true
+			continue
 		var mid: Vector2 = scan.pos / CELL - Vector2(0.5, 0.5)
 		var radius: float = float(scan.radius) / CELL
 		for y in height:
-			if radius and absf(mid.y - y) > radius * Terrain.ASPECT:
+			if absf(mid.y - y) > radius * Terrain.ASPECT:
 				continue
-			var row := _span(mid, radius, y) if radius else Vector2i(y * width, (y + 1) * width)
+			var row := _span(mid, radius, y)
 			var spans := [row]
 			for tower in enemy.veils:
 				var center: Vector2 = tower.pos / CELL - Vector2(0.5, 0.5)
@@ -193,7 +230,16 @@ func satellite(side) -> void:
 					if span.y > gap.y:
 						spans.append(Vector2i(gap.y, span.y))
 			next.append_array(spans)
-	if next == _satellite:
+	var holes := []
+	if whole:
+		for tower in enemy.veils:
+			var center: Vector2 = tower.pos / CELL - Vector2(0.5, 0.5)
+			var cover: float = float(tower.stats.cover) / CELL
+			var first := maxi(0, ceili(center.y - cover * Terrain.ASPECT))
+			var last := mini(height - 1, floori(center.y + cover * Terrain.ASPECT))
+			for y in range(first, last + 1):
+				holes.append(_span(center, cover, y))
+	if next == _satellite and whole == (not _world.is_empty()) and holes == _holes:
 		return
 	full_refresh = true
 	changed_cells.clear()
@@ -202,5 +248,26 @@ func satellite(side) -> void:
 	for span in next:
 		_add(span.x, span.y)
 	_satellite = next
+	if whole:
+		# Keep prior exploration beneath overlapping Veils. Ordinary units
+		# and buildings still contribute live visibility inside each hole.
+		var prior := _remembered.duplicate()
+		_remembered.fill(MEMORY)
+		coverage.fill(0)
+		_world.resize(coverage.size())
+		_world.fill(1)
+		for span: Vector2i in holes:
+			for i in range(span.x, span.y):
+				_world[i] = 0
+				_remembered[i] = prior[i]
+				coverage[i] = 0 if _observers[i] else prior[i]
+	elif not _world.is_empty():
+		_world.clear()
+		coverage = _charted.duplicate()
+		for span: Vector2i in _holes:
+			for i in range(span.x, span.y):
+				if not _observers[i]:
+					coverage[i] = _remembered[i]
+	_holes = holes
 	_finish_changes()
 	revision += 1

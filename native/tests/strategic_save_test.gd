@@ -8,6 +8,7 @@ func _initialize() -> void:
 		_replay_strategic(owner)
 		_column_replay(owner)
 		_pack_effects(owner)
+		_world_picture(owner)
 	print("Strategic saves: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
 
@@ -207,3 +208,54 @@ func _pack_effects(owner: String) -> void:
 	Game.Buildings.use_packs(missing)
 	check(not Save.restore(data), "Do not substitute a built-in shield for a missing pack source")
 	Game.Buildings.use_packs(previous)
+
+
+func _world_picture(owner: String) -> void:
+	var g := Game.new({"commander": false})
+	var s := g.side(owner)
+	var foe := g.enemy(owner)
+	var station := g.structure(s, "satellite", CENTER)
+	station.raising = 3
+	g.finish_site(station)
+	g.structure(s, "reactor", CENTER + Vector2(700, 0))
+	var tower := g.structure(foe, "veil", AT)
+	g.structure(foe, "reactor", AT + Vector2(720, 0))
+	for team in g.sides:
+		g.refresh(team, true)
+	var fog := s.intel
+	var slow := preload("res://game/recon.gd").new()
+	slow.restore(fog.explored())
+	for b: Vector3 in fog._stations.values():
+		slow._change(Vector2(b.x, b.y), b.z)
+	for i in fog.mobiles.size():
+		slow._change(fog._positions[i], fog._radii[i])
+	var local := slow._observers.duplicate()
+	var spans := []
+	var mid: Vector2 = tower.pos / slow.CELL - Vector2(0.5, 0.5)
+	var r: float = float(tower.stats.cover) / slow.CELL
+	for y in slow.height:
+		var first := y * slow.width
+		var end := first + slow.width
+		if absf(mid.y - y) <= r * Terrain.ASPECT:
+			var gap := slow._span(mid, r, y)
+			spans.append(Vector2i(first, gap.x))
+			first = gap.y
+		spans.append(Vector2i(first, end))
+	for span in spans:
+		slow._add(span.x, span.y)
+	check(not s.scan(station.id, AT) and fog._observers == local, "World sight leaves local observer counts alone")
+	check(fog.coverage == slow.coverage and fog.explored() == slow.explored() and not s.scouted.has(tower.id)
+			and s.scouted.has(foe.hq) and s.sees(AT) == slow.visible(AT), "Same world picture and sightings as individual cells")
+	var raw := Save.capture(g)
+	var copy := Save.restore(raw)
+	check(copy != null and Save.capture(copy) == raw and copy.side(owner).intel.coverage == slow.coverage,
+			"Open the same world picture under a Veil")
+	for span in spans:
+		slow._remove(span.x, span.y)
+	for model in [g, copy]:
+		if model:
+			model.strategic.sweeps[0].left = 1
+			model.strategic.expire(model)
+			var viewer = model.side(owner)
+			check(viewer.intel.coverage == slow.coverage and viewer.intel.explored() == slow.explored()
+					and viewer.scouted.has(foe.hq), "Restore every cell and remember discoveries at scan expiry")
