@@ -153,6 +153,10 @@ static func _target(s, state: Dictionary, guns: Array) -> Dictionary:
 	var raids: int = a.get("raids", 0)
 	var best := 1000
 	var chosen := {}
+	if Strategy.finish(s, state):
+		var hq: Dictionary = s.scouted[state.goal]
+		if not _closed(a, home, hq.pos) and _risk(guns, home, hq.pos) < 10:
+			return hq
 	var gun := Strategy.obstacle(s, state)
 	if gun and state.wave and not _closed(a, home, gun.pos) and _risk(guns, home, gun.pos) < 10:
 		return gun

@@ -21,6 +21,7 @@ func _initialize() -> void:
 	_launch()
 	_combined()
 	_first_column()
+	_finish()
 	_old_report()
 	_cover()
 	for size in ["medium", "large"]:
@@ -66,7 +67,8 @@ func _build(size: String) -> void:
 		Base.advance(ai.state.plan, Base.POINTS)
 	# Finish paid jobs immediately. Placement, conversion, prerequisites,
 	# power and the cost of every structure still go through the side.
-	for i in 44:
+	# Allow the first complete two minutes of service before conversion.
+	for i in 164:
 		g.tick += 60
 		Industry.step(s, ai.state)
 		for b in s.buildings:
@@ -391,6 +393,46 @@ func _combined() -> void:
 	g.tick = st.commit - 60
 	Strategy.step(s, st)
 	_check(shield.ready_in > 0, "Protect the approaching battery")
+
+
+func _finish() -> void:
+	var g := Game.new({"rival_size": "large", "seed": 145})
+	var s := g.rival
+	var ai: Commander = s.commander
+	g.player.declare_war()
+	g.tick = 1800 * 60
+	g.time = 1800
+	var st: Dictionary = ai.state
+	var home := g.find(s.hq)
+	var enemy := g.find(g.player.hq)
+	st.goal = enemy.id
+	s.intel.remember(s, enemy)
+	home.hp = 4000
+	ai._field(g, s)
+	_check(st.reason.begins_with("Recall"), "A new hit at home calls back the column")
+	g.tick += 19 * 60
+	ai._field(g, s)
+	_check(st.reason.begins_with("Recall") and Commander.new().restore(ai.snapshot()), "Recall for twenty seconds survives a save")
+	g.tick += 60
+	ai._field(g, s)
+	_check(not st.reason.begins_with("Recall"), "Leave home once the approach is clear")
+	enemy.hp = 3000
+	_check(not Strategy.finish(s, st), "Do not read unseen damage at the enemy base")
+	s.intel.remember(s, enemy)
+	st.danger = {"kind": "tank", "pos": home.pos}
+	var scout := g.spawn(s, "scout", st.plan.apron)
+	for kind in ["tank", "tank", "siege", "siege"]:
+		g.spawn(s, kind, st.plan.apron)
+	g.refresh(s, true)
+	_depart(g, s)
+	_check(st.target == enemy.id and scout.id in st.wave and st.wave.size() >= 5, "A weaker enemy HQ draws the whole column despite the recall")
+	g.structure(s, "reactor", home.pos)
+	var silo := g.structure(s, "silo", home.pos)
+	g.refresh(s, true)
+	silo.clock = 0
+	st.strategy = {"full": true}
+	Strategy.step(s, st)
+	_check(ai.next_attack().get("by") == "missile" and ai.next_attack().target == enemy.id, "The missile follows the column toward an exposed HQ")
 
 
 func _first_column() -> void:

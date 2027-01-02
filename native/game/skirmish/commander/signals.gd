@@ -199,9 +199,10 @@ static func _near(s, state: Dictionary) -> bool:
 	if not state.wave or not s.scouted.has(state.target):
 		return false
 	var target: Vector2 = s.scouted[state.target].pos
+	var reach := 2200 if state.target == state.goal and Base.Strategy.finish(s, state) else 1500
 	var count := 0
 	for u in s.units:
-		if u.id in state.wave and Terrain.distance(u.pos, target) <= 1500:
+		if u.id in state.wave and Terrain.distance(u.pos, target) <= reach:
 			count += 1
 	return count * 3 >= state.wave.size()
 

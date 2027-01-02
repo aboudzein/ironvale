@@ -47,6 +47,8 @@ func restore(data: Dictionary) -> bool:
 	if data.style not in STYLES or data.limit not in Base.LIMIT.values():
 		return false
 	var plan: Dictionary = data.plan
+	if not plan.get("last_hp", 0) is int or not plan.get("recall_until", 0) is int:
+		return false
 	if not Base.valid_losses(plan):
 		return false
 	if not plan.get("sites") is Array or not plan.sites or plan.sites.size() > data.limit \
@@ -498,6 +500,12 @@ func _field(g, s) -> void:
 		commit_guard = false
 	if not commit_guard:
 		defenders.erase(s.vanguard)
+	var finish := Strategy.finish(s, state)
+	if finish:
+		defenders.clear()
+		for u in s.units:
+			if u.id in available and u.kind != "siege" and u.damage and "ground" in u.aims:
+				defenders.append(u.id)
 	var forward := Siege.forward(s, state)
 	var reserve := Siege.reserve(s, state)
 	# Once the guard has cleared the approach, do not sit on a full
@@ -505,7 +513,14 @@ func _field(g, s) -> void:
 	var threatened: bool = not state.danger.is_empty() and state.danger.get("kind") != "operator"
 	var counterattack: bool = (forward or reserve) and g.time >= Siege.REINFORCE and not threatened \
 			and hq.hp * 4 >= hq.max_hp and (siege.size() >= full_column or state.wave)
-	if g.phase == "combat" and hq.hp * 2 < hq.max_hp and not counterattack:
+	# Losing health is evidence of fire even if the attacker is hidden.
+	# A contact at a distant mine must not prolong the recall.
+	var nearby: bool = threatened and Terrain.distance(state.danger.pos, hq.pos) <= 700
+	if nearby or hq.hp < state.plan.get("last_hp", hq.max_hp):
+		state.plan.recall_until = g.tick + 20 * 60
+	state.plan.last_hp = hq.hp
+	if g.phase == "combat" and hq.hp * 2 < hq.max_hp and not finish and not counterattack \
+			and g.tick < state.plan.get("recall_until", 0):
 		state.reason = "Recall every column to protect headquarters"
 		state.wave.clear()
 		state.raid.clear()
@@ -521,7 +536,7 @@ func _field(g, s) -> void:
 	if reserve and not state.plan.has("regrouped"):
 		Siege.regroup(state)
 		_send(siege.filter(func(id): return id not in state.wave), 0, state.plan.apron)
-	if g.phase == "combat" and state.danger:
+	if g.phase == "combat" and state.danger and not finish:
 		if g.tick >= state.defend:
 			var guard: Array = available.filter(func(id): return id not in state.wave and id not in state.raid)
 			if reserve or forward:
@@ -577,7 +592,7 @@ func _field(g, s) -> void:
 	# for ten minutes. Use the escorted battery already in the field
 	# once the Silo is paid for and home is clear.
 	if not state.sortie and state.limit > 8 and not threatened and g.time >= 1080 and defenders.size() >= 2 \
-			and s.buildings.any(func(b): return b.kind == "silo"):
+			and (g.time >= 1440 or s.buildings.any(func(b): return b.kind == "silo")):
 		state.need = mini(state.need, 4)
 	# Score the objective for the assembled column. Keep its orders while
 	# it gathers, even if a scout finds another gun closer to home.
@@ -591,7 +606,9 @@ func _field(g, s) -> void:
 		if late and s.scouted.get(state.target, {}).get("kind") != "silo" and (decisive or s.scouted.get(state.target, {}).get("kind") != "bureau"):
 			state.target = state.goal
 		var obstruction := Strategy.obstacle(s, state)
-		if obstruction:
+		if finish or (late and not state.sortie and g.time >= 1440):
+			state.target = state.goal
+		elif obstruction:
 			state.target = obstruction.id
 		target = s.scouted.get(state.target, {})
 	if not target:
@@ -630,7 +647,12 @@ func _field(g, s) -> void:
 	var recalled: bool = g.time >= Siege.MOBILIZE and target.hp * 2 < target.max_hp
 	var flank: bool = state.limit == 8 and state.sortie >= 3 and g.time >= 1080 and (Terrain.coastal or state.style != "armor" or recalled)
 	state.forming = (state.limit > 8 or flank) and target.kind == "hq"
-	if Strategy.coordinate(s, state, target, _send):
+	if finish and target.kind == "hq":
+		state.guarded = target.hp * 2 < target.max_hp
+		state.forming = false
+		state.reason = "Press the attack on the damaged headquarters"
+		_send(state.wave, state.target, target.pos)
+	elif Strategy.coordinate(s, state, target, _send):
 		state.reason = "Gather outside the defended approach"
 	elif state.get("assault", {}).get("count", 0) >= 2:
 		state.forming = true
@@ -657,14 +679,15 @@ func _muster(s, target: Dictionary, ready: int, escorts: int, remaining: int) ->
 		# A crew shortage can cap the column as the last line finishes.
 		var full: bool = s.crew_total - s.crew_used < 3 and guns >= 4 and state.limit > 8 \
 				and g.time >= 720 and not s.builders_used
-		if guns < state.need and not full:
+		var push := Strategy.finish(s, state) and (ready >= 2 or ready + escorts >= 3)
+		if guns < state.need and not full and not push:
 			return false
 		if state.limit == 8 and not state.sortie and g.time < 1200 and (s.crew_total == s.crew_used or
 				(state.offensive and s.buildings.any(func(b): return b.kind == "district"))):
 			if not Industry.can_replace(s, NOTICE):
 				state.reason = "Cover the cost of replacing the garrison and its Vehicle Works"
 				return false
-		if target.kind != "bureau" and Signals.awaiting_report(s, state) and state.wait_until > g.tick + NOTICE * 60:
+		if target.kind != "bureau" and not Strategy.finish(s, state) and Signals.awaiting_report(s, state) and state.wait_until > g.tick + NOTICE * 60:
 			state.reason = "Wait for a report on the enemy base"
 			return false
 		state.escort = escorts
@@ -730,7 +753,7 @@ func _fight(g, s, scouts: Array) -> void:
 	if state.target:
 		state.aim = s.scouted[state.target].pos
 	var battered: bool = state.wave.size() * 3 < state.initial
-	if state.target and s.scouted[state.target].hp < 1200:
+	if state.target and (s.scouted[state.target].hp < 1200 or (state.target == state.goal and Strategy.finish(s, state))):
 		battered = false
 	if state.get("wings"):
 		battered = state.wave.size() <= 1 and state.wave.size() * 6 < state.initial and \

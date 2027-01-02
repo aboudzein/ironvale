@@ -40,9 +40,20 @@ static func valid_assault(data: Variant) -> bool:
 	return data.get("count", 0) < 1 or data.has("last")
 
 
+# Never compare against unseen live health. An old sighting can be
+# wrong, but a column already announced keeps its promised target.
+static func finish(s, state: Dictionary) -> bool:
+	var enemy: Dictionary = s.scouted.get(state.goal, {})
+	if not enemy or enemy.kind != "hq" or s.game.phase != "combat":
+		return false
+	var home: Dictionary = s.game.find(s.hq)
+	return enemy.hp * 3 < enemy.max_hp or (enemy.hp < enemy.max_hp and enemy.hp < home.hp and
+			(home.hp * 2 < home.max_hp or s.game.time >= 1500))
+
+
 static func obstacle(s, state: Dictionary) -> Dictionary:
 	var data: Dictionary = state.get("assault", {})
-	if data.get("count", 0) < 2:
+	if data.get("count", 0) < 2 or (not data.has("support") and finish(s, state)):
 		return {}
 	if data.has("support"):
 		return s.scouted.get(data.support, {})
@@ -341,7 +352,10 @@ static func step(s, state: Dictionary) -> void:
 			return
 		target = gun
 	else:
-		target = _aim(s, silo.stats.reach)
+		if finish(s, state) and _safe(s, s.scouted[state.goal].pos, silo.stats.reach):
+			target = s.scouted[state.goal]
+		else:
+			target = _aim(s, silo.stats.reach)
 	if station:
 		# Verify this particular sighting, even if it was far outside
 		# the base. A fresh scan can remove a sold site or reveal cover.
