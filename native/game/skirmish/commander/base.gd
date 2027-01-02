@@ -47,6 +47,12 @@ static func watch(s, plan: Dictionary) -> void:
 		elif at > mark.last:
 			if at <= mark.last + 300 * 60:
 				mark.until = at + 120 * 60
+				# A gun that watched both attempts fail cannot by itself
+				# justify another. Wait for fresh cover or a quiet road.
+				mark.failed = []
+				for b in s.buildings:
+					if _covers(b, ruin.pos):
+						mark.failed.append(b.id)
 			mark.last = at
 	if not losses:
 		return
@@ -63,15 +69,20 @@ static func watch(s, plan: Dictionary) -> void:
 	plan.losses = losses
 
 
+static func _covers(b: Dictionary, pos: Vector2) -> bool:
+	if not b.working or not b.jobs.has("weapon") or "ground" not in b.stats.aims:
+		return false
+	var d := Terrain.distance(pos, b.pos)
+	return d >= b.stats.get("minimum", 0) and d <= b.stats.range
+
+
 static func exposed_lot(s, plan: Dictionary, pos: Vector2) -> bool:
 	var mark: Dictionary = plan.get("losses", {}).get(pos, {})
 	if not mark or s.game.tick >= mark.until:
 		return false
 	for b in s.buildings:
-		if b.working and b.jobs.has("weapon") and "ground" in b.stats.aims:
-			var d := Terrain.distance(pos, b.pos)
-			if d >= b.stats.get("minimum", 0) and d <= b.stats.range:
-				return false
+		if _covers(b, pos) and b.id not in mark.get("failed", []):
+			return false
 	return true
 
 
@@ -88,6 +99,8 @@ static func valid_losses(plan: Dictionary) -> bool:
 			return false
 		var mark: Variant = plan.losses[pos]
 		if not mark is Dictionary or not mark.get("last") is int or not mark.get("until") is int:
+			return false
+		if not mark.get("failed", []) is Array or mark.get("failed", []).any(func(id): return not id is int):
 			return false
 	return true
 

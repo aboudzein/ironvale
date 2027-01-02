@@ -34,11 +34,14 @@ func _lost_lot() -> void:
 	_check(not Industry.Base.exposed_lot(s, plan, lot), "The same ruin twice still counts as one loss")
 	g.tick += 299 * 60
 	g.time += 299
+	var guard := g.structure(s, "cannon", lot + Vector2(-180, 0))
+	g.refresh(s, true)
+	_check(guard.working, "The original gun is still covering the second attempt")
 	var terminal := g.structure(s, "freight", lot)
 	Weapon.hit(g, terminal, terminal.hp, g.player.hq)
 	Weapon.resolve(g)
 	Industry.Base.watch(s, plan)
-	_check(Industry.Base.exposed_lot(s, plan, lot), "Two different buildings lost on one footprint close it")
+	_check(Industry.Base.exposed_lot(s, plan, lot), "Two losses close a footprint even under the gun that failed to protect it")
 	_check(Commander.new().restore(ai.snapshot()), "Save the time and place of the losses")
 	var bad := ai.snapshot()
 	bad.plan.losses[lot].until = "never"
