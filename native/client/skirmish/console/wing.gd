@@ -5,6 +5,7 @@ extends RefCounted
 const Sidebar = preload("res://client/ui/sidebar.gd")
 const Rulebook = preload("res://client/skirmish/console/rulebook.gd")
 const Cards = preload("res://client/skirmish/console/cards.gd")
+const Layers = preload("res://client/skirmish/console/layers.gd")
 const Keys = preload("res://client/skirmish/console/keys.gd")
 const Bezel = preload("res://client/skirmish/console/bezel.gd")
 const Pads = preload("res://game/skirmish/jobs/pads.gd")
@@ -116,20 +117,6 @@ static func face(c, b: Dictionary) -> Array:
 		var now := state(c, u)
 		list.append([id, now.word, now.text, now.tint, now.clock, 0.0 if now.clock else filled(u), u.hp, c.chosen.has(id), Rulebook.seconds(maxi(0, side.armed_in(u))).length()])
 	return list
-
-
-## The same kind of thing is drawn in one go: first every plate, then every picture,
-## then every word. Pad by pad it would cost the graphics card twice as much.
-class Layers extends RefCounted:
-	var light := []
-	var art := []
-	var marks := []
-	var words := []
-
-	func paint() -> void:
-		for layer in [light, art, marks, words]:
-			for each: Callable in layer:
-				each.call()
 
 
 static func draw(c, r: Rect2, b: Dictionary) -> void:

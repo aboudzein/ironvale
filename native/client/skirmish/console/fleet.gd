@@ -5,6 +5,7 @@ extends RefCounted
 const Sidebar = preload("res://client/ui/sidebar.gd")
 const Rulebook = preload("res://client/skirmish/console/rulebook.gd")
 const Cards = preload("res://client/skirmish/console/cards.gd")
+const Layers = preload("res://client/skirmish/console/layers.gd")
 const Wing = preload("res://client/skirmish/console/wing.gd")
 const GAP := 4.0
 const MOST := 92.0
@@ -46,7 +47,7 @@ static func draw(c, r: Rect2, b: Dictionary) -> void:
 	var rows := ceili(units.size() / 2.0)
 	var high := minf((r.size.y - quay - GAP * rows) / rows, MOST)
 	Sidebar.vented(h, r, quay + (high + GAP) * rows)
-	var layers := Wing.Layers.new()
+	var layers := Layers.new()
 	var half := (r.size.x - GAP) * 0.5
 	_slip(c, Rect2(r.position, Vector2(half, quay)), b, layers)
 	_dock(c, Rect2(r.position + Vector2(half + GAP, 0), Vector2(half, quay)), b, layers)
@@ -56,7 +57,7 @@ static func draw(c, r: Rect2, b: Dictionary) -> void:
 
 
 ## The hull in work, or an empty slip. What comes after it is a word in the corner.
-static func _slip(c, r: Rect2, b: Dictionary, layers: Wing.Layers) -> void:
+static func _slip(c, r: Rect2, b: Dictionary, layers: Layers) -> void:
 	var h = c.h
 	h.well(r)
 	h.gradient(Rect2(r.position + Vector2(1, r.size.y * 0.5), Vector2(r.size.x - 2, r.size.y * 0.5 - 1)), WATER, DEEP)
@@ -87,7 +88,7 @@ static func _slip(c, r: Rect2, b: Dictionary, layers: Wing.Layers) -> void:
 
 
 ## Who is repaired and who waits for it. Each one is a way to that ship.
-static func _dock(c, r: Rect2, b: Dictionary, layers: Wing.Layers) -> void:
+static func _dock(c, r: Rect2, b: Dictionary, layers: Layers) -> void:
 	var h = c.h
 	h.well(r)
 	h.gradient(Rect2(r.position + Vector2(1, r.size.y * 0.5), Vector2(r.size.x - 2, r.size.y * 0.5 - 1)), WATER, DEEP)
@@ -114,7 +115,7 @@ static func _dock(c, r: Rect2, b: Dictionary, layers: Wing.Layers) -> void:
 
 
 ## One ship to order: what it is, what it costs, or what it waits for.
-static func _order(c, r: Rect2, b: Dictionary, kind: String, slot: int, layers: Wing.Layers) -> void:
+static func _order(c, r: Rect2, b: Dictionary, kind: String, slot: int, layers: Layers) -> void:
 	var h = c.h
 	var side = c.side
 	var spec: Dictionary = Rulebook.units.spec(kind)
