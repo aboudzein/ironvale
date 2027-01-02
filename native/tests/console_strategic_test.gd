@@ -437,6 +437,8 @@ func _news() -> void:
 	var g := _start()
 	var c: Console = hud.console
 	var foe: Dictionary = g.of("silo", "rival")
+	foe.clock = 0
+	g.of("silo").clock = 0
 	for event in [
 		{"type": "alert", "side": "player", "kind": "silo", "id": foe.id, "left": 0},
 		{"type": "silo", "side": "player", "id": g.of("silo").id, "left": 0, "pos": g.of("silo").pos},
@@ -455,6 +457,13 @@ func _news() -> void:
 	var tints: Array = c.alerts.TINTS.values()
 	_check(["silo", "fired", "stopped", "armed"].all(func(kind): return tints.count(c.alerts.TINTS[kind]) == 1), "Each alert has a color of its own")
 	_check(c.place_of("alert") == Vector2(5000, 3000), "Backspace goes to the newest one that has a place")
+	# A launch without money for the next missile has no new start alert.
+	foe.clock = 18000
+	foe.paid = false
+	await _settle()
+	_check(not _says("Their missile is ready"), "An unfunded launch must retire the enemy ready alert")
+	foe.clock = 0
+	c.hear([{"type": "alert", "side": "player", "kind": "silo", "id": foe.id, "left": 0}])
 	# The Silo is gone, and with it what was said about it.
 	g.structures.erase(foe)
 	await _settle()
@@ -800,6 +809,7 @@ func _real_rules() -> void:
 	_tick(g, c, 0.1)
 	await _settle()
 	_check(side.missiles().size() == 1 and _says("YOUR MISSILE LANDS"), "The second one launches")
+	_check(not _says("Our missile is ready"), "Launching clears the ready alert before its normal expiry")
 	_check(_says("NEXT MISSILE") and silo.paid, "And the next one is paid for and begins")
 	# Without the money it says what is missing, in a line that fits.
 	side.credits = 200

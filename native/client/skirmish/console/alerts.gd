@@ -55,8 +55,9 @@ func tick(c) -> void:
 		if note.kind == "fuel":
 			return _stranded(c, note)
 		# The other side's Silo is none of our buildings, and a missile isn't one at all.
-		if note.kind == "silo":
-			return c.side.countdowns().any(func(row): return row.id == note.id)
+		if note.kind in ["silo", "armed"]:
+			return c.side.countdowns().any(func(row):
+				return row.id == note.id and (row.left <= 0) == note.ready and (row.side == c.side.id) == (note.kind == "armed"))
 		if note.kind == "fired":
 			return c.side.missiles().any(func(row): return row.id == note.id)
 		return note.kind in ["lost", "stopped"] or not note.id or c.game.find(note.id).get("owner") == c.side.id)
@@ -215,6 +216,8 @@ func _add(c, event: Dictionary) -> void:
 		"key": "alert/%d" % _count, "kind": event.kind, "id": id, "pos": event.get("pos", c.NOWHERE), "at": _clock,
 		"tint": TINTS.get(event.kind, TINTS.blocked), "text": _wording(c, event), "detail": _detail(c, event), "end": event.get("end", "Destroyed"), "wreck": not event.get("aboard", []).is_empty(),
 	}
+	if event.kind in ["silo", "armed"]:
+		note.ready = event.get("left", 0) <= 0
 	# Break-ins and lost pads stand above everything that only happened.
 	var urgent := notes.filter(func(other): return other.kind in URGENT).size()
 	if event.kind == "breach":
