@@ -1142,6 +1142,6 @@ func twins() -> void:
 ## Five of them in a line beside a young base.
 func row() -> void:
 	young()
-	var spots: Array = Builders.line(_options.kind, _stage.middle + Vector2(-330, 420), _stage.middle + Vector2(420, 470))
+	var spots: Array = Builders.line(_options.kind, _stage.middle + Vector2(-330, 420), _stage.middle + Vector2(300, 460))
 	_view.merge({"placing": _options.kind, "laying": "line", "pointer": spots[-1], "angle": _options.turn.to_float() * PI / 4.0, "valid": true,
 		"row": spots, "row_cost": spots.size() * Builders.Buildings.price(_options.kind)}, true)
