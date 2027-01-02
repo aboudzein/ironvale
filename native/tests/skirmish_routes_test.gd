@@ -27,6 +27,7 @@ func _initialize() -> void:
 	_gate_exit()
 	_truck_roads()
 	_changing_base()
+	_pockets()
 	print("Skirmish route cache: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
 
@@ -349,3 +350,42 @@ func _changing_base() -> void:
 		g.update(0.25)
 		_compare(g, i + 17)
 	_check(g.player.trucks[0].state != "blocked", "Hauling resumes after demolition")
+
+
+func _pockets() -> void:
+	Terrain.use_map(Terrain.decode(preload("res://maps/twin-lakes.json").data))
+	var g := Game.new({"commander": false})
+	var s := g.rival
+	for b in s.buildings.duplicate():
+		if b.id != s.hq:
+			g.remove(b)
+	for p in [Vector2(1019.141, 944.451), Vector2(700.707, 1076.821), Vector2(542.833, 989.6), Vector2(516.859, 847.549)]:
+		g.structure(s, "power", p)
+	var group := []
+	for p in [Vector2(933.2, 872.046), Vector2(883.2, 804.8), Vector2(1073.726, 855.2), Vector2(814.587, 770.816)]:
+		group.append(g.spawn(s, "tank", p))
+	var hq := g.find(g.player.hq)
+	s.intel.remember(s, hq)
+	g.refresh(s, true)
+	s.declare_war()
+	var issue := s.attack(group.map(func(u): return u.id), hq.id)
+	_check(not issue, "Leave the narrow gaps beside the Twin Lakes power plant")
+	if not issue:
+		for u in group:
+			_check(u.moving and g.planner(s.id, u.radius).valid_path(u.pos, u.path)
+					and Terrain.distance(u.destination, hq.pos) <= u.range, "Every leg clears the plant and rocks")
+		g.update(13)
+		_check(group.all(func(u): return Terrain.distance(u.pos, hq.pos) <= u.range), "The column can fire at headquarters")
+	var box := Game.new({"commander": false})
+	var spot := Vector2(2790, 1190)
+	for i in 20:
+		box.structure(box.rival, "wall", spot + Vector2.from_angle(TAU * i / 20) * 170 / Terrain.GROUND)
+	box.refresh(box.rival, true)
+	var planner := box.planner("rival", 40, box.player.hq)
+	var cache := {}
+	var blocked := true
+	for i in 40:
+		var here := spot + Vector2.from_angle(TAU * i / 40) * 25
+		if planner.pocket(here, box.find(box.player.hq).pos, cache):
+			blocked = false
+	_check(blocked and cache.size() == 1, "Forty trapped tanks share a single failed escape search")

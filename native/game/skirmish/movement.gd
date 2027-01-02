@@ -175,7 +175,11 @@ static func assault(g, u: Dictionary, target: Dictionary, planners := {}, groupe
 		planners[key] = g.assault_planner(u.owner, u.radius, ignore)
 	if across:
 		return planners[key].breach_shore(u.pos, target.pos, reach)
-	return planners[key].breach(u.pos, target.pos, reach)
+	var plan: Dictionary = planners[key].breach(u.pos, target.pos, reach)
+	if plan:
+		return plan
+	var escape: Array = g.planner(u.owner, u.radius, ignore).pocket(u.pos, target.pos, planners)
+	return {"path": Routes.approach(u.pos, escape, target.pos, reach), "breach": 0} if escape else {}
 
 
 # The command plans the whole selection before applying any order. On

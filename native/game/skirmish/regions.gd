@@ -94,6 +94,11 @@ func _refresh(grid: AStarGrid2D) -> void:
 		_split = false
 
 
+func component(grid: AStarGrid2D, cell: Vector2i) -> int:
+	_refresh(grid)
+	return _component(cell)
+
+
 func connected(grid: AStarGrid2D, a: Vector2i, b: Vector2i) -> bool:
 	_refresh(grid)
 	return _component(a) == _component(b)
