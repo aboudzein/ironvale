@@ -476,14 +476,17 @@ func _one_building() -> void:
 	var s := g.rival
 	var hq := g.find(g.player.hq)
 	var pos: Vector2 = hq.pos.lerp(g.find(s.hq).pos, 0.5)
+	var wall := g.structure(g.player, "wall", pos + Vector2.UP * 200)
 	var house := g.structure(g.player, "district", pos)
 	var u := g.spawn(s, "operator", pos + Vector2.RIGHT * 200)
+	g.spawn(s, "operator", pos + Vector2.RIGHT * 300)
 	g.refresh(g.player, true)
 	g.refresh(s, true)
 	s.scouted.clear()
 	Fog.remember(s, hq)
+	Fog.remember(s, wall)
 	Fog.remember(s, house)
-	var state := {"style": "shadow", "offensive": true, "goal": hq.id, "target": hq.id, "wave": [], "settled": u.id}
+	var state := {"style": "shadow", "offensive": true, "goal": hq.id, "target": hq.id, "wave": [], "settled": u.id, "next_move": 3600}
 	var h: Dictionary = s.hackers[0]
 	Signals.step(s, state)
 	_check(h.target == house.id and state.get("retry_hack") == g.tick + 300, "One fast retry with only one building in reach")
@@ -493,6 +496,14 @@ func _one_building() -> void:
 	g.update(2)
 	Signals.step(s, state)
 	_check(h.target == house.id and state.get("retry_hack") == g.tick + 1200, "Resume the usual interval after one retry")
+	g.player.switch(house.id)
+	g.update(3)
+	g.player.switch(house.id)
+	g.update(17)
+	Signals.step(s, state)
+	_check(h.target == house.id and state.retry_hack == g.tick + 2400 and state.settled == u.id,
+			"Two operators share a growing pause and prefer the house to the wall")
+	_check(Signals._repelled(s, {"style": "shadow", "refused": 6}) == 2, "Six refused probes justify a move")
 	g.update(9)
 	Signals.step(s, state)
 	_check(h.state == "connected" and h.held < 600 and state.has("report"), "Use a brief reading before the next switch")

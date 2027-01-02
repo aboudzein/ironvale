@@ -6,7 +6,7 @@ const Terrain = preload("res://game/terrain.gd")
 
 
 static func valid(state: Dictionary) -> bool:
-	for key in ["replied", "report", "retry_hack", "next_move", "next_switch", "surplus", "wait_until", "settled", "tried"]:
+	for key in ["replied", "report", "retry_hack", "next_move", "next_switch", "surplus", "wait_until", "settled", "tried", "probe", "refused"]:
 		if not state.get(key, 0) is int:
 			return false
 	if not state.get("restart", {}) is Dictionary:
@@ -73,6 +73,8 @@ static func guard(s, state: Dictionary, hire := true) -> void:
 # walks home for repairs is as good as lost.
 static func _repelled(s, state: Dictionary) -> int:
 	var count: int = s.lost.get("operator", 0)
+	if state.style == "shadow":
+		count += floori(state.get("refused", 0) / 3.0)
 	if Terrain.coastal and state.style == "shadow":
 		for h in s.hackers:
 			if h.unit and s.game.find(h.unit).retreating:
@@ -143,7 +145,7 @@ static func _relocate(s, state: Dictionary, b: Dictionary, target: Vector2) -> b
 # within reach instead of paying a fifth operator to cross the same guns.
 # On a coast one try on each side is enough.
 static func saving_for_move(s, state: Dictionary, bureau: Dictionary) -> bool:
-	return state.style == "shadow" and not state.has("report") and _repelled(s, state) >= (2 if Terrain.coastal else 4) \
+	return state.style == "shadow" and not state.has("report") and _repelled(s, state) >= (2 if Terrain.coastal or state.get("refused", 0) >= 3 else 4) \
 			and s.scouted.has(state.goal) and Terrain.distance(bureau.pos, s.scouted[state.goal].pos) > bureau.stats.reach
 
 
@@ -314,17 +316,23 @@ static func _support(s, state: Dictionary, h: Dictionary, target: Dictionary) ->
 	return false
 
 
-# Without the headquarters any working building will do. From the edge
-# of a base go on to the next one after each try. Its owner can switch
-# off one building at once, but not all of them.
+# Try the next working building after a switch. A wall or gate is a
+# last resort when the only thing in reach is the perimeter.
 static func _read_any(s, state: Dictionary, h: Dictionary) -> bool:
 	var settled: bool = h.unit and state.get("settled") == h.unit
 	var doors := []
+	var fort := 0
 	for b in s.scouted.values():
-		if b.working and not s.hackable(h.id, "investigate", b.id):
-			doors.append(b.id)
-			if not settled:
-				break
+		if not b.working or s.hackable(h.id, "investigate", b.id):
+			continue
+		if state.style == "shadow" and b.kind in ["wall", "gate"]:
+			fort = b.id
+			continue
+		doors.append(b.id)
+		if not settled:
+			break
+	if not doors and fort:
+		doors.append(fort)
 	if not doors:
 		return false
 	var door: int = doors[0]
@@ -334,9 +342,6 @@ static func _read_any(s, state: Dictionary, h: Dictionary) -> bool:
 		door = doors[next % doors.size()]
 	if s.hack(h.id, "investigate", door):
 		return false
-	# One quick retry can beat a switch even with only one building
-	# in range. Leave about as long as a full investigation and its rest
-	# between further attempts at the edge of the base.
 	var delay := 1200
 	if settled:
 		if state.has("report"):
@@ -344,8 +349,24 @@ static func _read_any(s, state: Dictionary, h: Dictionary) -> bool:
 		elif not state.has("tried"):
 			delay = 300
 		state.tried = door
+	if Base.unread(state):
+		state.probe = h.id
+		delay = maxi(delay, mini(6, state.get("refused", 0)) * 1200)
 	state.retry_hack = s.game.tick + delay
 	return true
+
+
+# A crew cut off before connecting gets one fast retry. Repeated
+# failures space the alarms out and eventually justify moving closer.
+static func _check_probe(s, state: Dictionary) -> void:
+	var h: Dictionary = s.hacker(state.probe)
+	if h and h.op == "investigate" and h.state == "breaking":
+		return
+	state.erase("probe")
+	if h and h.op == "investigate" and h.state == "connected":
+		state.erase("refused")
+	elif h and Base.unread(state):
+		state.refused = state.get("refused", 0) + 1
 
 
 static func step(s, state: Dictionary) -> void:
@@ -359,12 +380,17 @@ static func step(s, state: Dictionary) -> void:
 		objective = s.scouted[state.goal]
 	if not objective:
 		objective = s.scouted.values()[0]
+	if state.has("probe"):
+		_check_probe(s, state)
 	_staff(s, state, objective)
 	if not s.hackers:
 		return
 	var now: int = s.game.tick
 	var poor: bool = s.game.phase == "combat" and s.credits < (900 if state.style == "shadow" else 500)
-	for h in s.hackers:
+	var team: Array = s.hackers
+	if Base.unread(state) and team.size() > 1:
+		team = team.filter(func(h): return h.seat) + team.filter(func(h): return h.unit)
+	for h in team:
 		if h.rest or h.op == "defend":
 			continue
 		if h.op == "investigate" and h.state == "connected":
@@ -388,16 +414,27 @@ static func step(s, state: Dictionary) -> void:
 			if u.moving and u.order.type == "guard" and Base.unread(state):
 				s.hold([u.id])
 			if Terrain.distance(u.pos, objective.pos) > u.hack_reach:
-				if state.get("settled") != u.id and not _approach(s, state, u, objective) and Base.unread(state):
+				var parked: bool = state.get("settled") == u.id
+				if not parked and state.has("settled") and team.any(func(other): return other.unit == state.settled):
+					continue
+				# Check whether the guns are still there on each retry.
+				if not parked or (Base.unread(state) and not u.moving and not u.retreating and not u.inside
+						and now >= state.get("retry_hack", 0) and now >= state.get("next_move", 0)):
+					if _approach(s, state, u, objective):
+						if parked:
+							state.erase("settled")
+						continue
+					if not Base.unread(state):
+						continue
 					state.settled = u.id
-					state.erase("tried")
 					state.next_move = now
-				if state.get("settled") != u.id or not _settle(s, state, u):
+				if not _settle(s, state, u):
 					continue
 		if close:
 			_support(s, state, h, objective)
 			continue
-		if now < state.get("retry_hack", 0):
+		if now < state.get("retry_hack", 0) and not (state.get("refused", 0) and h.seat
+				and objective.id == state.goal and not s.hackable(h.id, "investigate", state.goal)):
 			continue
 		if poor and state.has("report") and now - state.report < 3600:
 			for b in s.scouted.values():
