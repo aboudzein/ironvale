@@ -16,8 +16,11 @@ extends SceneTree
 ##   water   1 shows nothing but water, until the sea of a map is drawn
 ##   ships   how many of them sail in `regatta`
 ##   left    how many seconds a missile has left in `flight` when the scene begins
-##   kind    missile or reactor in `strike` and `burnt`, which explains its other options
+##   kind    missile or reactor in `strike` and `burnt`, which explains its other options.
+##           The building in `twins` and `row`
+##   turn    how many steps of 45 degrees it is turned, clockwise
 ##   map     a bundled map id                         stats   1 prints the cost of a frame
+const Builders = preload("res://game/skirmish/jobs/builders.gd")
 const Camera = preload("res://client/input/camera.gd")
 const Field = preload("res://client/skirmish/field.gd")
 const Fog = preload("res://game/skirmish/fog.gd")
@@ -28,7 +31,7 @@ const STEP := 1.0 / 30.0
 ## Level ground with room for a whole base and ore beside it.
 const OPEN := {"highland-reach": Vector2(2140, 1450), "kestrel-sound": Vector2(9300, 3800)}
 var _options := {"scene": "base", "zoom": "0.97", "run": "1.0", "frames": "1", "gap": "6", "yaw": "0", "at": "0,0",
-	"map": "highland-reach", "stats": "0", "level": "2", "owner": "player", "hackers": "99", "air": "60", "army": "1", "water": "0", "launch": "0.6", "mark": "shipyard", "ships": "40", "kind": "missile", "strike": "0,0", "shield": "", "learn": "0", "scars": "", "aboard": "tank,rifle,engineer", "left": "12", "out": "user://field.png"}
+	"map": "highland-reach", "stats": "0", "level": "2", "owner": "player", "hackers": "99", "air": "60", "army": "1", "water": "0", "launch": "0.6", "mark": "shipyard", "ships": "40", "kind": "missile", "strike": "0,0", "shield": "", "learn": "0", "scars": "", "aboard": "tank,rifle,engineer", "left": "12", "turn": "0", "out": "user://field.png"}
 var _stage: Stage
 var _view := {}
 # Things that happen during the run, as [seconds, what].
@@ -1101,3 +1104,44 @@ func _hit() -> void:
 		var held: Array = scar.domes
 		scar.domes = []
 		_cues.append([_played + _options.learn.to_float(), func() -> void: scar.domes = held])
+
+
+# Turned buildings --------------------------------------------------------------
+
+## A Vehicle Works for each of the eight ways one can stand, and the tank it has just made.
+func turned() -> void:
+	_stage.put("player", "hq", 2400, 0)
+	for i in 8:
+		var hall := _stage.put("player", "factory", -720 + (i % 4) * 480, -300 + (i / 4) * 640, 2, {"angle": i * PI / 4.0, "queue": ["tank"], "progress": [0.97]})
+		_stage.put("player", "power", 2400 + i * 160, 500, 3)
+		_view.selected.append(hall.id)
+	_stage.open()
+
+
+## An Airfield in four of them, with a jet, a Gunship and a drone on its pads.
+func airfields() -> void:
+	_stage.put("player", "hq", 2400, 0)
+	for i in 4:
+		var home := _stage.put("player", "airfield", -360 + (i % 2) * 720, -420 + (i / 2) * 860, 2, {"angle": [0, 1, 2, -3][i] * PI / 4.0})
+		_stage.put("player", "power", 2400 + i * 160, 500, 3)
+		for k in 3:
+			_stage.based(home, ["jet", "gunship", "drone"][k], k)
+	_stage.open()
+
+
+## A finished building and the same one in hand beside it.
+func twins() -> void:
+	_stage.put("player", "hq", 2400, 0)
+	_stage.put("player", "power", 2400, 500, 3)
+	var angle: float = _options.turn.to_float() * PI / 4.0
+	_stage.put("player", _options.kind, -100, 0, 1, {"angle": angle})
+	_stage.open()
+	_view.merge({"placing": _options.kind, "pointer": _stage.middle + Vector2(100, 0), "angle": angle, "valid": true}, true)
+
+
+## Five of them in a line beside a young base.
+func row() -> void:
+	young()
+	var spots: Array = Builders.line(_options.kind, _stage.middle + Vector2(-330, 420), _stage.middle + Vector2(420, 470))
+	_view.merge({"placing": _options.kind, "laying": "line", "pointer": spots[-1], "angle": _options.turn.to_float() * PI / 4.0, "valid": true,
+		"row": spots, "row_cost": spots.size() * Builders.Buildings.price(_options.kind)}, true)
