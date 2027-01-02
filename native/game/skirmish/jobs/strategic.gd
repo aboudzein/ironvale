@@ -62,10 +62,15 @@ func domes(s) -> Array:
 func craters(s) -> Array:
 	var result := []
 	for scar in scars:
-		if scar.seen.has(s.id):
-			var row: Dictionary = scar.duplicate(true)
-			row.erase("seen")
-			result.append(row)
+		if not scar.seen.has(s.id):
+			continue
+		var row: Dictionary = scar.duplicate()
+		row.erase("seen")
+		row.domes = []
+		for circle in scar.domes:
+			if circle.seen.has(s.id):
+				row.domes.append({"pos": circle.pos, "radius": circle.radius})
+		result.append(row)
 	return result
 
 
@@ -73,6 +78,9 @@ func discover(s) -> void:
 	for scar in scars:
 		if not scar.seen.has(s.id) and s.sees(scar.pos):
 			scar.seen.append(s.id)
+		for circle in scar.domes:
+			if not circle.seen.has(s.id) and s.sees(circle.pos):
+				circle.seen.append(s.id)
 
 
 static func check(s, id: int, job: String, pos: Vector2, ids := []) -> String:
@@ -275,7 +283,13 @@ func _blast(g, id: int, owner: String, kind: String, pos: Vector2, reach: float,
 	var scar := {"id": id, "kind": kind, "pos": pos, "reach": reach, "at": g.time, "domes": [], "seen": []}
 	for dome in shields:
 		if Terrain.distance(pos, dome.pos) <= reach + dome.radius:
-			scar.domes.append({"pos": dome.pos, "radius": dome.radius})
+			# Public impacts can overlap private shields. Remember the ground
+			# they protected, independently of where the column moves next.
+			var seen := [dome.side]
+			var other = g.enemy(dome.side)
+			if other.sees(dome.pos):
+				seen.append(other.id)
+			scar.domes.append({"pos": dome.pos, "radius": dome.radius, "seen": seen})
 	scars.append(scar)
 	for s in g.sides:
 		if kind == "missile" or s.id == owner or s.sees(pos):

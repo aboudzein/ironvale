@@ -37,6 +37,10 @@ static func site(row: Dictionary, b: Dictionary) -> bool:
 	return true
 
 
+static func _viewers(seen: Variant) -> bool:
+	return seen is Array and (seen == ["player"] or seen == ["rival"] or seen == ["player", "rival"] or seen == ["rival", "player"])
+
+
 static func _circle(row: Variant) -> bool:
 	return row is Dictionary and Check.point(row.get("pos")) and Check.integer(row.get("radius"), 0, 100000)
 
@@ -92,9 +96,11 @@ static func restore(g, data: Variant) -> bool:
 	for scar in data.scars:
 		if not Check.point(scar.get("pos")) or not Check.number(scar.get("at"), last, g.time) or g.find(scar.id) \
 				or scar.get("kind") not in ["reactor", "missile"] or not Check.number(scar.get("reach"), 1, 100000) \
-				or not scar.get("seen") is Array or not scar.seen or scar.seen.size() > 2 or not scar.seen.all(func(owner): return owner in Check.OWNERS) \
-				or not scar.get("domes") is Array or not scar.domes.all(_circle):
+				or not _viewers(scar.get("seen")) or not scar.get("domes") is Array:
 			return false
+		for circle in scar.domes:
+			if not _circle(circle) or not circle.radius or not _viewers(circle.get("seen")):
+				return false
 		last = scar.at
 	for id in data.sticks:
 		if not Check.integer(id, 1, g._next_id - 1) or not Check.integer(data.sticks[id], g.tick, g.tick + 60):

@@ -73,10 +73,29 @@ func _replay_strategic(owner: String) -> void:
 			return
 		g.events.clear()
 		copy.events.clear()
-	check(s.craters().size() == 1 and s.craters()[0].domes.size() == 1 and plant.hp == plant.max_hp, "Dome holds through the last tick")
+	check(s.craters().size() == 1 and not s.sees(plant.pos) and not s.craters()[0].domes
+			and foe.craters()[0].domes == [{"pos": plant.pos, "radius": 350}] and plant.hp == plant.max_hp,
+			"Public crater keeps the unseen shield private")
 	check(Save.capture(copy) == Save.capture(g), "Continue to the same tick")
 	Weapon.hit(g, plant, plant.hp, silo.id)
 	Weapon.resolve(g)
 	g.update(Game.TICK)
 	var replay := Save.restore(Save.capture(g))
 	check(replay != null and replay.enemy(owner).craters() == foe.craters() and foe.craters().size() == 2, "Restore both kinds of scorched ground")
+	if replay == null:
+		return
+	var viewer := replay.side(owner)
+	check(not viewer.craters()[0].domes, "Loading does not reveal the hidden circle")
+	var bad := Save.capture(replay)
+	bad.strategic.scars[0].domes[0].seen = ["unknown"]
+	check(Save.restore(bad) == null, "Reject an invalid shield witness")
+	replay.strategic.sweeps[0].left = 1
+	replay.update(Game.TICK)
+	replay.find(satellite.id).ready_in = 0
+	check(not viewer.scan(satellite.id, plant.pos) and viewer.craters()[0].domes == [{"pos": plant.pos, "radius": 350}],
+			"Seeing the old shield location reveals its unburnt ground")
+	replay.strategic.sweeps[0].left = 1
+	replay.update(Game.TICK)
+	var again := Save.restore(Save.capture(replay))
+	check(again != null and not again.side(owner).sees(plant.pos) and again.side(owner).craters() == foe.craters(),
+			"Remember the circle after sight expires and across saves")
