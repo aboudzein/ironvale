@@ -6,7 +6,7 @@ const Terrain = preload("res://game/terrain.gd")
 
 
 static func valid(state: Dictionary) -> bool:
-	for key in ["replied", "report", "retry_hack", "next_move", "next_switch", "surplus", "wait_until"]:
+	for key in ["replied", "report", "retry_hack", "next_move", "next_switch", "surplus", "wait_until", "settled", "tried"]:
 		if not state.get(key, 0) is int:
 			return false
 	if not state.get("restart", {}) is Dictionary:
@@ -69,24 +69,52 @@ static func guard(s, state: Dictionary, hire := true) -> void:
 		state.next_switch = now + 900
 
 
+# The way round a coast takes two minutes. There a wounded operator who
+# walks home for repairs is as good as lost.
+static func _repelled(s, state: Dictionary) -> int:
+	var count: int = s.lost.get("operator", 0)
+	if Terrain.coastal and state.style == "shadow":
+		for h in s.hackers:
+			if h.unit and s.game.find(h.unit).retreating:
+				count += 1
+	return count
+
+
 # Shadow needs a reading early. Other styles can afford to try the
 # farther approaches, but should not keep sacrificing field operators.
 static func stranded(s, state: Dictionary) -> bool:
-	return state.offensive and not state.has("report") and s.lost.get("operator", 0) >= (2 if state.style == "shadow" else 6)
+	return state.offensive and not state.has("report") and _repelled(s, state) >= (2 if state.style == "shadow" else 6)
 
 
 # After losing both approaches, move the Bureau onto explored ground.
 # Keep the same slot in the plan and pay for the replacement through
 # normal construction. A traced Bureau here is much easier to attack.
-static func forward_site(s, state: Dictionary, site: Dictionary, target: Vector2) -> Vector2:
+static func forward_site(s, state: Dictionary, site: Dictionary, target: Vector2, thorough := true) -> Vector2:
 	var back: Vector2 = ((site.pos - target) * Terrain.GROUND).normalized()
 	var reach: int = Buildings.stats("bureau").reach
 	for distance in [reach - 80, reach - 430]:
 		for turn in [0.0, 0.4, -0.4, 0.8, -0.8, 1.2, -1.2]:
 			var p: Vector2 = target + back.rotated(turn) * distance / Terrain.GROUND
-			if s.intel.known(p) and not Base.exposed_lot(s, state.plan, p, "bureau") and Base.clear(p, site.radius, state.plan.sites) and not s.problem("bureau", p):
+			if _vacant(s, state, site, p):
+				return p
+	if not thorough or not Base.unread(state):
+		return site.pos
+	# A strait leaves little ground on our side of the target. Look all
+	# the way round and closer in, away from the guns we know of.
+	var danger: Array = Base.ground_guns(s)
+	for distance in range(reach - 80, reach / 2, -150):
+		for i in 32:
+			var turn := ceili(i * 0.5) * (1 if i % 2 else -1) * TAU / 32
+			var p: Vector2 = target + back.rotated(turn) * distance / Terrain.GROUND
+			if s.intel.known(p) and not danger.any(func(gun): return Terrain.distance(gun.pos, p) < maxf(330, gun.stats.range) + 100) \
+					and _vacant(s, state, site, p):
 				return p
 	return site.pos
+
+
+static func _vacant(s, state: Dictionary, site: Dictionary, p: Vector2) -> bool:
+	return s.intel.known(p) and not Base.exposed_lot(s, state.plan, p, "bureau") \
+			and Base.clear(p, site.radius, state.plan.sites) and not s.problem("bureau", p)
 
 
 static func _relocate(s, state: Dictionary, b: Dictionary, target: Vector2) -> bool:
@@ -95,7 +123,8 @@ static func _relocate(s, state: Dictionary, b: Dictionary, target: Vector2) -> b
 	for site in state.plan.sites:
 		if site.pos != b.pos or site.kind != "bureau":
 			continue
-		var p := forward_site(s, state, site, target)
+		# Looking everywhere takes a few milliseconds. Every ten seconds will do.
+		var p := forward_site(s, state, site, target, s.game.tick % 600 < 60)
 		if p == site.pos or not Base.may_sell(s, state.plan, b) or s.sell(b.id) != "":
 			return false
 		state.started.erase(site.pos)
@@ -108,8 +137,9 @@ static func _relocate(s, state: Dictionary, b: Dictionary, target: Vector2) -> b
 
 # After losing both approaches twice, let Shadow save for a Bureau
 # within reach instead of paying a fifth operator to cross the same guns.
+# On a coast one try on each side is enough.
 static func saving_for_move(s, state: Dictionary, bureau: Dictionary) -> bool:
-	return state.style == "shadow" and not state.has("report") and s.lost.get("operator", 0) >= 4 \
+	return state.style == "shadow" and not state.has("report") and _repelled(s, state) >= (2 if Terrain.coastal else 4) \
 			and s.scouted.has(state.goal) and Terrain.distance(bureau.pos, s.scouted[state.goal].pos) > bureau.stats.reach
 
 
@@ -123,9 +153,14 @@ static func _staff(s, state: Dictionary, objective: Dictionary) -> void:
 			# Do not keep paying for an operator to scout the same defended lane.
 			if state.has("report") and s.lost.get("operator", 0) >= 2 and not state.wave:
 				continue
-			if saving_for_move(s, state, b) and s.credits < Buildings.price("bureau"):
+			# The money is for the move. Hire again only when a look at the
+			# whole coast has found no site.
+			if saving_for_move(s, state, b) and (s.credits < Buildings.price("bureau") or
+					s.builders_used >= s.builders_total or s.game.tick % 600 >= 60):
 				continue
-			if not b.queue and not s.hackers.any(func(h): return h.unit) and s.credits >= 650:
+			# Repairs take a wounded operator off the road for minutes.
+			var abroad: bool = s.hackers.any(func(h): return h.unit and not (Base.unread(state) and s.game.find(h.unit).retreating))
+			if not b.queue and not abroad and s.credits >= 650:
 				s.train(b.id, "operator")
 		else:
 			var wanted := 2 if state.style == "shadow" or state.get("breached") else 1
@@ -140,15 +175,16 @@ static func _staff(s, state: Dictionary, objective: Dictionary) -> void:
 
 # Stop on the near side of the target, just inside signal range. A route
 # that ends inside a known field of fire is a poor place to stand still.
-static func _approach(s, state: Dictionary, u: Dictionary, b: Dictionary) -> void:
+static func _approach(s, state: Dictionary, u: Dictionary, b: Dictionary) -> bool:
 	if u.moving or u.inside or u.retreating or s.game.tick < state.get("next_move", 0):
-		return
+		return true
 	state.next_move = s.game.tick + 600
 	# Approach across the flank. Going straight in puts us within the
 	# defenders' pursuit radius even when the destination is safe.
 	var home: Vector2 = state.plan.sites[0].pos
 	var back: Vector2 = ((home - b.pos) * Terrain.GROUND).normalized()
 	var danger: Array = Base.ground_guns(s)
+	var unread := Base.unread(state)
 	var losses: int = s.lost.get("operator", 0)
 	var flank := 1 if losses % 2 == 0 else -1
 	var staging := Terrain.distance(u.pos, b.pos) > 1600
@@ -161,8 +197,40 @@ static func _approach(s, state: Dictionary, u: Dictionary, b: Dictionary) -> voi
 		if Terrain.blocked(p, u.radius) or danger.any(func(gun):
 				return Terrain.distance(gun.pos, p) < maxf(330, gun.stats.range) + 100):
 			continue
+		# We came as close to this spot as the walls allow.
+		if unread and Terrain.distance(u.pos, p) < 160:
+			continue
 		if s.move([u.id], p) == "":
+			return true
+	return false
+
+
+# Guns cover every way to the headquarters. Waiting outside tells us
+# nothing, so read whatever building is nearest. If all of them are
+# covered too, stand where the fewest guns reach.
+static func _settle(s, state: Dictionary, u: Dictionary) -> bool:
+	if u.moving or u.inside or u.retreating:
+		return false
+	var near: Array = s.scouted.values().filter(func(b): return b.working)
+	if near.any(func(b): return Terrain.distance(u.pos, b.pos) <= u.hack_reach):
+		return true
+	if s.game.tick < state.get("next_move", 0):
+		return false
+	state.next_move = s.game.tick + 600
+	var danger: Array = Base.ground_guns(s)
+	var spots := []
+	for b in near:
+		for i in 12:
+			var p: Vector2 = b.pos + Vector2.from_angle(i * TAU / 12) * (u.hack_reach - 35) / Terrain.GROUND
+			if Terrain.blocked(p, u.radius):
+				continue
+			var guns := danger.filter(func(gun): return Terrain.distance(gun.pos, p) < maxf(330, gun.stats.range) + 100).size()
+			spots.append([guns, roundi(Terrain.distance(u.pos, p)), b.id, i, p])
+	spots.sort_custom(func(a, b): return a.slice(0, 4) < b.slice(0, 4))
+	for spot in spots.slice(0, 6):
+		if s.move([u.id], spot[4]) == "":
 			break
+	return false
 
 
 # Allow the first column to wait for a real report, including an operator's
@@ -234,6 +302,28 @@ static func _support(s, state: Dictionary, h: Dictionary, target: Dictionary) ->
 	return false
 
 
+# Without the headquarters any working building will do. From the edge
+# of a base go on to the next one after each try. Its owner can switch
+# off one building at once, but not all of them.
+static func _read_any(s, state: Dictionary, h: Dictionary) -> bool:
+	var doors: Array = s.scouted.values().filter(func(b): return b.working and not s.hackable(h.id, "investigate", b.id))
+	if not doors:
+		return false
+	var door: Dictionary = doors[0]
+	var settled: bool = h.unit and state.get("settled") == h.unit
+	if settled:
+		doors.sort_custom(func(a, b): return a.id < b.id)
+		door = doors[0]
+		for b in doors:
+			if b.id > state.get("tried", 0):
+				door = b
+				break
+		state.tried = door.id
+	s.hack(h.id, "investigate", door.id)
+	state.retry_hack = s.game.tick + (300 if settled and doors.size() > 1 and Base.unread(state) else 1200)
+	return true
+
+
 static func step(s, state: Dictionary) -> void:
 	if not state.offensive or not s.scouted:
 		return
@@ -269,9 +359,15 @@ static func step(s, state: Dictionary) -> void:
 			continue
 		if h.unit:
 			var u: Dictionary = s.game.find(h.unit)
+			# After repairs it would walk back to the spot where it was shot.
+			if u.moving and u.order.type == "guard" and Base.unread(state):
+				s.hold([u.id])
 			if Terrain.distance(u.pos, objective.pos) > u.hack_reach:
-				_approach(s, state, u, objective)
-				continue
+				if state.get("settled") != u.id and not _approach(s, state, u, objective) and Base.unread(state):
+					state.settled = u.id
+					state.next_move = now
+				if state.get("settled") != u.id or not _settle(s, state, u):
+					continue
 		if close:
 			_support(s, state, h, objective)
 			continue
@@ -282,9 +378,7 @@ static func step(s, state: Dictionary) -> void:
 				if b.working and s.hack(h.id, "siphon", b.id) == "":
 					break
 		if not h.op and now - state.get("report", -3600) >= 3600:
-			if s.hack(h.id, "investigate", objective.id) != "":
-				for b in s.scouted.values():
-					if b.working and s.hack(h.id, "investigate", b.id) == "":
-						break
+			if s.hack(h.id, "investigate", objective.id) != "" and _read_any(s, state, h):
+				continue
 		if h.op:
 			state.retry_hack = now + 1200

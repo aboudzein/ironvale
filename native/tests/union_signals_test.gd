@@ -6,6 +6,7 @@ const Terrain = preload("res://game/terrain.gd")
 const Base = preload("res://game/skirmish/commander/base.gd")
 const Signals = preload("res://game/skirmish/commander/signals.gd")
 const Commander = preload("res://game/skirmish/commander/commander.gd")
+const Mend = preload("res://game/skirmish/jobs/mend.gd")
 var passed := 0
 var failed := 0
 
@@ -29,6 +30,10 @@ func _initialize() -> void:
 	_freight()
 	_twin_lakes()
 	_forward_bureau()
+	_covered()
+	_wounded()
+	_coast()
+	_strait()
 	print("Union signals: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
 
@@ -417,3 +422,130 @@ func _twin_lakes() -> void:
 		g.update(65)
 		_check(s.flows.sold >= 120 and not Industry.explore_trade_route(s, scout),
 				"Sell the first Twin Lakes shipment from " + str(pos))
+
+
+# An operator outside a base where guns cover every way to the headquarters.
+func _covered() -> void:
+	Terrain.use_map(Terrain.decode(preload("res://maps/highland-reach.json").data))
+	for style in ["shadow", "armor"]:
+		var g := Game.new({"seed": 42, "style": style, "commander": false})
+		var s := g.rival
+		var hq := g.find(g.player.hq)
+		var state := {"style": style, "offensive": true, "goal": hq.id, "target": hq.id, "wave": [], "sortie": 0,
+			"plan": {"sites": [{"kind": "hq", "pos": g.find(s.hq).pos}]}}
+		g.player.credits = 9000
+		for i in 12:
+			g.structure(g.player, "cannon", hq.pos + Vector2.from_angle(i * TAU / 12) * 600 / Terrain.GROUND)
+		var away: Vector2 = ((g.find(s.hq).pos - hq.pos) * Terrain.GROUND).normalized()
+		var houses := []
+		for turn in [-0.2, 0.2]:
+			houses.append(g.structure(g.player, "district", hq.pos + away.rotated(turn) * 1550 / Terrain.GROUND))
+		g.structure(g.player, "power", hq.pos + Vector2.DOWN * 250)
+		g.structure(g.player, "reactor", hq.pos + Vector2.UP * 260)
+		g.refresh(g.player, true)
+		for b in g.player.buildings:
+			Fog.remember(s, b)
+		var u := g.spawn(s, "operator", hq.pos + away * 1400 / Terrain.GROUND)
+		g.refresh(s, true)
+		var h: Dictionary = s.hackers[0]
+		var doors := []
+		for second in 60:
+			Signals.step(s, state)
+			if h.op and h.target not in doors:
+				doors.append(h.target)
+				if doors.size() == 1:
+					g.player.switch(h.target)
+			g.update(1)
+			if state.has("report"):
+				break
+		if style == "armor":
+			_check(not doors and not state.has("settled"), "Other styles wait for a safe way to the headquarters")
+			continue
+		_check(doors.size() == 2 and doors.all(func(id): return houses.any(func(b): return b.id == id)),
+				"Try the next building after the first one went dark " + str(doors))
+		_check(state.has("report") and g.find(u.id) and state.settled == u.id, "Read a building on the edge of a covered base")
+		_check(Signals.valid(state) and not Signals.valid({"settled": "x"}) and not Signals.valid({"tried": 0.5}),
+				"Keep the choice of building in a save")
+
+
+# Two minutes on foot, shot at the far end, and two minutes back.
+func _wounded() -> void:
+	Terrain.use_map(Terrain.decode(preload("res://maps/highland-reach.json").data))
+	var g := Game.new({"seed": 42, "style": "shadow", "rival_size": "large"})
+	var s := g.rival
+	var ai: Commander = s.commander
+	ai.prepare(g, s)
+	var hq := g.find(g.player.hq)
+	var b := _bureau(g, s)
+	g.structure(s, "yard", b.pos + Vector2.UP * 400)
+	g.refresh(s, true)
+	Fog.remember(s, hq)
+	ai.state.goal = hq.id
+	ai.state.target = hq.id
+	s.commander = null
+	var u := g.spawn(s, "operator", b.pos + Vector2.LEFT * 900)
+	s.credits = 5000
+	Signals.step(s, ai.state)
+	_check(not b.queue, "One operator at a time")
+	u.hp = 20
+	_check(not Mend.dispatch(g, s, u), "Walk home for repairs")
+	Signals.step(s, ai.state)
+	_check(u.retreating and "operator" in b.queue, "Send another one while the first is in repair")
+	u.hp = u.max_hp
+	s.guard([u.id], hq.pos + Vector2.LEFT * 500)
+	ai.state.next_move = 0
+	Signals.step(s, ai.state)
+	_check(u.order.type == "move" and Terrain.distance(u.order.pos, hq.pos) > 1200, "Choose a new way after repairs")
+
+
+func _planned(state: Dictionary) -> Array:
+	return state.plan.sites.map(func(b): return b.kind) + state.plan.pending
+
+
+func _coast() -> void:
+	Terrain.use_map(Terrain.decode(preload("res://maps/kestrel-sound.json").data))
+	for size in ["small", "medium", "large"]:
+		var g := Game.new({"style": "shadow", "rival_size": size, "seed": 13})
+		var state: Dictionary = g.rival.commander.state
+		var bank := Terrain.shore(g.find(g.rival.hq).pos)
+		state.sea = {"shipyard": bank.pos, "coastal": bank.pos, "offshore": bank.pos}
+		state.air = {"field": bank.pos, "flak": true, "skyguard": true}
+		Base.modernize(state, true)
+		_check("bureau" in _planned(state) and "shipyard" in _planned(state), "A %s base on a coast has a Bureau and a dock" % size)
+		if size != "small":
+			state.strategy = {"full": true}
+			Base.modernize(state, true)
+			_check("bureau" in _planned(state), "A %s base keeps the Bureau until it has read something" % size)
+		state.report = 1
+		Base.modernize(state, true)
+		_check(("bureau" in _planned(state)) == (size == "large"), "After that a %s base may use the lot" % size)
+
+
+func _strait() -> void:
+	Terrain.use_map(Terrain.decode(preload("res://maps/kestrel-sound.json").data))
+	var g := Game.new({"style": "shadow", "rival_size": "medium", "seed": 13})
+	var s := g.rival
+	var ai: Commander = s.commander
+	ai.prepare(g, s)
+	var hq := g.find(g.player.hq)
+	var b := _bureau(g, s)
+	b.spent = 1200
+	g.structure(s, "radar", b.pos + Vector2.UP * 300)
+	g.refresh(s, true)
+	var site: Dictionary = {"kind": "bureau", "pos": Vector2(6188, 6791), "radius": b.radius}
+	ai.state.plan.sites.append(site)
+	ai.state.goal = hq.id
+	s.credits = 1300
+	s.intel.scout(Vector2(4207, 1560)) # Where the road comes ashore.
+	for other in g.player.buildings:
+		Fog.remember(s, other)
+	_check(Signals.forward_site(s, ai.state, site, hq.pos, false) == site.pos, "Nothing we know of lies on our side of the target")
+	var p := Signals.forward_site(s, ai.state, site, hq.pos)
+	_check(p != site.pos and s.problem("bureau", p) == "" and Terrain.distance(p, hq.pos) <= b.stats.reach,
+			"Find a site on the other side of the strait")
+	_check(Base.ground_guns(s).all(func(gun): return Terrain.distance(gun.pos, p) > gun.stats.range), "Out of reach of the known guns")
+	s.lost.operator = 1
+	_check(not Signals.stranded(s, ai.state) and not Signals.saving_for_move(s, ai.state, b), "Try the other side after the first loss")
+	var u := g.spawn(s, "operator", b.pos + Vector2.DOWN * 300)
+	u.retreating = true
+	_check(Signals.stranded(s, ai.state) and Signals.saving_for_move(s, ai.state, b), "Count a wounded operator as the second loss")
