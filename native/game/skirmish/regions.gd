@@ -195,17 +195,20 @@ func _rim(land: int) -> Dictionary:
 	return rim
 
 
-## How much ground there is where one gets to from here over tight places. The answer may stop
-## at GAP.
-func far(grid: AStarGrid2D, from: int, visible: Callable) -> int:
+## How much ground there is where one gets to from here, over tight places and `gates`, which
+## are pairs of grounds. The answer may stop at GAP.
+func far(grid: AStarGrid2D, from: int, visible: Callable, gates := []) -> int:
 	var seen := {from: true}
 	var queue := [from]
 	var most := 0
 	while queue and most < GAP:
 		var land: int = queue.pop_front()
 		most = maxi(most, room(grid, land))
-		for leg: Array in tight(grid, land, visible):
-			var other := _component(leg[1])
+		var next := tight(grid, land, visible).map(func(leg: Array) -> int: return _component(leg[1]))
+		for pair: Array in gates:
+			if land in pair:
+				next.append_array(pair)
+		for other: int in next:
 			if not seen.has(other):
 				seen[other] = true
 				queue.append(other)

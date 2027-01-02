@@ -7,6 +7,7 @@ var _soft := []
 var _weighted := {}
 var _focus := -1
 var _gates := []
+var _owner := ""
 var _regions: Regions
 var _first := INVALID
 # Each side reuses a grid per footprint. Keep terrain solids intact when
@@ -256,6 +257,7 @@ func configure(g, owner: String, ignore: int, friendly_only := false) -> void:
 
 func set_obstacles(structures: Array, owner: String, ignore := 0, friendly_only := false) -> void:
 	var current := {}
+	_owner = owner
 	_obstacles.clear()
 	_gates.clear()
 	for b in structures:
@@ -526,9 +528,20 @@ func room(which: int) -> int:
 	return _regions.room(_grid, which)
 
 
-# How much ground one gets to from here, tight places included.
+# How much ground one gets to from here, tight places included. A gate of their own counts as
+# open while it is shut or still going up. It isn't there to keep them in.
 func far(p: Vector2) -> int:
-	return _regions.far(_grid, land(p), _visible)
+	var here := land(p)
+	if room(here) >= Regions.GAP:
+		return room(here)
+	var own := _gates.filter(func(b: Dictionary) -> bool: return b.owner == _owner)
+	return _regions.far(_grid, here, _visible, own.map(_sides))
+
+
+# The ground on either side of a gate.
+func _sides(gate: Dictionary) -> Array:
+	var step: Vector2 = Vector2.from_angle(gate.angle + PI / 2) * (gate.radius + _radius + 6) / Terrain.GROUND
+	return [land(gate.pos - step), land(gate.pos + step)]
 
 
 # Is this a gap with a tight place that leads on?

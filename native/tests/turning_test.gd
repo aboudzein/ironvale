@@ -29,7 +29,7 @@ func _check(ok: bool, label: String) -> void:
 
 
 func _initialize() -> void:
-	for test: Callable in [_exits, _nudged, _gaps, _shut_base, _yards, _beside_rocks, _own_walls, _sealed, _airfield, _headquarters, _line, _spacing, _obstructed, _coast, _marks, _saved_line, _damaged, _rebuilt, _captured]:
+	for test: Callable in [_exits, _nudged, _gaps, _shut_base, _yards, _beside_rocks, _own_walls, _in_the_wall, _sealed, _airfield, _headquarters, _line, _spacing, _obstructed, _coast, _marks, _saved_line, _damaged, _rebuilt, _captured]:
 		test.call()
 	print("Turning: %d passed, %d failed" % [_passed, _failed])
 	quit(1 if _failed else 0)
@@ -335,6 +335,40 @@ func _own_walls() -> void:
 			var tank: Dictionary = g.units.back()
 			_check(tank.kind == "tank" and absf(angle_difference(_bearing(b.pos, tank.pos), Door.front(b))) < 0.001, "Walls keep a tank from its front door, with the gate %s" % ("shut" if shut else "open"))
 			_check((g.player.move([tank.id], outside) == "") != shut, "It can leave through an open gate only")
+
+
+## A hall that stands in the wall around a base has doors on both sides of it. Its front looks
+## into the yard, and there the units belong, even if the gate is shut or still going up.
+func _in_the_wall() -> void:
+	for state: String in ["open", "shut", "going up"]:
+		for size: Vector2 in [Vector2(520, 460), Vector2(760, 700)]:
+			var stage := Stage.new("highland-reach", Vector2(5600, 3905))
+			stage.put("player", "hq", 2600, 0)
+			for i in 4:
+				stage.put("player", "power", 2900, i * 160, 3)
+			stage.put("player", "barracks", 2600, 300)
+			var b := stage.put("player", "factory", 0, 0, 2)
+			var half := size.x / 2
+			for run: Array in [[Vector2(-132, 0), Vector2(-half, 0)], [Vector2(-half, 0), Vector2(-half, size.y)],
+					[Vector2(-half, size.y), Vector2(half, size.y)], [Vector2(half, size.y), Vector2(half, 0)], [Vector2(half, 0), Vector2(132, 0)]]:
+				stage.wall("player", run[0] / Terrain.GROUND, run[1] / Terrain.GROUND, 1, 4 if run[0].y == size.y and run[1].y == size.y and state != "going up" else -1)
+			_open(stage)
+			var g := stage.game
+			if state == "going up":
+				var post: Dictionary = g.player.forts.filter(func(f: Dictionary) -> bool: return f.pos.y > stage.middle.y + (size.y - 20) / Terrain.GROUND.y)[4]
+				_check(g.player.place("gate", post.pos, post.angle) == "", "Put a gate into the wall")
+			var gate: Dictionary = g.player.forts.filter(func(f: Dictionary) -> bool: return f.kind == "gate")[0]
+			if state == "shut":
+				g.player.switch(gate.id)
+			var shown: Dictionary = g.player.exits("factory", [b.pos], 0.0)[0]
+			_check(Produce.rollout(g, g.player, b, "tank"), "No door is free")
+			var tank: Dictionary = g.units.back()
+			_check(gate.ready == (state != "going up") and gate.working == (state == "open"), "The gate is not %s" % state)
+			var at: Vector2 = (tank.pos - b.pos) * Terrain.GROUND
+			_check(shown.front and shown.pos.is_equal_approx(tank.pos) and absf(at.x) < half and at.y > 0 and at.y < size.y, "With the gate %s a tank comes out at %s of a yard of %s" % [state, at.round(), size])
+			# It is no way out for an order as long as it is closed.
+			var outside := stage.middle + Vector2(0, 900)
+			_check((g.player.move([tank.id], outside) == "") == (state == "open"), "A tank leaves through a gate that is %s" % state)
 
 
 ## If no door leads away, a unit comes out all the same, as it always did, and the game

@@ -3,8 +3,10 @@ extends RefCounted
 ## from which they get away. A boulder, ore or another building can close a gap in front of
 ## a door, and no order leads out of one.
 ##
-## A door leads away if its ground is more than a gap, or if a tight place leads on to such
-## ground. If no door leads away, as on a small island, they use the ground with the most room.
+## A door leads away if its ground is more than a gap, or if a tight place or a gate of their
+## own leads on to such ground. So a base behind its own walls sends its units into the yard,
+## with the gate open or shut. If no door leads away, as on a small island, they use the ground
+## with the most room.
 ##
 ##   var doors := Door.new(routes, building, radius)
 ##   for i in doors.open:             where a unit of this radius has room, the front first
