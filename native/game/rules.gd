@@ -16,3 +16,9 @@ var mode: String
 func _init(selected := "skirmish") -> void:
 	assert(selected in MODES)
 	mode = selected
+
+
+## Can something stand at this angle? An order asks the same as a save, so whatever can be
+## built can be opened again. A larger angle may be finite and too coarse to point anywhere.
+static func stands(angle: Variant) -> bool:
+	return angle is float and absf(angle) <= TAU

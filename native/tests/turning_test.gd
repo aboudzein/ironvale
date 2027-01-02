@@ -29,7 +29,7 @@ func _check(ok: bool, label: String) -> void:
 
 
 func _initialize() -> void:
-	for test: Callable in [_exits, _nudged, _gaps, _shut_base, _yards, _remembered, _beside_rocks, _own_walls, _in_the_wall, _sealed, _answers, _airfield, _headquarters, _line, _spacing, _obstructed, _coast, _marks, _saved_line, _damaged, _rebuilt, _captured]:
+	for test: Callable in [_exits, _nudged, _gaps, _shut_base, _yards, _remembered, _beside_rocks, _own_walls, _in_the_wall, _sealed, _answers, _airfield, _headquarters, _line, _spacing, _obstructed, _coast, _marks, _saved_line, _damaged, _accepted, _rebuilt, _captured]:
 		test.call()
 	print("Turning: %d passed, %d failed" % [_passed, _failed])
 	quit(1 if _failed else 0)
@@ -714,6 +714,24 @@ func _damaged() -> void:
 			var data := Save.capture(g)
 			place.call(data)
 			_check(Save.restore(data, func(_g, _s): return Commander.new()) == null, "A save with an angle of %s opens" % String.num_scientific(bad))
+
+
+## Whatever the commands accept can be opened again, and the rest they turn away.
+func _accepted() -> void:
+	for angle: float in [0.0, 6.2, -6.2, TAU, -TAU, 7.0, -7.0, 1e300, INF, NAN]:
+		var good := absf(angle) <= TAU
+		var stage := _base()
+		_open(stage)
+		stage.explore("player")
+		var s = stage.game.player
+		_check((s.place("power", stage.middle, angle) == "") == good, "A Power Plant at %s" % angle)
+		_check((s.place_line("power", [stage.middle + Vector2(0, 400), stage.middle + Vector2(200, 400)], angle) == "") == good, "A line of them at %s" % angle)
+		_check((s.orders.plan("power", stage.middle + Vector2(-600, 200), angle) == "") == good, "A marked site at %s" % angle)
+		_reload(stage.game)
+		var g := Game.new({"seed": 3, "turn": angle}, Terrain.current.starts[0])
+		_check((g.deployment_error == "") == good, "A headquarters at %s: %s" % [angle, g.deployment_error])
+		if good:
+			_reload(g)
 
 
 ## What falls comes back the same way, by hand and by standing orders, also in a line

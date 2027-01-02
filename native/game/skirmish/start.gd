@@ -20,6 +20,8 @@ static func funds() -> int:
 ## stands the way its map was drawn.
 static func setup(g, site: Vector2, turn := 0.0) -> String:
 	var escort := Terrain.TANK_START
+	if not Rules.stands(turn):
+		return "Invalid angle"
 	if site == Rules.IDLE:
 		for i in Rules.OUTPOST.size():
 			g.structure(g.player, Rules.OUTPOST[i], Terrain.START[i])

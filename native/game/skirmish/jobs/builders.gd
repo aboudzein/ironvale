@@ -3,6 +3,7 @@ extends RefCounted
 ## oldest jobs continue and the others keep their paid progress.
 const Buildings = preload("res://game/catalogs/structures.gd")
 const Power = preload("power.gd")
+const Rules = preload("res://game/rules.gd")
 const Terrain = preload("res://game/terrain.gd")
 const Harbor = preload("harbor.gd")
 const Wall = preload("wall.gd")
@@ -26,7 +27,7 @@ static func problem(g, side, kind: String, pos: Vector2, angle: float, replace: 
 	var spec := Buildings.spec(kind)
 	if g.finished():
 		return "Match complete"
-	if spec.is_empty() or kind == "hq" or not is_finite(angle):
+	if spec.is_empty() or kind == "hq" or not Rules.stands(angle):
 		return "Invalid structure"
 	if side == g.rival and spec.has("pack"):
 		return "Only the player can build from extensions"

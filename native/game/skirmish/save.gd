@@ -132,7 +132,7 @@ static func header(d: Dictionary) -> bool:
 		if not Check.integer(d[owner].get("credits")) or not Check.integer(d.known.get(owner)):
 			return false
 	return d.config.get("seed") is int and d.config.get("outpost") is bool and d.config.get("style") is String \
-			and d.config.get("rival_size") in Rules.LIMITS and Check.turn(d.config.get("turn", 0.0))
+			and d.config.get("rival_size") in Rules.LIMITS and Rules.stands(d.config.get("turn", 0.0))
 
 
 static func restore(data: Dictionary, make_commander := Callable()) -> Game:

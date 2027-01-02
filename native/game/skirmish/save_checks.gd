@@ -29,12 +29,6 @@ static func number(n: Variant, low := 0.0, high := INF) -> bool:
 	return n is float and is_finite(n) and n >= low and n <= high
 
 
-# The angle of something that stands. A larger one may be finite and still too coarse to
-# point anywhere.
-static func turn(n: Variant) -> bool:
-	return number(n, -TAU, TAU)
-
-
 static func point(p: Variant) -> bool:
 	return p is Vector2 and Terrain.inside(p)
 
@@ -64,7 +58,7 @@ static func fields(row: Dictionary, template: Dictionary, keys: Array) -> bool:
 
 
 static func building(row: Dictionary, b: Dictionary) -> bool:
-	if not turn(row.get("angle")):
+	if not Rules.stands(row.get("angle")):
 		return false
 	if b.stats.has("barrels") and not integer(row.get("second"), 0, Sea.FOLLOW_UP if b.stats.barrels == 2 else 0):
 		return false
@@ -258,7 +252,7 @@ static func transients(g, data: Dictionary) -> bool:
 		if not record(ruin, 0, data.next_id) or not integer(ruin.get("burn"), 0, Buildings.stats(ruin.kind, ruin.level).get("burn", 0) * 60) \
 				or g.find(ruin.id) or not number(ruin.get("at"), g.time - 60, g.time) \
 				or not number(ruin.get("work"), 0, 1) or ruin.get("style") != ("vale" if ruin.owner == "player" else "cinder") \
-				or Buildings.spec(ruin.kind).get("radius", -1) != ruin.get("radius") or not turn(ruin.get("angle")):
+				or Buildings.spec(ruin.kind).get("radius", -1) != ruin.get("radius") or not Rules.stands(ruin.get("angle")):
 			return false
 	return true
 
