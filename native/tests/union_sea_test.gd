@@ -128,11 +128,15 @@ func _perimeter() -> void:
 	var gun := g.structure(s, "cannon", home + Vector2.RIGHT * 250)
 	g.refresh(s, true)
 	check(Industry._needed_at_home(s, gun), "Do not sell the last ground gun while the army is out")
+	check(Industry._needed_at_home(s, gun, true), "Even a Bureau needs a guard")
 	g.spawn(s, "tank", home + Vector2.RIGHT * 375)
 	check(not Industry._needed_at_home(s, gun), "A mobile guard can relieve the gun")
 	g.spawn(g.player, "tank", home + Vector2.RIGHT * 470)
 	g.refresh(s, true)
 	check(Industry._needed_at_home(s, gun), "Do not retire a gun in contact")
+	check(not Industry._needed_at_home(s, gun, true), "A visitor cannot block the first Bureau in the truce")
+	g.player.declare_war()
+	check(Industry._needed_at_home(s, gun, true), "Keep the gun when the visitor can shoot")
 
 
 func _ports() -> void:

@@ -36,7 +36,7 @@ static func _place(s, state: Dictionary, site: Dictionary) -> bool:
 		return false
 	# A replacement does not own the lot after another project has
 	# filled it. Count buildings again even when the plan says started.
-	if committed_sites(s) >= state.limit and (s.credits < Buildings.price(site.kind) or not _convert(s, state.plan, site, false, false)):
+	if committed_sites(s) >= state.limit and (s.credits < Buildings.price(site.kind) or not _convert(s, state, site, false, false)):
 		return false
 	var reason: String = s.place(site.kind, site.pos)
 	if not reason:
@@ -296,7 +296,7 @@ static func _build(s, state: Dictionary, by_kind: Dictionary, occupied: Dictiona
 			return
 		# Operators have the longest march on a coast. Send them before
 		# the fleet, which needs several upgrades first.
-		if Base.unread(state) and _expand(s, state, by_kind, occupied, spare, reserve, ["bureau"]):
+		if state.limit < Base.LIMIT.large and Base.unread(state) and _expand(s, state, by_kind, occupied, spare, reserve, ["bureau"]):
 			return
 		if _expand(s, state, by_kind, occupied, spare, reserve, Ports.SITES):
 			return
@@ -404,11 +404,11 @@ static func _expand(s, state: Dictionary, by_kind: Dictionary, occupied: Diction
 		var cost := Buildings.price(site.kind) + reserve
 		if s.credits < cost and not (site.kind in ["flak", "skyguard"] and state.plan.retire):
 			return true
-		if overlap and not _convert(s, state.plan, site, true, keep):
+		if overlap and not _convert(s, state, site, true, keep):
 			if not urgent or not _resite(s, state, site):
 				continue
 		if committed_sites(s) >= state.limit or s.credits < cost:
-			if not _convert(s, state.plan, site, false, keep) and not _free_lot(s, state, site, plants):
+			if not _convert(s, state, site, false, keep) and not _free_lot(s, state, site, plants):
 				continue
 		if s.credits < cost:
 			return true
@@ -459,13 +459,16 @@ static func _resite(s, state: Dictionary, site: Dictionary) -> bool:
 
 # Shore sites compete with the perimeter for lots. Keep guns engaged
 # at home, and wait for a mobile guard before selling the last one.
-static func _needed_at_home(s, b: Dictionary) -> bool:
+static func _needed_at_home(s, b: Dictionary, unread := false) -> bool:
 	if not Terrain.coastal or not b.working or not b.jobs.has("weapon") or "ground" not in b.stats.aims:
 		return false
-	for c in s.contacts():
-		if c.kind and c.kind not in ["truck", "freight"] and Terrain.distance(c.pos, b.pos) <= b.stats.range + 160 \
-				and Units.spec(c.kind).get("layer") == "ground":
-			return true
+	# A visitor cannot fire during the truce. It must not hold up the
+	# first Bureau indefinitely, but the last guard still has to stay.
+	if not (unread and s.game.phase == "prep"):
+		for c in s.contacts():
+			if c.kind and c.kind not in ["truck", "freight"] and Terrain.distance(c.pos, b.pos) <= b.stats.range + 160 \
+					and Units.spec(c.kind).get("layer") == "ground":
+				return true
 	if s.buildings.any(func(other): return other.id != b.id and other.working and other.jobs.has("weapon") and "ground" in other.stats.aims):
 		return false
 	var home: Vector2 = s.game.find(s.hq).pos
@@ -473,11 +476,12 @@ static func _needed_at_home(s, b: Dictionary) -> bool:
 		and not u.retreating and not u.refitting and Terrain.distance(u.pos, home) < 750)
 
 
-static func _convert(s, plan: Dictionary, site: Dictionary, overlap: bool, keep_barracks: bool) -> bool:
+static func _convert(s, state: Dictionary, site: Dictionary, overlap: bool, keep_barracks: bool) -> bool:
 	# A retired site may still be training or under construction.
+	var plan: Dictionary = state.plan
 	var choices := []
 	for b in s.buildings:
-		if b.pos not in plan.get("retire", []) or _needed_at_home(s, b):
+		if b.pos not in plan.get("retire", []) or _needed_at_home(s, b, Base.unread(state)):
 			continue
 		if keep_barracks and b.kind == "barracks":
 			continue
