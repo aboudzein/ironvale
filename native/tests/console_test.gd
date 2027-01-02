@@ -2274,7 +2274,7 @@ func _sorting() -> void:
 	c.look()
 	_check(Rulebook.cards("train") == ["barracks", "factory", "airfield", "shipyard"] and Rulebook.cards("support") == ["radar", "bureau", "lab", "satellite", "silo"], "Military: %s, %s" % [Rulebook.cards("train"), Rulebook.cards("support")])
 	_check(Rulebook.cards("ground") == ["cannon", "gatling", "missile", "tesla", "barrage", "mortar"], "Against the ground: %s" % [Rulebook.cards("ground")])
-	_check(Rulebook.cards("air") == ["gatling", "flak", "skyguard"], "Against aircraft: %s" % [Rulebook.cards("air")])
+	_check(Rulebook.cards("air") == ["flak", "skyguard", "gatling"], "Against aircraft: %s" % [Rulebook.cards("air")])
 	_check(Rulebook.cards("sea") == ["coastal", "cannon", "gatling", "missile", "tesla", "barrage", "mortar"], "Against ships: %s" % [Rulebook.cards("sea")])
 	_check(Rulebook.cards("protect") == ["shield", "bunker", "wall", "gate", "veil", "interceptor", "bastion"], "To protect: %s" % [Rulebook.cards("protect")])
 	_check(Rulebook.priced().size() == 33 and Rulebook.priced().all(func(kind): return Rulebook.priced().count(kind) == 1), "Every building is for sale once")
@@ -2287,13 +2287,14 @@ func _sorting() -> void:
 	# What was never heard of sorts itself by what it does, whatever its tab.
 	var book := Roster.structures()
 	for row in [["lance", "defense", {"weapon": book.specs.skyguard.jobs.weapon}], ["storm", "military", {"weapon": book.specs.gatling.jobs.weapon}], ["ward", "military", {"shield": book.specs.shield.jobs.shield}],
-			["keep", "defense", {"weapon": book.specs.cannon.jobs.weapon, "shield": book.specs.shield.jobs.shield}], ["camp", "military", {"produce": {"units": ["rifle"], "lines": 1}, "garrison": {"slots": 2}}], ["mill", "city", {"shield": book.specs.shield.jobs.shield}]]:
+			["keep", "defense", {"weapon": book.specs.cannon.jobs.weapon, "shield": book.specs.shield.jobs.shield}], ["camp", "military", {"produce": {"units": ["rifle"], "lines": 1}, "garrison": {"slots": 2}}], ["mill", "city", {"shield": book.specs.shield.jobs.shield}],
+			["dud", "defense", {"weapon": book.specs.cannon.jobs.weapon.merged({"aims": ["air", "ground"]}, true)}]]:
 		book.specs[row[0]] = book.specs.depot.duplicate(true)
 		book.specs[row[0]].merge({"name": row[0].capitalize(), "tab": row[1], "order": 200, "facts": [], "jobs": row[2]}, true)
 	g.book = book
 	c = _open(g)
 	c.look()
-	for row in [["lance", ["air"]], ["storm", ["ground", "air", "sea"]], ["ward", ["protect"]], ["keep", ["ground", "sea", "protect"]], ["camp", ["train"]], ["mill", ["city"]]]:
+	for row in [["lance", ["air"]], ["storm", ["ground", "air", "sea"]], ["ward", ["protect"]], ["keep", ["ground", "sea", "protect"]], ["camp", ["train"]], ["mill", ["city"]], ["dud", ["ground", "sea"]]]:
 		var found := _groups().filter(func(group): return row[0] in Rulebook.cards(group))
 		_check(found == row[1], "%s should stand in %s, not in %s" % [row[0], row[1], found])
 		c.show_card(row[0])

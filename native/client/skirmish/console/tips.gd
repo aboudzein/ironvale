@@ -96,7 +96,7 @@ static func draw(c) -> void:
 		"shelter": _line(h, "Put your shield over this place now. Whatever you hold stays in hand.", true)
 		"incoming_missile": _line(h, "Go to where it lands", true)
 		"incoming": _line(h, "Go to where they will strike", true)
-		"aims": _line(h, SIGHTS.get(" ".join(Rulebook.aims(parts[1])), "").format({"land": "land and sea" if Rulebook.coastal() else "the ground"}))
+		"aims": _line(h, SIGHTS.get(" ".join(Rulebook.hits(parts[1])), "").format({"land": "land and sea" if Rulebook.coastal() else "the ground"}))
 		"pad": _pad(c, parts[1].to_int())
 		"berth": _berth(c, parts[1].to_int())
 		"auto": _line(h, "With automation on, spare jets bomb marked buildings in pairs")

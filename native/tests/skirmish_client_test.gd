@@ -200,8 +200,8 @@ func _run() -> void:
 	# there and leave the card in hand.
 	_key(KEY_5, false, false, true)
 	_check(app.hud.console.group() == "air" and app.orders.view.placing == "" and app.orders.view.sites == [barracks.id], "Shift and 5 opens the guns against aircraft")
-	_key(KEY_2)
-	_check(app.orders.view.placing == "flak", "Then 2 takes the Flak Battery")
+	_key(KEY_1)
+	_check(app.orders.view.placing == "flak", "Then 1 takes the Flak Battery")
 	_key(KEY_BRACKETRIGHT)
 	_check(app.hud.console.group() == "protect" and app.orders.view.placing == "flak", "The next group leaves the card in hand")
 	_key(KEY_BRACKETLEFT)

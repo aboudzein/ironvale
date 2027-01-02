@@ -18,6 +18,9 @@ const GROUPS := {"city": ["city"], "military": ["train", "support"], "defense": 
 const GUARDS := ["shield", "bastion", "intercept", "veil", "garrison", "wall", "gate"]
 ## Armor as a player would call it.
 const ARMORS := {"soldier": "soldiers", "light": "light vehicles", "heavy": "heavy vehicles", "building": "buildings", "air": "aircraft", "ship": "ships"}
+## The armor that stands on each layer, and the layer that a group of guns is for.
+const LAYERS := {"ground": ["soldier", "light", "heavy", "building", "ship"], "air": ["air"], "hull": ["ship"]}
+const FIRST := {"ground": "ground", "air": "air", "sea": "hull"}
 const LEVELS := 3
 const VOWELS := "AEIOU"
 const ALIKE := {"weapon": "powered gun", "produce": "building that trains units", "power": "plant"}
@@ -100,14 +103,14 @@ static func protects(kind: String) -> bool:
 ## Whether a building of its tab goes into a group. The rules decide, never a name, so
 ## that one from a pack sorts itself, and a gun with two kinds of target is in both.
 static func belongs(kind: String, group: String) -> bool:
-	var at := aims(kind)
+	var at := hits(kind)
 	match group:
 		"train": return desk(kind) in ["pads", "harbor", "produce"]
 		"support": return not belongs(kind, "train")
 		"ground": return "ground" in at or "hull" in at and not coastal()
 		"air": return "air" in at
 		"sea": return "ground" in at or "hull" in at
-		"protect": return at.is_empty() or protects(kind)
+		"protect": return aims(kind).is_empty() or protects(kind)
 	return true
 
 
@@ -133,9 +136,10 @@ static func _deal(which: String) -> Array:
 			list.append_array(kinds(tab).filter(func(kind): return spec(kind).price > 0 and tab_of(kind) == which))
 		return list
 	var found := cards(home(which)).filter(belongs.bind(which))
-	if which == "sea":
-		# Guns that were made for ships, before those that hit them as well.
-		return found.filter(func(kind): return "ground" not in aims(kind)) + found.filter(func(kind): return "ground" in aims(kind))
+	if which in FIRST:
+		# Guns that were made for this target, before those that hit it as well.
+		var made := func(kind): return hits(kind)[0] == FIRST[which]
+		return found.filter(made) + found.filter(func(kind): return not made.call(kind))
 	return found
 
 
@@ -154,13 +158,23 @@ static func aims(kind: String) -> Array:
 	return rules.get("aims", ["ground"]) if rules.get("damage", 0) > 0 else []
 
 
+## Those of them that its weapon can hurt at all. A gun from a pack may aim at aircraft
+## and fire shells, which do nothing to them.
+static func hits(kind: String) -> Array:
+	var rules := spec(kind)
+	var weapon: String = rules.jobs.get("weapon", {}).get("weapon", "") if not rules.is_empty() else units.spec(kind).get("weapon", "")
+	if not Damage.TABLE.has(weapon):
+		return aims(kind)
+	return aims(kind).filter(func(layer): return LAYERS[layer].any(func(armor): return Damage.TABLE[weapon][Damage.ARMOR.find(armor)] > 0))
+
+
 ## The sign of every kind of target there is on this map, and whether `kind` can hit
 ## it. Empty for whatever has no weapon. What the rules call ground is everything on the
 ## surface, ships included.
 static func strikes(kind: String) -> Array:
-	var at := aims(kind)
-	if at.is_empty():
+	if aims(kind).is_empty():
 		return []
+	var at := hits(kind)
 	var list := [["tank", "ground" in at], ["plane", "air" in at]]
 	if coastal():
 		list.append(["ship", "ground" in at or "hull" in at])
@@ -192,7 +206,7 @@ static func best(kind: String) -> String:
 ## has two names, and a boat isn't taken for something that drives.
 static func sights(kind: String) -> String:
 	var words := []
-	for layer: String in aims(kind):
+	for layer: String in hits(kind):
 		words.append_array({"ground": ["LAND", "SEA"] if coastal() else ["GROUND"], "air": ["AIR"], "hull": ["SHIPS"]}.get(layer, [layer.to_upper()]))
 	return ", ".join(words.slice(0, -1)) + (" + " if words.size() > 1 else "") + words[-1] if words else ""
 
