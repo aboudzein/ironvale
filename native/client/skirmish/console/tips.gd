@@ -221,6 +221,8 @@ static func _building(c, kind: String) -> void:
 	_aims(h, kind, blocks)
 	if stats.has("blast_reach"):
 		blocks.append(["note", "Whatever stands within %d is hit, yours too, half as hard at the edge. Selling it is safe." % stats.blast_reach, h.RED])
+	if rules.jobs.has("shield"):
+		blocks.append(["note", "It can’t hold a missile from a Silo or the blast of a Reactor. Only a Bastion Projector can.", h.MUTED])
 	blocks.append(["rule"])
 	for level in Rulebook.LEVELS:
 		var price := "" if level == 0 else Sidebar.grouped(Rulebook.structures.price(kind, level+1))

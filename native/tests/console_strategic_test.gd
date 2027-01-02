@@ -30,6 +30,7 @@ func _run() -> void:
 	await _from_any_hand()
 	await _aiming()
 	await _blast()
+	await _two_shields()
 	await _cover()
 	await _stopped()
 	await _news()
@@ -586,6 +587,32 @@ func _blast() -> void:
 		await _settle()
 
 
+## Two things are called a shield, and only one of them holds a missile. The hint of the
+## other says so, and so does the manual.
+func _two_shields() -> void:
+	for height in [720, 1200]:
+		for kind in ["shield", "bastion", "cannon"]:
+			var g := _start(height)
+			hud.console.show_card(kind)
+			await _drawn()
+			hud.pointer = _region("build/" + kind).get_center()
+			await _settle()
+			_check(_hint_texts().any(func(item): return "can’t hold a missile" in item[0]) == (kind == "shield"), "The hint of %s is wrong about missiles at %d" % [kind, height])
+			_clean_hint(kind, height)
+			hud.pointer = Vector2(-1, -1)
+		hud.menu = "help"
+		hud.console.act("manual/2")
+		await _drawn()
+		_check(_says("but no missile from a Silo"), "The manual keeps the two shields apart")
+		_clean("Shields in the manual at %d" % height)
+		hud.menu = ""
+
+
+func _clean_hint(kind: String, height: int) -> void:
+	_check(hud.clipped.is_empty(), "The hint of %s at %d cuts off %s" % [kind, height, hud.clipped])
+	_check(_hint_texts().all(func(item): return Rect2(Vector2.ZERO, hud.size).encloses(item[1])), "The hint of %s leaves a %d pixel window" % [kind, height])
+
+
 # --- Shields over units ------------------------------------------------------------
 
 func _cover() -> void:
@@ -1077,6 +1104,7 @@ func _kept_promises() -> void:
 		"a battery that was switched off": ["Nothing covers it", func(g, _c, put): g.player.switch(put.call("interceptor", 300, 0).id)],
 		"a battery too far away": ["Nothing covers it", func(_g, _c, put): put.call("interceptor", 560, 0)],
 		"nothing": ["Nothing covers it", func(_g, _c, _put): pass],
+		"only a Shield Array": ["Nothing covers it", func(_g, _c, put): put.call("shield", 200, 100).charge = 2],
 		"a click on PROTECT": ["Your shield covers it", func(g, c, put):
 			put.call("bastion", -900, 300)
 			g.refresh(g.player, true)

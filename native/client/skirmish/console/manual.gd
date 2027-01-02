@@ -38,7 +38,7 @@ const CHAPTERS := [
 		["INCOME", "Short, safe roads to ore earn the most. Housing pays taxes. Trucks bring alloy as well, and the better units cost it. C opens the ledger."],
 		["REPAIR AND REBUILD", "Repair a building from its panel, and send damaged vehicles to a Repair Depot. With an Engineering Yard, the alert of a loss can rebuild it on the spot."],
 		["WALLS AND GATES", "Drag to build a wall, then place a gate on it. A gate opens for your own units. Hackers can hold one open for everybody."],
-		["SHIELDS AND VEILS", "Each charge of a Shield Array absorbs one hit on a building near it. A Veil Tower hides what stands around it from radar and from satellites."],
+		["SHIELDS AND VEILS", "A Shield Array absorbs hits on buildings near it, one for each charge, but no missile from a Silo. A Veil Tower hides what is around it from radar and satellites."],
 		["STANDING ORDERS", "O opens them. Say how many of each unit you want, how far to upgrade and what to keep in the bank. The base does the rest, in peace and in war."],
 		["MARKED SITES", "Press L and click where you want buildings later. Standing orders build them one by one, as soon as there is money and a free crew."],
 	]],
