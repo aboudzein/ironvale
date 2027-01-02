@@ -175,7 +175,7 @@ static func _pick(id: int, salt: int) -> float:
 ## A spot on the apron of a building. Zero is in front of its doors.
 static func _apron(record: Dictionary, turn: float, out := 1.06) -> Vector2:
 	var reach: float = record.radius * out
-	var angle := turn + Arsenal.YAW
+	var angle: float = turn + Arsenal.YAW - record.angle
 	return record.pos + Vector2(sin(angle), cos(angle)) * reach / Terrain.GROUND
 
 

@@ -6,8 +6,8 @@ extends Node3D
 ##
 ## The owner describes each building as a lot: id, pos, radius, kind, style
 ## ("vale" or "cinder"), paved (0 to 1, how much of the yard has been poured),
-## and optionally guns, doors, dock and bare. A bare lot is only cleared, as
-## ground under a wall is. Call present() when something may have changed, with the
+## and optionally turn, guns, doors, dock and bare. `turn` is the angle of its record. A
+## bare lot is only cleared, as ground under a wall is. Call present() when something may have changed, with the
 ## road each truck of the player keeps, and advance() on every frame. One building
 ## is poured, cleared and connected over a few frames, so that a collapse in the
 ## middle of a battle never holds up the picture.
@@ -83,9 +83,9 @@ func sample() -> void:
 	_stores.show_all(_stores.piece("vale", Props.KINDS[0], Transform3D.IDENTITY), AABB(Vector3.ZERO, Vector3.ONE))
 
 
-## Show a clearing under a building that is being placed.
-func preview(pos := Vector2.INF, radius := 0.0) -> void:
-	_streets.preview(pos, radius)
+## Show a clearing under a building that is being placed, or under a line of them.
+func preview(pos := Vector2.INF, radius := 0.0, end := pos) -> void:
+	_streets.preview(pos, radius, end)
 
 
 ## `at_once` finishes the whole job, for a map that is being loaded.
@@ -156,7 +156,7 @@ func _settle(id: Variant) -> bool:
 	var key := []
 	if not lot.is_empty():
 		poured = 0.0 if lot.get("bare", false) else roundf(clampf(lot.get("paved", 1.0), 0.0, 1.0) * STEPS) / STEPS
-		key = [lot.pos, lot.radius, poured, lot.style]
+		key = [lot.pos, lot.radius, poured, lot.style, lot.get("turn", 0.0)]
 	var paves: bool = old.get("key", []) != key
 	if paves:
 		if not old.is_empty():
@@ -185,6 +185,11 @@ func _settle(id: Variant) -> bool:
 	return paves
 
 
+## Which way the front of the building on a lot looks, as rotation.y.
+static func _facing(lot: Dictionary) -> float:
+	return Arsenal.YAW - lot.get("turn", 0.0)
+
+
 # The yard ---------------------------------------------------------------------
 
 ## Add or remove one lot's share of each field. Equal and opposite stamps cancel,
@@ -199,8 +204,8 @@ func _stamp(lot: Dictionary, amount: float) -> void:
 	var span := (half + reach) * (1.0 if gun else 1.36) + 0.2
 	var low := Vector2i(((Vector2(at.x, at.z) - Vector2.ONE * span) * DETAIL).floor()).max(Vector2i.ZERO)
 	var high := Vector2i(((Vector2(at.x, at.z) + Vector2.ONE * span) * DETAIL).ceil()).min(_cells - Vector2i.ONE)
-	var c := cos(Arsenal.YAW)
-	var s := sin(Arsenal.YAW)
+	var c := cos(_facing(lot))
+	var s := sin(_facing(lot))
 	var doors: bool = lot.get("doors", false)
 	var union: bool = lot.style == "cinder"
 	for y in range(low.y, high.y + 1):
@@ -318,12 +323,12 @@ func _equip(id: Variant) -> void:
 		# Sides and back only. The front belongs to doors and traffic.
 		var side: float = [PI * 0.5, -PI * 0.5, PI, PI * 0.78][i]
 		var spread := (_pick(lot.id, 10 + i) - 0.5) * 0.62
-		var angle := side + spread + Arsenal.YAW
+		var angle := side + spread + _facing(lot)
 		var spot := at + Vector3(sin(angle), 0, cos(angle)) * radius * INSET
 		if _crowded(lot, spot, near):
 			continue
 		var kind: String = Props.KINDS[int(_pick(lot.id, 20 + i) * Props.KINDS.size())]
-		var face := Basis(Vector3.UP, side + Arsenal.YAW + (_pick(lot.id, 30 + i) - 0.5) * 0.22)
+		var face := Basis(Vector3.UP, side + _facing(lot) + (_pick(lot.id, 30 + i) - 0.5) * 0.22)
 		places.append([[lot.style, kind], Transform3D(face, spot)])
 	_pieces[id] = places
 	var rows := PackedFloat32Array()

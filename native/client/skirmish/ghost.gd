@@ -1,7 +1,7 @@
 extends Node3D
 ## The building under the pointer before it is paid for: one model, or a whole
-## line of wall sections. marks.gd adds the range, the price and the reason a
-## spot is refused.
+## line of buildings or wall sections. marks.gd adds the range, the way out, the
+## price and the reason a spot is refused.
 const Arsenal = preload("res://client/models/arsenal.gd")
 const Camera = preload("res://client/input/camera.gd")
 const Library = preload("res://client/models/library.gd")
@@ -37,8 +37,10 @@ func sample() -> void:
 		_paint(model, true)
 
 
-## Where the sections of a dragged wall would stand.
+## Where everything in hand would stand: a line, the sections of a dragged wall, or one.
 static func line(game, view: Dictionary) -> Array:
+	if not view.get("row", []).is_empty():
+		return view.row
 	if not view.get("wall", []).is_empty():
 		return view.wall
 	var from: Vector2 = view.get("from", Vector2(-1, -1))
@@ -50,28 +52,27 @@ static func line(game, view: Dictionary) -> Array:
 func present(view: Dictionary) -> void:
 	var spots := line(_game, view) if view.placing != "" else []
 	spots = spots.filter(func(pos: Vector2) -> bool: return _game.intel.known(pos))
-	_stand(view.placing, spots, view.get("angle", 0.0), view.valid)
+	_stand(view.placing, spots, view.get("angle", 0.0), view.valid, view.get("blocked", []))
 	if spots.is_empty() or view.placing in FORTS:
 		_grounds.preview()
 	else:
-		_grounds.preview(view.pointer, Structures.spec(view.placing).radius)
+		_grounds.preview(spots[0], Structures.spec(view.placing).radius, spots[-1])
 
 
-func survey(pos: Vector2, valid: bool, cover) -> void:
+func survey(pos: Vector2, valid: bool, cover, angle := 0.0) -> void:
 	var spots := [pos] if Terrain.inside(pos) else []
-	_stand("hq", spots, 0.0, valid)
+	_stand("hq", spots, angle, valid)
 	if spots.is_empty():
 		cover.preview()
 	else:
 		cover.preview(pos, Structures.spec("hq").radius)
 
 
-func _stand(kind: String, spots: Array, angle: float, valid: bool) -> void:
-	if kind != _kind or _models.size() > spots.size():
-		for model in _models:
-			model.free()
-		_models.clear()
-		_kind = kind
+## `blocked` are those of a line that will be left out.
+func _stand(kind: String, spots: Array, angle: float, valid: bool, blocked := []) -> void:
+	while _models.size() > (spots.size() if kind == _kind else 0):
+		_models.pop_back().free()
+	_kind = kind
 	while _models.size() < spots.size():
 		var model := Library.structure(kind)
 		# The tank in a Repair Depot has a turret too, and the Depot turns that itself.
@@ -85,12 +86,12 @@ func _stand(kind: String, spots: Array, angle: float, valid: bool) -> void:
 		model.position = Camera.ground(spots[i], 0.04)
 		if kind in FORTS:
 			_join(model, spots, i, angle)
-		elif model.has_meta("file"):
-			# The original thirteen are turned part by part already, as in estate.gd.
-			model.rotation.y = Library.heading(kind, angle)
-		if not model.has_meta("valid") or model.get_meta("valid") != valid:
-			model.set_meta("valid", valid)
-			_paint(model, valid)
+		else:
+			model.rotation.y = Library.stance(model, kind, angle)
+		var fits: bool = valid and spots[i] not in blocked
+		if not model.has_meta("valid") or model.get_meta("valid") != fits:
+			model.set_meta("valid", fits)
+			_paint(model, fits)
 
 
 func _paint(model: Node3D, valid: bool) -> void:

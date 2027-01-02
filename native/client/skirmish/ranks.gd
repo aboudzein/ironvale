@@ -88,6 +88,8 @@ class Actor:
 	var shot := -INF
 	var volley := 0
 	var gate := Vector3.INF
+	# The way the hall it was made in looks.
+	var hall := Arsenal.YAW
 	var released := -INF
 	# Its way down the ramp of a Landing Craft.
 	var way: Gangway
@@ -480,6 +482,9 @@ func _release(actor: Actor, site: int, clock: float) -> void:
 		actor.door = door
 	else:
 		actor.gate = door
+		var works: Dictionary = _game.find(site)
+		if works:
+			actor.hall = Library.heading(works.kind, works.angle)
 
 
 func _dismiss(actor: Actor) -> void:
@@ -554,7 +559,7 @@ func _march(actor: Actor, unit: Dictionary, clock: float, dt: float) -> void:
 		if u >= 1.0:
 			actor.gate = Vector3.INF
 		else:
-			place = Workshop.leaving(actor.gate, actor.at, u, Bores.yaw(unit.angle))
+			place = Workshop.leaving(actor.gate, actor.at, u, Bores.yaw(unit.angle), actor.hall)
 			actor.yaw = place.basis.get_euler().y
 			actor.at = place.origin
 			actor.spot = Vector2(place.origin.x, place.origin.z * Terrain.ASPECT) * Camera.UNITS
@@ -920,7 +925,7 @@ func _ship(actor: Actor, truck: Dictionary, travel: float, clock: float, dt: flo
 func _berth(home: Dictionary, id: int) -> Transform3D:
 	var docks: Array = Terminal.DOCKS[clampi(home.level, 1, 3) - 1]
 	var door: Vector3 = docks[maxi(0, home.freight.find(id)) % docks.size()]
-	return Transform3D(Basis(Vector3.UP, Arsenal.YAW), Camera.ground(home.pos)) \
+	return Transform3D(Basis(Vector3.UP, Library.heading(home.kind, home.angle)), Camera.ground(home.pos)) \
 		* Transform3D(Basis(Vector3.UP, -PI * 0.5), door + Vector3(0, 0, TAIL))
 
 

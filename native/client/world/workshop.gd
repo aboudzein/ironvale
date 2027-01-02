@@ -77,9 +77,10 @@ static func rollout(actor: Dictionary, destination: Vector3, time: float, course
 		actor.erase("gate")
 
 
-## Where a vehicle stands on its way from the assembly line to its first spot.
-static func leaving(gate: Vector3, destination: Vector3, u: float, course := INF) -> Transform3D:
-	var cradle := Vector3(-0.149,0,0.52).rotated(Vector3.UP, Arsenal.YAW)
+## Where a vehicle stands on its way from the assembly line to its first spot. `facing`
+## is the way the front of the hall looks.
+static func leaving(gate: Vector3, destination: Vector3, u: float, course := INF, facing := Arsenal.YAW) -> Transform3D:
+	var cradle := Vector3(-0.149,0,0.52).rotated(Vector3.UP, facing)
 	var outward := cradle.normalized()
 	var offset := destination - gate
 	var heading := -atan2(offset.z, offset.x)
@@ -89,7 +90,7 @@ static func leaving(gate: Vector3, destination: Vector3, u: float, course := INF
 	var radius := lerpf(cradle.length(), offset.length(), smoothstep(0.0, 0.65, u))
 	var at := gate + direction * radius
 	at.y += 0.181 * (1.0 - smoothstep(0.20,0.52,u))
-	var yaw := lerp_angle(Arsenal.YAW - PI * 0.5, heading, arc)
+	var yaw := lerp_angle(facing - PI * 0.5, heading, arc)
 	if is_finite(course):
 		yaw = lerp_angle(yaw, course, smoothstep(0.55, 1.0, u))
 	return Transform3D(Basis(Vector3.UP, yaw), at)

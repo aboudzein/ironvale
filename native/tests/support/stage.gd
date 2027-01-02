@@ -43,12 +43,12 @@ func put(owner: String, kind: String, x: float, y: float, level := 1, more := {}
 
 
 ## A building on its way up, at any point of the work.
-func site(owner: String, kind: String, x: float, y: float, work: float, level := 1) -> Dictionary:
+func site(owner: String, kind: String, x: float, y: float, work: float, level := 1, angle := 0.0) -> Dictionary:
 	var b: Dictionary
 	if level == 1:
-		b = game.structure(side(owner), kind, middle + Vector2(x, y), 0.0, false)
+		b = game.structure(side(owner), kind, middle + Vector2(x, y), angle, false)
 	else:
-		b = put(owner, kind, x, y, level - 1)
+		b = put(owner, kind, x, y, level - 1, {"angle": angle})
 		b.raising = level
 	b.work = work
 	side(owner).projects.append([b.id])

@@ -44,15 +44,22 @@ static func knows(kind: String) -> bool:
 	return HEIGHT.has(kind) or _file(STRUCTURES, kind) != null
 
 
-## How a building stands on the field, as rotation.y, from the `angle` of its record.
-## Most ignore it and turn a little to the camera. Walls and gates follow their line, and
-## what its file calls SHORE looks out to sea along its +X, wherever the coast runs.
+## Which way a building's own frame looks on the field, as rotation.y, from the `angle` of
+## its record. At 0 most turn a little to the camera, and the player turns them on from
+## there. Walls and gates follow their line, and what its file calls SHORE looks out to
+## sea along its +X, wherever the coast runs.
 static func heading(kind: String, angle: float) -> float:
 	kind = sprites.get(kind, kind)
 	var file := _file(STRUCTURES, kind)
 	if kind in ROWS or (file and file.get_script_constant_map().has("SHORE")):
 		return -angle
-	return Arsenal.YAW
+	return Arsenal.YAW - angle
+
+
+## The same for the model itself. The parts of the original thirteen are turned to the
+## camera one by one already, so only the rest is left to do.
+static func stance(model: Node3D, kind: String, angle: float) -> float:
+	return heading(kind, angle) if model.has_meta("file") else 0.0 - angle
 
 
 ## A building of either side. Files describe their parts in the building's own

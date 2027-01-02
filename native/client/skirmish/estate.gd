@@ -287,18 +287,19 @@ func doorway(id: int) -> Vector3:
 func muzzle(actor: Actor, to: Vector3) -> Vector3:
 	var at := actor.node.position
 	var yaw := -Vector2(to.x - at.x, to.z - at.z).angle()
+	var mount := actor.node.basis * actor.mount
 	if actor.sleeps:
-		return at + actor.mount + Basis(Vector3.UP, yaw) * _file(actor).muzzle(maxi(actor.level, 1), actor.volley)
+		return at + mount + Basis(Vector3.UP, yaw) * _file(actor).muzzle(maxi(actor.level, 1), actor.volley)
 	if actor.lofty:
-		return at + actor.mount + Basis(Vector3.UP, yaw) * _tip(actor)
+		return at + mount + Basis(Vector3.UP, yaw) * _tip(actor)
 	if actor.look == "interceptor":
 		# A pack can use the tubes for a gun that never runs out of rounds.
 		var tubes: int = _file(actor).get_script_constant_map().COUNT[maxi(actor.level, 1) - 1]
 		var tube: int = actor.record.get("rounds", actor.volley) if actor.own else actor.volley
-		return at + actor.mount + Basis(Vector3.UP, yaw) * _file(actor).mouth(tube % tubes, tubes).origin
+		return at + mount + Basis(Vector3.UP, yaw) * _file(actor).mouth(tube % tubes, tubes).origin
 	if actor.turret:
 		var bores := Bores.of(actor.turret.mesh)
-		return at + actor.mount + Basis(Vector3.UP, yaw) * bores[actor.volley % bores.size()]
+		return at + mount + Basis(Vector3.UP, yaw) * bores[actor.volley % bores.size()]
 	if actor.look == "tesla":
 		return at + Vector3(0, 1.20, 0)
 	if actor.look == "bunker":
@@ -755,14 +756,13 @@ func _raise(record: Dictionary, level: int) -> Actor:
 		var reach: float = record.radius / Camera.UNITS
 		if file:
 			reach = file.get_script_constant_map().get("CONTACT", reach)
-			# Most turn to the camera, and what stands on the shore looks out to sea. The
-			# original thirteen are turned part by part already.
-			actor.node.rotation.y = Library.heading(record.kind, record.angle)
+		actor.node.rotation.y = Library.stance(actor.node, record.kind, record.angle)
 		if reach > 0.0:
 			# City and military buildings stand on a poured pad, guns in a ring of dirt.
 			Details.ground(actor.node, reach, "gun" if Structures.spec(record.kind)["class"] == "defense" else "hq")
-			# Models from their own file are turned as a whole already.
-			actor.node.get_node("Contact").rotation.y -= actor.node.rotation.y
+			if file:
+				# Models from their own file are turned as a whole already.
+				actor.node.get_node("Contact").rotation.y -= Arsenal.YAW
 	actor.turret = actor.node.get_node_or_null("Turret")
 	actor.sleeps = actor.turret != null and _file(actor) != null and _file(actor).has_method("muzzle")
 	actor.hangar = record.get("jobs", {}).has("pads")
@@ -1149,10 +1149,10 @@ func _survey() -> void:
 		if actor == null:
 			# The slab outlives the building. Just short of whole, it carries no equipment.
 			var ruin: Dictionary = _ruined[id]
-			lots.append({"id": id, "pos": ruin.pos, "radius": ruin.radius, "kind": ruin.kind, "style": ruin.style,
+			lots.append({"id": id, "turn": ruin.get("angle", 0.0), "pos": ruin.pos, "radius": ruin.radius, "kind": ruin.kind, "style": ruin.style,
 				"paved": minf(0.99, ruin.eighths / 8.0), "guns": guns(ruin.kind)})
 			continue
-		var lot := {"id": id, "pos": actor.record.pos, "radius": actor.record.radius, "kind": actor.kind, "style": actor.style,
+		var lot := {"id": id, "turn": actor.record.get("angle", 0.0), "pos": actor.record.pos, "radius": actor.record.radius, "kind": actor.kind, "style": actor.style,
 			"paved": actor.paved / 8.0, "guns": guns(actor.kind), "doors": drives(actor.kind)}
 		if actor.fort or site == "shore":
 			lot.bare = true

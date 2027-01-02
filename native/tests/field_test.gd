@@ -7,6 +7,7 @@ const Camera = preload("res://client/input/camera.gd")
 const Estate = preload("res://client/skirmish/estate.gd")
 const Field = preload("res://client/skirmish/field.gd")
 const Freighter = preload("res://client/models/freighter.gd")
+const Library = preload("res://client/models/library.gd")
 const Marks = preload("res://client/skirmish/marks.gd")
 const Match = preload("res://tests/skirmish_match_test.gd")
 const Shelf = preload("res://client/skirmish/shelf.gd")
@@ -34,7 +35,7 @@ func _initialize() -> void:
 
 
 func _run() -> void:
-	for test: Callable in [_smooth, _rollout, _pause, _between_ticks, _fog, _capture, _walls, _losses, _cancel, _load, _people, _ghosts, _bunker, _quiet, _awake, _next_frame, _view, _wires, _secrets, _breaches, _operators, _finder, _outlines, _marks, _signs, _veils, _freight, _docks, _labs, _signals, _battle, _match, _yards, _packs, _order, _pace, _demand]:
+	for test: Callable in [_smooth, _rollout, _pause, _between_ticks, _fog, _capture, _walls, _losses, _cancel, _load, _people, _ghosts, _turned, _lives, _leaves, _in_line, _bunker, _quiet, _awake, _next_frame, _view, _wires, _secrets, _breaches, _operators, _finder, _outlines, _marks, _signs, _veils, _freight, _docks, _labs, _signals, _battle, _match, _yards, _packs, _order, _pace, _demand]:
 		await test.call()
 		await process_frame
 	print("Field: %d passed, %d failed" % [_passed, _failed])
@@ -341,23 +342,169 @@ func _ghosts() -> void:
 	view.placing = ""
 	field.present(view, [], TICK)
 	_check(field._ghost._models.is_empty(), "The ghost stayed after the card was put back")
-	# What is in hand faces the way it will stand, body and barrel.
+	# What is in hand faces the way it will stand, body and barrel, in all eight ways.
 	for kind: String in Structures.ids():
 		if kind in ["wall", "gate"]:
 			continue
-		var b := stage.put("player", kind, 0, 480)
-		field.present(Marks.blank(), [], TICK)
-		var built: Node3D = field.estate._actors[b.id].node
-		view.merge({"placing": kind, "from": Vector2(-1, -1), "pointer": b.pos, "angle": b.angle}, true)
-		field._ghost.present(view)
-		var drawn: Node3D = field._ghost._models[0].get_node_or_null("Whole")
-		_check(drawn == null or drawn.material_override.get_shader_parameter(&"table") != null, kind + " in hand is drawn without its moving parts")
-		for part: String in ["Body", "Turret", "Cradle", "Pod", "Frame", "Barrel0"]:
-			if built.has_node(part) and field._ghost._models[0].has_node(part):
-				var off: float = rad_to_deg(_facing(built, part).angle_to(_facing(field._ghost._models[0], part)))
-				_check(absf(off) < 0.5, "%s: the %s in hand is turned by %.0f degrees" % [kind, part.to_lower(), off])
-		stage.game.remove(b)
-		field.present(Marks.blank(), [], TICK)
+		for turn in 8:
+			var b := stage.put("player", kind, 0, 480, 1, {"angle": (turn - 3) * PI / 4.0})
+			field.present(Marks.blank(), [], TICK)
+			var built: Node3D = field.estate._actors[b.id].node
+			view.merge({"placing": kind, "from": Vector2(-1, -1), "pointer": b.pos, "angle": b.angle}, true)
+			field._ghost.present(view)
+			var drawn: Node3D = field._ghost._models[0].get_node_or_null("Whole")
+			_check(drawn == null or drawn.material_override.get_shader_parameter(&"table") != null, kind + " in hand is drawn without its moving parts")
+			for part: String in ["Body", "Turret", "Cradle", "Pod", "Frame", "Barrel0"]:
+				if built.has_node(part) and field._ghost._models[0].has_node(part):
+					var off: float = rad_to_deg(_facing(built, part).angle_to(_facing(field._ghost._models[0], part)))
+					_check(absf(off) < 0.5, "%s turned by %d: the %s in hand is %.0f degrees off" % [kind, (turn - 3) * 45, part.to_lower(), off])
+			stage.game.remove(b)
+			field.present(Marks.blank(), [], TICK)
+	field.free()
+
+
+## Everything about a building, in the world: its parts, its footing, its door, where its
+## rounds leave and where it smokes.
+func _places(field: Field, b: Dictionary) -> Array[Transform3D]:
+	var list: Array[Transform3D] = []
+	var actor = field.estate.find(b.id)
+	for part: MeshInstance3D in actor.node.find_children("*", "MeshInstance3D", true, false):
+		list.append(part.global_transform)
+	list.append(Transform3D(Basis.IDENTITY, field.estate.doorway(b.id)))
+	var to := Camera.ground(b.pos) + Vector3(5, 0, 2).rotated(Vector3.UP, -b.angle)
+	list.append(Transform3D(Basis.IDENTITY, field.estate.muzzle(actor, to)))
+	for vent: Array in field.estate._vents(actor):
+		list.append(Transform3D(Basis.IDENTITY, vent[0]))
+	return list
+
+
+## A turned building is the same picture, turned. Of either side, at any level.
+func _turned() -> void:
+	var stage := Stage.new("highland-reach", OPEN)
+	stage.put("player", "hq", 1400, 0)
+	stage.open()
+	var field := _raise(stage)
+	for kind: String in Structures.ids():
+		if kind in ["wall", "gate"]:
+			continue
+		for owner: String in ["player", "rival"]:
+			var plain: Array[Transform3D] = []
+			for turn: int in [0, 1, 3, -2]:
+				var b := stage.put(owner, kind, 0, 0, 3 if owner == "player" else 1, {"angle": turn * PI / 4.0})
+				stage.unit("player", "drone", 0, 0)
+				stage.game.refresh(stage.game.player, true)
+				field.present(Marks.blank(), [], 0.0)
+				var places := _places(field, b)
+				if turn == 0:
+					plain = places
+				var about := Transform3D(Basis.IDENTITY, Camera.ground(b.pos))
+				var spin := about * Transform3D(Basis(Vector3.UP, -b.angle), Vector3.ZERO) * about.affine_inverse()
+				var off := 0
+				for i in plain.size():
+					var goal := spin * plain[i]
+					# The last ones are points and have no way to look.
+					if places[i].origin.distance_to(goal.origin) > 0.002 or plain[i].basis != Basis.IDENTITY and not places[i].basis.is_equal_approx(goal.basis):
+						off += 1
+				_check(places.size() == plain.size() and off == 0, "%s of the %s turned by %d: %d of %d places are elsewhere" % [kind, owner, turn * 45, off, plain.size()])
+				for record in stage.game.player.units.duplicate():
+					stage.game.remove(record)
+				stage.game.remove(b)
+				field.present(Marks.blank(), [], 0.0)
+	field.free()
+
+
+## Site, upgrade, ruin and rebuilt building all stand the way the finished one did, also
+## in a picture that begins after the fall.
+func _lives() -> void:
+	for kind: String in ["power", "cannon", "barracks", "airfield"]:
+		var stage := Stage.new("highland-reach", OPEN)
+		stage.put("player", "hq", 700, 0)
+		stage.put("player", "yard", 700, 320)
+		stage.put("rival", "hq", 7080, 4450)
+		for need: String in ["power", "power", "refinery", "barracks", "factory", "radar"]:
+			stage.put("player", need, 1000, -600 + stage.game.structures.size() * 200, 2)
+		var angle := -3 * PI / 4.0
+		var b := stage.site("player", kind, 0, 0, 0.4, 1, angle)
+		stage.open()
+		var g := stage.game
+		var field := _raise(stage)
+		_play(stage, field, 0.2)
+		var way := Basis(Vector3.UP, Library.heading(kind, angle))
+		var stands := func(what: String, model: Node3D) -> void:
+			var facing := model.global_basis if model.has_meta("file") else model.global_basis * Basis(Vector3.UP, Library.Arsenal.YAW)
+			_check(facing.is_equal_approx(way), "%s: the %s looks another way" % [kind, what])
+		stands.call("site", field.estate.find(b.id).node)
+		_check(field.estate.wear._records[b.id].site.global_basis.is_equal_approx(way), kind + ": the scaffold looks another way")
+		b.work = 0.9999
+		_play(stage, field, 1.0)
+		_check(b.ready, kind + " should be finished")
+		stands.call("finished building", field.estate.find(b.id).node)
+		_check(g.player.upgrade(b.id) == "", "Improve it")
+		_play(stage, field, 0.3)
+		stands.call("next level", field.estate.wear._records[b.id].next)
+		b.hp = 0
+		g.dead.append(b)
+		g.Weapon.resolve(g)
+		_play(stage, field, 0.5)
+		stands.call("ruin", field.estate.wear._ruins[b.id][0]._model)
+		var heap: Basis = field.estate.wear._ruins[b.id][0]._heap.global_basis.orthonormalized()
+		_check(heap.is_equal_approx(way), kind + ": the heap looks another way")
+		field.free()
+		field = _raise(stage)
+		_play(stage, field, 0.1)
+		stands.call("ruin of a loaded game", field.estate.wear._ruins[b.id][0]._model)
+		_check(field.estate.lots.any(func(lot: Dictionary) -> bool: return lot.id == b.id and lot.turn == angle), kind + ": the slab looks another way")
+		var refused: String = g.player.rebuild(b.id)
+		_check(refused == "", "Build the %s again: %s" % [kind, refused])
+		_play(stage, field, 0.2)
+		stands.call("rebuilt site", field.estate.find(g.player.buildings.back().id).node)
+		field.free()
+
+
+## A tank drives out of the doors of a turned hall, and a squad walks out of them.
+func _leaves() -> void:
+	for turn in 8:
+		for kind: String in ["factory", "barracks"]:
+			var stage := Stage.new("highland-reach", OPEN)
+			stage.put("player", "hq", 700, 0)
+			stage.put("player", "power", 700, -270)
+			var hall := stage.put("player", kind, 0, 0, 2, {"angle": turn * PI / 4.0, "queue": ["tank" if kind == "factory" else "rifle"], "progress": [0.999]})
+			stage.open()
+			var field := _raise(stage)
+			for i in 20:
+				if stage.game.units.is_empty():
+					_play(stage, field, TICK)
+			var made: Dictionary = stage.game.units.back()
+			var front := Vector3(0, 0, 1).rotated(Vector3.UP, Library.heading(kind, hall.angle))
+			var astray := 0
+			for i in 50:
+				var at: Vector3 = field.ranks.find(made.id).at - Camera.ground(hall.pos)
+				at.y = 0.0
+				if at.length() > 0.45 and at.normalized().dot(front) < 0.85:
+					astray += 1
+				_play(stage, field, TICK)
+			_check(astray == 0, "%s turned by %d: what it made left through a wall on %d frames" % [kind, turn * 45, astray])
+			field.free()
+
+
+## A line shows each of its buildings, and those that will be left out in red.
+func _in_line() -> void:
+	var stage := Stage.new("highland-reach", OPEN)
+	stage.put("player", "hq", 700, 0)
+	stage.open()
+	var field := _raise(stage)
+	var view := Marks.blank()
+	var row := [stage.middle, stage.middle + Vector2(150, 0), stage.middle + Vector2(300, 0)]
+	view.merge({"placing": "power", "laying": "line", "pointer": row[2], "angle": PI / 2.0, "valid": true, "row": row, "blocked": [row[1]], "row_cost": 600}, true)
+	field.present(view, [], TICK)
+	var models: Array = field._ghost._models
+	_check(models.size() == 3 and models[2].position.is_equal_approx(Camera.ground(row[2], 0.04)), "A line of three shows %d" % models.size())
+	_check(models.all(func(model: Node3D) -> bool: return is_equal_approx(model.rotation.y, -PI / 2.0)), "They don't all stand alike")
+	_check(models.map(func(model: Node3D) -> bool: return model.get_meta("valid")) == [true, false, true], "The one without room isn't marked")
+	view.row = []
+	view.pointer = row[0]
+	field.present(view, [], TICK)
+	_check(field._ghost._models.size() == 1 and field._ghost._models[0].get_meta("valid"), "The line stayed")
 	field.free()
 
 

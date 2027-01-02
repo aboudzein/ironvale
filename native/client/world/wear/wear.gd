@@ -278,8 +278,7 @@ func ruin(entry: Dictionary, clock: float, model: Node3D = null, stood := false)
 	if not model:
 		model = Library.structure(entry.kind, entry.level, style)
 		model.position = Camera.ground(entry.pos)
-		if model.has_meta("file"):
-			model.rotation.y = Library.heading(entry.kind, entry.get("angle", 0.0))
+		model.rotation.y = Library.stance(model, entry.kind, entry.get("angle", 0.0))
 	elif model.get_parent():
 		model.get_parent().remove_child(model)
 	var heap := Ruin.new()

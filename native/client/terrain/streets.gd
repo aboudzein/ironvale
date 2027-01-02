@@ -66,6 +66,7 @@ var _sources := {}
 var _trimmed := {}
 var _provisional := {}
 var _pointer := Vector2.INF
+var _end := Vector2.INF
 var _radius := 0.0
 var _spread := 0.0
 # The dummy renderer keeps no instance buffers to clone or restore.
@@ -96,6 +97,7 @@ func index_cover(clusters: Array) -> void:
 	_provisional.clear()
 	_links.clear()
 	_pointer = Vector2.INF
+	_end = Vector2.INF
 	_radius = 0.0
 	_spread = 0.0
 	for cluster: MultiMeshInstance3D in clusters:
@@ -152,16 +154,17 @@ func _clear_segment(a: Vector3, b: Vector3, radius: float, temporary := false) -
 
 
 ## Move the provisional clearing without disturbing existing roads or lots.
-## Call with no arguments when the building ghost disappears.
-func preview(pos := Vector2.INF, radius := 0.0) -> void:
-	if _pointer == pos and _radius == radius:
+## Call with no arguments when the building ghost disappears, and with the other end of a
+## line that is being laid.
+func preview(pos := Vector2.INF, radius := 0.0, end := pos) -> void:
+	if _pointer == pos and _radius == radius and _end == end:
 		return
 	_restore(_provisional)
 	_pointer = pos
 	_radius = radius
+	_end = end
 	if radius > 0.0 and pos.is_finite():
-		var lot := Camera.ground(pos)
-		_clear_segment(lot, lot, radius / Camera.UNITS, true)
+		_clear_segment(Camera.ground(pos), Camera.ground(end), radius / Camera.UNITS, true)
 
 
 func rebuild(buildings: Array, roads := true, trucks: Dictionary = {}) -> void:
