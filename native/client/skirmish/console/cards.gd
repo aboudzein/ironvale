@@ -381,13 +381,6 @@ static func padlock(h, at: Vector2, tint: Color, k := 1.0) -> void:
 	h.draw_arc(at + Vector2(0,-0.8) * k, 2.3 * k, PI, TAU, 10, tint, 1.4 * k, true)
 
 
-## An arrow over a pair of wings: this one can aim up.
-static func skyward(h, at: Vector2, tint: Color) -> void:
-	for pair in [[Color(0, 0, 0, 0.75), 3.6], [tint, 1.7]]:
-		h.draw_polyline([at + Vector2(-4, -0.5), at + Vector2(0, -4.5), at + Vector2(4, -0.5)], pair[0], pair[1], true)
-		h.draw_line(at + Vector2(0, -4), at + Vector2(0, 4.5), pair[0], pair[1], true)
-
-
 ## A unit's portrait at any size, or its outline until it has a model.
 static func portrait(h, r: Rect2, kind: String, tint := Color.WHITE, level := 1) -> void:
 	var texture: Texture2D = h._portraits.soldier(kind, level)

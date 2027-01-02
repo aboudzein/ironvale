@@ -154,10 +154,6 @@ static func aims(kind: String) -> Array:
 	return rules.get("aims", ["ground"]) if rules.get("damage", 0) > 0 else []
 
 
-static func reaches_up(kind: String) -> bool:
-	return "air" in aims(kind)
-
-
 ## The sign of every kind of target there is on this map, and whether `kind` can hit
 ## it. Empty for whatever has no weapon. What the rules call ground is everything on the
 ## surface, ships included.

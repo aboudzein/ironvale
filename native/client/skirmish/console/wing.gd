@@ -6,6 +6,7 @@ const Sidebar = preload("res://client/ui/sidebar.gd")
 const Rulebook = preload("res://client/skirmish/console/rulebook.gd")
 const Cards = preload("res://client/skirmish/console/cards.gd")
 const Layers = preload("res://client/skirmish/console/layers.gd")
+const Lines = preload("res://client/skirmish/console/lines.gd")
 const Keys = preload("res://client/skirmish/console/keys.gd")
 const Bezel = preload("res://client/skirmish/console/bezel.gd")
 const Pads = preload("res://game/skirmish/jobs/pads.gd")
@@ -122,20 +123,17 @@ static func face(c, b: Dictionary) -> Array:
 static func draw(c, r: Rect2, b: Dictionary) -> void:
 	var h = c.h
 	var low := r.size.y < 180
-	var pads := 50.0 if low else clampf(r.size.y * 0.35, 70, 112)
 	var head := 17.0 if low else 20.0
-	var high := minf(r.size.y - pads - head - GAP, 190)
-	Sidebar.vented(h, r, pads + head + GAP + high)
+	# The pads give up height for a second row of aircraft to build.
+	var pads := maxf(50, minf(clampf(r.size.y * 0.35, 70, 112), r.size.y - head - GAP - Lines.height(b)))
 	var layers := Layers.new()
 	var count: int = b.pads.size()
 	var w := (r.size.x + GAP) / count - GAP
 	for i in count:
 		_pad(c, Rect2(r.position + Vector2(i * (w + GAP), 0), Vector2(w, pads)), b, i, layers)
 	_head(c, Rect2(r.position.x, r.position.y + pads, r.size.x, head), b, layers)
-	var units := Rulebook.trained(b.kind)
-	w = (r.size.x + GAP) / units.size() - GAP
-	for i in units.size():
-		_order(c, Rect2(r.position + Vector2(i * (w + GAP), pads + head + GAP), Vector2(w, high)), b, units[i], i, layers)
+	var top := pads + head + GAP
+	Lines.units(c, Rect2(r.position + Vector2(0, top), r.size - Vector2(0, top)), b, layers)
 	layers.paint()
 
 
@@ -232,56 +230,6 @@ static func _pad(c, r: Rect2, b: Dictionary, i: int, layers: Layers) -> void:
 		if u.hp < u.max_hp:
 			var ratio: float = float(u.hp) / u.max_hp
 			h.meter(Rect2(r.position.x+17, r.position.y+4, r.size.x-21, 2), ratio, h.GREEN if ratio > 0.66 else (h.GOLD if ratio > 0.33 else h.RED)))
-
-
-## One kind of aircraft to build. It says what stops it in place of its price.
-static func _order(c, r: Rect2, b: Dictionary, kind: String, slot: int, layers: Layers) -> void:
-	var h = c.h
-	var side = c.side
-	var spec: Dictionary = Rulebook.units.spec(kind)
-	var lock: bool = b.level < spec.level
-	var full := vacant(b) <= 0
-	var hover: bool = r.has_point(h.pointer)
-	var deep := r.size.y >= 90
-	var bay := Rect2(r.position + Vector2(3,3), Vector2(r.size.x - 6, r.size.y - (56 if deep else 38)))
-	if lock or full:
-		h.box(r, Color("1a1f21"), Color("b9c0c0") if hover else Color("343b3e"), 3)
-	else:
-		h.plate(r, Color("566064") if hover else h.STEEL as Color, Color("363e41") if hover else h.STEEL_LOW as Color, Color("b9c0c0") if hover else Color("0a0d0e"))
-		layers.light.append(func(): h.glow(bay.grow(-2), Color(0.86, 0.92, 0.95, 0.24)))
-	h.gradient(bay, Color("20272a") if lock or full else Color("3a4347"), Color("121618"))
-	layers.art.append(func(): Cards.portrait(h, bay.grow(-2), kind, Color(0.32, 0.37, 0.4) if lock else (Color(0.62, 0.68, 0.7) if full else Color.WHITE)))
-	h.area(r, "train/" + kind)
-	_cap(h, layers, Rect2(bay.position + Vector2(2,2), Vector2(13,13)), str(slot+1))
-	var ordered: int = b.queue.count(kind)
-	if ordered > 0:
-		layers.marks.append(func(): Cards.badge(h, Vector2(bay.end.x-1, bay.position.y+1), "×%d" % ordered, h.CYAN))
-	var title := bay.end.y + (11 if deep else 9)
-	var y := title + (17 if deep else 14)
-	layers.words.append(func(): Sidebar.title(h, spec.name.to_upper(), r.position.x+6, title, r.size.x-12, Sidebar.QUIET if lock else h.WHITE, 14 if deep else 12, 10))
-	if lock or full:
-		if lock:
-			layers.marks.append(func(): Cards.padlock(h, Vector2(r.position.x+10, y), h.GOLD))
-		layers.words.append(func(): h.label("LEVEL %d" % spec.level if lock else "NO PAD", r.position.x + (19 if lock else 6), y, 13, h.GOLD))
-	else:
-		layers.words.append(func(): h.label(str(spec.price), r.position.x+6, y, 14, h.GOLD if side.credits >= spec.price else h.RED, -1, Sidebar.LEFT, Sidebar.figures()))
-		if not deep:
-			_metal(h, layers, r.end.x - 8, y, spec.alloy, side.alloy >= spec.alloy)
-	if not deep:
-		return
-	var last := y + 16
-	_metal(h, layers, r.position.x + 32, last, spec.alloy, side.alloy >= spec.alloy or lock)
-	var crew: Color = h.MUTED if side.crew_total - side.crew_used >= spec.crew or lock else h.RED
-	layers.marks.append(func(): Sidebar.person(h, Vector2(r.position.x+44, last), 0.7, crew))
-	layers.words.append(func():
-		h.label(str(spec.crew), r.position.x+52, last, 13, crew, -1, Sidebar.LEFT, Sidebar.figures())
-		h.label(Rulebook.seconds(Rulebook.units.seconds(kind)), r.position.x, last, 12, h.MUTED, r.size.x-7, Sidebar.RIGHT))
-
-
-static func _metal(h, layers: Layers, right: float, y: float, amount: int, enough: bool) -> void:
-	var w := Sidebar.span(str(amount), 13, Sidebar.figures())
-	layers.marks.append(func(): Sidebar.ingots(h, Vector2(right - w - 9, y+0.5), 0.58, Sidebar.ALLOY if enough else h.RED))
-	layers.words.append(func(): Sidebar.figure(h, str(amount), right, y, 13, h.WHITE if enough else h.RED))
 
 
 static func barred(h, at: Vector2, radius: float) -> void:

@@ -44,9 +44,8 @@ extends RefCounted
 ##                                Locked cards keep this key, so say what is missing.
 ##                                `wall` is placed by dragging.
 ## train/<unit>        1 to 9     player.train(selected producer, unit). In a Bureau
-##                                only 9, because the operations have the others. In an
-##                                Airfield 1 to 3
-## pad/<aircraft>      4 to 9      Select the aircraft that has this pad and move the
+##                                only 9, because the operations have the others
+## pad/<aircraft>      to 9       Select the aircraft that has this pad and move the
 ##                                camera to it, on the pad or away. A free pad has no key
 ## cancel_job                     player.untrain(selected producer)
 ## works               B          Select console.producer() and move the camera there
@@ -112,7 +111,7 @@ extends RefCounted
 ## incoming                       Move the camera to console.place_of("incoming"), where
 ##                                the announced attack is going
 ## site/<id>                      Select that site, or a ship at the quay, and move the
-##                                camera there. In a Shipyard also 5 to 9
+##                                camera there. In a Shipyard also the keys after its units
 ## alert/<n>                      Move the camera to hud.marker_positions[key]
 ## alert               Backspace  The same for the newest alert. No region carries this key
 ## rebuild/<ruin>                 player.rebuild(ruin)

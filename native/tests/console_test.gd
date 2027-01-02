@@ -9,6 +9,7 @@ const Layout = preload("res://client/skirmish/console/layout.gd")
 const Squad = preload("res://client/skirmish/console/squad.gd")
 const Rulebook = preload("res://client/skirmish/console/rulebook.gd")
 const Cards = preload("res://client/skirmish/console/cards.gd")
+const Lines = preload("res://client/skirmish/console/lines.gd")
 const Signs = preload("res://client/skirmish/console/signs.gd")
 const Roster = preload("res://tests/support/roster.gd")
 const StandIn = preload("res://tests/support/skirmish_stand_in.gd")
@@ -170,6 +171,7 @@ func _run() -> void:
 	await _sorting()
 	_shapes()
 	await _best()
+	await _nine()
 	await _card_states()
 	await _wall_job()
 	await _stopped_truck()
@@ -2357,6 +2359,36 @@ func _best() -> void:
 	await _drawn()
 	_check(_says("HITS") and _says("GROUND + AIR") and _says("BEST AGAINST") and _says("SOLDIERS") and hud.signs.filter(func(item): return item[3] == "hint" and item[2]).size() == 2, "The hint of a gun says the same in words")
 	hud.pointer = Vector2(-1, -1)
+
+
+## Every unit of a full factory on the same cards, one for each number key.
+func _nine() -> void:
+	for count in [1, 3, 4, 7, 9]:
+		for height in HEIGHTS:
+			var g := StandIn.new("base")
+			var roster := Roster.units()
+			var names := range(count).map(func(i): return "unit%d" % i)
+			for i in count:
+				roster.specs[names[i]] = roster.specs[["tank", "siege", "flaktrack"][i % 3]].duplicate(true)
+				roster.specs[names[i]].merge({"name": ["Heavy Tank", "Shield Bearer", "Minelayer"][i % 3], "price": [450, 1250, 2400][i % 3], "alloy": [6, 12, 24][i % 3], "order": i, "level": 1 + i % 3}, true)
+			g.book.specs.factory.jobs.produce.units = names
+			g.roster = roster
+			var works: Dictionary = g.of("factory")
+			works.merge({"queue": [names[0], names[0], names[-1]], "progress": [0.35]}, true)
+			var c := _open(g, height)
+			hud.view.sites = [works.id]
+			c.look()
+			await _drawn()
+			var what := "%d units at %d" % [count, height]
+			_clean(what)
+			_whole(what)
+			for i in count:
+				var r := _region("train/" + names[i])
+				_check(c.card(i) == "train/" + names[i] and r.size.x == Layout.CELL.x, "%s: number %d has no card" % [what, i + 1])
+				_check(c.places().deck.encloses(r), "%s: number %d leaves the deck" % [what, i + 1])
+				if r.size.y >= Lines.FLAT:
+					_check(_signs(r) == Rulebook.strikes(names[i]), "%s: the signs of number %d are %s" % [what, i + 1, _signs(r)])
+			_check(c.card(count) == "" and _says("35%") and _says("×2" if count > 1 else "×3"), "%s: the line should run on its card" % what)
 
 
 # --- A building nobody planned -----------------------------------------------------
