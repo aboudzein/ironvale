@@ -50,9 +50,12 @@ You need Ironvale 0.15 and a plain text editor. This example adds a green aid st
 ```
 
 4. Return to Ironvale and choose **Rescan**. Look for **Frontline Relief** with **Field Hospital** under its name. Click **Disabled** if you need to turn it on. If the entry says **Skipped**, read the reason, correct the file, save and rescan.
-5. Choose **Done** and start a new **Skirmish**. During a match, save first if you want to keep it. **Apply & Restart** replaces the current match after confirmation. A rescan alone leaves the current match unchanged.
-6. Build a **Power Plant** under **City**, then **Barracks** under **Military**. Once the Barracks finish, choose **City → Field Hospital**. Check the numbered pages if necessary. Place it on clear, explored land. It costs 650 credits, draws 15 power and takes about 22 seconds to build with one ordinary crew.
-7. Check the crew total. It should rise by two. Stop a wounded Rifle Squad within 260 units of the hospital, away from the Barracks. The squad recovers for free. Cut power to the hospital to see the effect stop.
+5. Choose **Done → New Game → Skirmish**. On **Highland Reach**, choose **Start with Outpost**. Stay in the ceasefire. If you opened Extensions during a match, save first. **Apply & Restart** replaces the current match after confirmation. A rescan alone leaves it unchanged.
+6. Your outpost already has a Power Plant. Choose **Military → Barracks** and click clear ground near your headquarters. The Barracks cost 400 of your 850 credits. Wait for construction to finish and for your refinery truck to bring your balance up to 650. If you chose **Deploy HQ** instead, build **City → Power Plant** first.
+7. Choose **City → Field Hospital**. Look for the pink puzzle piece on the card. Check the numbered pages if necessary. Click clear, explored land away from the Barracks. The hospital draws 15 power and takes about 22 seconds to build with one ordinary crew.
+8. Look at **Crew** in the sidebar. Capacity should rise from four to six. Click the building to see **Field Hospital**, **Working** and the ring marking its reach. Choose **Switch Off** to stop healing and cover, then turn it back on.
+
+**Try it in battle.** Stop a wounded Rifle Squad inside the ring, away from the Barracks. It recovers for free, even when you have no credits.
 
 **Make it yours.** Change `name` inside the building to `Aid Post`, change `price` to `450` and `color` to `f3a154`. Save, rescan and start a fresh Skirmish. Look for the new name, price and orange paint. Before sharing your own pack, give it a unique pack ID and name. Keep both IDs stable once people start playing.
 

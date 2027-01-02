@@ -306,25 +306,30 @@ func _relief() -> void:
 	Terrain.use_map(Terrain.decode(preload("res://maps/highland-reach.json").data))
 	var g := Game.new({"commander": false})
 	var s := g.player
-	g.structure(s, "power", CENTER + Vector2(500, 0))
-	g.structure(s, "barracks", CENTER + Vector2(250, 0))
-	g.refresh(s, true)
-	s.credits = 950
+	# Follow the guide on Highland Reach, with the real outpost and budget.
+	var home: Vector2 = g.find(s.hq).pos
+	var site := home + Vector2(0, 288)
+	check(s.credits == 850 and not s.place("barracks", home + Vector2(400, 0)), "Start with Outpost and place Barracks")
+	g.update(25)
+	check(s.credits >= 650 and not s.problem(kind, site), "The first deliveries pay for the hospital")
 	var crew := s.crew_total
 	var demand := s.demand
-	check(not s.orders.plan(kind, CENTER) and not s.orders.change("auto/enabled/on"), "Mark hospital")
+	check(not s.orders.plan(kind, site) and not s.orders.change("auto/reserve/0")
+			and not s.orders.change("auto/enabled/on"), "Mark hospital with no cash reserve")
 	g.update(1)
 	var b: Dictionary = s.buildings.back()
 	check(b.kind == kind and b.raising == 1, "Build hospital using standing orders")
 	g.update(22)
 	check(b.working and s.crew_total == crew + 2 and s.demand == demand + 15, "Ledger totals after construction")
 	check(s.orders.report().sites[kind] == {"ready": 1, "count": 1}, "Ledger counts the hospital once")
-	var squad := g.spawn(s, "rifle", CENTER - Vector2(220, 0))
+	var squad := g.spawn(s, "rifle", site - Vector2(220, 0))
 	g.refresh(s, true)
 	s.credits = 0
 	squad.hp -= 15
 	Game.Mend.step(g, s)
 	check(squad.hp == squad.max_hp - 10 and Veil.covers(s, squad.pos), "Heal and hide away from the Barracks")
+	check(not s.switch(b.id) and not b.working and not Veil.covers(s, squad.pos), "Switch Off drops cover")
+	check(not s.switch(b.id) and b.working, "Restart the hospital")
 	registry.set_enabled("relief", false)
 	registry.discover()
 	var data := Save.capture(g)
