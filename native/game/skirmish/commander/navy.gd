@@ -5,6 +5,7 @@ extends RefCounted
 const Escort = preload("escort.gd")
 const Landing = preload("landing.gd")
 const Ports = preload("ports.gd")
+const Strategy = preload("strategy.gd")
 const Terrain = preload("res://game/terrain.gd")
 const NOTICE := 20
 
@@ -56,7 +57,9 @@ static func _objective(s, ship: Dictionary) -> Dictionary:
 				continue
 			if not Escort.safe(b.pos, guns):
 				continue
-			if b.jobs.has("weapon") and s.weapon_owner(b) != s.id:
+			if b.kind == "silo":
+				score -= 9000
+			elif b.jobs.has("weapon") and s.weapon_owner(b) != s.id:
 				score -= 4000
 			elif b.kind == "hq":
 				score -= 3000
@@ -125,7 +128,7 @@ static func step(s, state: Dictionary) -> void:
 				sea.erase("mission")
 			sea.retry = now + 1800
 		return
-	if not s.ships or s.game.phase != "combat" or now < sea.get("retry", 0) or state.has("countdown") \
+	if not s.ships or s.game.phase != "combat" or Strategy.reserved(state, s.game.tick) or now < sea.get("retry", 0) or state.has("countdown") \
 			or state.launched == now or state.air.get("launched") == now or state.air.get("flight", {}).get("in", 0):
 		return
 	if Landing.ready(s, state):

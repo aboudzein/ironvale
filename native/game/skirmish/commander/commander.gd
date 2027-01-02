@@ -67,6 +67,8 @@ func restore(data: Dictionary) -> bool:
 		return false
 	if data.has("sea") and (not Terrain.coastal or not Navy.valid(data.sea)):
 		return false
+	if data.get("strategy", {}).has("strike") and Strategy.announced(data):
+		return false
 	if Navy.pending(data) and (data.has("countdown") or data.get("air", {}).get("flight", {}).get("in", 0)):
 		return false
 	if not data.get("expected", 0) is int or data.get("expected", 0) < 0:
@@ -135,6 +137,9 @@ func intent() -> String:
 
 
 func next_attack() -> Dictionary:
+	if state.get("strategy", {}).has("strike"):
+		var m: Dictionary = state.strategy.strike
+		return {"by": "missile", "size": 1, "target": m.target, "pos": m.pos, "in": m["in"]}
 	var air: Dictionary = state.get("air", {})
 	var sea: Dictionary = state.get("sea", {})
 	if sea.has("mission") and not state.has("countdown") and not air.get("flight", {}).get("in", 0):
@@ -217,6 +222,7 @@ func tick(g, s) -> void:
 		11: _observe(g, s)
 		21: _support(s)
 		31:
+			Strategy.step(s, state)
 			_field(g, s)
 			Sorties.step(s, state)
 			if state.has("sea"):
@@ -414,6 +420,9 @@ func _scout(g, s) -> void:
 
 
 func _target(s, strength: int) -> int:
+	var silo := Strategy.hostile_silo(s)
+	if silo:
+		return silo
 	var best := INF
 	var id := 0
 	for b in s.scouted.values():
@@ -554,7 +563,7 @@ func _field(g, s) -> void:
 		# A small raid can still silence a traced Bureau. A full battery
 		# in the final push has a better chance of taking headquarters.
 		var decisive: bool = g.time >= Siege.REINFORCE and siege.size() >= 5
-		if late and (decisive or s.scouted.get(state.target, {}).get("kind") != "bureau"):
+		if late and s.scouted.get(state.target, {}).get("kind") != "silo" and (decisive or s.scouted.get(state.target, {}).get("kind") != "bureau"):
 			state.target = state.goal
 		target = s.scouted.get(state.target, {})
 	if not target:
@@ -566,7 +575,7 @@ func _field(g, s) -> void:
 		state.reason = "Reserve crew and upgrade siege vehicles for a two-sided assault"
 	if g.phase != "combat" or g.tick + NOTICE * 60 < state.rest:
 		return
-	if state.get("air", {}).get("flight", {}).get("in", 0) or Navy.pending(state):
+	if Strategy.reserved(state, g.tick) or state.get("air", {}).get("flight", {}).get("in", 0) or Navy.pending(state):
 		return
 	if not _muster(s, target, siege.size(), defenders.size(), remaining):
 		return

@@ -3,6 +3,7 @@ extends RefCounted
 ## after the aircraft are home, armed, and through another warning.
 const Navy = preload("navy.gd")
 const Pads = preload("../jobs/pads.gd")
+const Strategy = preload("strategy.gd")
 const Terrain = preload("res://game/terrain.gd")
 const NOTICE := 20
 const RADIUS := 680.0
@@ -146,6 +147,9 @@ static func _target(s, state: Dictionary, guns: Array) -> Dictionary:
 	var raids: int = a.get("raids", 0)
 	var best := 1000
 	var chosen := {}
+	var silo: Dictionary = s.scouted.get(Strategy.hostile_silo(s), {})
+	if silo and not _closed(a, home, silo.pos) and _risk(guns, home, silo.pos) < 10:
+		return silo
 	if raids < 2 and state.truck and s.game.tick - state.truck.at < 60 and state.truck.id \
 			and not _closed(a, home, state.truck.pos) and _risk(guns, home, state.truck.pos) == 0:
 		return state.truck
@@ -219,7 +223,7 @@ static func step(s, state: Dictionary) -> void:
 			a.flight.ids = active
 			return
 		a.erase("flight")
-	if s.game.phase != "combat" or Navy.pending(state) or state.has("countdown") or state.launched == s.game.tick \
+	if s.game.phase != "combat" or Strategy.reserved(state, s.game.tick) or Navy.pending(state) or state.has("countdown") or state.launched == s.game.tick \
 			or s.game.tick < a.ready + (60 - NOTICE) * 60:
 		return
 	var ids := _ready(s)

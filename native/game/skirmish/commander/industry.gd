@@ -91,12 +91,37 @@ static func _build(s, state: Dictionary, by_kind: Dictionary, occupied: Dictiona
 					site.pos = p
 			if _place(s, state, site) or s.credits < Buildings.price(kind):
 				return
+	# The Lab needs forty spare power before it can unlock the
+	# Reactor. A single maxed plant can be five short after housing.
+	if state.has("strategy") and not by_kind.has("reactor") and plants and plants.all(func(b): return b.level == 3):
+		var demand: int = 0 if by_kind.has("lab") else Buildings.spec("lab").power
+		if not by_kind.has("radar"):
+			demand += Buildings.spec("radar").power
+		if state.strategy.get("alarm") and not by_kind.has("interceptor"):
+			demand += Buildings.spec("interceptor").power
+		if spare < demand:
+			if _expand(s, state, by_kind, occupied, spare, 0, ["power"]):
+				return
+			for b in s.buildings:
+				if b.pos in state.plan.retire and b.stats.power > 0 and not _needed_at_home(s, b) and not s.sell(b.id):
+					state.plan.retire.erase(b.pos)
+					return
 	if spare < 0:
 		_power(s, plants)
 		return
 	if state.get("strategy", {}).get("alarm") and not by_kind.has("interceptor"):
 		if _expand(s, state, by_kind, occupied, spare, 0, Strategy.DEFENSE):
 			return
+	if state.get("strategy", {}).get("full"):
+		if _expand(s, state, by_kind, occupied, spare, reserve, ["district"]):
+			return
+		for district in by_kind.get("district", []):
+			if district.level < 3 and not district.raising:
+				if spare < 5:
+					_power(s, plants)
+				elif s.credits >= Buildings.price("district", district.level + 1) + reserve:
+					s.upgrade(district.id)
+				return
 	# New air sightings take precedence over optional upgrades. Use the
 	# barracks if we have one, otherwise a radar battery on a small lot.
 	var air: Dictionary = state.get("air", {})
@@ -152,8 +177,14 @@ static func _build(s, state: Dictionary, by_kind: Dictionary, occupied: Dictiona
 			return
 	if raided and s.credits < 1800 and by_kind.has("district") and s.crew_total - s.crew_used >= 3:
 		return
-	if state.has("strategy") and _expand(s, state, by_kind, occupied, spare, 1250, ["radar", "lab"] + Strategy.SITES):
-		return
+	if state.get("strategy", {}).get("full") and not by_kind.has("silo"):
+		if _expand(s, state, by_kind, occupied, spare, reserve, ["radar", "lab", "reactor", "satellite", "silo"]):
+			return
+	if state.has("strategy"):
+		# A second district pays taxes throughout the long build and
+		# keeps the factory working while the first column is away.
+		if _expand(s, state, by_kind, occupied, spare, reserve, ["district", "radar", "lab"] + Strategy.SITES):
+			return
 	if _expand(s, state, by_kind, occupied, spare, reserve, []):
 		return
 	if Siege.reserve(s, state) and s.game.time >= 1200 and s.credits < 1800:
@@ -185,7 +216,7 @@ static func _expand(s, state: Dictionary, by_kind: Dictionary, occupied: Diction
 			continue
 		if occupied.has(site.pos) and site.pos not in state.plan.retire:
 			continue
-		if Buildings.spec(site.kind).power > spare:
+		if Buildings.spec(site.kind).power > maxi(spare, 0):
 			_power(s, plants)
 			return true
 		# A retired gun can overlap the edge of the runway even when
@@ -323,8 +354,29 @@ static func step(s, state: Dictionary) -> void:
 	# range. Never interrupt a march, emergency defence or withdrawal.
 	var late := Siege.active(s, state)
 	var contested := late and Siege.reserve(s, state)
+	# Save for one site at a time. Keep replacing lost guns below
+	# half strength, even while waiting for the expensive Silo.
+	var saving := false
+	if state.get("strategy", {}).get("full"):
+		for kind in Strategy.SITES:
+			if not by_kind.has(kind):
+				saving = true
+				break
+		for silo in by_kind.get("silo", []):
+			if silo.ready and not silo.paid and silo.clock:
+				saving = true
+	# Four pieces can hold the approaches. Keep the crews together
+	# instead of spending the site budget on an endless scout war.
+	if saving and s.credits < 6500 and s.game.time < Siege.MOBILIZE:
+		if counts.get("siege", 0) >= (6 if state.danger.get("kind") == "siege" else 4):
+			return
+		if by_kind.has("refinery") and s.alloy >= Units.spec("siege").alloy:
+			for factory in by_kind.factory:
+				if factory.working and factory.queue.size() < factory.stats.lines:
+					s.train(factory.id, "siege")
+					return
 	var threshold := 700 if contested else (1350 if late else 2350)
-	if s.credits >= threshold and s.alloy >= 26 and (not state.danger or contested):
+	if not saving and s.credits >= threshold and s.alloy >= 26 and (not state.danger or contested):
 		for u in s.units:
 			if u.kind == "siege" and u.level < (2 if contested and s.credits < 1350 else 3) and not u.moving and not u.refitting \
 					and not u.inside and not u.retreating and u.id not in state.wave and u.id not in state.get("sea", {}).get("troops", []):

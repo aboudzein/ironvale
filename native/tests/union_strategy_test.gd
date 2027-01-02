@@ -6,6 +6,9 @@ const Strategy = preload("res://game/skirmish/commander/strategy.gd")
 func _initialize() -> void:
 	Terrain.use_map(Terrain.decode(preload("res://maps/twin-lakes.json").data))
 	_budget()
+	_power_gap()
+	_launch()
+	_cover()
 	for size in ["medium", "large"]:
 		_build(size)
 	print("Union strategy: %d passed, %d failed" % [passed, failed])
@@ -68,3 +71,113 @@ func _build(size: String) -> void:
 			_check(s.buildings.all(func(other): return other.id == b.id or Terrain.distance(b.pos, other.pos) > b.stats.blast_reach),
 					"Keep valuable sites outside the meltdown")
 	_check(ai.restore(ai.snapshot()), "Restore the modernized plan")
+
+
+func _power_gap() -> void:
+	var g := Game.new({"seed": 145, "rival_size": "large", "style": "air"})
+	var s := g.rival
+	var ai: Commander = s.commander
+	s.credits = 90000
+	for b in s.buildings:
+		if b.kind in ["power", "factory"]:
+			b.raising = 3
+			g.finish_site(b)
+	g.refresh(s, true)
+	ai._observe(g, s)
+	while ai.state.plan.pending:
+		Base.advance(ai.state.plan, Base.POINTS)
+	# Highland Reach 145 had one maxed plant, thirty-five spare
+	# power and a Lab waiting for forty. Buy a second plant first.
+	s.demand = s.supply - 35
+	Industry.step(s, ai.state)
+	_check(s.buildings.any(func(b): return b.kind == "power" and not b.ready),
+			"Power a Lab before waiting for the Reactor it unlocks")
+
+
+func _launch() -> void:
+	var g := Game.new({"seed": 141, "style": "air", "rival_size": "medium"})
+	var s := g.rival
+	var ai: Commander = s.commander
+	var home := g.find(s.hq)
+	var enemy := g.find(g.player.hq)
+	g.structure(s, "reactor", home.pos)
+	var silo := g.structure(s, "silo", home.pos)
+	var station := g.structure(s, "satellite", home.pos)
+	g.refresh(s, true)
+	ai.state.strategy = {"full": true}
+	ai.state.goal = enemy.id
+	s.intel.remember(s, enemy)
+	silo.clock = 0
+	Strategy.step(s, ai.state)
+	_check(not ai.next_attack() and not station.ready_in, "Hold the scan and missile during the truce")
+	g.player.declare_war()
+	var plant := g.structure(g.player, "power", enemy.pos + Vector2(0, 740))
+	var gun := g.structure(g.player, "cannon", plant.pos + Vector2(100, 0))
+	var battery := g.structure(g.player, "interceptor", enemy.pos)
+	g.refresh(g.player, true)
+	for b in [plant, gun, battery]:
+		s.intel.remember(s, b)
+	Strategy.step(s, ai.state)
+	var report := ai.next_attack()
+	_check(station.ready_in and report.get("by") == "missile" and report["in"] == 20 and report.target in [gun.id, plant.id],
+			"Scan before announcing the exposed power and gun cluster")
+	if not report:
+		return
+	var bad := ai.snapshot()
+	bad.strategy.strike["in"] = 0
+	_check(not ai.restore(bad), "Reject a launch with no time left")
+	for i in 20:
+		g.tick += 60
+		if i == 9:
+			_check(ai.restore(ai.snapshot()) and ai.next_attack()["in"] == 11, "Save the remaining warning")
+		_check(not s.missiles() and ai.next_attack().get("target") == report.target, "Keep a single aim until launch")
+		Strategy.step(s, ai.state)
+	_check(s.missiles().size() == 1 and s.missiles()[0].to == report.pos and silo.clock and not ai.next_attack(),
+			"Launch at the announced point and begin the next missile")
+	s.scouted.clear()
+	s.intel.remember(s, enemy)
+	s.intel.remember(s, battery)
+	silo.clock = 0
+	Strategy.step(s, ai.state)
+	_check(not ai.next_attack(), "Hold the last missile against a covered HQ")
+	battery.rounds = 2
+	s.intel.remember(s, battery)
+	Strategy.step(s, ai.state)
+	_check(ai.next_attack().get("target") == enemy.id, "Two rounds cannot stop a strategic missile")
+	battery.rounds = 3
+	s.intel.remember(s, battery)
+	Strategy.step(s, ai.state)
+	_check(not ai.next_attack(), "Abort the announcement when coverage returns")
+
+
+func _cover() -> void:
+	var g := Game.new({"seed": 142, "style": "armor", "rival_size": "small"})
+	var s := g.rival
+	var ai: Commander = s.commander
+	var home := g.find(s.hq)
+	var enemy := g.find(g.player.hq)
+	var launcher := g.structure(g.player, "silo", enemy.pos)
+	g.structure(g.player, "reactor", enemy.pos)
+	g.refresh(g.player, true)
+	g.player.declare_war()
+	launcher.clock = 0
+	s.intel.remember(s, launcher)
+	ai._observe(g, s)
+	var kinds: Array = ai.state.plan.sites.map(func(b): return b.kind) + ai.state.plan.pending
+	_check(kinds.size() == 8 and "interceptor" in kinds and "silo" not in kinds and "factory" in kinds,
+			"Small keeps production and buys only the defensive chain")
+	_check(ai._target(s, 10) == launcher.id, "A sighted Silo takes priority")
+	g.structure(s, "reactor", home.pos)
+	var dome := g.structure(s, "bastion", home.pos)
+	var battery := g.structure(s, "interceptor", home.pos)
+	g.refresh(s, true)
+	s.orders.change("auto/enabled/on")
+	Strategy.step(s, ai.state)
+	_check(s.orders.dome == "both" and battery.ration, "Cover the column and home and save three rounds")
+	battery.rounds = 0
+	g.player.fire_silo(launcher.id, home.pos)
+	var hp: int = home.hp
+	for i in 720:
+		g.strategic.advance(g)
+		g.strategic.expire(g)
+	_check(home.hp == hp and dome.ready_in, "With empty launchers the shield covers impact")
