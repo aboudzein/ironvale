@@ -96,7 +96,7 @@ static func _relocate(s, state: Dictionary, b: Dictionary, target: Vector2) -> b
 		if site.pos != b.pos or site.kind != "bureau":
 			continue
 		var p := forward_site(s, state, site, target)
-		if p == site.pos or s.sell(b.id) != "":
+		if p == site.pos or not Base.may_sell(s, state.plan, b) or s.sell(b.id) != "":
 			return false
 		state.started.erase(site.pos)
 		site.pos = p

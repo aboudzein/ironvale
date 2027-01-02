@@ -16,12 +16,39 @@ func _initialize() -> void:
 	Terrain.use_map(Terrain.decode(preload("res://maps/highland-reach.json").data))
 	_observations()
 	_hold_the_line()
+	_service_life()
 	_simultaneous_captures()
 	for size in ["medium", "large"]:
 		for style in Commander.STYLES:
 			_outpost(size, style)
 	print("Union defenses: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
+
+
+func _service_life() -> void:
+	var g := Game.new({"seed": 253, "rival_size": "small"})
+	var s := g.rival
+	var st: Dictionary = s.commander.state
+	var plan: Dictionary = st.plan
+	var site: Dictionary = s.buildings.back()
+	g.remove(s.buildings.back())
+	var yard := g.structure(s, "yard", g.find(s.hq).pos)
+	g.refresh(s, true)
+	s.credits = 5000
+	plan.retire = [yard.pos]
+	s.switch(yard.id)
+	for i in 120:
+		Base.service(s, plan)
+	s.switch(yard.id)
+	for i in 119:
+		Base.service(s, plan)
+	_check(not Industry._place(s, st, site) and g.find(yard.id) and s.size == 8, "A rebuilt gun cannot take a ninth lot or sell a new Yard")
+	_check(Commander.new().restore(s.commander.snapshot()), "Keep working time through a save")
+	s.credits = 0
+	_check(Base.may_sell(s, plan, yard), "An empty treasury may sell a new building")
+	s.credits = 5000
+	Base.service(s, plan)
+	_check(Industry._place(s, st, site) and not g.find(yard.id) and s.size == 8, "Two working minutes earn a conversion")
 
 
 func _observations() -> void:

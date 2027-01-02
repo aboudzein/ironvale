@@ -191,6 +191,8 @@ func _overlap() -> void:
 	var site := {"kind": "airfield", "pos": gun.pos + Vector2(12, 0), "radius": Commander.Buildings.spec("airfield").radius}
 	st.plan.sites = [st.plan.sites[0], site]
 	check(s.problem("airfield", site.pos) == "Site occupied", "A retired gun clips the runway")
+	for second in 120:
+		Base.service(s, st.plan)
 	Commander.Industry.step(s, st)
 	check(g.find(gun.id).is_empty() and s.buildings.any(func(b): return b.kind == "airfield"),
 		"Clear the entire footprint even with free lots left")

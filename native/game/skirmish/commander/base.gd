@@ -17,6 +17,21 @@ const WIDTH := 13
 const POINTS := WIDTH * WIDTH
 
 
+# Count only seconds on the grid. A newly finished building may
+# still be dark, and an upgrade retains the original service record.
+static func service(s, plan: Dictionary) -> void:
+	var previous: Dictionary = plan.get("service", {})
+	var current := {}
+	for b in s.buildings:
+		if not b.fort:
+			current[b.id] = mini(120, previous.get(b.id, 0) + int(b.working))
+	plan.service = current
+
+
+static func may_sell(s, plan: Dictionary, b: Dictionary) -> bool:
+	return s.credits == 0 or not plan.has("service") or plan.service.get(b.id, 0) >= 120
+
+
 # Ruins live for one minute. Keep the last loss per footprint for
 # five, including construction sites destroyed before completion.
 static func watch(s, plan: Dictionary) -> void:
@@ -63,6 +78,11 @@ static func exposed_lot(s, plan: Dictionary, pos: Vector2) -> bool:
 static func valid_losses(plan: Dictionary) -> bool:
 	if not plan.get("losses", {}) is Dictionary or not plan.get("income", 0) is int or not plan.get("lean", 0) is int:
 		return false
+	if not plan.get("service", {}) is Dictionary:
+		return false
+	for id in plan.get("service", {}):
+		if not id is int or id <= 0 or not plan.service[id] is int or plan.service[id] < 0 or plan.service[id] > 120:
+			return false
 	for pos in plan.get("losses", {}):
 		if not pos is Vector2 or not Terrain.inside(pos):
 			return false

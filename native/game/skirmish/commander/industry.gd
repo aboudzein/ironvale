@@ -22,6 +22,10 @@ const RESTORE := ["power", "refinery", "factory", "barracks", "district", "yard"
 static func _place(s, state: Dictionary, site: Dictionary) -> bool:
 	if Base.exposed_lot(s, state.plan, site.pos):
 		return false
+	# A replacement does not own the lot after another project has
+	# filled it. Count buildings again even when the plan says started.
+	if s.size >= state.limit and (s.credits < Buildings.price(site.kind) or not _convert(s, state.plan, site, false, false)):
+		return false
 	var reason: String = s.place(site.kind, site.pos)
 	if not reason:
 		if site.pos not in state.started:
@@ -99,7 +103,7 @@ static func _recover(s, state: Dictionary, by_kind: Dictionary, occupied: Dictio
 	if stalled and s.credits < Buildings.price("power"):
 		for kind in ["depot", "shield", "veil", "freight", "yard", "bunker", "barracks", "gatling", "cannon", "radar"]:
 			for b in by_kind.get(kind, []):
-				if b.spent > 0 and not _needed_at_home(s, b) and not s.sell(b.id):
+				if b.spent > 0 and not _needed_at_home(s, b) and Base.may_sell(s, state.plan, b) and not s.sell(b.id):
 					occupied.erase(b.pos)
 					break
 			if s.credits >= Buildings.price("power"):
@@ -205,7 +209,7 @@ static func _build(s, state: Dictionary, by_kind: Dictionary, occupied: Dictiona
 			if _expand(s, state, by_kind, occupied, spare, 0, ["power"]):
 				return
 			for b in s.buildings:
-				if b.pos in state.plan.retire and b.stats.power > 0 and not _needed_at_home(s, b) and not s.sell(b.id):
+				if b.pos in state.plan.retire and b.stats.power > 0 and not _needed_at_home(s, b) and Base.may_sell(s, state.plan, b) and not s.sell(b.id):
 					state.plan.retire.erase(b.pos)
 					return
 	if spare < 0:
@@ -220,6 +224,11 @@ static func _build(s, state: Dictionary, by_kind: Dictionary, occupied: Dictiona
 	if Rampart.step(s, state):
 		return
 	if state.limit == 22 and state.get("line", {}).get("ready"):
+		# A Yard pays for a second crew while there is still a queue of
+		# new sites. Do not buy it for the final lot of a mature base.
+		if not by_kind.has("yard") and s.size <= state.limit - 3 and spare >= Buildings.spec("yard").power \
+				and s.credits >= Buildings.price("yard") + reserve and _expand(s, state, by_kind, occupied, spare, reserve, ["yard"]):
+			return
 		if _expand(s, state, by_kind, occupied, spare, reserve, GunLine.SPECIALTY[state.style]):
 			return
 	if state.get("strategy", {}).get("full"):
@@ -316,6 +325,9 @@ static func _expand(s, state: Dictionary, by_kind: Dictionary, occupied: Diction
 	var plants: Array = by_kind.get("power", [])
 	for site in state.plan.sites:
 		if priority and site.kind not in priority:
+			continue
+		if site.kind == "yard" and s.size >= state.limit - 1 and state.get("strategy", {}).get("full") and state.plan.sites.any(
+				func(other): return other.pos not in state.started and other.kind != "yard"):
 			continue
 		if site.kind == "veil" and not by_kind.has("bureau"):
 			continue
@@ -422,18 +434,18 @@ static func _convert(s, plan: Dictionary, site: Dictionary, overlap: bool, keep_
 	# A retired site may still be training or under construction.
 	var choices := []
 	for b in s.buildings:
-		if b.pos not in plan.retire or _needed_at_home(s, b):
+		if b.pos not in plan.get("retire", []) or _needed_at_home(s, b):
 			continue
 		if keep_barracks and b.kind == "barracks":
 			continue
-		if b.working and b.stats.power < 0 and s.supply + b.stats.power < s.demand + Buildings.spec(site.kind).power:
+		if b.working and b.stats.power < 0 and s.supply + b.stats.power < s.demand + maxi(0, Buildings.spec(site.kind).power):
 			continue
 		if overlap and Terrain.distance(site.pos, b.pos) >= site.radius + b.radius + 8:
 			continue
 		choices.append(b)
 	choices.sort_custom(func(a, b): return Terrain.distance(site.pos, a.pos) < Terrain.distance(site.pos, b.pos))
 	for old in choices:
-		if not s.sell(old.id):
+		if Base.may_sell(s, plan, old) and not s.sell(old.id):
 			plan.retire.erase(old.pos)
 			return true
 	return false
@@ -454,7 +466,7 @@ static func _free_lot(s, state: Dictionary, site: Dictionary, plants: Array) -> 
 		if b.kind in ["shield", "depot", "freight", "veil"] and b.kind not in state.get("line", {}).get("proven", []):
 			choices.append(b)
 	for b in choices:
-		if not s.sell(b.id):
+		if Base.may_sell(s, state.plan, b) and not s.sell(b.id):
 			state.started.erase(b.pos)
 			state.plan.retire.erase(b.pos)
 			return true
@@ -513,6 +525,7 @@ static func _regroup(s, state: Dictionary) -> bool:
 
 
 static func step(s, state: Dictionary) -> void:
+	Base.service(s, state.plan)
 	Base.watch(s, state.plan)
 	var regroup := _regroup(s, state)
 	var by_kind := {}
